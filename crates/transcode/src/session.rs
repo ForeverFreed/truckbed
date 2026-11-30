@@ -13,10 +13,11 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{Mutex, Notify, oneshot};
 
-use crate::command::{JobSpec, VideoEncoder};
-use crate::decision::{AudioPlan, Decision, PlayMode, VideoPlan};
+use crate::command::{BURN_ASS, BURN_FONTS, JobSpec, VideoEncoder};
+use crate::decision::{AudioPlan, Burn, Decision, PlayMode, VideoPlan};
 use crate::hls::{self, SegmentPlan, Variant};
 use crate::mp4::{self, Track};
+use crate::subtitles;
 
 #[derive(Debug, Clone)]
 pub struct TranscodeConfig {
@@ -200,8 +201,9 @@ pub fn rendition_id(d: &Decision) -> String {
         _ => "-noaudio".to_owned(),
     };
     let subs = d
-        .burn_subtitle
-        .map(|i| format!("-burn{i}"))
+        .burn
+        .as_ref()
+        .map(|b| format!("-burn-{}", b.key()))
         .unwrap_or_default();
     format!("{video}{audio}{subs}")
 }
@@ -405,6 +407,8 @@ impl Session {
         tracing::debug!(session = %self.id, job = id, index, "ffmpeg {}", args.join(" "));
         let mut child = Command::new(&self.config.ffmpeg_path)
             .args(&args)
+            // Burn-in reads `burn.ass` and `fonts/` relative to here (no path escaping).
+            .current_dir(&self.dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -606,6 +610,41 @@ impl Session {
     }
 }
 
+/// Writes the text subtitle to burn in as `burn.ass` (plus the file's embedded fonts) into
+/// the rendition folder, where every job of the session reads it.
+async fn prepare_burn(
+    ffmpeg: &str,
+    input: &Path,
+    d: &Decision,
+    dir: &Path,
+) -> Result<(), SessionError> {
+    let (source, stream) = match &d.burn {
+        Some(Burn::TextStream { index }) => (input, Some(*index)),
+        Some(Burn::TextFile { path, .. }) => (path.as_path(), None),
+        Some(Burn::Image { .. }) | None => return Ok(()),
+    };
+    let fonts = dir.join(BURN_FONTS);
+    tokio::fs::create_dir_all(&fonts).await?;
+    subtitles::convert(
+        ffmpeg,
+        source,
+        stream,
+        subtitles::Target::Ass,
+        &dir.join(BURN_ASS),
+        Duration::from_secs(300),
+    )
+    .await
+    .map_err(|e| SessionError::Failed(e.to_string()))?;
+    if stream.is_some() {
+        match subtitles::extract_fonts(ffmpeg, input, &fonts).await {
+            Ok(n) if n > 0 => tracing::debug!(fonts = n, "using the file's embedded fonts"),
+            Ok(_) => {}
+            Err(e) => tracing::debug!("cannot extract embedded fonts: {e}"),
+        }
+    }
+    Ok(())
+}
+
 struct Inner {
     config: TranscodeConfig,
     encoder: Arc<dyn VideoEncoder>,
@@ -694,11 +733,15 @@ impl TranscodeManager {
 
         let id = new_id();
         let rendition = rendition_id(&spec.decision);
-        let dir = config
-            .work_dir
+        // Absolute: jobs run with the rendition folder as their working directory.
+        let dir = std::path::absolute(&config.work_dir)?
             .join(format!("session-{id}"))
             .join(&rendition);
         tokio::fs::create_dir_all(&dir).await?;
+        if let Err(e) = prepare_burn(&config.ffmpeg_path, &spec.input, &spec.decision, &dir).await {
+            let _ = tokio::fs::remove_dir_all(dir.parent().unwrap_or(&dir)).await;
+            return Err(e);
+        }
         let bandwidth = match (&spec.decision.video, &spec.decision.audio) {
             (VideoPlan::Encode { bitrate, .. }, audio) => {
                 bitrate

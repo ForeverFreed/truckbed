@@ -1,0 +1,367 @@
+//! Subtitles: listing a file's tracks for clients, converting text subtitles to WebVTT, and
+//! preparing subtitles for burn-in.
+//!
+//! Delivery rules:
+//! * text subtitles (SRT, ASS/SSA, WebVTT, mov_text; embedded or external files) are served
+//!   as WebVTT side files that the player shows itself. They're on the source timeline, so
+//!   they line up with direct play and HLS alike;
+//! * styled ASS/SSA can instead be burned in, keeping fonts, colours and positioning;
+//! * image subtitles (PGS, VobSub, DVB) can only be burned in.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use nitrate_core::model::StreamKind;
+use nitrate_db::items::{ExternalSubtitle, MediaStream};
+use serde::Serialize;
+use tokio::process::Command;
+use utoipa::ToSchema;
+
+use crate::decision::is_image_subtitle;
+
+/// Text subtitle codecs ffmpeg can turn into WebVTT or ASS (ffprobe names and the
+/// extensions used for external files).
+pub fn is_text_subtitle(codec: &str) -> bool {
+    matches!(
+        codec,
+        "subrip" | "srt" | "ass" | "ssa" | "webvtt" | "vtt" | "mov_text" | "text"
+    )
+}
+
+/// Codecs with styling that's lost in WebVTT (burn-in keeps it).
+pub fn is_styled_subtitle(codec: &str) -> bool {
+    matches!(codec, "ass" | "ssa")
+}
+
+/// Identifies a subtitle track: `s<stream index>` (embedded) or `x<id>` (external file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubtitleKey {
+    Stream(i32),
+    External(i64),
+}
+
+impl SubtitleKey {
+    pub fn parse(key: &str) -> Option<Self> {
+        let (kind, n) = key.split_at_checked(1)?;
+        match kind {
+            "s" => n.parse().ok().map(Self::Stream),
+            "x" => n.parse().ok().map(Self::External),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for SubtitleKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Stream(i) => write!(f, "s{i}"),
+            Self::External(id) => write!(f, "x{id}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleFormat {
+    /// Shown by the player from the WebVTT `url`; can also be burned in.
+    Text,
+    /// Picture-based: only by burning in (`burnSubtitle`), which re-encodes the video.
+    Image,
+}
+
+/// A subtitle track as offered to a client.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleTrack {
+    /// `s<index>` or `x<id>`: pass as `burnSubtitle` to burn it in.
+    pub key: String,
+    pub format: SubtitleFormat,
+    pub codec: String,
+    /// ISO 639-2 language code, when known.
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub is_default: bool,
+    pub is_forced: bool,
+    pub is_hearing_impaired: bool,
+    /// A separate file next to the video.
+    pub external: bool,
+    /// Has styling (fonts, positions) that only survives burn-in.
+    pub styled: bool,
+    /// WebVTT for text tracks (absolute path on this server).
+    pub url: Option<String>,
+}
+
+/// Every subtitle track of a file, embedded first, in stream order. Tracks in formats that
+/// can be neither converted nor burned in are left out.
+pub fn tracks(
+    item_id: i64,
+    file_id: i64,
+    streams: &[MediaStream],
+    externals: &[ExternalSubtitle],
+) -> Vec<SubtitleTrack> {
+    let url =
+        |key: SubtitleKey| format!("/api/v1/items/{item_id}/files/{file_id}/subtitles/{key}.vtt");
+    let embedded = streams
+        .iter()
+        .filter(|s| s.kind == Some(StreamKind::Subtitle))
+        .filter_map(|s| {
+            let codec = s.codec.clone().unwrap_or_default();
+            let key = SubtitleKey::Stream(s.index);
+            let format = if is_text_subtitle(&codec) {
+                SubtitleFormat::Text
+            } else if is_image_subtitle(&codec) {
+                SubtitleFormat::Image
+            } else {
+                return None;
+            };
+            Some(SubtitleTrack {
+                key: key.to_string(),
+                format,
+                styled: is_styled_subtitle(&codec),
+                url: (format == SubtitleFormat::Text).then(|| url(key)),
+                codec,
+                language: s.language.clone(),
+                title: s.title.clone(),
+                is_default: s.is_default,
+                is_forced: s.is_forced,
+                is_hearing_impaired: s.is_hearing_impaired,
+                external: false,
+            })
+        });
+    let external = externals
+        .iter()
+        .filter(|x| is_text_subtitle(&x.codec))
+        .map(|x| {
+            let key = SubtitleKey::External(x.id);
+            SubtitleTrack {
+                key: key.to_string(),
+                format: SubtitleFormat::Text,
+                codec: x.codec.clone(),
+                language: x.language.clone(),
+                title: None,
+                is_default: false,
+                is_forced: x.is_forced,
+                is_hearing_impaired: x.is_hearing_impaired,
+                external: true,
+                styled: is_styled_subtitle(&x.codec),
+                url: Some(url(key)),
+            }
+        });
+    embedded.chain(external).collect()
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConvertError {
+    #[error("cannot start ffmpeg ({path}): {source}")]
+    Spawn {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("subtitle conversion timed out")]
+    Timeout,
+    #[error("subtitle conversion failed: {0}")]
+    Failed(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Target of a [`convert`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    WebVtt,
+    /// ASS for libass burn-in (SRT and friends get a default style).
+    Ass,
+}
+
+/// Converts one subtitle track to `out`: stream `stream` of `input`, or all of `input` (an
+/// external subtitle file) when `stream` is `None`. Writes to a temporary file first, so
+/// `out` only ever appears complete.
+///
+/// Embedded tracks are read by demuxing the whole file, which takes a while for big files on
+/// slow storage; results should be cached.
+pub async fn convert(
+    ffmpeg: &str,
+    input: &Path,
+    stream: Option<i32>,
+    target: Target,
+    out: &Path,
+    timeout: Duration,
+) -> Result<(), ConvertError> {
+    if let Some(dir) = out.parent() {
+        tokio::fs::create_dir_all(dir).await?;
+    }
+    let tmp = out.with_extension(format!(
+        "tmp{}-{}",
+        std::process::id(),
+        TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let (codec, format) = match target {
+        Target::WebVtt => ("webvtt", "webvtt"),
+        Target::Ass => ("ass", "ass"),
+    };
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"]);
+    if stream.is_none() {
+        // External files from the wild: not UTF-8 is most often Windows-1252.
+        let bytes = tokio::fs::read(input).await?;
+        let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+        if std::str::from_utf8(text).is_err() {
+            cmd.args(["-sub_charenc", "WINDOWS-1252"]);
+        }
+    }
+    cmd.arg("-i").arg(input);
+    cmd.args([
+        "-map",
+        &format!("0:{}", stream.map_or("s:0".to_owned(), |i| i.to_string())),
+    ]);
+    cmd.args(["-map_metadata", "-1", "-c:s", codec, "-f", format]);
+    cmd.arg(&tmp);
+    cmd.kill_on_drop(true).stdin(std::process::Stdio::null());
+    let output = cmd.output();
+    let result = match tokio::time::timeout(timeout, output).await {
+        Err(_) => Err(ConvertError::Timeout),
+        Ok(Err(source)) => Err(ConvertError::Spawn {
+            path: ffmpeg.to_owned(),
+            source,
+        }),
+        Ok(Ok(o)) if !o.status.success() => Err(ConvertError::Failed(
+            String::from_utf8_lossy(&o.stderr)
+                .lines()
+                .last()
+                .unwrap_or("ffmpeg exited with an error")
+                .to_owned(),
+        )),
+        Ok(Ok(_)) => Ok(()),
+    };
+    match result {
+        Ok(()) => Ok(tokio::fs::rename(&tmp, out).await?),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            Err(e)
+        }
+    }
+}
+
+/// Fonts embedded in a Matroska file (as attachments), extracted into `dir` so libass can
+/// render ASS subtitles with the fonts they were authored with. Best effort: failures leave
+/// libass with the system fonts.
+pub async fn extract_fonts(ffmpeg: &str, input: &Path, dir: &Path) -> std::io::Result<usize> {
+    tokio::fs::create_dir_all(dir).await?;
+    // ffmpeg dumps attachments while opening the input, into the working directory, and then
+    // complains that there's no output. That error is expected.
+    let input = std::path::absolute(input)?;
+    let _ = Command::new(ffmpeg)
+        .args(["-hide_banner", "-nostdin", "-loglevel", "quiet", "-y"])
+        .args(["-dump_attachment:t", ""])
+        .arg("-i")
+        .arg(&input)
+        .current_dir(dir)
+        .kill_on_drop(true)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await?;
+    let mut fonts = 0;
+    let mut entries = tokio::fs::read_dir(dir).await?;
+    while let Some(e) = entries.next_entry().await? {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if [".ttf", ".otf", ".ttc", ".woff", ".woff2"]
+            .iter()
+            .any(|ext| name.ends_with(ext))
+        {
+            fonts += 1;
+        } else {
+            // Attachments that aren't fonts (cover art, ...).
+            let _ = tokio::fs::remove_file(e.path()).await;
+        }
+    }
+    Ok(fonts)
+}
+
+/// Where a cached WebVTT conversion lives. The key includes the source's modification time,
+/// so replaced files are converted again.
+pub fn cache_path(
+    cache_dir: &Path,
+    file_id: i64,
+    key: SubtitleKey,
+    source_mtime_ms: i64,
+) -> PathBuf {
+    cache_dir
+        .join(file_id.to_string())
+        .join(format!("{key}-{source_mtime_ms}.vtt"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sub(index: i32, codec: &str) -> MediaStream {
+        MediaStream {
+            index,
+            kind: Some(StreamKind::Subtitle),
+            codec: Some(codec.into()),
+            profile: None,
+            language: Some("eng".into()),
+            title: None,
+            is_default: index == 2,
+            is_forced: false,
+            is_hearing_impaired: false,
+            width: None,
+            height: None,
+            frame_rate: None,
+            pix_fmt: None,
+            bit_depth: None,
+            color_primaries: None,
+            color_transfer: None,
+            hdr: None,
+            channels: None,
+            channel_layout: None,
+            sample_rate: None,
+            bitrate: None,
+        }
+    }
+
+    #[test]
+    fn keys_round_trip() {
+        for key in [SubtitleKey::Stream(3), SubtitleKey::External(17)] {
+            assert_eq!(SubtitleKey::parse(&key.to_string()), Some(key));
+        }
+        for bad in ["", "s", "x-", "q1", "s1.vtt"] {
+            assert_eq!(SubtitleKey::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn lists_text_image_and_external_tracks() {
+        let streams = [
+            sub(2, "subrip"),
+            sub(3, "hdmv_pgs_subtitle"),
+            sub(4, "ass"),
+            sub(5, "eia_608"),
+        ];
+        let externals = [ExternalSubtitle {
+            id: 9,
+            file_id: 7,
+            path: "/m/a.fr.srt".into(),
+            codec: "srt".into(),
+            language: Some("fre".into()),
+            is_forced: true,
+            is_hearing_impaired: false,
+        }];
+        let t = tracks(1, 7, &streams, &externals);
+        let keys: Vec<_> = t.iter().map(|t| t.key.as_str()).collect();
+        assert_eq!(keys, ["s2", "s3", "s4", "x9"]);
+        assert_eq!(
+            t[0].url.as_deref(),
+            Some("/api/v1/items/1/files/7/subtitles/s2.vtt")
+        );
+        assert!(t[0].is_default);
+        assert_eq!(
+            (t[1].format, t[1].url.as_deref()),
+            (SubtitleFormat::Image, None)
+        );
+        assert!(t[2].styled && !t[0].styled);
+        assert!(t[3].external && t[3].is_forced);
+    }
+}

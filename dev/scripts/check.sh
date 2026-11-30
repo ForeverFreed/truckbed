@@ -13,7 +13,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 
 step "tests"
 # Synthetic sample media enables the tests that run the real ffprobe.
-if [ ! -d /state/media/movies ]; then
+# Regenerated when it predates the newest sample (the subtitle test clip).
+if [ ! -f "/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv" ]; then
     dev/scripts/gen-media.sh /state/media
 fi
 NITRATE_SAMPLE_MEDIA=/state/media cargo test --workspace --locked

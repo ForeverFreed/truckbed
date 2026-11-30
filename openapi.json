@@ -321,6 +321,74 @@
         }
       }
     },
+    "/api/v1/items/{id}/files/{file_id}/subtitles/{name}": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "A text subtitle track as WebVTT (`{key}.vtt`, keys from `subtitles` in the playback\ninfo). Times are on the source timeline. Converted once, then cached.",
+        "operationId": "subtitle",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "Media file id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "`{key}.vtt`, e.g. `s3.vtt` or `x7.vtt`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "WebVTT",
+            "content": {
+              "text/vtt": {}
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Image subtitles can't be converted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/{id}/images/{kind}": {
       "get": {
         "tags": [
@@ -2678,7 +2746,8 @@
           "reasons",
           "url",
           "fileId",
-          "video"
+          "video",
+          "subtitles"
         ],
         "properties": {
           "audio": {
@@ -2698,12 +2767,12 @@
             ],
             "format": "int32"
           },
-          "burnSubtitleIndex": {
+          "burnSubtitle": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "format": "int32"
+            "description": "Key of the subtitle drawn into the picture."
           },
           "durationMs": {
             "type": [
@@ -2740,6 +2809,13 @@
             ],
             "description": "HLS session; end it with `DELETE /playback/{session}` when playback stops."
           },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrack"
+            },
+            "description": "The file's subtitle tracks. Show text ones from their WebVTT `url` (they're on the\nsource timeline, so they line up with any play mode); image ones need `burnSubtitle`."
+          },
           "url": {
             "type": "string",
             "description": "What to load: the file itself (direct) or an HLS master playlist."
@@ -2760,13 +2836,12 @@
             "format": "int32",
             "description": "Source stream index of the audio track (default: the file's default track)."
           },
-          "burnSubtitleIndex": {
+          "burnSubtitle": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "format": "int32",
-            "description": "Source stream index of a subtitle to draw into the picture (forces a transcode)."
+            "description": "Key (`s3`, `x7`) of a subtitle track to draw into the picture, from `subtitles`.\nNeeded for image subtitles; optional for text ones (keeps ASS styling). Forces a\ntranscode."
           },
           "capabilities": {
             "$ref": "#/components/schemas/ClientCapabilities",
@@ -3112,6 +3187,76 @@
           "attachment",
           "data"
         ]
+      },
+      "SubtitleFormat": {
+        "type": "string",
+        "enum": [
+          "text",
+          "image"
+        ]
+      },
+      "SubtitleTrack": {
+        "type": "object",
+        "description": "A subtitle track as offered to a client.",
+        "required": [
+          "key",
+          "format",
+          "codec",
+          "isDefault",
+          "isForced",
+          "isHearingImpaired",
+          "external",
+          "styled"
+        ],
+        "properties": {
+          "codec": {
+            "type": "string"
+          },
+          "external": {
+            "type": "boolean",
+            "description": "A separate file next to the video."
+          },
+          "format": {
+            "$ref": "#/components/schemas/SubtitleFormat"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isForced": {
+            "type": "boolean"
+          },
+          "isHearingImpaired": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string",
+            "description": "`s<index>` or `x<id>`: pass as `burnSubtitle` to burn it in."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 639-2 language code, when known."
+          },
+          "styled": {
+            "type": "boolean",
+            "description": "Has styling (fonts, positions) that only survives burn-in."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "WebVTT for text tracks (absolute path on this server)."
+          }
+        }
       },
       "TaskDto": {
         "type": "object",

@@ -158,6 +158,7 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
         setup_token: Mutex::new(setup_token),
         setup_token_file,
         image_cache: dirs.cache.join("images"),
+        subtitle_cache: dirs.cache.join("subtitles"),
         transcoder,
         max_transcode_height: transcoding.max_height,
     }));

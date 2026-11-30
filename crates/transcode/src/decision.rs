@@ -1,5 +1,7 @@
 //! Deciding how a client plays a file: as-is, remuxed into HLS, or transcoded.
 
+use std::path::PathBuf;
+
 use nitrate_core::model::StreamKind;
 use nitrate_db::items::{MediaFile, MediaStream};
 use serde::{Deserialize, Serialize};
@@ -123,15 +125,48 @@ pub struct Decision {
     /// Source stream index of the audio, if the file has any.
     pub audio_index: Option<i32>,
     pub audio: Option<AudioPlan>,
-    /// Source stream index of an image subtitle drawn into the picture.
-    pub burn_subtitle: Option<i32>,
+    /// A subtitle drawn into the picture.
+    pub burn: Option<Burn>,
+}
+
+/// A subtitle drawn into the picture (forces a transcode).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Burn {
+    /// An image subtitle stream of the input, overlaid on the video.
+    Image { index: i32 },
+    /// A text subtitle stream of the input, rendered with libass.
+    TextStream { index: i32 },
+    /// An external text subtitle file, rendered with libass.
+    TextFile { id: i64, path: PathBuf },
+}
+
+impl Burn {
+    /// The `s<index>`/`x<id>` key of the burned track.
+    pub fn key(&self) -> crate::subtitles::SubtitleKey {
+        use crate::subtitles::SubtitleKey;
+        match self {
+            Self::Image { index } | Self::TextStream { index } => SubtitleKey::Stream(*index),
+            Self::TextFile { id, .. } => SubtitleKey::External(*id),
+        }
+    }
+}
+
+/// A subtitle to burn in, as requested.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BurnSource {
+    Stream(i32),
+    /// An external text file (already looked up by the caller).
+    File {
+        id: i64,
+        path: PathBuf,
+    },
 }
 
 /// User and server choices that shape the decision.
 #[derive(Debug, Clone, Default)]
 pub struct Request {
     pub audio_index: Option<i32>,
-    pub burn_subtitle: Option<i32>,
+    pub burn_subtitle: Option<BurnSource>,
     pub force_transcode: bool,
     pub has_keyframes: bool,
     /// Server-wide cap on transcode height.
@@ -146,6 +181,8 @@ pub enum DecisionError {
     NoSuchAudio,
     #[error("no such subtitle stream")]
     NoSuchSubtitle,
+    #[error("this subtitle format can't be shown")]
+    UnsupportedSubtitle,
     #[error("this client can't play HLS, and the file can't be played as-is")]
     NeedsHls,
 }
@@ -233,12 +270,27 @@ pub fn decide(
         ),
         None => default_audio,
     };
-    if let Some(i) = req.burn_subtitle {
-        streams
-            .iter()
-            .find(|s| s.index == i && s.kind == Some(StreamKind::Subtitle))
-            .ok_or(DecisionError::NoSuchSubtitle)?;
-    }
+    let burn = match &req.burn_subtitle {
+        None => None,
+        Some(BurnSource::File { id, path }) => Some(Burn::TextFile {
+            id: *id,
+            path: path.clone(),
+        }),
+        Some(BurnSource::Stream(i)) => {
+            let s = streams
+                .iter()
+                .find(|s| s.index == *i && s.kind == Some(StreamKind::Subtitle))
+                .ok_or(DecisionError::NoSuchSubtitle)?;
+            let codec = s.codec.as_deref().unwrap_or("");
+            Some(if is_image_subtitle(codec) {
+                Burn::Image { index: *i }
+            } else if crate::subtitles::is_text_subtitle(codec) {
+                Burn::TextStream { index: *i }
+            } else {
+                return Err(DecisionError::UnsupportedSubtitle);
+            })
+        }
+    };
 
     let vcodec = video.codec.as_deref().unwrap_or("");
     let height = video.height.unwrap_or(0).max(0) as u32;
@@ -265,7 +317,7 @@ pub fn decide(
     {
         video_reasons.push(Reason::BitrateTooHigh);
     }
-    if req.burn_subtitle.is_some() {
+    if burn.is_some() {
         video_reasons.push(Reason::SubtitleBurnIn);
     }
     if req.force_transcode {
@@ -289,7 +341,12 @@ pub fn decide(
     let container_ok = caps.containers.iter().any(|c| c == container);
 
     // Into HLS segments only some codecs can be copied, whatever the client plays.
-    let audio_copyable = audio.is_some_and(|a| copyable_audio(a.codec.as_deref().unwrap_or("")));
+    // ffmpeg 5.1 quirk: in a job that starts with an input seek, a stream-copied audio track
+    // delays image subtitles by seconds (the first captions are missing). Re-encoded audio
+    // doesn't, so image burn-in always converts the audio.
+    let image_burn = matches!(burn, Some(Burn::Image { .. }));
+    let audio_copyable =
+        !image_burn && audio.is_some_and(|a| copyable_audio(a.codec.as_deref().unwrap_or("")));
     let video_copyable = copyable_video(vcodec);
     let audio_plan = |reasons: &[Reason]| {
         audio.map(|a| {
@@ -315,7 +372,7 @@ pub fn decide(
             video: VideoPlan::Copy,
             audio_index: audio.map(|a| a.index),
             audio: audio.map(|_| AudioPlan::Copy),
-            burn_subtitle: None,
+            burn: None,
         });
     }
     if !caps.hls {
@@ -340,7 +397,7 @@ pub fn decide(
             video: VideoPlan::Copy,
             audio_index: audio.map(|a| a.index),
             audio: audio_plan(&audio_reasons),
-            burn_subtitle: None,
+            burn: None,
         });
     }
     if video_reasons.is_empty() && video_copyable {
@@ -385,7 +442,7 @@ pub fn decide(
         },
         audio_index: audio.map(|a| a.index),
         audio: audio_plan(&audio_reasons),
-        burn_subtitle: req.burn_subtitle,
+        burn,
     })
 }
 
@@ -554,12 +611,24 @@ mod tests {
             stream(2, StreamKind::Subtitle, "hdmv_pgs_subtitle"),
         ];
         let req = Request {
-            burn_subtitle: Some(2),
+            burn_subtitle: Some(BurnSource::Stream(2)),
             ..keyed()
         };
         let d = decide(&file("mov,mp4"), &s, &browser(), &req).unwrap();
-        assert_eq!((d.mode, d.burn_subtitle), (PlayMode::Transcode, Some(2)));
-        assert_eq!(d.audio, Some(AudioPlan::Copy));
+        assert_eq!(
+            (d.mode, d.burn),
+            (PlayMode::Transcode, Some(Burn::Image { index: 2 }))
+        );
+        // See `image_burn` in `decide`.
+        assert!(matches!(d.audio, Some(AudioPlan::Encode { .. })));
+        let not_a_sub = Request {
+            burn_subtitle: Some(BurnSource::Stream(1)),
+            ..keyed()
+        };
+        assert_eq!(
+            decide(&file("mov,mp4"), &s, &browser(), &not_a_sub),
+            Err(DecisionError::NoSuchSubtitle)
+        );
 
         let webm = [
             stream(0, StreamKind::Video, "vp9"),
@@ -572,6 +641,45 @@ mod tests {
                 .unwrap()
                 .mode,
             PlayMode::Direct
+        );
+    }
+
+    #[test]
+    fn text_subtitles_burn_with_libass() {
+        let s = [
+            stream(0, StreamKind::Video, "h264"),
+            stream(1, StreamKind::Audio, "aac"),
+            stream(2, StreamKind::Subtitle, "ass"),
+            stream(3, StreamKind::Subtitle, "eia_608"),
+        ];
+        let burn = |b| Request {
+            burn_subtitle: Some(b),
+            ..keyed()
+        };
+        let d = decide(
+            &file("mov,mp4"),
+            &s,
+            &browser(),
+            &burn(BurnSource::Stream(2)),
+        )
+        .unwrap();
+        assert_eq!(d.burn, Some(Burn::TextStream { index: 2 }));
+        assert!(d.reasons.contains(&Reason::SubtitleBurnIn));
+        let file_burn = BurnSource::File {
+            id: 5,
+            path: "/m/a.fr.ass".into(),
+        };
+        let d = decide(&file("mov,mp4"), &s, &browser(), &burn(file_burn)).unwrap();
+        assert_eq!(d.mode, PlayMode::Transcode);
+        assert!(matches!(d.burn, Some(Burn::TextFile { id: 5, .. })));
+        assert_eq!(
+            decide(
+                &file("mov,mp4"),
+                &s,
+                &browser(),
+                &burn(BurnSource::Stream(3))
+            ),
+            Err(DecisionError::UnsupportedSubtitle)
         );
     }
 

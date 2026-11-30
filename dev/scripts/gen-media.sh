@@ -64,6 +64,43 @@ ff -f lavfi -i "testsrc=size=720x480:rate=30000/1001:duration=$DUR" \
    -c:v mpeg4 -q:v 5 -c:a libmp3lame -b:a 128k \
    "$m.avi"
 
+# Subtitle formats: styled ASS and image-based PGS embedded, plus an external .ass. Plain
+# background so tests can see burned-in subtitles.
+m="$(movie "Subtitle Test (2022)")"
+mkdir -p "$(dirname "$m")"
+cat > "$OUT/subs.ass" <<EOF
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1280
+PlayResY: 720
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,3,8,0,2,40,40,60,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+EOF
+# Short captions every 2 s, so a seek anywhere lands near one.
+for ((s = 1; s + 2 <= DUR; s += 2)); do
+    printf 'Dialogue: 0,0:%02d:%02d.00,0:%02d:%02d.80,Default,,0,0,0,,STYLED ASS SUBTITLE\n' \
+        $((s / 60)) $((s % 60)) $(((s + 1) / 60)) $(((s + 1) % 60)) >> "$OUT/subs.ass"
+done
+python3 "$(dirname "$0")/make-pgs.py" "$OUT/subs.sup" 1280 720 "$DUR"
+# -copyts: subtitle inputs would otherwise be shifted to start at 0 like every other input.
+ff -copyts -f lavfi -i "color=c=0x203040:size=1280x720:rate=25:duration=$DUR" \
+   -f lavfi -i "sine=frequency=770:sample_rate=48000:duration=$DUR" \
+   -i "$OUT/subs.ass" -i "$OUT/subs.sup" \
+   -map 0:v -map 1:a -map 2:s -map 3:s \
+   -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k \
+   -c:s:0 ass -c:s:1 copy \
+   -metadata:s:a:0 language=eng \
+   -metadata:s:s:0 language=eng -metadata:s:s:0 title="Styled" \
+   -metadata:s:s:1 language=eng -metadata:s:s:1 title="PGS" \
+   "$m.mkv"
+sed 's/STYLED ASS SUBTITLE/SOUS-TITRE EXTERNE/' "$OUT/subs.ass" > "$m.fr.ass"
+rm "$OUT/subs.ass" "$OUT/subs.sup"
+
 show="$OUT/tv/Test Pattern Show (2020)/Season 01"
 mkdir -p "$show"
 for ep in 1 2; do

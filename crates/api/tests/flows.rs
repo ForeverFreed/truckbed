@@ -56,6 +56,7 @@ async fn harness_with(ffprobe: &str) -> Harness {
         setup_token: Mutex::new(Some(SETUP_TOKEN.into())),
         setup_token_file: None,
         image_cache: cache.path().to_path_buf(),
+        subtitle_cache: cache.path().join("subtitles"),
         transcoder: nitrate_transcode::TranscodeManager::start(
             nitrate_transcode::TranscodeConfig {
                 work_dir: cache.path().join("transcodes"),
@@ -676,5 +677,102 @@ async fn hls_playback_end_to_end() {
     assert_eq!(info["mode"], "direct");
     assert!(info["url"].as_str().unwrap().contains("/stream?fileId="));
     assert!(info["sessionId"].is_null());
+
+    // Subtitles: listed with the playback info, text ones as WebVTT.
+    let subs = &info["subtitles"];
+    let keys: Vec<&str> = subs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys.len(), 2, "{subs:?}");
+    assert_eq!(keys[0], "s3");
+    assert!(keys[1].starts_with('x'));
+    assert_eq!(subs[1]["language"], "spa");
+    for track in subs.as_array().unwrap() {
+        let r = h.get(track["url"].as_str().unwrap(), Some(&guest)).await;
+        assert_eq!(r.status, StatusCode::OK);
+        assert!(
+            r.headers[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/vtt")
+        );
+        assert!(String::from_utf8(r.body).unwrap().starts_with("WEBVTT"));
+    }
+    let file_id = info["fileId"].as_i64().unwrap();
+    let missing = h
+        .get(
+            &format!("/api/v1/items/{one}/files/{file_id}/subtitles/s0.vtt"),
+            Some(&guest),
+        )
+        .await;
+    assert_eq!(
+        missing.status,
+        StatusCode::NOT_FOUND,
+        "a video stream isn't a subtitle"
+    );
+
+    // Image subtitles: no WebVTT, burned in on request.
+    let st = find("Subtitle Test");
+    let info = h
+        .post(
+            &format!("/api/v1/items/{st}/playback"),
+            Some(&guest),
+            json!({"capabilities": browser}),
+        )
+        .await
+        .json();
+    let subs = info["subtitles"].as_array().unwrap().clone();
+    let pgs = subs.iter().find(|s| s["format"] == "image").unwrap();
+    assert!(pgs["url"].is_null());
+    let ass = subs.iter().find(|s| s["codec"] == "ass").unwrap();
+    assert_eq!(ass["styled"], true);
+    let file_id = info["fileId"].as_i64().unwrap();
+    let image_vtt = h
+        .get(
+            &format!(
+                "/api/v1/items/{st}/files/{file_id}/subtitles/{}.vtt",
+                pgs["key"].as_str().unwrap()
+            ),
+            Some(&guest),
+        )
+        .await;
+    assert_eq!(image_vtt.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let external = subs.iter().find(|s| s["external"] == true).unwrap();
+    for key in [
+        pgs["key"].as_str().unwrap(),
+        external["key"].as_str().unwrap(),
+    ] {
+        let info = h
+            .post(
+                &format!("/api/v1/items/{st}/playback"),
+                Some(&guest),
+                json!({"capabilities": browser, "burnSubtitle": key}),
+            )
+            .await
+            .json();
+        assert_eq!(info["mode"], "transcode", "{info:?}");
+        assert_eq!(info["burnSubtitle"], key);
+        assert!(
+            info["reasons"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("subtitle_burn_in"))
+        );
+        let master = h.get(info["url"].as_str().unwrap(), Some(&guest)).await;
+        assert_eq!(master.status, StatusCode::OK, "{key}");
+    }
+    for bad in ["x99999", "nope"] {
+        let r = h
+            .post(
+                &format!("/api/v1/items/{st}/playback"),
+                Some(&guest),
+                json!({"capabilities": browser, "burnSubtitle": bad}),
+            )
+            .await;
+        assert!(r.status.is_client_error(), "{bad}: {}", r.status);
+    }
     h.state.transcoder.stop_all().await;
 }

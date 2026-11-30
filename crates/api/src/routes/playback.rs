@@ -10,8 +10,9 @@ use axum::response::{IntoResponse, Response};
 use nitrate_core::model::StreamKind;
 use nitrate_db::items;
 use nitrate_transcode::decision::{
-    self, AudioPlan, ClientCapabilities, PlayMode, Reason, VideoPlan,
+    self, AudioPlan, BurnSource, ClientCapabilities, PlayMode, Reason, VideoPlan,
 };
+use nitrate_transcode::subtitles::{self, SubtitleKey, SubtitleTrack};
 use nitrate_transcode::{SessionInfo, SessionSpec};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -27,8 +28,10 @@ pub struct PlaybackRequest {
     pub file_id: Option<i64>,
     /// Source stream index of the audio track (default: the file's default track).
     pub audio_stream_index: Option<i32>,
-    /// Source stream index of a subtitle to draw into the picture (forces a transcode).
-    pub burn_subtitle_index: Option<i32>,
+    /// Key (`s3`, `x7`) of a subtitle track to draw into the picture, from `subtitles`.
+    /// Needed for image subtitles; optional for text ones (keeps ASS styling). Forces a
+    /// transcode.
+    pub burn_subtitle: Option<String>,
     /// Where to start, in ms.
     #[serde(default)]
     pub start_ms: i64,
@@ -55,7 +58,11 @@ pub struct PlaybackInfo {
     pub video: VideoPlan,
     pub audio: Option<AudioPlan>,
     pub audio_stream_index: Option<i32>,
-    pub burn_subtitle_index: Option<i32>,
+    /// Key of the subtitle drawn into the picture.
+    pub burn_subtitle: Option<String>,
+    /// The file's subtitle tracks. Show text ones from their WebVTT `url` (they're on the
+    /// source timeline, so they line up with any play mode); image ones need `burnSubtitle`.
+    pub subtitles: Vec<SubtitleTrack>,
     /// Encoder used for re-encoded video (`software`, `vaapi`, `nvenc`).
     pub encoder: Option<String>,
 }
@@ -96,6 +103,27 @@ pub async fn start_playback(
         ));
     }
     let streams = items::streams(&state.db, file.id).await?;
+    let externals = items::external_subtitles(&state.db, file.id).await?;
+    let burn = match req.burn_subtitle.as_deref() {
+        None | Some("") => None,
+        Some(key) => Some(match SubtitleKey::parse(key) {
+            Some(SubtitleKey::Stream(i)) => BurnSource::Stream(i),
+            Some(SubtitleKey::External(id)) => {
+                let ext = externals
+                    .iter()
+                    .find(|x| x.id == id)
+                    .ok_or_else(|| ApiError::not_found("subtitle"))?;
+                if !subtitles::is_text_subtitle(&ext.codec) {
+                    return Err(ApiError::bad_request("this subtitle file can't be shown"));
+                }
+                BurnSource::File {
+                    id,
+                    path: ext.path.clone().into(),
+                }
+            }
+            None => return Err(ApiError::bad_request("invalid subtitle key")),
+        }),
+    };
     let keyframes = items::keyframes(&state.db, file.id).await?;
     let d = decision::decide(
         &file,
@@ -103,7 +131,7 @@ pub async fn start_playback(
         &req.capabilities,
         &decision::Request {
             audio_index: req.audio_stream_index,
-            burn_subtitle: req.burn_subtitle_index,
+            burn_subtitle: burn,
             force_transcode: req.force_transcode,
             has_keyframes: keyframes.as_ref().is_some_and(|k| !k.is_empty()),
             max_transcode_height: state.max_transcode_height,
@@ -120,7 +148,8 @@ pub async fn start_playback(
         video: d.video.clone(),
         audio: d.audio.clone(),
         audio_stream_index: d.audio_index,
-        burn_subtitle_index: d.burn_subtitle,
+        burn_subtitle: d.burn.as_ref().map(|b| b.key().to_string()),
+        subtitles: subtitles::tracks(id, file.id, &streams, &externals),
         encoder: None,
     };
     if d.mode == PlayMode::Direct {
@@ -264,6 +293,102 @@ pub async fn stop_playback(
     let session = own_session(&state, &current, &session)?;
     state.transcoder.stop(&session.id).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A text subtitle track as WebVTT (`{key}.vtt`, keys from `subtitles` in the playback
+/// info). Times are on the source timeline. Converted once, then cached.
+#[utoipa::path(get, path = "/items/{id}/files/{file_id}/subtitles/{name}", tag = "playback",
+    params(
+        ("id" = i64, Path, description = "Item id"),
+        ("file_id" = i64, Path, description = "Media file id"),
+        ("name" = String, Path, description = "`{key}.vtt`, e.g. `s3.vtt` or `x7.vtt`"),
+    ),
+    responses(
+        (status = 200, description = "WebVTT", content_type = "text/vtt"),
+        (status = 404, body = nitrate_core::ApiErrorBody),
+        (status = 422, description = "Image subtitles can't be converted", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn subtitle(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((id, file_id, name)): Path<(i64, i64, String)>,
+    request: Request<Body>,
+) -> ApiResult<Response> {
+    visible_item(&state, &current, id).await?;
+    let file = items::file(&state.db, file_id)
+        .await?
+        .filter(|f| f.item_id == id)
+        .ok_or_else(|| ApiError::not_found("file"))?;
+    let key = name
+        .strip_suffix(".vtt")
+        .and_then(SubtitleKey::parse)
+        .ok_or_else(|| ApiError::not_found("subtitle"))?;
+    let (input, stream, mtime_ms) = match key {
+        SubtitleKey::Stream(index) => {
+            let streams = items::streams(&state.db, file.id).await?;
+            let s = streams
+                .iter()
+                .find(|s| s.index == index && s.kind == Some(StreamKind::Subtitle))
+                .ok_or_else(|| ApiError::not_found("subtitle"))?;
+            if !subtitles::is_text_subtitle(s.codec.as_deref().unwrap_or("")) {
+                return Err(ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "image_subtitle",
+                    "image subtitles can't be converted to text; burn them in instead",
+                ));
+            }
+            (
+                std::path::PathBuf::from(&file.path),
+                Some(index),
+                file.mtime_ms,
+            )
+        }
+        SubtitleKey::External(ext_id) => {
+            let ext = items::external_subtitles(&state.db, file.id)
+                .await?
+                .into_iter()
+                .find(|x| x.id == ext_id)
+                .ok_or_else(|| ApiError::not_found("subtitle"))?;
+            let mtime = tokio::fs::metadata(&ext.path)
+                .await
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as i64);
+            (std::path::PathBuf::from(&ext.path), None, mtime)
+        }
+    };
+    let cached = subtitles::cache_path(&state.subtitle_cache, file.id, key, mtime_ms);
+    if !cached.exists() {
+        subtitles::convert(
+            &state.transcoder.config().ffmpeg_path,
+            &input,
+            stream,
+            subtitles::Target::WebVtt,
+            &cached,
+            std::time::Duration::from_secs(300),
+        )
+        .await
+        .map_err(|e| {
+            tracing::warn!(path = %input.display(), %key, "subtitle conversion failed: {e}");
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "subtitle_failed",
+                e.to_string(),
+            )
+        })?;
+    }
+    let mut response = serve_file(&cached, request).await?;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/vtt; charset=utf-8"),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=3600"),
+    );
+    Ok(response)
 }
 
 /// Every running playback session (admins).

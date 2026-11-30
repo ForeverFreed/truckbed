@@ -111,7 +111,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::list_sessions))
         .routes(routes!(playback::master))
         .routes(routes!(playback::rendition_file))
-        .routes(routes!(playback::stop_playback));
+        .routes(routes!(playback::stop_playback))
+        .routes(routes!(playback::subtitle));
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .nest("/api/v1", v1)

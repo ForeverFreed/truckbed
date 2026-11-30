@@ -140,6 +140,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{id}/files/{file_id}/subtitles/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A text subtitle track as WebVTT (`{key}.vtt`, keys from `subtitles` in the playback
+         *     info). Times are on the source timeline. Converted once, then cached.
+         */
+        get: operations["subtitle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}/images/{kind}": {
         parameters: {
             query?: never;
@@ -913,8 +933,8 @@ export interface components {
             audio?: null | components["schemas"]["AudioPlan"];
             /** Format: int32 */
             audioStreamIndex?: number | null;
-            /** Format: int32 */
-            burnSubtitleIndex?: number | null;
+            /** @description Key of the subtitle drawn into the picture. */
+            burnSubtitle?: string | null;
             /** Format: int64 */
             durationMs?: number | null;
             /** @description Encoder used for re-encoded video (`software`, `vaapi`, `nvenc`). */
@@ -926,6 +946,11 @@ export interface components {
             reasons: components["schemas"]["Reason"][];
             /** @description HLS session; end it with `DELETE /playback/{session}` when playback stops. */
             sessionId?: string | null;
+            /**
+             * @description The file's subtitle tracks. Show text ones from their WebVTT `url` (they're on the
+             *     source timeline, so they line up with any play mode); image ones need `burnSubtitle`.
+             */
+            subtitles: components["schemas"]["SubtitleTrack"][];
             /** @description What to load: the file itself (direct) or an HLS master playlist. */
             url: string;
             video: components["schemas"]["VideoPlan"];
@@ -937,10 +962,11 @@ export interface components {
              */
             audioStreamIndex?: number | null;
             /**
-             * Format: int32
-             * @description Source stream index of a subtitle to draw into the picture (forces a transcode).
+             * @description Key (`s3`, `x7`) of a subtitle track to draw into the picture, from `subtitles`.
+             *     Needed for image subtitles; optional for text ones (keeps ASS styling). Forces a
+             *     transcode.
              */
-            burnSubtitleIndex?: number | null;
+            burnSubtitle?: string | null;
             /** @description What the client can play. */
             capabilities?: components["schemas"]["ClientCapabilities"];
             /**
@@ -1065,6 +1091,27 @@ export interface components {
          * @enum {string}
          */
         StreamKind: "video" | "audio" | "subtitle" | "attachment" | "data";
+        /** @enum {string} */
+        SubtitleFormat: "text" | "image";
+        /** @description A subtitle track as offered to a client. */
+        SubtitleTrack: {
+            codec: string;
+            /** @description A separate file next to the video. */
+            external: boolean;
+            format: components["schemas"]["SubtitleFormat"];
+            isDefault: boolean;
+            isForced: boolean;
+            isHearingImpaired: boolean;
+            /** @description `s<index>` or `x<id>`: pass as `burnSubtitle` to burn it in. */
+            key: string;
+            /** @description ISO 639-2 language code, when known. */
+            language?: string | null;
+            /** @description Has styling (fonts, positions) that only survives burn-in. */
+            styled: boolean;
+            title?: string | null;
+            /** @description WebVTT for text tracks (absolute path on this server). */
+            url?: string | null;
+        };
         TaskDto: {
             /** Format: int64 */
             done: number;
@@ -1352,6 +1399,50 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    subtitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+                /** @description Media file id */
+                file_id: number;
+                /** @description `{key}.vtt`, e.g. `s3.vtt` or `x7.vtt` */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebVTT */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/vtt": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Image subtitles can't be converted */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -2,7 +2,60 @@
 
 use std::path::Path;
 
-use crate::decision::{AudioPlan, Decision, VideoPlan};
+use crate::decision::{AudioPlan, Burn, Decision, VideoPlan};
+
+/// File name of a text subtitle prepared for burn-in, in the job's working directory.
+pub const BURN_ASS: &str = "burn.ass";
+/// Folder (in the job's working directory) of fonts extracted for [`BURN_ASS`].
+pub const BURN_FONTS: &str = "fonts";
+
+/// A subtitle drawn into the picture, as the filter graph sees it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Overlay<'a> {
+    /// An image subtitle stream, by filter-graph label (`[0:3]`).
+    Image(&'a str),
+    /// A text subtitle prepared as [`BURN_ASS`] in the working directory, rendered with
+    /// libass. `start_secs` is where the job's input starts on the source timeline: frames
+    /// after an input seek start at 0, but the subtitle file's times don't.
+    Text { start_secs: f64 },
+}
+
+/// Builds `[video] → pre → subtitle → post → [vout]` for CPU frames. Subtitles are drawn at
+/// the source size (after tone-mapping, so they keep their brightness) and scaled with the
+/// picture.
+pub fn burn_graph(video: &str, pre: &str, overlay: Option<Overlay<'_>>, post: &str) -> String {
+    let chain = |parts: &[&str]| {
+        parts
+            .iter()
+            .filter(|p| !p.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    match overlay {
+        None => format!("{video}{}[vout]", chain(&[pre, post])),
+        // The subtitle canvas can differ from the video size: scale it to match first.
+        Some(Overlay::Image(sub)) => format!(
+            "{video}{}[base0];{sub}[base0]scale2ref[subs][base];\
+             [base][subs]overlay=eof_action=pass:repeatlast=0{}[vout]",
+            if pre.is_empty() { "null" } else { pre },
+            if post.is_empty() {
+                String::new()
+            } else {
+                format!(",{post}")
+            },
+        ),
+        Some(Overlay::Text { start_secs }) => {
+            let render = format!("subtitles={BURN_ASS}:fontsdir={BURN_FONTS}");
+            let render = if start_secs > 0.0 {
+                format!("setpts=PTS+{start_secs:.3}/TB,{render},setpts=PTS-{start_secs:.3}/TB")
+            } else {
+                render
+            };
+            format!("{video}{}[vout]", chain(&[pre, &render, post]))
+        }
+    }
+}
 
 /// What the video encoder is asked to produce.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,8 +77,14 @@ pub trait VideoEncoder: Send + Sync + std::fmt::Debug {
     fn name(&self) -> &'static str;
     /// Arguments placed before `-i` (hardware decoding setup).
     fn input_args(&self) -> Vec<String>;
-    /// A `-filter_complex` graph from `[video]` (and `[sub]`, if burning in) to `[vout]`.
-    fn filter_graph(&self, video: &str, sub: Option<&str>, target: &EncodeTarget) -> String;
+    /// A `-filter_complex` graph from `video` (a label like `[0:0]`), with an optional
+    /// burned-in subtitle, to `[vout]`.
+    fn filter_graph(
+        &self,
+        video: &str,
+        overlay: Option<Overlay<'_>>,
+        target: &EncodeTarget,
+    ) -> String;
     /// Encoder arguments (`-c:v ...`).
     fn encoder_args(&self, target: &EncodeTarget) -> Vec<String>;
 }
@@ -50,24 +109,18 @@ impl VideoEncoder for Software {
         Vec::new()
     }
 
-    fn filter_graph(&self, video: &str, sub: Option<&str>, t: &EncodeTarget) -> String {
-        let mut chain = Vec::new();
-        if t.tonemap {
-            chain.push(SOFTWARE_TONEMAP.to_owned());
-        }
+    fn filter_graph(&self, video: &str, overlay: Option<Overlay<'_>>, t: &EncodeTarget) -> String {
+        let pre = if t.tonemap {
+            format!("{SOFTWARE_TONEMAP},format=yuv420p")
+        } else {
+            String::new()
+        };
+        let mut post = Vec::new();
         if (t.width, t.height) != (t.source_width, t.source_height) {
-            chain.push(format!("scale={}:{}:flags=bicubic", t.width, t.height));
+            post.push(format!("scale={}:{}:flags=bicubic", t.width, t.height));
         }
-        chain.push("format=yuv420p".into());
-        let tail = chain.join(",");
-        match sub {
-            // Image subtitles are drawn at the source size, so overlay before scaling. The
-            // subtitle canvas can differ from the video size: scale it to match first.
-            Some(sub) => format!(
-                "{sub}{video}scale2ref[subs][base];[base][subs]overlay=eof_action=pass:repeatlast=0,{tail}[vout]"
-            ),
-            None => format!("{video}{tail}[vout]"),
-        }
+        post.push("format=yuv420p".into());
+        burn_graph(video, &pre, overlay, &post.join(","))
     }
 
     fn encoder_args(&self, t: &EncodeTarget) -> Vec<String> {
@@ -185,8 +238,17 @@ impl JobSpec<'_> {
                     source_height: self.source_height,
                 };
                 let video = format!("[0:{}]", d.video_index);
-                let sub = d.burn_subtitle.map(|i| format!("[0:{i}]"));
-                let graph = self.encoder.filter_graph(&video, sub.as_deref(), &target);
+                let image = match &d.burn {
+                    Some(Burn::Image { index }) => format!("[0:{index}]"),
+                    _ => String::new(),
+                };
+                let overlay = d.burn.as_ref().map(|b| match b {
+                    Burn::Image { .. } => Overlay::Image(&image),
+                    Burn::TextStream { .. } | Burn::TextFile { .. } => Overlay::Text {
+                        start_secs: self.start_ms as f64 / 1000.0,
+                    },
+                });
+                let graph = self.encoder.filter_graph(&video, overlay, &target);
                 a.extend([
                     "-filter_complex".into(),
                     graph,
@@ -278,7 +340,7 @@ mod tests {
             video,
             audio_index: Some(2),
             audio: Some(audio),
-            burn_subtitle: None,
+            burn: None,
         }
     }
 
@@ -321,7 +383,7 @@ mod tests {
         assert!(s.contains("-ss 12.000 -i /m/a.mkv"), "{s}");
         assert!(!s.contains("noaccurate"));
         assert!(s.contains(&format!(
-            "[0:0]{SOFTWARE_TONEMAP},scale=1280:720:flags=bicubic,format=yuv420p[vout]"
+            "[0:0]{SOFTWARE_TONEMAP},format=yuv420p,scale=1280:720:flags=bicubic,format=yuv420p[vout]"
         )));
         assert!(s.contains("-maxrate 4000000 -bufsize 8000000"));
         assert!(s.contains("expr:gte(t,n_forced*6)"));
@@ -365,13 +427,23 @@ mod tests {
             bitrate: 8_000_000,
             tonemap: false,
         };
-        d2.burn_subtitle = Some(4);
+        d2.burn = Some(Burn::Image { index: 4 });
         spec.decision = &d2;
         spec.start_ms = 0;
         let s = joined(&spec);
         assert!(!s.contains("-ss "));
         assert!(s.contains(
-            "[0:4][0:0]scale2ref[subs][base];[base][subs]overlay=eof_action=pass:repeatlast=0,format=yuv420p[vout]"
-        ));
+            "[0:0]null[base0];[0:4][base0]scale2ref[subs][base];[base][subs]overlay=eof_action=pass:repeatlast=0,format=yuv420p[vout]"
+        ), "{s}");
+
+        // Text subtitles: libass on the source timeline, whatever the job's start.
+        let mut d3 = d2.clone();
+        d3.burn = Some(Burn::TextStream { index: 3 });
+        spec.decision = &d3;
+        spec.start_ms = 12_000;
+        let s = joined(&spec);
+        assert!(s.contains(
+            "[0:0]setpts=PTS+12.000/TB,subtitles=burn.ass:fontsdir=fonts,setpts=PTS-12.000/TB,format=yuv420p[vout]"
+        ), "{s}");
     }
 }

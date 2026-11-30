@@ -251,7 +251,13 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - HLS fMP4 single rendition with server-generated VOD playlists, so seeking anywhere works immediately;
     - per-rendition job directories, lazy restart on seek, throttling, idle cleanup.
     - API: `POST /items/{id}/playback`, plus `/playback/{session}/...` for the playlists and segments.
-  - **2b. Tracks.** Audio track selection, text subtitles as WebVTT, and image subtitles (PGS/VobSub) burned in.
+  - **2b. Tracks.** Done 2026-11-30.
+    - Audio: any track, by starting a session with `audioStreamIndex` (track switches start a new session at the current position).
+    - Playback info lists subtitle tracks (`s<index>` embedded, `x<id>` external) with a format (`text`/`image`) and, for text, a WebVTT URL. WebVTT is converted once per track and cached; it stays on the source timeline, so it lines up with direct play and HLS.
+    - Burn-in via `burnSubtitle`: image subtitles (PGS/VobSub/DVB) are overlaid, and text ones (embedded or external, keeping ASS styling and the file's embedded fonts) are rendered with libass. Subtitles are drawn after tone-mapping and before scaling.
+    - External files that aren't UTF-8 are read as Windows-1252.
+    - Test media gained `Subtitle Test (2022)`: styled ASS and PGS (from `dev/scripts/make-pgs.py`, since ffmpeg can't encode image subtitles from text), plus an external `.fr.ass`.
+    - ffmpeg 5.1 quirks found: inputs are shifted to start at 0 unless `-copyts` (moved the generated subtitles 1 s early); in a job that starts with an input seek, a stream-copied audio track delays image subtitles by seconds, so image burn-in always re-encodes audio; an image caption already on screen where a job starts isn't drawn.
   - **2c. GPU.** Probe for VAAPI (AMD/Intel) and NVENC (Pascal floor): GPU-side scale, tone-mapping and burn-in, software fallback when a GPU job fails, and a `dev/hwtest` script per backend.
   - **2d. UI.** An hls.js player with audio/subtitle/quality menus, and a minimal settings page rendered from the registry schema, showing the transcoding section and GPU picker.
   - Findings from the ffmpeg 5.1 spike, 2026-11-30:
