@@ -1,0 +1,26 @@
+# Minimal MyFlix deployment. Copy next to your other compose files and adjust paths.
+#   docker compose -f docker/compose.yaml up -d
+# GPU: uncomment the VAAPI block (AMD/Intel), or also use compose.nvidia.yaml (NVIDIA).
+services:
+  myflix:
+    image: ghcr.io/foreverfreed/myflix:latest
+    container_name: myflix
+    restart: unless-stopped
+    ports:
+      - "8420:8420"
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      MYFLIX__SERVER__NAME: "MyFlix"
+      # MYFLIX__LOGGING__FORMAT: json
+    volumes:
+      - ./config:/config
+      - ./data:/data
+      - type: tmpfs            # transcodes are disposable; keep them off the disk
+        target: /cache
+        tmpfs:
+          size: 4g
+      - /path/to/media:/media:ro
+    # VAAPI (AMD/Intel): pass the render node(s). The entrypoint adds the right groups.
+    # devices:
+    #   - /dev/dri:/dev/dri

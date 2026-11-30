@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Generated from the settings registry. Do not edit; run `dev/mf codegen`.",
+  "properties": {
+    "logging": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "default": "pretty",
+          "description": "Output format. `json` is one object per line, for log collectors.",
+          "oneOf": [
+            {
+              "const": "pretty",
+              "description": "Human-readable, colored when writing to a terminal.",
+              "type": "string"
+            },
+            {
+              "const": "json",
+              "description": "Newline-delimited JSON.",
+              "type": "string"
+            }
+          ],
+          "x-env": "MYFLIX__LOGGING__FORMAT"
+        },
+        "level": {
+          "default": "info",
+          "description": "Log filter, e.g. `info` or `info,myflix_api=debug`. `RUST_LOG`, if set, wins.",
+          "type": "string",
+          "x-env": "MYFLIX__LOGGING__LEVEL"
+        }
+      },
+      "title": "Logging",
+      "type": "object"
+    },
+    "server": {
+      "additionalProperties": false,
+      "properties": {
+        "bind": {
+          "default": "0.0.0.0:8420",
+          "description": "Address and port to listen on, e.g. `0.0.0.0:8420` (all IPv4 interfaces) or\n`[::]:8420` (IPv6, and IPv4 too on most Linux systems).",
+          "type": "string",
+          "x-env": "MYFLIX__SERVER__BIND",
+          "x-restart": true
+        },
+        "name": {
+          "default": "MyFlix",
+          "description": "Name shown to users and on client connection screens.",
+          "type": "string",
+          "x-env": "MYFLIX__SERVER__NAME"
+        },
+        "shutdown_grace_secs": {
+          "default": 10,
+          "description": "Seconds to wait for open connections to finish on shutdown before closing them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer",
+          "x-env": "MYFLIX__SERVER__SHUTDOWN_GRACE_SECS"
+        },
+        "web_dir": {
+          "default": null,
+          "description": "Serve the web UI from this directory instead of the copy built into the server.\nMostly useful for development.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-env": "MYFLIX__SERVER__WEB_DIR",
+          "x-restart": true
+        }
+      },
+      "title": "Server",
+      "type": "object"
+    }
+  },
+  "title": "MyFlix settings",
+  "type": "object"
+}

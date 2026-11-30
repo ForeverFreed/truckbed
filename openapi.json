@@ -1,0 +1,154 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "MyFlix API",
+    "description": "HTTP API of the MyFlix media server. Generated from the server code.",
+    "license": {
+      "name": "GPL-3.0-or-later",
+      "identifier": "GPL-3.0-or-later"
+    },
+    "version": "0.0.1"
+  },
+  "paths": {
+    "/api/v1/openapi.json": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "This API's OpenAPI document.",
+        "operationId": "openapi_json",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/info": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Public information about this server. Needs no authentication, so clients can show\nwhich server they're talking to before login.",
+        "operationId": "system_info",
+        "responses": {
+          "200": {
+            "description": "Server information",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Liveness check for Docker/Kubernetes/systemd. Always `200 {\"status\":\"ok\"}` while the\nserver is accepting requests.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Server is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiErrorBody": {
+        "type": "object",
+        "description": "Error body returned by every API endpoint on failure.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable, machine-readable error code (e.g. `not_found`)."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable message. Not stable; don't match on it."
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "description": "Response body of `GET /health`.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/HealthStatus"
+          }
+        }
+      },
+      "HealthStatus": {
+        "type": "string",
+        "enum": [
+          "ok"
+        ]
+      },
+      "ServerInfo": {
+        "type": "object",
+        "description": "Public, unauthenticated information about a server. Clients use it to show which\nserver they are connecting to before login (e.g. on a TV pairing screen).",
+        "required": [
+          "name",
+          "version",
+          "apiVersion",
+          "os",
+          "arch"
+        ],
+        "properties": {
+          "apiVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Major API version served under `/api/v{n}`.",
+            "minimum": 0
+          },
+          "arch": {
+            "type": "string",
+            "description": "CPU architecture (`x86_64`, `aarch64`, ...)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name chosen by the server owner."
+          },
+          "os": {
+            "type": "string",
+            "description": "Operating system the server runs on (`linux`, `windows`, ...)."
+          },
+          "version": {
+            "type": "string",
+            "description": "Server version (semver)."
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "system",
+      "description": "Server status and information"
+    }
+  ]
+}

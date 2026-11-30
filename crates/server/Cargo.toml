@@ -1,0 +1,38 @@
+[package]
+name = "myflix-server"
+description = "The MyFlix media server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "myflix-server"
+path = "src/main.rs"
+
+[features]
+# Bake apps/ui/dist into the binary (release builds and the container image).
+# Without it the UI is served from `server.web_dir`, if set.
+embed-ui = ["dep:rust-embed", "dep:mime_guess"]
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+directories.workspace = true
+mime_guess = { workspace = true, optional = true }
+myflix-api.workspace = true
+myflix-settings.workspace = true
+rust-embed = { workspace = true, optional = true }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+target
+dev/state
+dev/.image-build.log
+**/node_modules
+apps/ui/dist
+.git
+.pnpm-store

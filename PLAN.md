@@ -36,6 +36,17 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
   It also keeps React Native (incl. `react-native-tvos`) open as a route to tvOS/Roku-class targets that have no WebView. Escape hatch if a TV profile misses its budget: alias `react` → `preact/compat` for that build only.
 - **2026-11-29: Minimum smart TVs are 2022 models.** That means LG webOS 22 (Chromium 87) and Samsung Tizen 6.5 (Chromium M85). M85 is the floor, so the JS build target is `chrome85`. Every modern feature we rely on exists there: ES2020, MSE, fMP4 HLS through hls.js, IntersectionObserver. The CI test matrix includes a Chromium 85 profile.
 - **2026-11-29: Linux and Docker are the primary targets.** Windows is secondary but supported. See §2 "Deployment".
+- **2026-11-29: Production target.** Eventually a Docker VM with an NVIDIA GPU passed through. **Jellyfin stays the production server** until MyFlix is tested and stable, so nothing here may assume or touch the live Jellyfin setup.
+- **2026-11-29: Image name is `ghcr.io/foreverfreed/myflix`** (repo `ForeverFreed/myflix`) for now.
+- **2026-11-29: "MyFlix" is a working name only.** The conflict search found:
+  - a US trademark application for MYFLIX by MyFlix Holdings LLC (serial 88028001, class 35, online film retail);
+  - Hannover House's "MyFlix" streaming service;
+  - an existing self-hosted media server called "Myflix" (pastapojken/farfalleflickan, AGPL, 310★, archived), plus its successor "cmyflix";
+  - dozens of "MyFlix" APKs, which would cause app-store confusion;
+  - "-flix" names also invite Netflix trademark objections.
+
+  So: rename before any public release, app-store listing or announcement. Code identifiers (`myflix-*` crates, `@myflix/*` packages, `MYFLIX__` env vars) are confined so a rename is one mechanical pass.
+- **2026-11-29: Default port is 8420** (Jellyfin uses 8096, so both can run side by side during testing).
 
 ## 1. Goals, restated as requirements
 
@@ -212,13 +223,13 @@ myflix/
 └── docs/
 ```
 
-Tooling: `cargo` workspace and `pnpm` workspace, with a `just`/`xtask` entry point (`xtask codegen`, `xtask dev`, `xtask test-media`). The dev toolchain runs in Docker, as with the Jellyfin project, so nothing gets installed on the host.
+Tooling: `cargo` workspace and `pnpm` workspace. The single entry point is `dev/mf` (`dev/mf check|codegen|ui|server|ui-dev|gen-media|<cmd>`), which runs everything in the Docker dev image (`dev/Dockerfile`), so nothing gets installed on the host. CI runs the same `dev/mf check`.
 
 ## 5. Phases
 
 Each phase ends with something runnable. The first goal is a **walking skeleton**: a thin path through the whole stack before any single part gets deep. Foundations that everything else depends on (settings registry, auth, event bus) are built first, so later phases never have to retrofit them.
 
-- **Phase 0: Skeleton.**
+- **Phase 0: Skeleton.** ✅ Built 2026-11-29 (local `dev/mf check` green; GitHub Actions not yet run because the repo isn't pushed). Toolchain: Rust 1.100, axum 0.8, utoipa 5, schemars 1, figment 0.10; React 19.3 + React Compiler 1.0, Vite 8 (Rolldown), TypeScript 7 (the API-client package pins TS 5.9 because openapi-typescript still needs it); pnpm 10.
   - Cargo + pnpm workspaces and a Docker dev toolchain.
   - CI: fmt, clippy, tests, codegen-drift check, Linux x86_64/aarch64 + Windows builds, and the OCI image.
   - **Settings registry core**: typed declarations, file + env-var layering, JSON Schema export.
@@ -261,6 +272,6 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
 
 1–4. *Resolved: see §0.*
 5–6. *Resolved: see §0.*
-7. **Sketch depth:** stop at this plan + a Phase 0 skeleton for now, or keep going into Phase 1? *(Pending: plan review first.)*
-8. **Where the production server runs:** the hypervisor host, a Docker VM, or another box? Which GPU will it have (passed through?). This affects the compose examples and the GPU-in-container docs we test first.
-9. **Project/org name on GitHub and the image registry:** is `ForeverFreed/myflix` fine for now? Has "MyFlix" been checked for conflicts?
+7. *Resolved: Phase 0 built; Phase 1 next once reviewed.*
+8–9. *Resolved: see §0.*
+10. **Final project name.** Needed before anything public; see the conflict findings in §0. Candidates should be checked against USPTO/EUIPO, GitHub, Flathub, the Play Store and domain availability.
