@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / UI
+node_modules/
+dist/
+.vite/
+
+# Dev state (generated media, databases, transcode cache)
+/dev/state/
+*.db
+*.db-shm
+*.db-wal
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
