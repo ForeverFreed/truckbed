@@ -68,6 +68,7 @@ async fn harness_with(ffprobe: &str) -> Harness {
         )
         .unwrap(),
         max_transcode_height: None,
+        hardware: Default::default(),
     }));
     Harness {
         app: nitrate_api::router(state.clone()),

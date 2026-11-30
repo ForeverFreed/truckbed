@@ -12,9 +12,15 @@ RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack 
     && corepack enable --install-directory /usr/local/bin pnpm
 
 # IPv6 from build containers is unreliable on this host; force IPv4 for apt.
+# VAAPI drivers come from bookworm-backports: bookworm's Mesa 22.3 predates current GPUs
+# (e.g. RDNA 3.5 laptops). Only used when a GPU is passed in (MF_VAAPI=1).
 RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4 \
+    && echo 'deb http://deb.debian.org/debian bookworm-backports main' \
+        > /etc/apt/sources.list.d/backports.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg jq \
+    && apt-get install -y --no-install-recommends -t bookworm-backports \
+        mesa-va-drivers vainfo intel-media-va-driver \
     && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add rustfmt clippy

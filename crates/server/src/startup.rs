@@ -106,7 +106,16 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
         (None, None)
     };
 
-    let transcoder = nitrate_transcode::TranscodeManager::start(
+    let software: Arc<dyn nitrate_transcode::VideoEncoder> =
+        Arc::new(nitrate_transcode::Software {
+            preset: transcoding.software_preset.clone(),
+        });
+    let (gpu, hardware) = pick_gpu(&transcoding).await;
+    let (encoder, fallback) = match gpu {
+        Some(gpu) => (gpu, Some(software)),
+        None => (software, None),
+    };
+    let transcoder = nitrate_transcode::TranscodeManager::start_with_fallback(
         nitrate_transcode::TranscodeConfig {
             ffmpeg_path: transcoding.ffmpeg_path.clone(),
             work_dir: transcoding
@@ -121,9 +130,8 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
             max_transcodes: transcoding.max_transcodes as usize,
             segment_wait: Duration::from_secs(30),
         },
-        Arc::new(nitrate_transcode::Software {
-            preset: transcoding.software_preset.clone(),
-        }),
+        encoder,
+        fallback,
     )
     .context("cannot prepare the transcode folder")?;
     match tokio::process::Command::new(&transcoding.ffmpeg_path)
@@ -160,6 +168,7 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
         image_cache: dirs.cache.join("images"),
         subtitle_cache: dirs.cache.join("subtitles"),
         transcoder,
+        hardware,
         max_transcode_height: transcoding.max_height,
     }));
     state.sync_watcher().await;
@@ -177,6 +186,72 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
     });
 
     Ok(Started { state, db })
+}
+
+/// The GPU encoder to use, per the settings and what actually works on this machine.
+async fn pick_gpu(
+    settings: &TranscodingSettings,
+) -> (
+    Option<Arc<dyn nitrate_transcode::VideoEncoder>>,
+    nitrate_transcode::vaapi::HardwareInfo,
+) {
+    use crate::config::HardwareAcceleration as Hw;
+    use nitrate_transcode::vaapi::{self, HardwareInfo};
+    let mut info = HardwareInfo {
+        encoder: "software".into(),
+        render_nodes: vaapi::render_nodes(),
+        ..Default::default()
+    };
+    if settings.hardware_acceleration == Hw::None {
+        tracing::info!("hardware acceleration off: transcoding on the CPU");
+        return (None, info);
+    }
+    let explicit = settings.hardware_acceleration == Hw::Vaapi;
+    let device = settings
+        .vaapi_device
+        .clone()
+        .filter(|d| !d.trim().is_empty())
+        .or_else(|| info.render_nodes.first().cloned());
+    let Some(device) = device else {
+        if explicit {
+            tracing::error!(
+                "VAAPI requested, but there's no GPU render node (/dev/dri/renderD*): transcoding on the CPU. In Docker, pass the device: --device /dev/dri"
+            );
+            info.problem = Some("no GPU render node found (/dev/dri/renderD*)".into());
+        } else {
+            tracing::info!("no GPU found: transcoding on the CPU");
+        }
+        return (None, info);
+    };
+    match vaapi::probe(&settings.ffmpeg_path, "vainfo", &device).await {
+        Ok(caps) => {
+            tracing::info!(
+                %device,
+                driver = %caps.driver,
+                decode = ?caps.decode.iter().map(|c| format!("{}/{}bit", c.codec, c.bit_depth)).collect::<Vec<_>>(),
+                encode = ?caps.encode,
+                tonemap_on_gpu = caps.tonemap,
+                "transcoding with VAAPI"
+            );
+            info.encoder = "vaapi".into();
+            info.device = Some(device.clone());
+            info.vaapi = Some(caps.clone());
+            (
+                Some(Arc::new(nitrate_transcode::Vaapi { device, caps })),
+                info,
+            )
+        }
+        Err(e) => {
+            let msg = format!("VAAPI on {device} doesn't work ({e}): transcoding on the CPU");
+            if explicit {
+                tracing::error!("{msg}");
+            } else {
+                tracing::warn!("{msg}");
+            }
+            info.problem = Some(format!("{device}: {e}"));
+            (None, info)
+        }
+    }
 }
 
 fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> {

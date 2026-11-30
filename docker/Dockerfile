@@ -28,11 +28,16 @@ RUN cargo build --release --locked -p nitrate-server --features embed-ui \
 
 # ---- runtime ------------------------------------------------------------------------------
 FROM debian:bookworm-slim
-# ffprobe/ffmpeg: Debian's build for now (stream analysis in Phase 1); Phase 2 replaces it with
-# a pinned build with every HW backend. tini reaps child processes and forwards signals;
-# setpriv (util-linux) drops root to PUID/PGID in the entrypoint.
-RUN apt-get update \
+# ffmpeg/ffprobe: Debian's build (VAAPI, NVENC, libass, zscale). VAAPI drivers (AMD: Mesa,
+# Intel: iHD) come from bookworm-backports, because bookworm's Mesa 22.3 doesn't know current
+# GPUs. tini reaps child processes and forwards signals; setpriv (util-linux) drops root to
+# PUID/PGID in the entrypoint.
+RUN echo 'deb http://deb.debian.org/debian bookworm-backports main' \
+        > /etc/apt/sources.list.d/backports.list \
+    && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tini ffmpeg \
+    && apt-get install -y --no-install-recommends -t bookworm-backports \
+        mesa-va-drivers vainfo intel-media-va-driver \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 nitrate \
     && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin nitrate \

@@ -305,6 +305,13 @@ pub struct TranscodingSettings {
     /// The `ffmpeg` executable.
     #[schemars(extend("x-restart" = true))]
     pub ffmpeg_path: String,
+    /// GPU used for transcoding. `auto` uses VAAPI (AMD/Intel) when a working GPU is found,
+    /// else the CPU. If the GPU fails on a file, that playback continues on the CPU.
+    #[schemars(extend("x-restart" = true))]
+    pub hardware_acceleration: HardwareAcceleration,
+    /// VAAPI render node, e.g. `/dev/dri/renderD128`. Empty: the first one found.
+    #[schemars(extend("x-restart" = true))]
+    pub vaapi_device: Option<String>,
     /// x264 speed/quality trade-off for software encoding: `ultrafast`, `superfast`,
     /// `veryfast`, `faster`, `fast`, `medium`. Slower is smaller and sharper but needs more CPU.
     #[schemars(extend("x-restart" = true))]
@@ -330,10 +337,23 @@ pub struct TranscodingSettings {
     pub transcode_dir: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum HardwareAcceleration {
+    /// VAAPI if a working GPU is found, else none.
+    Auto,
+    /// CPU only (libx264).
+    None,
+    /// VAAPI (AMD and Intel GPUs on Linux). Falls back to the CPU if no GPU works.
+    Vaapi,
+}
+
 impl Default for TranscodingSettings {
     fn default() -> Self {
         Self {
             ffmpeg_path: "ffmpeg".into(),
+            hardware_acceleration: HardwareAcceleration::Auto,
+            vaapi_device: None,
             software_preset: "veryfast".into(),
             max_height: None,
             max_transcodes: 4,

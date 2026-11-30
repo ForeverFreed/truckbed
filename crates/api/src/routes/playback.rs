@@ -186,6 +186,8 @@ pub async fn start_playback(
             keyframes_ms: keyframes,
             source_width: video.and_then(|v| v.width).unwrap_or(0).max(0) as u32,
             source_height: video.and_then(|v| v.height).unwrap_or(0).max(0) as u32,
+            source_codec: video.and_then(|v| v.codec.clone()).unwrap_or_default(),
+            source_bit_depth: video.and_then(|v| v.bit_depth).unwrap_or(8).max(8) as u32,
             frame_rate: video.and_then(|v| v.frame_rate),
             source_bitrate: file.bitrate.map(|b| b.max(0) as u64),
         })
@@ -399,4 +401,16 @@ pub async fn list_sessions(
     _admin: AdminUser,
 ) -> Json<Vec<SessionInfo>> {
     Json(state.transcoder.list().await)
+}
+/// The transcoding hardware in use (admins): encoder, GPU and what it can do.
+#[utoipa::path(get, path = "/system/transcoding", tag = "system",
+    responses(
+        (status = 200, body = nitrate_transcode::vaapi::HardwareInfo),
+        (status = 403, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn hardware(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Json<nitrate_transcode::vaapi::HardwareInfo> {
+    Json(state.hardware.clone())
 }

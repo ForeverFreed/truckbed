@@ -187,6 +187,29 @@
           "x-env": "NITRATE__TRANSCODING__FFMPEG_PATH",
           "x-restart": true
         },
+        "hardware_acceleration": {
+          "default": "auto",
+          "description": "GPU used for transcoding. `auto` uses VAAPI (AMD/Intel) when a working GPU is found,\nelse the CPU. If the GPU fails on a file, that playback continues on the CPU.",
+          "oneOf": [
+            {
+              "const": "auto",
+              "description": "VAAPI if a working GPU is found, else none.",
+              "type": "string"
+            },
+            {
+              "const": "none",
+              "description": "CPU only (libx264).",
+              "type": "string"
+            },
+            {
+              "const": "vaapi",
+              "description": "VAAPI (AMD and Intel GPUs on Linux). Falls back to the CPU if no GPU works.",
+              "type": "string"
+            }
+          ],
+          "x-env": "NITRATE__TRANSCODING__HARDWARE_ACCELERATION",
+          "x-restart": true
+        },
         "idle_timeout_seconds": {
           "default": 300,
           "description": "End playback sessions after this many seconds without requests (paused players).",
@@ -250,6 +273,16 @@
             "null"
           ],
           "x-env": "NITRATE__TRANSCODING__TRANSCODE_DIR",
+          "x-restart": true
+        },
+        "vaapi_device": {
+          "default": null,
+          "description": "VAAPI render node, e.g. `/dev/dri/renderD128`. Empty: the first one found.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-env": "NITRATE__TRANSCODING__VAAPI_DEVICE",
           "x-restart": true
         }
       },

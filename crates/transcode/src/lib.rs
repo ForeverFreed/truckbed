@@ -4,6 +4,7 @@
 //! * [`session`]: playback sessions running ffmpeg jobs, restarted on seeks.
 //! * [`hls`] and [`mp4`]: playlists and the bits of MP4 needed to file segments.
 //! * [`command`]: ffmpeg command lines and the [`command::VideoEncoder`] backends.
+//! * [`vaapi`]: the VAAPI backend (AMD/Intel GPUs) and device probing.
 //! * [`subtitles`]: subtitle tracks, WebVTT conversion and burn-in preparation.
 
 pub mod command;
@@ -12,7 +13,9 @@ pub mod hls;
 pub mod mp4;
 pub mod session;
 pub mod subtitles;
+pub mod vaapi;
 
 pub use command::{Software, VideoEncoder};
 pub use decision::{ClientCapabilities, Decision, PlayMode, Reason};
 pub use session::{SessionError, SessionInfo, SessionSpec, TranscodeConfig, TranscodeManager};
+pub use vaapi::Vaapi;

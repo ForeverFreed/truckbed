@@ -37,9 +37,11 @@ common=(
 )
 [[ -t 0 && -t 1 ]] && common+=(-it)
 
-# Opt-in GPU access for hardware transcoding tests: MF_VAAPI=1 passes only the DRM render node.
+# Opt-in GPU access for hardware transcoding: MF_VAAPI=1 passes only the DRM render node
+# (MF_VAAPI_DEVICE, default /dev/dri/renderD128). Also works with `dev/mf server`.
 if [[ "${MF_VAAPI:-0}" == "1" ]]; then
-    common+=(--device /dev/dri/renderD128 --group-add "$(getent group render | cut -d: -f3)")
+    node="${MF_VAAPI_DEVICE:-/dev/dri/renderD128}"
+    common+=(--device "$node" --group-add "$(stat -c %g "$node")")
 fi
 
 run() { exec docker run "${common[@]}" "$@"; }

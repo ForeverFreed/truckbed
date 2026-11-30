@@ -68,6 +68,10 @@ pub struct EncodeTarget {
     pub segment_secs: f64,
     pub source_width: u32,
     pub source_height: u32,
+    /// Source codec (ffprobe name) and bit depth: decides GPU or CPU decoding.
+    pub source_codec: String,
+    pub source_bit_depth: u32,
+    pub frame_rate: Option<f64>,
 }
 
 /// A video encoding backend: software, VAAPI, NVENC, ... Each decides how frames are decoded,
@@ -75,8 +79,8 @@ pub struct EncodeTarget {
 pub trait VideoEncoder: Send + Sync + std::fmt::Debug {
     /// Short name for logs and the API (`software`, `vaapi`, `nvenc`).
     fn name(&self) -> &'static str;
-    /// Arguments placed before `-i` (hardware decoding setup).
-    fn input_args(&self) -> Vec<String>;
+    /// Arguments placed before `-i` (hardware device and decoding setup).
+    fn input_args(&self, target: &EncodeTarget) -> Vec<String>;
     /// A `-filter_complex` graph from `video` (a label like `[0:0]`), with an optional
     /// burned-in subtitle, to `[vout]`.
     fn filter_graph(
@@ -105,7 +109,7 @@ impl VideoEncoder for Software {
         "software"
     }
 
-    fn input_args(&self) -> Vec<String> {
+    fn input_args(&self, _: &EncodeTarget) -> Vec<String> {
         Vec::new()
     }
 
@@ -168,6 +172,9 @@ pub struct JobSpec<'a> {
     pub segment_secs: f64,
     pub source_width: u32,
     pub source_height: u32,
+    pub source_codec: &'a str,
+    pub source_bit_depth: u32,
+    pub frame_rate: Option<f64>,
     pub out_dir: &'a Path,
 }
 
@@ -193,8 +200,29 @@ impl JobSpec<'_> {
             "-progress",
             "pipe:1",
         ]);
-        if !copy_video {
-            a.extend(self.encoder.input_args());
+        let target = match &d.video {
+            VideoPlan::Copy => None,
+            VideoPlan::Encode {
+                width,
+                height,
+                bitrate,
+                tonemap,
+                ..
+            } => Some(EncodeTarget {
+                width: *width,
+                height: *height,
+                bitrate: *bitrate,
+                tonemap: *tonemap,
+                segment_secs: self.segment_secs,
+                source_width: self.source_width,
+                source_height: self.source_height,
+                source_codec: self.source_codec.to_owned(),
+                source_bit_depth: self.source_bit_depth,
+                frame_rate: self.frame_rate,
+            }),
+        };
+        if let Some(target) = &target {
+            a.extend(self.encoder.input_args(target));
         }
         if self.start_ms > 0 {
             // Copy jobs seek just past the boundary keyframe so the demuxer doesn't go one
@@ -212,8 +240,8 @@ impl JobSpec<'_> {
         a.extend(["-i".into(), self.input.to_string_lossy().into_owned()]);
         a.extend(strings(&["-map_metadata", "-1", "-map_chapters", "-1"]));
 
-        match &d.video {
-            VideoPlan::Copy => {
+        match &target {
+            None => {
                 a.extend([
                     "-map".into(),
                     format!("0:{}", d.video_index),
@@ -221,22 +249,7 @@ impl JobSpec<'_> {
                     "copy".into(),
                 ]);
             }
-            VideoPlan::Encode {
-                width,
-                height,
-                bitrate,
-                tonemap,
-                ..
-            } => {
-                let target = EncodeTarget {
-                    width: *width,
-                    height: *height,
-                    bitrate: *bitrate,
-                    tonemap: *tonemap,
-                    segment_secs: self.segment_secs,
-                    source_width: self.source_width,
-                    source_height: self.source_height,
-                };
+            Some(target) => {
                 let video = format!("[0:{}]", d.video_index);
                 let image = match &d.burn {
                     Some(Burn::Image { index }) => format!("[0:{index}]"),
@@ -248,14 +261,14 @@ impl JobSpec<'_> {
                         start_secs: self.start_ms as f64 / 1000.0,
                     },
                 });
-                let graph = self.encoder.filter_graph(&video, overlay, &target);
+                let graph = self.encoder.filter_graph(&video, overlay, target);
                 a.extend([
                     "-filter_complex".into(),
                     graph,
                     "-map".into(),
                     "[vout]".into(),
                 ]);
-                a.extend(self.encoder.encoder_args(&target));
+                a.extend(self.encoder.encoder_args(target));
             }
         }
         if let (Some(index), Some(plan)) = (d.audio_index, &d.audio) {
@@ -377,6 +390,9 @@ mod tests {
             segment_secs: 6.0,
             source_width: 1920,
             source_height: 1080,
+            source_codec: "h264",
+            source_bit_depth: 8,
+            frame_rate: Some(23.976),
             out_dir: Path::new("/t/s/r"),
         };
         let s = joined(&spec);
@@ -411,6 +427,9 @@ mod tests {
             segment_secs: 6.0,
             source_width: 1920,
             source_height: 1080,
+            source_codec: "h264",
+            source_bit_depth: 8,
+            frame_rate: Some(23.976),
             out_dir: Path::new("/t"),
         };
         let s = joined(&spec);

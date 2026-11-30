@@ -518,6 +518,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/transcoding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The transcoding hardware in use (admins): encoder, GPU and what it can do. */
+        get: operations["hardware"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -652,6 +669,11 @@ export interface components {
              */
             videoCodecs: string[];
         };
+        CodecDepth: {
+            /** Format: int32 */
+            bitDepth: number;
+            codec: string;
+        };
         CreateLibraryRequest: {
             kind: components["schemas"]["LibraryKind"];
             name: string;
@@ -778,6 +800,18 @@ export interface components {
             isForced: boolean;
             isHearingImpaired: boolean;
             language?: string | null;
+        };
+        /** @description The transcoding hardware in use, for the dashboard. */
+        HardwareInfo: {
+            /** @description GPU device in use. */
+            device?: string | null;
+            /** @description Encoder re-encoding video: `software` or `vaapi`. */
+            encoder: string;
+            /** @description Why the GPU isn't used, if one was wanted. */
+            problem?: string | null;
+            /** @description GPU render nodes visible to the server. */
+            renderNodes: string[];
+            vaapi?: null | components["schemas"]["VaapiCaps"];
         };
         /** @description Response body of `GET /health`. */
         Health: {
@@ -1154,6 +1188,20 @@ export interface components {
             libraryIds: number[];
             role: components["schemas"]["Role"];
             username: string;
+        };
+        /** @description What a VAAPI device supports, as far as Nitrate cares. */
+        VaapiCaps: {
+            /** @description Codecs the GPU decodes, with the highest bit depth (`hevc` 10 = Main10). */
+            decode: components["schemas"]["CodecDepth"][];
+            /** @description Driver description from `vainfo` (e.g. "Mesa Gallium driver 25.0.7 for AMD Radeon ..."). */
+            driver: string;
+            /** @description Codecs it encodes. */
+            encode: string[];
+            /**
+             * @description The driver has a tone-mapping filter (`tonemap_vaapi`, Intel). Otherwise HDR is
+             *     tone-mapped on the CPU.
+             */
+            tonemap: boolean;
         };
         VideoPlan: {
             /** @enum {string} */
@@ -2200,6 +2248,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerInfo"];
+                };
+            };
+        };
+    };
+    hardware: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HardwareInfo"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
         };

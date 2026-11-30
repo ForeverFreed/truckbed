@@ -10,7 +10,8 @@ use nitrate_db::items::{MediaFile, MediaStream};
 use nitrate_library::Prober;
 use nitrate_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};
 use nitrate_transcode::mp4;
-use nitrate_transcode::{SessionSpec, Software, TranscodeConfig, TranscodeManager};
+use nitrate_transcode::vaapi::{self, Vaapi};
+use nitrate_transcode::{SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder};
 
 fn sample(rel: &str) -> Option<PathBuf> {
     let root = std::env::var("NITRATE_SAMPLE_MEDIA").ok()?;
@@ -40,16 +41,29 @@ async fn probe(path: &Path) -> (MediaFile, Vec<MediaStream>, Vec<i64>) {
     (file, probe.streams, keyframes)
 }
 
+fn software() -> Arc<dyn VideoEncoder> {
+    Arc::new(Software {
+        preset: "ultrafast".into(),
+    })
+}
+
 fn manager(dir: &Path) -> TranscodeManager {
-    TranscodeManager::start(
+    manager_with(dir, software(), None)
+}
+
+fn manager_with(
+    dir: &Path,
+    encoder: Arc<dyn VideoEncoder>,
+    fallback: Option<Arc<dyn VideoEncoder>>,
+) -> TranscodeManager {
+    TranscodeManager::start_with_fallback(
         TranscodeConfig {
             work_dir: dir.to_path_buf(),
             segment_wait: Duration::from_secs(60),
             ..Default::default()
         },
-        Arc::new(Software {
-            preset: "ultrafast".into(),
-        }),
+        encoder,
+        fallback,
     )
     .unwrap()
 }
@@ -75,6 +89,8 @@ fn spec(
         keyframes_ms: Some(keyframes),
         source_width: video.width.unwrap() as u32,
         source_height: video.height.unwrap() as u32,
+        source_codec: video.codec.clone().unwrap(),
+        source_bit_depth: video.bit_depth.unwrap_or(8) as u32,
         frame_rate: video.frame_rate,
         source_bitrate: file.bitrate.map(|b| b as u64),
     }
@@ -335,4 +351,132 @@ async fn subtitles_convert_to_webvtt() {
         })
         .count();
     assert_eq!(leftovers, 0);
+}
+/// A GPU encoder that fails at once (no such device): sessions continue in software.
+#[tokio::test]
+async fn failing_gpu_falls_back_to_software() {
+    let Some(path) = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv") else {
+        eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
+        return;
+    };
+    let (file, streams, keyframes) = probe(&path).await;
+    let broken = Arc::new(Vaapi {
+        device: "/dev/dri/renderD999".into(),
+        caps: vaapi::parse_vainfo(
+            "VAProfileH264Main : VAEntrypointVLD\nVAProfileH264Main : VAEntrypointEncSlice",
+        ),
+    });
+    let work = tempfile::tempdir().unwrap();
+    let m = manager_with(work.path(), broken, Some(software()));
+    let req = Request {
+        force_transcode: true,
+        ..Default::default()
+    };
+    let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+    let s = m.create(spec(&file, &streams, keyframes, d)).await.unwrap();
+    let init = s.init_segment().await.unwrap();
+    let seg = s.segment(1).await.unwrap();
+    assert!((start_of(&init, &seg) - 6_000).abs() < 200);
+    assert_eq!(s.encoder_name(), "software");
+    m.stop_all().await;
+}
+
+/// The VAAPI backend on a real GPU. Needs `NITRATE_VAAPI_DEVICE` (see `dev/hwtest`).
+#[tokio::test]
+async fn vaapi_transcodes_on_the_gpu() {
+    let (Ok(device), Some(movies)) = (std::env::var("NITRATE_VAAPI_DEVICE"), sample("movies"))
+    else {
+        eprintln!("NITRATE_VAAPI_DEVICE or NITRATE_SAMPLE_MEDIA not set; skipping");
+        return;
+    };
+    let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
+    eprintln!("{caps:#?}");
+    let gpu = Arc::new(Vaapi { device, caps });
+    let work = tempfile::tempdir().unwrap();
+    // No fallback: a GPU failure must fail the test.
+    let m = manager_with(work.path(), gpu.clone(), None);
+
+    let cases = [
+        (
+            "Test Pattern One (2024)/Test Pattern One (2024).mkv",
+            None,
+            "h264 decoded on the GPU",
+        ),
+        (
+            "HDR Test Pattern (2023)/HDR Test Pattern (2023).mkv",
+            None,
+            "HEVC 10-bit HDR, tone-mapped",
+        ),
+        (
+            "Legacy Codec Test (2001)/Legacy Codec Test (2001).avi",
+            None,
+            "MPEG-4 decoded on the CPU",
+        ),
+        (
+            "Subtitle Test (2022)/Subtitle Test (2022).mkv",
+            Some(BurnSource::Stream(3)),
+            "PGS burn-in",
+        ),
+        (
+            "Subtitle Test (2022)/Subtitle Test (2022).mkv",
+            Some(BurnSource::Stream(2)),
+            "ASS burn-in",
+        ),
+    ];
+    for (rel, burn, what) in cases {
+        let path = movies.join(rel);
+        let (file, streams, keyframes) = probe(&path).await;
+        let req = Request {
+            force_transcode: true,
+            burn_subtitle: burn.clone(),
+            max_transcode_height: Some(1080),
+            ..Default::default()
+        };
+        let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+        let mut first_init: Option<Vec<u8>> = None;
+        for start_ms in [0, 12_000] {
+            let mut sp = spec(&file, &streams, keyframes.clone(), d.clone());
+            sp.start_ms = start_ms;
+            let started = std::time::Instant::now();
+            let s = m.create(sp).await.unwrap();
+            // Segment 1 (7.5 s) from the start, segment 2 (13.5 s) after a seek: captions run
+            // 1.8 s of every 2 s up to 17 s.
+            let index = if start_ms == 0 {
+                1
+            } else {
+                s.plan.index_at(start_ms)
+            };
+            let init = s
+                .init_segment()
+                .await
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let seg = s
+                .segment(index)
+                .await
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(s.encoder_name(), "vaapi", "{what}");
+            let at = start_of(&init, &seg);
+            assert!(
+                (at - s.plan.start_ms(index)).abs() < 200,
+                "{what}: segment {index} at {at}"
+            );
+            // Segments start with a keyframe exactly on the boundary.
+            let init_bytes = std::fs::read(&init).unwrap();
+            assert!(!nitrate_transcode::mp4::parse_init(&init_bytes).is_empty());
+            // Jobs started anywhere write the same init segment, so they splice.
+            match &first_init {
+                None => first_init = Some(init_bytes),
+                Some(first) => assert!(*first == init_bytes, "{what}: init differs after a seek"),
+            }
+            if burn.is_some() {
+                let share = bright_share(&init, &seg);
+                assert!(share > 0.02, "{what}: {share}");
+            }
+            eprintln!(
+                "{what} from {start_ms} ms: segment {index} in {:?}",
+                started.elapsed()
+            );
+            m.stop(&s.id).await;
+        }
+    }
 }

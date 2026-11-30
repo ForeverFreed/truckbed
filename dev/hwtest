@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Hardware transcoding tests on a real GPU. CI can only test software encoding, so run this
+# by hand on each kind of GPU (and record the result in PLAN.md).
+#
+#   dev/hwtest vaapi [/dev/dri/renderD128]   AMD/Intel via VAAPI
+#
+# Runs in the dev container with only the render node passed in.
+set -euo pipefail
+DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+case "${1:-}" in
+    vaapi)
+        device="${2:-/dev/dri/renderD128}"
+        [[ -e "$device" ]] || { echo "no such device: $device" >&2; exit 1; }
+        MF_VAAPI=1 MF_VAAPI_DEVICE="$device" exec "$DEV_DIR/mf" sh -c "
+            set -e
+            echo '== vainfo'
+            vainfo --display drm --device '$device' 2>&1 | grep -E 'Driver version|VAEntrypoint(VLD|EncSlice)' || true
+            [ -f '/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv' ] || dev/scripts/gen-media.sh /state/media
+            echo '== tests'
+            NITRATE_SAMPLE_MEDIA=/state/media NITRATE_VAAPI_DEVICE='$device' \
+                cargo test -p nitrate-transcode --test ffmpeg -- --nocapture vaapi failing_gpu
+        "
+        ;;
+    *) echo "usage: dev/hwtest vaapi [render node]" >&2; exit 2 ;;
+esac

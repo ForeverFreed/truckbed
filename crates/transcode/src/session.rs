@@ -85,6 +85,9 @@ pub struct SessionSpec {
     pub keyframes_ms: Option<Vec<i64>>,
     pub source_width: u32,
     pub source_height: u32,
+    /// Video codec (ffprobe name) and bit depth of the source.
+    pub source_codec: String,
+    pub source_bit_depth: u32,
     pub frame_rate: Option<f64>,
     /// Source bits per second, for the playlist's BANDWIDTH when copying.
     pub source_bitrate: Option<u64>,
@@ -160,9 +163,13 @@ pub struct Session {
     input: PathBuf,
     dir: PathBuf,
     config: TranscodeConfig,
-    encoder: Arc<dyn VideoEncoder>,
+    /// Current encoder; switched to `fallback` if it fails before producing anything.
+    encoder: StdMutex<Arc<dyn VideoEncoder>>,
+    fallback: Option<Arc<dyn VideoEncoder>>,
     source_width: u32,
     source_height: u32,
+    source_codec: String,
+    source_bit_depth: u32,
     frame_rate: Option<f64>,
     bandwidth: u64,
     state: Mutex<State>,
@@ -237,6 +244,15 @@ impl Session {
         &self.dir
     }
 
+    fn encoder(&self) -> Arc<dyn VideoEncoder> {
+        self.encoder.lock().expect("not poisoned").clone()
+    }
+
+    /// Name of the encoder re-encoding this session's video (`software`, `vaapi`, ...).
+    pub fn encoder_name(&self) -> &'static str {
+        self.encoder().name()
+    }
+
     fn touch(&self) {
         *self.last_access.lock().expect("not poisoned") = Instant::now();
     }
@@ -256,7 +272,7 @@ impl Session {
             rendition: self.rendition.clone(),
             encoder: match self.decision.video {
                 VideoPlan::Copy => "copy".into(),
-                VideoPlan::Encode { .. } => self.encoder.name().into(),
+                VideoPlan::Encode { .. } => self.encoder().name().into(),
             },
             speed: st.speed,
             throttled: st.job.as_ref().is_some_and(|j| j.paused),
@@ -391,16 +407,20 @@ impl Session {
         st.error = None;
         let id = st.next_job;
         st.next_job += 1;
+        let encoder = self.encoder();
         let spec = JobSpec {
             input: &self.input,
             decision: &self.decision,
-            encoder: self.encoder.as_ref(),
+            encoder: encoder.as_ref(),
             job_id: id,
             start_index: index,
             start_ms: self.plan.start_ms(index),
             segment_secs: f64::from(self.config.segment_secs),
             source_width: self.source_width,
             source_height: self.source_height,
+            source_codec: &self.source_codec,
+            source_bit_depth: self.source_bit_depth,
+            frame_rate: self.frame_rate,
             out_dir: &self.dir,
         };
         let args = spec.args();
@@ -501,13 +521,40 @@ impl Session {
                     .cloned()
                     .collect::<Vec<_>>()
                     .join("\n");
-                tracing::warn!(session = %self.id, job = job_id, ?status, "ffmpeg failed:\n{detail}");
+                let encoder = self.encoder();
+                tracing::warn!(session = %self.id, job = job_id, encoder = encoder.name(), ?status, "ffmpeg failed:\n{detail}");
                 let last = detail
                     .lines()
                     .last()
                     .unwrap_or("ffmpeg exited with an error")
                     .to_owned();
-                st.error = Some(last);
+                // A GPU that fails before the first segment: the session continues in
+                // software. (Later, the output format is fixed by the segments already sent.)
+                let fallback = self
+                    .fallback
+                    .clone()
+                    .filter(|f| f.name() != encoder.name())
+                    .filter(|_| {
+                        st.tracks.is_none()
+                            && matches!(self.decision.video, VideoPlan::Encode { .. })
+                    });
+                match fallback {
+                    Some(fallback) => {
+                        tracing::warn!(
+                            session = %self.id,
+                            from = encoder.name(),
+                            to = fallback.name(),
+                            "encoder failed; falling back"
+                        );
+                        *self.encoder.lock().expect("not poisoned") = fallback;
+                        self.stderr.lock().expect("not poisoned").clear();
+                        let at = st.requested;
+                        if let Err(e) = self.start_job(&mut st, at) {
+                            st.error = Some(e.to_string());
+                        }
+                    }
+                    None => st.error = Some(last),
+                }
             }
         }
         drop(st);
@@ -648,6 +695,7 @@ async fn prepare_burn(
 struct Inner {
     config: TranscodeConfig,
     encoder: Arc<dyn VideoEncoder>,
+    fallback: Option<Arc<dyn VideoEncoder>>,
     sessions: StdMutex<HashMap<String, Arc<Session>>>,
 }
 
@@ -657,6 +705,16 @@ pub struct TranscodeManager(Arc<Inner>);
 impl TranscodeManager {
     /// Clears leftovers from a previous run and starts the idle-session reaper.
     pub fn start(config: TranscodeConfig, encoder: Arc<dyn VideoEncoder>) -> std::io::Result<Self> {
+        Self::start_with_fallback(config, encoder, None)
+    }
+
+    /// Like [`Self::start`]; sessions whose encoder fails before producing anything switch
+    /// to `fallback` (e.g. a GPU encoder falling back to software).
+    pub fn start_with_fallback(
+        config: TranscodeConfig,
+        encoder: Arc<dyn VideoEncoder>,
+        fallback: Option<Arc<dyn VideoEncoder>>,
+    ) -> std::io::Result<Self> {
         std::fs::create_dir_all(&config.work_dir)?;
         for entry in std::fs::read_dir(&config.work_dir)? {
             let entry = entry?;
@@ -667,6 +725,7 @@ impl TranscodeManager {
         let manager = Self(Arc::new(Inner {
             config,
             encoder,
+            fallback,
             sessions: StdMutex::new(HashMap::new()),
         }));
         let weak = Arc::downgrade(&manager.0);
@@ -764,9 +823,12 @@ impl TranscodeManager {
             input: spec.input,
             dir,
             config: config.clone(),
-            encoder: self.0.encoder.clone(),
+            encoder: StdMutex::new(self.0.encoder.clone()),
+            fallback: self.0.fallback.clone(),
             source_width: spec.source_width,
             source_height: spec.source_height,
+            source_codec: spec.source_codec,
+            source_bit_depth: spec.source_bit_depth,
             frame_rate: spec.frame_rate,
             bandwidth,
             state: Mutex::new(State {

@@ -43,6 +43,8 @@ pub struct AppStateInner {
     /// Text subtitles converted to WebVTT.
     pub subtitle_cache: PathBuf,
     pub transcoder: nitrate_transcode::TranscodeManager,
+    /// The transcoding hardware found at startup.
+    pub hardware: nitrate_transcode::vaapi::HardwareInfo,
     /// Server-wide cap on transcode height (`None`: source height).
     pub max_transcode_height: Option<u32>,
 }
