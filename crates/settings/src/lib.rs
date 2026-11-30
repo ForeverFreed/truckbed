@@ -187,6 +187,26 @@ impl SettingsRegistry {
         })
     }
 
+    /// Replaces values of `x-secret` settings with `"********"` (for display and export).
+    pub fn redact(&self, mut values: Value) -> Value {
+        if let Value::Object(sections) = &mut values {
+            for (key, entry) in &self.sections {
+                let (Some(Value::Object(section)), Some(Value::Object(props))) =
+                    (sections.get_mut(*key), entry.schema.get("properties"))
+                else {
+                    continue;
+                };
+                for (field, schema) in props {
+                    let secret = schema.get("x-secret") == Some(&Value::Bool(true));
+                    if secret && section.get(field).is_some_and(|v| !v.is_null()) {
+                        section.insert(field.clone(), Value::String("********".into()));
+                    }
+                }
+            }
+        }
+        values
+    }
+
     /// JSON Schema (draft 2020-12) describing every registered section.
     pub fn json_schema(&self) -> Value {
         let properties: Map<String, Value> = self

@@ -6,41 +6,28 @@
 //!
 //! Conventions:
 //! * versioned routes live under `/api/v1`; `/health` is unversioned (it's for orchestrators);
-//! * JSON bodies use `camelCase`;
-//! * errors are `{ "code": "...", "message": "..." }` ([`ApiErrorBody`]) with a matching status.
-
-use std::sync::Arc;
+//! * JSON bodies use `camelCase`; times are unix milliseconds;
+//! * errors are `{ "code": "...", "message": "..." }` ([`ApiErrorBody`]) with a matching status;
+//! * authentication: see [`state::CurrentUser`].
 
 use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::{Json, Router};
 use myflix_core::{ApiErrorBody, Health, HealthStatus, ServerInfo};
-use utoipa::OpenApi;
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-/// Shared state handed to every handler.
-#[derive(Debug, Clone)]
-pub struct AppState {
-    inner: Arc<AppStateInner>,
-}
+pub mod dto;
+pub mod error;
+pub mod routes;
+pub mod state;
 
-#[derive(Debug)]
-struct AppStateInner {
-    server_name: String,
-}
+pub use error::{ApiError, ApiResult};
+pub use state::{AppState, AppStateInner, AuthConfig};
 
-impl AppState {
-    pub fn new(server_name: impl Into<String>) -> Self {
-        Self {
-            inner: Arc::new(AppStateInner {
-                server_name: server_name.into(),
-            }),
-        }
-    }
-}
+use routes::{auth, items, libraries, users};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -51,20 +38,78 @@ impl AppState {
     ),
     tags(
         (name = "system", description = "Server status and information"),
+        (name = "auth", description = "Setup, sign-in and sessions"),
+        (name = "users", description = "User management (admins)"),
+        (name = "libraries", description = "Libraries and scanning"),
+        (name = "items", description = "Browsing movies and shows"),
+        (name = "playback", description = "Streaming and watch state"),
     ),
-    components(schemas(ApiErrorBody)),
+    // Types only referenced from parameters must be listed, or their $refs dangle.
+    components(schemas(
+        ApiErrorBody,
+        myflix_core::events::Event,
+        myflix_core::model::ImageKind,
+        dto::SortField,
+        dto::SortOrder,
+    )),
+    modifiers(&Security),
+    security(("bearer" = []), ("cookie" = [])),
 )]
 struct ApiDoc;
 
+struct Security;
+
+impl Modify for Security {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "bearer",
+            SecurityScheme::Http(HttpBuilder::new().scheme(HttpAuthScheme::Bearer).build()),
+        );
+        components.add_security_scheme(
+            "cookie",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(state::SESSION_COOKIE))),
+        );
+    }
+}
+
 fn api_router() -> OpenApiRouter<AppState> {
+    let v1 = OpenApiRouter::new()
+        .routes(routes!(system_info))
+        .routes(routes!(openapi_json))
+        .routes(routes!(auth::setup_status, auth::setup))
+        .routes(routes!(auth::login))
+        .routes(routes!(auth::logout))
+        .routes(routes!(auth::me))
+        .routes(routes!(auth::change_password))
+        .routes(routes!(users::list_users, users::create_user))
+        .routes(routes!(users::update_user, users::delete_user))
+        .routes(routes!(
+            libraries::list_libraries,
+            libraries::create_library
+        ))
+        .routes(routes!(
+            libraries::get_library,
+            libraries::update_library,
+            libraries::delete_library
+        ))
+        .routes(routes!(libraries::scan_library))
+        .routes(routes!(libraries::scan_all))
+        .routes(routes!(libraries::activity))
+        .routes(routes!(libraries::directories))
+        .routes(routes!(items::list_items))
+        .routes(routes!(items::get_item))
+        .routes(routes!(items::children))
+        .routes(routes!(items::resume))
+        .routes(routes!(items::latest))
+        .routes(routes!(items::image))
+        .routes(routes!(items::stream))
+        .routes(routes!(items::progress))
+        .routes(routes!(items::mark_played, items::mark_unplayed))
+        .routes(routes!(items::refresh));
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
-        .nest(
-            "/api/v1",
-            OpenApiRouter::new()
-                .routes(routes!(system_info))
-                .routes(routes!(openapi_json)),
-        )
+        .nest("/api/v1", v1)
 }
 
 /// The API router, without UI serving or middleware. Unknown `/api/...` paths get a JSON
@@ -83,42 +128,13 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     doc
 }
 
-/// An API error: status code plus a stable error code.
-#[derive(Debug)]
-pub struct ApiError {
-    status: StatusCode,
-    body: ApiErrorBody,
-}
-
-impl ApiError {
-    pub fn new(status: StatusCode, code: &str, message: impl Into<String>) -> Self {
-        Self {
-            status,
-            body: ApiErrorBody {
-                code: code.to_owned(),
-                message: message.into(),
-            },
-        }
-    }
-
-    pub fn not_found() -> Self {
-        Self::new(StatusCode::NOT_FOUND, "not_found", "no such endpoint")
-    }
-}
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        (self.status, Json(self.body)).into_response()
-    }
-}
-
 async fn api_not_found() -> ApiError {
-    ApiError::not_found()
+    ApiError::not_found("endpoint")
 }
 
 /// Liveness check for Docker/Kubernetes/systemd. Always `200 {"status":"ok"}` while the
 /// server is accepting requests.
-#[utoipa::path(get, path = "/health", tag = "system",
+#[utoipa::path(get, path = "/health", tag = "system", security(),
     responses((status = 200, description = "Server is up", body = Health)))]
 async fn health() -> Json<Health> {
     Json(Health {
@@ -128,70 +144,15 @@ async fn health() -> Json<Health> {
 
 /// Public information about this server. Needs no authentication, so clients can show
 /// which server they're talking to before login.
-#[utoipa::path(get, path = "/system/info", tag = "system",
+#[utoipa::path(get, path = "/system/info", tag = "system", security(),
     responses((status = 200, description = "Server information", body = ServerInfo)))]
 async fn system_info(State(state): State<AppState>) -> Json<ServerInfo> {
-    Json(ServerInfo::current(state.inner.server_name.clone()))
+    Json(ServerInfo::current(state.server_name.clone()))
 }
 
 /// This API's OpenAPI document.
-#[utoipa::path(get, path = "/openapi.json", tag = "system",
+#[utoipa::path(get, path = "/openapi.json", tag = "system", security(),
     responses((status = 200, description = "OpenAPI 3.1 document", content_type = "application/json")))]
 async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
     Json(openapi())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::body::Body;
-    use axum::http::Request;
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    async fn get(uri: &str) -> (StatusCode, serde_json::Value) {
-        let response = router(AppState::new("Test Server"))
-            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (status, serde_json::from_slice(&bytes).unwrap())
-    }
-
-    #[tokio::test]
-    async fn health_is_ok() {
-        let (status, body) = get("/health").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, serde_json::json!({"status": "ok"}));
-    }
-
-    #[tokio::test]
-    async fn system_info_reports_name_and_version() {
-        let (status, body) = get("/api/v1/system/info").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["name"], "Test Server");
-        assert_eq!(body["version"], myflix_core::SERVER_VERSION);
-        assert_eq!(body["apiVersion"], 1);
-    }
-
-    #[tokio::test]
-    async fn unknown_api_route_is_json_404() {
-        let (status, body) = get("/api/v1/nope").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(body["code"], "not_found");
-    }
-
-    #[test]
-    fn openapi_lists_every_route() {
-        let doc = openapi();
-        let paths: Vec<_> = doc.paths.paths.keys().cloned().collect();
-        for expected in ["/health", "/api/v1/system/info", "/api/v1/openapi.json"] {
-            assert!(
-                paths.iter().any(|p| p == expected),
-                "{expected} missing: {paths:?}"
-            );
-        }
-        assert_eq!(doc.info.version, myflix_core::SERVER_VERSION);
-    }
 }

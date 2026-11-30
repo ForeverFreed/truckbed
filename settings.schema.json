@@ -3,6 +3,73 @@
   "additionalProperties": false,
   "description": "Generated from the settings registry. Do not edit; run `dev/mf codegen`.",
   "properties": {
+    "auth": {
+      "additionalProperties": false,
+      "properties": {
+        "secure_cookies": {
+          "default": false,
+          "description": "Mark the session cookie `Secure`. Turn on when MyFlix is served over HTTPS\n(e.g. behind a TLS reverse proxy); browsers then never send it over plain HTTP.",
+          "type": "boolean",
+          "x-env": "MYFLIX__AUTH__SECURE_COOKIES"
+        },
+        "session_days": {
+          "default": 30,
+          "description": "Sign devices out after this many days without activity.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer",
+          "x-env": "MYFLIX__AUTH__SESSION_DAYS"
+        }
+      },
+      "title": "Accounts & sign-in",
+      "type": "object"
+    },
+    "library": {
+      "additionalProperties": false,
+      "properties": {
+        "extract_keyframes": {
+          "default": true,
+          "description": "Index keyframes of every video in the background (needed for seamless quality\nswitching later). Reads each file once.",
+          "type": "boolean",
+          "x-env": "MYFLIX__LIBRARY__EXTRACT_KEYFRAMES",
+          "x-restart": true
+        },
+        "ffprobe_path": {
+          "default": "ffprobe",
+          "description": "The `ffprobe` executable.",
+          "type": "string",
+          "x-env": "MYFLIX__LIBRARY__FFPROBE_PATH",
+          "x-restart": true
+        },
+        "probe_concurrency": {
+          "default": 2,
+          "description": "Files probed in parallel during a scan. Raise for fast local disks, lower for\nslow network shares.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer",
+          "x-env": "MYFLIX__LIBRARY__PROBE_CONCURRENCY",
+          "x-restart": true
+        },
+        "scan_interval_minutes": {
+          "default": 360,
+          "description": "Rescan every library this often, in minutes. 0 turns periodic scans off.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer",
+          "x-env": "MYFLIX__LIBRARY__SCAN_INTERVAL_MINUTES",
+          "x-restart": true
+        },
+        "watch_files": {
+          "default": true,
+          "description": "Rescan a library shortly after files in it change. Network shares (NFS/SMB)\nusually don't report changes; the periodic scan covers them.",
+          "type": "boolean",
+          "x-env": "MYFLIX__LIBRARY__WATCH_FILES",
+          "x-restart": true
+        }
+      },
+      "title": "Libraries",
+      "type": "object"
+    },
     "logging": {
       "additionalProperties": false,
       "properties": {
@@ -31,6 +98,45 @@
         }
       },
       "title": "Logging",
+      "type": "object"
+    },
+    "metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "download_images": {
+          "default": true,
+          "description": "Download posters and backdrops when there are no local images.",
+          "type": "boolean",
+          "x-env": "MYFLIX__METADATA__DOWNLOAD_IMAGES",
+          "x-restart": true
+        },
+        "language": {
+          "default": "en-US",
+          "description": "Language (and region, for age ratings) of fetched metadata, e.g. `en-US`, `de-DE`.",
+          "type": "string",
+          "x-env": "MYFLIX__METADATA__LANGUAGE",
+          "x-restart": true
+        },
+        "tmdb_api_key": {
+          "default": null,
+          "description": "Your own TMDB API key (v3 key or v4 read-access token). Leave empty to use the key\nbuilt into this release, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-env": "MYFLIX__METADATA__TMDB_API_KEY",
+          "x-restart": true,
+          "x-secret": true
+        },
+        "tmdb_enabled": {
+          "default": true,
+          "description": "Use TMDB at all. Off: only local NFO files and artwork are used.",
+          "type": "boolean",
+          "x-env": "MYFLIX__METADATA__TMDB_ENABLED",
+          "x-restart": true
+        }
+      },
+      "title": "Metadata",
       "type": "object"
     },
     "server": {

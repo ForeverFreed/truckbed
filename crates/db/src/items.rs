@@ -142,39 +142,13 @@ pub fn sort_title(title: &str) -> String {
 /// Returns `(id, created)`. Titles from metadata are never overwritten by a rescan.
 pub async fn upsert_scanned(db: &Db, item: &ScannedItem<'_>) -> Result<(i64, bool)> {
     let now = now_ms();
-    let existing: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM items WHERE library_id = ? AND identity = ?")
-            .bind(item.library_id)
-            .bind(item.identity)
-            .fetch_optional(db.pool())
-            .await?;
-    if let Some(id) = existing {
-        sqlx::query(
-            "UPDATE items SET
-                parent_id = ?, path = ?, index_number = ?, index_number_end = ?, missing_since = NULL,
-                title      = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE title END,
-                sort_title = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE sort_title END,
-                year       = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE year END,
-                updated_at = ?
-             WHERE id = ?",
-        )
-        .bind(item.parent_id)
-        .bind(item.path)
-        .bind(item.index_number)
-        .bind(item.index_number_end)
-        .bind(item.title)
-        .bind(sort_title(item.title))
-        .bind(item.year)
-        .bind(now)
-        .bind(id)
-        .execute(db.pool())
-        .await?;
-        return Ok((id, false));
-    }
-    let id = sqlx::query_scalar(
+    // Insert first and fall back to updating, so concurrent scans can't both insert.
+    let inserted: Option<i64> = sqlx::query_scalar(
         "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title, year,
             index_number, index_number_end, path, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (library_id, identity) DO NOTHING
+         RETURNING id",
     )
     .bind(item.library_id)
     .bind(item.parent_id)
@@ -188,9 +162,34 @@ pub async fn upsert_scanned(db: &Db, item: &ScannedItem<'_>) -> Result<(i64, boo
     .bind(item.path)
     .bind(now)
     .bind(now)
+    .fetch_optional(db.pool())
+    .await?;
+    if let Some(id) = inserted {
+        return Ok((id, true));
+    }
+    let id: i64 = sqlx::query_scalar(
+        "UPDATE items SET
+            parent_id = ?, path = ?, index_number = ?, index_number_end = ?, missing_since = NULL,
+            title      = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE title END,
+            sort_title = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE sort_title END,
+            year       = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE year END,
+            updated_at = ?
+         WHERE library_id = ? AND identity = ?
+         RETURNING id",
+    )
+    .bind(item.parent_id)
+    .bind(item.path)
+    .bind(item.index_number)
+    .bind(item.index_number_end)
+    .bind(item.title)
+    .bind(sort_title(item.title))
+    .bind(item.year)
+    .bind(now)
+    .bind(item.library_id)
+    .bind(item.identity)
     .fetch_one(db.pool())
     .await?;
-    Ok((id, true))
+    Ok((id, false))
 }
 
 pub async fn get(db: &Db, id: i64) -> Result<Option<Item>> {
@@ -355,9 +354,11 @@ pub struct ItemSummary {
     pub premiere_date: Option<String>,
     pub runtime_ms: Option<i64>,
     pub community_rating: Option<f64>,
-    pub has_poster: bool,
-    pub has_backdrop: bool,
-    pub has_thumb: bool,
+    /// `updated_at` of each image kind, if present: a cache-busting tag for image URLs.
+    pub poster_tag: Option<i64>,
+    pub backdrop_tag: Option<i64>,
+    pub thumb_tag: Option<i64>,
+    pub logo_tag: Option<i64>,
     pub child_count: i64,
     /// Unwatched episodes below a series/season; 0 for other kinds.
     pub unplayed_count: i64,
@@ -402,9 +403,10 @@ fn push_summary_select(qb: &mut QueryBuilder<'_, Sqlite>, user_id: i64) {
             i.index_number_end, i.premiere_date,
             COALESCE(i.runtime_ms, (SELECT MAX(f.duration_ms) FROM media_files f WHERE f.item_id = i.id)) AS runtime_ms,
             i.community_rating,
-            EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id AND m.kind = 'poster') AS has_poster,
-            EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id AND m.kind = 'backdrop') AS has_backdrop,
-            EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id AND m.kind = 'thumb') AS has_thumb,
+            (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'poster') AS poster_tag,
+            (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'backdrop') AS backdrop_tag,
+            (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'thumb') AS thumb_tag,
+            (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'logo') AS logo_tag,
             (SELECT COUNT(*) FROM items c WHERE c.parent_id = i.id) AS child_count,
             CASE WHEN i.kind IN ('series', 'season') THEN (
                 SELECT COUNT(*) FROM items e
@@ -1228,7 +1230,7 @@ mod tests {
         .unwrap();
         assert_eq!(total, 1);
         assert_eq!(top[0].title, "The Show");
-        assert!(top[0].has_poster);
+        assert!(top[0].poster_tag.is_some());
         assert_eq!(top[0].child_count, 1);
         assert_eq!(top[0].unplayed_count, 1);
 

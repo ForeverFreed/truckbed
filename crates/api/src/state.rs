@@ -1,0 +1,193 @@
+//! Shared state and the authentication extractors.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::{FromRef, FromRequestParts};
+use axum::http::request::Parts;
+use axum::http::{Method, header};
+use myflix_auth::LoginLimiter;
+use myflix_db::Db;
+use myflix_db::users::User;
+use myflix_events::EventBus;
+use myflix_library::{LibraryManager, LibraryWatcher};
+
+use crate::error::ApiError;
+
+/// Name of the session cookie used by browsers.
+pub const SESSION_COOKIE: &str = "myflix_session";
+
+#[derive(Debug, Clone)]
+pub struct AuthConfig {
+    /// Sessions expire after this much inactivity.
+    pub session_ttl: Duration,
+    /// Mark the session cookie `Secure` (serve over HTTPS / behind a TLS proxy).
+    pub secure_cookies: bool,
+}
+
+pub struct AppStateInner {
+    pub server_name: String,
+    pub db: Db,
+    pub bus: EventBus,
+    pub library: LibraryManager,
+    pub watcher: Option<LibraryWatcher>,
+    pub auth: AuthConfig,
+    pub limiter: LoginLimiter,
+    /// One-time token for creating the first admin; `None` once set up.
+    pub setup_token: Mutex<Option<String>>,
+    /// File the setup token was written to, removed after setup.
+    pub setup_token_file: Option<PathBuf>,
+    /// Resized images are cached here.
+    pub image_cache: PathBuf,
+}
+
+/// Shared state handed to every handler. Cheap to clone.
+#[derive(Clone)]
+pub struct AppState(pub Arc<AppStateInner>);
+
+impl std::ops::Deref for AppState {
+    type Target = AppStateInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AppState {
+    /// Re-registers file watches after libraries changed.
+    pub async fn sync_watcher(&self) {
+        let Some(watcher) = &self.watcher else {
+            return;
+        };
+        match myflix_db::libraries::list(&self.db).await {
+            Ok(libs) => {
+                let roots: Vec<(i64, Vec<String>)> =
+                    libs.into_iter().map(|l| (l.id, l.paths)).collect();
+                watcher.sync(&roots);
+            }
+            Err(e) => tracing::error!("cannot list libraries for the watcher: {e}"),
+        }
+    }
+
+    /// Library ids the user may see; `None` means all.
+    pub fn library_filter(user: &User) -> Option<Vec<i64>> {
+        (!user.is_admin() && !user.all_libraries).then(|| user.library_ids.clone())
+    }
+}
+
+/// The signed-in user. Accepts, in order:
+/// * `Authorization: Bearer <token>` (apps);
+/// * the `myflix_session` cookie (browsers);
+/// * `?token=<token>` on GET/HEAD requests only, for media URLs used by `<video>`/`<img>`
+///   elements and players that can't send headers.
+///
+/// Cookie-authenticated state changes must come from the server's own origin (CSRF).
+#[derive(Debug, Clone)]
+pub struct CurrentUser {
+    pub user: User,
+    pub session_id: i64,
+}
+
+/// Like [`CurrentUser`], but the user must be an admin.
+#[derive(Debug, Clone)]
+pub struct AdminUser(pub CurrentUser);
+
+fn bearer(parts: &Parts) -> Option<String> {
+    let value = parts.headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let token = value
+        .strip_prefix("Bearer ")
+        .or_else(|| value.strip_prefix("bearer "))?;
+    Some(token.trim().to_owned())
+}
+
+pub fn cookie(parts: &Parts, name: &str) -> Option<String> {
+    parts
+        .headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_owned())
+}
+
+fn query_token(parts: &Parts) -> Option<String> {
+    if parts.method != Method::GET && parts.method != Method::HEAD {
+        return None;
+    }
+    parts.uri.query()?.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        (k == "token").then(|| v.to_owned())
+    })
+}
+
+/// For cookie auth on unsafe methods: the Origin (if sent) must match the Host.
+fn same_origin(parts: &Parts) -> bool {
+    if matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return true;
+    }
+    let Some(origin) = parts
+        .headers
+        .get(header::ORIGIN)
+        .and_then(|o| o.to_str().ok())
+    else {
+        // Browsers send Origin on cross-site POSTs, so its absence means same-site or a
+        // non-browser client.
+        return true;
+    };
+    let host = parts
+        .headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok());
+    let origin_host = origin.split_once("://").map(|(_, rest)| rest);
+    matches!((origin_host, host), (Some(o), Some(h)) if o.eq_ignore_ascii_case(h))
+}
+
+impl<S> FromRequestParts<S> for CurrentUser
+where
+    S: Send + Sync,
+    AppState: FromRef<S>,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let state = AppState::from_ref(state);
+        let (token, via_cookie) = if let Some(token) = bearer(parts) {
+            (token, false)
+        } else if let Some(token) = cookie(parts, SESSION_COOKIE) {
+            (token, true)
+        } else if let Some(token) = query_token(parts) {
+            (token, false)
+        } else {
+            return Err(ApiError::unauthorized());
+        };
+        if via_cookie && !same_origin(parts) {
+            return Err(ApiError::forbidden("cross-origin request rejected"));
+        }
+        match myflix_auth::authenticate(&state.db, &token, state.auth.session_ttl).await? {
+            Some((user, session)) => Ok(CurrentUser {
+                user,
+                session_id: session.id,
+            }),
+            None => Err(ApiError::unauthorized()),
+        }
+    }
+}
+
+impl<S> FromRequestParts<S> for AdminUser
+where
+    S: Send + Sync,
+    AppState: FromRef<S>,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let current = CurrentUser::from_request_parts(parts, state).await?;
+        if !current.user.is_admin() {
+            return Err(ApiError::forbidden("admin only"));
+        }
+        Ok(AdminUser(current))
+    }
+}

@@ -1,6 +1,7 @@
 //! The MyFlix server: wiring of settings, API, UI and process lifecycle.
 
 pub mod config;
+pub mod startup;
 pub mod ui;
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -18,7 +19,7 @@ use tracing_subscriber::EnvFilter;
 use crate::config::{LogFormat, LoggingSettings, ServerSettings};
 
 /// The complete HTTP application: API routes, then the web UI as fallback.
-pub fn app(server: &ServerSettings) -> Router {
+pub fn app(state: AppState, server: &ServerSettings) -> Router {
     let ui = match &server.web_dir {
         Some(dir) => {
             tracing::info!(dir = %dir.display(), "serving web UI from disk");
@@ -26,7 +27,7 @@ pub fn app(server: &ServerSettings) -> Router {
         }
         None => embedded_ui(),
     };
-    myflix_api::router(AppState::new(server.name.clone()))
+    myflix_api::router(state)
         .fallback_service(ui)
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
@@ -51,7 +52,8 @@ fn embedded_ui() -> Router {
 /// Serves `app` until SIGINT/SIGTERM, then gives open connections `grace` to finish.
 pub async fn serve(listener: TcpListener, app: Router, grace: Duration) -> anyhow::Result<()> {
     let (signalled_tx, signalled_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+    let make_service = app.into_make_service_with_connect_info::<SocketAddr>();
+    let server = axum::serve(listener, make_service).with_graceful_shutdown(async move {
         shutdown_signal().await;
         tracing::info!("shutdown requested, draining connections");
         let _ = signalled_tx.send(());
@@ -171,11 +173,24 @@ mod tests {
 
     #[tokio::test]
     async fn healthcheck_against_live_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = config::Dirs::resolve(
+            Some(dir.path().join("config")),
+            Some(dir.path().join("data")),
+            Some(dir.path().join("cache")),
+        )
+        .unwrap();
+        let settings = config::registry().load(None).unwrap().settings;
+        let started = startup::start(&dirs, &settings).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let app = app(&ServerSettings::default());
+        let app = app(started.state.clone(), &ServerSettings::default());
         tokio::spawn(axum::serve(listener, app).into_future());
         healthcheck(addr).await.unwrap();
+        assert!(
+            dirs.config.join("setup-token").is_file(),
+            "fresh install writes a setup token"
+        );
     }
 
     #[tokio::test]

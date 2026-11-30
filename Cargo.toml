@@ -34,7 +34,6 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "derive", "macros"] }
 tempfile = "3"
-tokio-util = { version = "0.7", features = ["io"] }
 walkdir = "2"
 wiremock = "0.6"
 axum = "0.8"

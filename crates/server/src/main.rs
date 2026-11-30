@@ -61,10 +61,8 @@ fn main() -> anyhow::Result<()> {
 
     match command {
         Command::Settings => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&loaded.settings.to_json())?
-            );
+            let effective = registry.redact(loaded.settings.to_json());
+            println!("{}", serde_json::to_string_pretty(&effective)?);
             Ok(())
         }
         Command::Healthcheck => {
@@ -77,14 +75,13 @@ fn main() -> anyhow::Result<()> {
             for warning in &loaded.warnings {
                 tracing::warn!("{warning}");
             }
-            runtime.block_on(serve(&dirs, loaded.settings.get()))
+            runtime.block_on(serve(&dirs, &loaded.settings))
         }
     }
 }
 
-async fn serve(dirs: &Dirs, server: ServerSettings) -> anyhow::Result<()> {
-    dirs.create_all()
-        .context("cannot create server directories")?;
+async fn serve(dirs: &Dirs, settings: &myflix_settings::Settings) -> anyhow::Result<()> {
+    let server: ServerSettings = settings.get();
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         config = %dirs.config.display(),
@@ -93,15 +90,18 @@ async fn serve(dirs: &Dirs, server: ServerSettings) -> anyhow::Result<()> {
         "starting MyFlix"
     );
     let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
+    let started = myflix_server::startup::start(dirs, settings).await?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("cannot listen on {bind}"))?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
-    let app = myflix_server::app(&server);
-    myflix_server::serve(
+    let app = myflix_server::app(started.state.clone(), &server);
+    let result = myflix_server::serve(
         listener,
         app,
         Duration::from_secs(server.shutdown_grace_secs),
     )
-    .await
+    .await;
+    started.db.close().await;
+    result
 }

@@ -1,0 +1,277 @@
+//! Libraries: listing for everyone, management and scanning for admins.
+
+use std::path::PathBuf;
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use myflix_core::events::Event;
+use myflix_db::libraries;
+use myflix_library::Phase;
+
+use crate::dto::{
+    CreateLibraryRequest, DirectoryEntry, DirectoryListing, DirectoryParams, LibraryActivity,
+    LibraryDto, ScanParams, TaskDto, TaskPhase, UpdateLibraryRequest,
+};
+use crate::error::{ApiError, ApiResult};
+use crate::state::{AdminUser, AppState, CurrentUser};
+
+/// Libraries the signed-in user can see.
+#[utoipa::path(get, path = "/libraries", tag = "libraries",
+    responses((status = 200, body = [LibraryDto])))]
+pub async fn list_libraries(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Vec<LibraryDto>>> {
+    let admin = current.user.is_admin();
+    Ok(Json(
+        libraries::list(&state.db)
+            .await?
+            .into_iter()
+            .filter(|l| current.user.can_access_library(l.id))
+            .map(|l| LibraryDto::new(l, admin))
+            .collect(),
+    ))
+}
+
+#[utoipa::path(get, path = "/libraries/{id}", tag = "libraries",
+    params(("id" = i64, Path, description = "Library id")),
+    responses((status = 200, body = LibraryDto), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn get_library(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<LibraryDto>> {
+    let lib = libraries::get(&state.db, id)
+        .await?
+        .filter(|l| current.user.can_access_library(l.id))
+        .ok_or_else(|| ApiError::not_found("library"))?;
+    Ok(Json(LibraryDto::new(lib, current.user.is_admin())))
+}
+
+fn validate_paths(paths: &[String]) -> ApiResult<Vec<String>> {
+    if paths.is_empty() {
+        return Err(ApiError::bad_request("a library needs at least one folder"));
+    }
+    let mut clean = Vec::new();
+    for p in paths {
+        let path = PathBuf::from(p.trim());
+        if !path.is_absolute() {
+            return Err(ApiError::bad_request(format!(
+                "`{p}` is not an absolute path"
+            )));
+        }
+        if !path.is_dir() {
+            return Err(ApiError::bad_request(format!(
+                "`{p}` is not a folder the server can read (inside a container, use the container path)"
+            )));
+        }
+        let s = path
+            .to_string_lossy()
+            .trim_end_matches(['/', '\\'])
+            .to_owned();
+        let s = if s.is_empty() { "/".to_owned() } else { s };
+        if !clean.contains(&s) {
+            clean.push(s);
+        }
+    }
+    Ok(clean)
+}
+
+/// Adds a library and starts scanning it.
+#[utoipa::path(post, path = "/libraries", tag = "libraries", request_body = CreateLibraryRequest,
+    responses((status = 201, body = LibraryDto), (status = 400, body = myflix_core::ApiErrorBody)))]
+pub async fn create_library(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Json(req): Json<CreateLibraryRequest>,
+) -> ApiResult<(StatusCode, Json<LibraryDto>)> {
+    let name = req.name.trim();
+    if name.is_empty() {
+        return Err(ApiError::bad_request("name must not be empty"));
+    }
+    let paths = validate_paths(&req.paths)?;
+    let id = libraries::create(&state.db, name, req.kind, &paths).await?;
+    state.bus.publish(Event::LibraryCreated {
+        library_id: id,
+        kind: req.kind,
+    });
+    state.sync_watcher().await;
+    state.library.queue_scan(id, false);
+    let lib = libraries::get(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::internal("library vanished"))?;
+    Ok((StatusCode::CREATED, Json(LibraryDto::new(lib, true))))
+}
+
+#[utoipa::path(patch, path = "/libraries/{id}", tag = "libraries", request_body = UpdateLibraryRequest,
+    params(("id" = i64, Path, description = "Library id")),
+    responses((status = 200, body = LibraryDto), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn update_library(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateLibraryRequest>,
+) -> ApiResult<Json<LibraryDto>> {
+    let name = req.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    let paths = match &req.paths {
+        Some(paths) => Some(validate_paths(paths)?),
+        None => None,
+    };
+    if !libraries::update(&state.db, id, name, paths.as_deref()).await? {
+        return Err(ApiError::not_found("library"));
+    }
+    state.bus.publish(Event::LibraryUpdated { library_id: id });
+    if paths.is_some() {
+        state.sync_watcher().await;
+        state.library.queue_scan(id, false);
+    }
+    let lib = libraries::get(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("library"))?;
+    Ok(Json(LibraryDto::new(lib, true)))
+}
+
+/// Removes a library and everything in it from MyFlix. Files on disk are untouched.
+#[utoipa::path(delete, path = "/libraries/{id}", tag = "libraries",
+    params(("id" = i64, Path, description = "Library id")),
+    responses((status = 204, description = "Deleted"), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn delete_library(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    if !libraries::delete(&state.db, id).await? {
+        return Err(ApiError::not_found("library"));
+    }
+    state.bus.publish(Event::LibraryDeleted { library_id: id });
+    state.sync_watcher().await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Queues a scan of one library.
+#[utoipa::path(post, path = "/libraries/{id}/scan", tag = "libraries",
+    params(("id" = i64, Path, description = "Library id"), ScanParams),
+    responses((status = 202, description = "Scan queued"), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn scan_library(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<i64>,
+    Query(params): Query<ScanParams>,
+) -> ApiResult<StatusCode> {
+    libraries::get(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("library"))?;
+    state.library.queue_scan(id, params.refresh_metadata);
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Queues a scan of every library.
+#[utoipa::path(post, path = "/libraries/scan", tag = "libraries", params(ScanParams),
+    responses((status = 202, description = "Scans queued")))]
+pub async fn scan_all(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Query(params): Query<ScanParams>,
+) -> StatusCode {
+    state.library.queue_scan_all(params.refresh_metadata).await;
+    StatusCode::ACCEPTED
+}
+
+/// What the library worker is doing.
+#[utoipa::path(get, path = "/libraries/activity", tag = "libraries",
+    responses((status = 200, body = LibraryActivity)))]
+pub async fn activity(State(state): State<AppState>, _admin: AdminUser) -> Json<LibraryActivity> {
+    let (running, queued) = state.library.status();
+    Json(LibraryActivity {
+        running: running.map(|t| TaskDto {
+            library_id: t.library_id,
+            phase: match t.phase {
+                Phase::Scanning => TaskPhase::Scanning,
+                Phase::Probing => TaskPhase::Probing,
+                Phase::Metadata => TaskPhase::Metadata,
+                Phase::Keyframes => TaskPhase::Keyframes,
+            },
+            done: t.done,
+            total: t.total,
+        }),
+        queued,
+    })
+}
+
+/// Lists folders on the server, for picking library paths.
+#[utoipa::path(get, path = "/system/directories", tag = "system", params(DirectoryParams),
+    responses((status = 200, body = DirectoryListing), (status = 400, body = myflix_core::ApiErrorBody)))]
+pub async fn directories(
+    _admin: AdminUser,
+    Query(params): Query<DirectoryParams>,
+) -> ApiResult<Json<DirectoryListing>> {
+    let requested = params.path.filter(|p| !p.trim().is_empty());
+    let listing = tokio::task::spawn_blocking(move || list_dirs(requested.as_deref()))
+        .await
+        .map_err(ApiError::internal)??;
+    Ok(Json(listing))
+}
+
+fn list_dirs(path: Option<&str>) -> ApiResult<DirectoryListing> {
+    #[cfg(windows)]
+    if path.is_none() {
+        let directories = ('A'..='Z')
+            .map(|d| format!("{d}:\\"))
+            .filter(|p| std::path::Path::new(p).is_dir())
+            .map(|p| DirectoryEntry {
+                name: p.clone(),
+                path: p,
+            })
+            .collect();
+        return Ok(DirectoryListing {
+            path: String::new(),
+            parent: None,
+            directories,
+        });
+    }
+    let path = PathBuf::from(path.unwrap_or("/"));
+    if !path.is_absolute() {
+        return Err(ApiError::bad_request("path must be absolute"));
+    }
+    let entries = std::fs::read_dir(&path)
+        .map_err(|e| ApiError::bad_request(format!("{}: {e}", path.display())))?;
+    let mut directories: Vec<DirectoryEntry> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            (!name.starts_with('.')).then(|| DirectoryEntry {
+                path: e.path().to_string_lossy().into_owned(),
+                name,
+            })
+        })
+        .collect();
+    directories.sort_by_key(|d| d.name.to_lowercase());
+    Ok(DirectoryListing {
+        parent: path.parent().map(|p| p.to_string_lossy().into_owned()),
+        path: path.to_string_lossy().into_owned(),
+        directories,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().to_string_lossy().into_owned();
+        assert_eq!(
+            validate_paths(&[format!("{p}/"), p.clone()]).unwrap(),
+            vec![p]
+        );
+        assert!(validate_paths(&[]).is_err());
+        assert!(validate_paths(&["relative".into()]).is_err());
+        assert!(validate_paths(&["/does/not/exist".into()]).is_err());
+        let listing = list_dirs(Some(&dir.path().to_string_lossy())).unwrap();
+        assert!(listing.directories.is_empty());
+        assert!(std::path::Path::new(&listing.path).is_absolute());
+    }
+}

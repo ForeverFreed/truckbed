@@ -4,6 +4,334 @@
  */
 
 export interface paths {
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signs in. Returns a bearer token and also sets the session cookie for browsers. */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ends the current session. */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in user. */
+        get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Changes your own password. Other sessions are signed out. */
+        put: operations["change_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recently added movies and series. */
+        get: operations["latest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Partially watched movies and episodes ("Continue watching"). */
+        get: operations["resume"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everything about one item, including its files and streams. */
+        get: operations["get_item"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Seasons of a series, or episodes of a season. */
+        get: operations["children"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/images/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Artwork, optionally scaled down. With `?tag=` (from the item's `images`) the response is
+         *     immutable and cached for a year.
+         */
+        get: operations["image"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/played": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marks an item watched. For a series or season: every episode in it. */
+        post: operations["mark_played"];
+        /** Marks an item unwatched. For a series or season: every episode in it. */
+        delete: operations["mark_unplayed"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reports the playback position (call every ~10 s and on pause/stop). */
+        post: operations["progress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-fetches metadata for an item and everything below it. */
+        post: operations["refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The original media file, for direct play. Supports HTTP range requests (seeking). */
+        get: operations["stream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Libraries the signed-in user can see. */
+        get: operations["list_libraries"];
+        put?: never;
+        /** Adds a library and starts scanning it. */
+        post: operations["create_library"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the library worker is doing. */
+        get: operations["activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queues a scan of every library. */
+        post: operations["scan_all"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_library"];
+        put?: never;
+        post?: never;
+        /** Removes a library and everything in it from MyFlix. Files on disk are untouched. */
+        delete: operations["delete_library"];
+        options?: never;
+        head?: never;
+        patch: operations["update_library"];
+        trace?: never;
+    };
+    "/api/v1/libraries/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Top-level items (movies or series) of a library, sorted and paged. */
+        get: operations["list_items"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/{id}/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queues a scan of one library. */
+        post: operations["scan_library"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/openapi.json": {
         parameters: {
             query?: never;
@@ -13,6 +341,44 @@ export interface paths {
         };
         /** This API's OpenAPI document. */
         get: operations["openapi_json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the server still needs its first admin account. */
+        get: operations["setup_status"];
+        put?: never;
+        /**
+         * Creates the first admin account. Needs the one-time setup token the server printed to
+         *     its log (and wrote to `<config>/setup-token`) on first start.
+         */
+        post: operations["setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/directories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists folders on the server, for picking library paths. */
+        get: operations["directories"];
         put?: never;
         post?: never;
         delete?: never;
@@ -39,6 +405,42 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every account on the server. */
+        get: operations["list_users"];
+        put?: never;
+        /** Creates an account. */
+        post: operations["create_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes an account and its watch history. */
+        delete: operations["delete_user"];
+        options?: never;
+        head?: never;
+        /** Changes an account. Resetting the password or disabling signs the user out everywhere. */
+        patch: operations["update_user"];
         trace?: never;
     };
     "/health": {
@@ -72,12 +474,299 @@ export interface components {
             /** @description Human-readable message. Not stable; don't match on it. */
             message: string;
         };
+        ChangePasswordRequest: {
+            currentPassword: string;
+            newPassword: string;
+        };
+        CreateLibraryRequest: {
+            kind: components["schemas"]["LibraryKind"];
+            name: string;
+            /** @description Absolute folder paths as seen by the server (inside the container, if any). */
+            paths: string[];
+        };
+        CreateUserRequest: {
+            allLibraries?: boolean;
+            displayName?: string | null;
+            libraryIds?: number[];
+            password: string;
+            role?: components["schemas"]["Role"];
+            username: string;
+        };
+        DirectoryEntry: {
+            name: string;
+            path: string;
+        };
+        DirectoryListing: {
+            directories: components["schemas"]["DirectoryEntry"][];
+            parent?: string | null;
+            path: string;
+        };
+        Event: {
+            /** @enum {string} */
+            type: "user_created";
+            /** Format: int64 */
+            user_id: number;
+        } | {
+            /** @enum {string} */
+            type: "user_updated";
+            /** Format: int64 */
+            user_id: number;
+        } | {
+            /** @enum {string} */
+            type: "user_deleted";
+            /** Format: int64 */
+            user_id: number;
+        } | {
+            kind: components["schemas"]["LibraryKind"];
+            /** Format: int64 */
+            library_id: number;
+            /** @enum {string} */
+            type: "library_created";
+        } | {
+            /** Format: int64 */
+            library_id: number;
+            /** @enum {string} */
+            type: "library_updated";
+        } | {
+            /** Format: int64 */
+            library_id: number;
+            /** @enum {string} */
+            type: "library_deleted";
+        } | {
+            /** Format: int64 */
+            library_id: number;
+            /** @enum {string} */
+            type: "library_scan_started";
+        } | {
+            /** Format: int64 */
+            added: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            library_id: number;
+            /** Format: int64 */
+            removed: number;
+            /** @enum {string} */
+            type: "library_scan_finished";
+            /** Format: int64 */
+            updated: number;
+        } | {
+            /** Format: int64 */
+            item_id: number;
+            kind: components["schemas"]["ItemKind"];
+            /** Format: int64 */
+            library_id: number;
+            /** @enum {string} */
+            type: "item_added";
+        } | {
+            /** Format: int64 */
+            item_id: number;
+            /** @enum {string} */
+            type: "item_updated";
+        } | {
+            /** Format: int64 */
+            item_id: number;
+            /** Format: int64 */
+            library_id: number;
+            /** @enum {string} */
+            type: "item_removed";
+        } | {
+            /** Format: int64 */
+            item_id: number;
+            /** @enum {string} */
+            type: "metadata_refreshed";
+        } | {
+            /** Format: int64 */
+            item_id: number;
+            /** Format: int64 */
+            position_ms: number;
+            /** @enum {string} */
+            type: "playback_progress";
+            /** Format: int64 */
+            user_id: number;
+        } | {
+            /** Format: int64 */
+            item_id: number;
+            played: boolean;
+            /** @enum {string} */
+            type: "item_played";
+            /** Format: int64 */
+            user_id: number;
+        };
+        ExternalId: {
+            provider: string;
+            value: string;
+        };
+        ExternalSubtitleDto: {
+            codec: string;
+            /** Format: int64 */
+            id: number;
+            isForced: boolean;
+            isHearingImpaired: boolean;
+            language?: string | null;
+        };
         /** @description Response body of `GET /health`. */
         Health: {
             status: components["schemas"]["HealthStatus"];
         };
         /** @enum {string} */
         HealthStatus: "ok";
+        /**
+         * @description Artwork kinds an item can have.
+         * @enum {string}
+         */
+        ImageKind: "poster" | "backdrop" | "thumb" | "logo";
+        ImageRef: {
+            kind: components["schemas"]["ImageKind"];
+            /**
+             * Format: int64
+             * @description Changes whenever the image changes; pass it as `?tag=` for long-lived caching.
+             */
+            tag: number;
+        };
+        ItemDetailDto: components["schemas"]["ItemSummaryDto"] & {
+            externalIds: components["schemas"]["ExternalId"][];
+            files: components["schemas"]["MediaFileDto"][];
+            genres: string[];
+            /** Format: int64 */
+            lastPlayedAt?: number | null;
+            officialRating?: string | null;
+            originalTitle?: string | null;
+            overview?: string | null;
+            /** @description Nearest first: season, then series (for episodes). */
+            parents: components["schemas"]["ParentRef"][];
+            /** Format: int64 */
+            playCount: number;
+            studios: string[];
+            tagline?: string | null;
+        };
+        /**
+         * @description Kind of a library item.
+         * @enum {string}
+         */
+        ItemKind: "movie" | "series" | "season" | "episode";
+        ItemPage: {
+            items: components["schemas"]["ItemSummaryDto"][];
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            /** Format: int64 */
+            total: number;
+        };
+        ItemSummaryDto: {
+            /** Format: int64 */
+            childCount: number;
+            /** Format: double */
+            communityRating?: number | null;
+            /** Format: int64 */
+            createdAt: number;
+            /** Format: int64 */
+            id: number;
+            images: components["schemas"]["ImageRef"][];
+            /**
+             * Format: int32
+             * @description Season number (seasons) or episode number (episodes).
+             */
+            indexNumber?: number | null;
+            /**
+             * Format: int32
+             * @description Last episode of a multi-episode file.
+             */
+            indexNumberEnd?: number | null;
+            kind: components["schemas"]["ItemKind"];
+            /** Format: int64 */
+            libraryId: number;
+            /** Format: int64 */
+            parentId?: number | null;
+            premiereDate?: string | null;
+            /** Format: int64 */
+            runtimeMs?: number | null;
+            title: string;
+            /**
+             * Format: int64
+             * @description Unwatched episodes (series and seasons).
+             */
+            unplayedCount: number;
+            userData: components["schemas"]["UserDataDto"];
+            /** Format: int32 */
+            year?: number | null;
+        };
+        LibraryActivity: {
+            /** @description Libraries waiting to be scanned. */
+            queued: number[];
+            running?: null | components["schemas"]["TaskDto"];
+        };
+        LibraryDto: {
+            /** Format: int64 */
+            createdAt: number;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["LibraryKind"];
+            /** Format: int64 */
+            lastScanAt?: number | null;
+            name: string;
+            /** @description Folders on the server. Only included for admins. */
+            paths?: string[] | null;
+        };
+        /**
+         * @description What a library contains. Decides how its folders are interpreted.
+         * @enum {string}
+         */
+        LibraryKind: "movies" | "shows";
+        LoginRequest: {
+            /** @description Client app identifier, e.g. "myflix-web". */
+            client?: string | null;
+            /** @description Shown in the device list, e.g. "Living room TV". */
+            deviceName?: string | null;
+            password: string;
+            username: string;
+        };
+        LoginResponse: {
+            /** @description Bearer token. Browsers also get it as an HttpOnly cookie. */
+            token: string;
+            user: components["schemas"]["UserDto"];
+        };
+        MediaFileDto: {
+            /** Format: int64 */
+            bitrate?: number | null;
+            container?: string | null;
+            /** Format: int64 */
+            durationMs?: number | null;
+            externalSubtitles: components["schemas"]["ExternalSubtitleDto"][];
+            fileName: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Full path on the server. Only included for admins. */
+            path?: string | null;
+            /** @description Set when ffprobe couldn't read the file. */
+            probeError?: string | null;
+            /** Format: int64 */
+            size: number;
+            streams: components["schemas"]["StreamDto"][];
+        };
+        ParentRef: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int32 */
+            indexNumber?: number | null;
+            kind: components["schemas"]["ItemKind"];
+            title: string;
+        };
+        ProgressRequest: {
+            /**
+             * Format: int64
+             * @description Lets the server mark the item played near the end (credits).
+             */
+            durationMs?: number | null;
+            /** Format: int64 */
+            positionMs: number;
+        };
+        /**
+         * @description Account role.
+         * @enum {string}
+         */
+        Role: "admin" | "user";
         /**
          * @description Public, unauthenticated information about a server. Clients use it to show which
          *     server they are connecting to before login (e.g. on a TV pairing screen).
@@ -97,6 +786,98 @@ export interface components {
             /** @description Server version (semver). */
             version: string;
         };
+        SetupRequest: {
+            displayName?: string | null;
+            password: string;
+            /** @description One-time token from the server log or `<config>/setup-token`. */
+            setupToken: string;
+            username: string;
+        };
+        SetupStatus: {
+            /** @description `true` until the first admin account exists. */
+            setupRequired: boolean;
+        };
+        /** @enum {string} */
+        SortField: "title" | "date_added" | "year" | "rating";
+        /** @enum {string} */
+        SortOrder: "asc" | "desc";
+        StreamDto: {
+            /** Format: int32 */
+            bitDepth?: number | null;
+            /** Format: int64 */
+            bitrate?: number | null;
+            channelLayout?: string | null;
+            /** Format: int32 */
+            channels?: number | null;
+            codec?: string | null;
+            /** Format: double */
+            frameRate?: number | null;
+            /** @description `hdr10`, `hlg` or `dolby_vision`. */
+            hdr?: string | null;
+            /** Format: int32 */
+            height?: number | null;
+            /** Format: int32 */
+            index: number;
+            isDefault: boolean;
+            isForced: boolean;
+            isHearingImpaired: boolean;
+            kind: components["schemas"]["StreamKind"];
+            language?: string | null;
+            profile?: string | null;
+            /** Format: int32 */
+            sampleRate?: number | null;
+            title?: string | null;
+            /** Format: int32 */
+            width?: number | null;
+        };
+        /**
+         * @description Kind of a stream inside a media file.
+         * @enum {string}
+         */
+        StreamKind: "video" | "audio" | "subtitle" | "attachment" | "data";
+        TaskDto: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            libraryId: number;
+            phase: components["schemas"]["TaskPhase"];
+            /** Format: int64 */
+            total: number;
+        };
+        /** @enum {string} */
+        TaskPhase: "scanning" | "probing" | "metadata" | "keyframes";
+        UpdateLibraryRequest: {
+            name?: string | null;
+            paths?: string[] | null;
+        };
+        UpdateUserRequest: {
+            allLibraries?: boolean | null;
+            disabled?: boolean | null;
+            displayName?: string | null;
+            libraryIds?: number[] | null;
+            /** @description Sets a new password (admin reset). Logs the user out everywhere. */
+            password?: string | null;
+            role?: null | components["schemas"]["Role"];
+        };
+        UserDataDto: {
+            played: boolean;
+            /** Format: int64 */
+            positionMs: number;
+        };
+        UserDto: {
+            /** @description Access to every library, including ones added later. */
+            allLibraries: boolean;
+            /** Format: int64 */
+            createdAt: number;
+            disabled: boolean;
+            displayName: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Explicit library grants (ignored when `allLibraries` or admin). */
+            libraryIds: number[];
+            role: components["schemas"]["Role"];
+            username: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -106,6 +887,671 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Wrong username or password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Too many failed attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    change_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    latest: {
+        parameters: {
+            query?: {
+                /** @description Only items from this library. */
+                libraryId?: number;
+                /** @description 1–100 (default 20). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSummaryDto"][];
+                };
+            };
+        };
+    };
+    resume: {
+        parameters: {
+            query?: {
+                /** @description Only items from this library. */
+                libraryId?: number;
+                /** @description 1–100 (default 20). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSummaryDto"][];
+                };
+            };
+        };
+    };
+    get_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDetailDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    children: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSummaryDto"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    image: {
+        parameters: {
+            query?: {
+                /** @description Scale down to at most this width (rounded up to a standard size). */
+                maxWidth?: number;
+                /** @description The image's tag; when present the response is cached for a year. */
+                tag?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+                /** @description Image kind */
+                kind: components["schemas"]["ImageKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    mark_played: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDataDto"];
+                };
+            };
+        };
+    };
+    mark_unplayed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDataDto"];
+                };
+            };
+        };
+    };
+    progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProgressRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDataDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refresh queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    stream: {
+        parameters: {
+            query?: {
+                /** @description Which file of the item (default: the first). */
+                fileId?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/*": unknown;
+                };
+            };
+            /** @description Partial content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/*": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_libraries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryDto"][];
+                };
+            };
+        };
+    };
+    create_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLibraryRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryActivity"];
+                };
+            };
+        };
+    };
+    scan_all: {
+        parameters: {
+            query?: {
+                /** @description Re-fetch metadata for every item, not just new ones. */
+                refreshMetadata?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scans queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    update_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLibraryRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_items: {
+        parameters: {
+            query?: {
+                sort?: components["schemas"]["SortField"];
+                order?: components["schemas"]["SortOrder"];
+                /** @description Case-insensitive title search. */
+                search?: string;
+                /** @description Page size, 1–500 (default 100). */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemPage"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    scan_library: {
+        parameters: {
+            query?: {
+                /** @description Re-fetch metadata for every item, not just new ones. */
+                refreshMetadata?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scan queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     openapi_json: {
         parameters: {
             query?: never;
@@ -126,6 +1572,96 @@ export interface operations {
             };
         };
     };
+    setup_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupStatus"];
+                };
+            };
+        };
+    };
+    setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Wrong setup token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Already set up */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    directories: {
+        parameters: {
+            query?: {
+                /** @description Folder to list. Empty: the file-system roots. */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryListing"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     system_info: {
         parameters: {
             query?: never;
@@ -142,6 +1678,128 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerInfo"];
+                };
+            };
+        };
+    };
+    list_users: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDto"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUserRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDto"];
+                };
+            };
+            /** @description Username taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    update_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
         };

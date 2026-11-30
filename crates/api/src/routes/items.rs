@@ -1,0 +1,463 @@
+//! Browsing items, artwork, direct playback and watch state.
+
+use std::path::{Path as FsPath, PathBuf};
+
+use axum::Json;
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderValue, Request, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use myflix_core::events::Event;
+use myflix_core::model::{ImageKind, ItemKind};
+use myflix_db::items::{self, ListQuery, SortBy};
+use myflix_db::user_data;
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
+
+use crate::dto::{
+    ExternalId, HomeParams, ImageParams, ItemDetailDto, ItemPage, ItemSummaryDto, ListItemsParams,
+    MediaFileDto, ParentRef, ProgressRequest, SortField, SortOrder, StreamParams, UserDataDto,
+};
+use crate::error::{ApiError, ApiResult};
+use crate::state::{AdminUser, AppState, CurrentUser};
+
+/// Loads an item the user may see, or 404 (also for items in libraries they can't access,
+/// so ids don't leak).
+async fn visible_item(state: &AppState, current: &CurrentUser, id: i64) -> ApiResult<items::Item> {
+    items::get(&state.db, id)
+        .await?
+        .filter(|i| current.user.can_access_library(i.library_id))
+        .ok_or_else(|| ApiError::not_found("item"))
+}
+
+/// Top-level items (movies or series) of a library, sorted and paged.
+#[utoipa::path(get, path = "/libraries/{id}/items", tag = "items",
+    params(("id" = i64, Path, description = "Library id"), ListItemsParams),
+    responses((status = 200, body = ItemPage), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn list_items(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(library_id): Path<i64>,
+    Query(params): Query<ListItemsParams>,
+) -> ApiResult<Json<ItemPage>> {
+    if !current.user.can_access_library(library_id)
+        || myflix_db::libraries::get(&state.db, library_id)
+            .await?
+            .is_none()
+    {
+        return Err(ApiError::not_found("library"));
+    }
+    let limit = params.limit.unwrap_or(100).clamp(1, 500);
+    let query = ListQuery {
+        sort: match params.sort {
+            SortField::Title => SortBy::Title,
+            SortField::DateAdded => SortBy::DateAdded,
+            SortField::Year => SortBy::Year,
+            SortField::Rating => SortBy::Rating,
+        },
+        descending: matches!(params.order, SortOrder::Desc),
+        search: params.search,
+        limit,
+        offset: params.offset.max(0),
+    };
+    let (rows, total) =
+        items::list_top_level(&state.db, library_id, current.user.id, &query).await?;
+    Ok(Json(ItemPage {
+        items: rows.into_iter().map(Into::into).collect(),
+        total,
+        offset: query.offset,
+        limit,
+    }))
+}
+
+/// Everything about one item, including its files and streams.
+#[utoipa::path(get, path = "/items/{id}", tag = "items",
+    params(("id" = i64, Path, description = "Item id")),
+    responses((status = 200, body = ItemDetailDto), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn get_item(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<ItemDetailDto>> {
+    let item = visible_item(&state, &current, id).await?;
+    let summary = items::summary(&state.db, id, current.user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("item"))?;
+    let data = user_data::get(&state.db, current.user.id, id).await?;
+    let admin = current.user.is_admin();
+
+    let mut files = Vec::new();
+    for file in items::files_for_item(&state.db, id).await? {
+        let streams = items::streams(&state.db, file.id).await?;
+        let subs = items::external_subtitles(&state.db, file.id).await?;
+        files.push(MediaFileDto::new(file, streams, subs, admin));
+    }
+    let parents = items::ancestors(&state.db, id)
+        .await?
+        .into_iter()
+        .map(|p| ParentRef {
+            id: p.id,
+            kind: p.kind,
+            title: p.title,
+            index_number: p.index_number,
+        })
+        .collect();
+    let external_ids = items::external_ids(&state.db, id)
+        .await?
+        .into_iter()
+        .map(|(provider, value)| ExternalId { provider, value })
+        .collect();
+
+    Ok(Json(ItemDetailDto {
+        summary: summary.into(),
+        original_title: item.original_title,
+        overview: item.overview,
+        tagline: item.tagline,
+        official_rating: item.official_rating,
+        genres: item.genres,
+        studios: item.studios,
+        external_ids,
+        parents,
+        files,
+        play_count: data.play_count,
+        last_played_at: data.last_played_at,
+    }))
+}
+
+/// Seasons of a series, or episodes of a season.
+#[utoipa::path(get, path = "/items/{id}/children", tag = "items",
+    params(("id" = i64, Path, description = "Item id")),
+    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn children(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Vec<ItemSummaryDto>>> {
+    visible_item(&state, &current, id).await?;
+    Ok(Json(
+        items::children(&state.db, id, current.user.id)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect(),
+    ))
+}
+
+fn library_scope(current: &CurrentUser, library_id: Option<i64>) -> ApiResult<Option<Vec<i64>>> {
+    match library_id {
+        Some(id) if current.user.can_access_library(id) => Ok(Some(vec![id])),
+        Some(_) => Err(ApiError::not_found("library")),
+        None => Ok(AppState::library_filter(&current.user)),
+    }
+}
+
+/// Partially watched movies and episodes ("Continue watching").
+#[utoipa::path(get, path = "/items/resume", tag = "items", params(HomeParams),
+    responses((status = 200, body = [ItemSummaryDto])))]
+pub async fn resume(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(params): Query<HomeParams>,
+) -> ApiResult<Json<Vec<ItemSummaryDto>>> {
+    let scope = library_scope(&current, params.library_id)?;
+    let rows = items::resume(
+        &state.db,
+        current.user.id,
+        scope.as_deref(),
+        params.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(Json(rows.into_iter().map(Into::into).collect()))
+}
+
+/// Recently added movies and series.
+#[utoipa::path(get, path = "/items/latest", tag = "items", params(HomeParams),
+    responses((status = 200, body = [ItemSummaryDto])))]
+pub async fn latest(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(params): Query<HomeParams>,
+) -> ApiResult<Json<Vec<ItemSummaryDto>>> {
+    let scope = library_scope(&current, params.library_id)?;
+    let rows = items::latest(
+        &state.db,
+        current.user.id,
+        scope.as_deref(),
+        params.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(Json(rows.into_iter().map(Into::into).collect()))
+}
+
+/// Widths images are scaled to, so the cache holds a handful of variants per image.
+const WIDTHS: &[u32] = &[160, 240, 320, 480, 640, 960, 1280, 1920];
+
+fn bucket(width: u32) -> u32 {
+    WIDTHS
+        .iter()
+        .copied()
+        .find(|w| *w >= width)
+        .unwrap_or(*WIDTHS.last().expect("non-empty"))
+}
+
+/// Artwork, optionally scaled down. With `?tag=` (from the item's `images`) the response is
+/// immutable and cached for a year.
+#[utoipa::path(get, path = "/items/{id}/images/{kind}", tag = "items",
+    params(("id" = i64, Path, description = "Item id"), ("kind" = ImageKind, Path, description = "Image kind"), ImageParams),
+    responses((status = 200, description = "The image", content_type = "image/*"), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn image(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((id, kind)): Path<(i64, ImageKind)>,
+    Query(params): Query<ImageParams>,
+    request: Request<Body>,
+) -> ApiResult<Response> {
+    visible_item(&state, &current, id).await?;
+    let image = items::image(&state.db, id, kind)
+        .await?
+        .ok_or_else(|| ApiError::not_found("image"))?;
+    let source = PathBuf::from(&image.path);
+    let path = match params.max_width {
+        Some(w) => {
+            let width = bucket(w.max(1));
+            let cache = state.image_cache.join(id.to_string());
+            let keep_png = kind == ImageKind::Logo;
+            let target = cache.join(format!(
+                "{}-{width}-{}.{}",
+                kind.as_str(),
+                image.updated_at,
+                if keep_png { "png" } else { "jpg" }
+            ));
+            if !target.exists() {
+                let (src, dst) = (source.clone(), target.clone());
+                tokio::task::spawn_blocking(move || resize(&src, &dst, width, keep_png))
+                    .await
+                    .map_err(ApiError::internal)?
+                    .map_err(|e| {
+                        tracing::warn!(path = %source.display(), "cannot resize image: {e}");
+                        ApiError::not_found("image")
+                    })?;
+            }
+            target
+        }
+        None => source,
+    };
+    let mut response = serve_file(&path, request).await?;
+    let cache = if params.tag == Some(image.updated_at) {
+        "private, max-age=31536000, immutable"
+    } else {
+        "private, max-age=300"
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    Ok(response)
+}
+
+/// Writes a scaled-down copy (never upscales; small sources are copied as-is).
+fn resize(src: &FsPath, dst: &FsPath, width: u32, keep_png: bool) -> Result<(), String> {
+    let img = image::ImageReader::open(src)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .decode()
+        .map_err(|e| e.to_string())?;
+    let img = if img.width() > width {
+        let height = (u64::from(img.height()) * u64::from(width) / u64::from(img.width().max(1)))
+            .max(1) as u32;
+        img.resize_exact(width, height, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    };
+    if let Some(dir) = dst.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp = dst.with_extension("tmp");
+    if keep_png {
+        img.save_with_format(&tmp, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+    } else {
+        let file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        let mut writer = std::io::BufWriter::new(file);
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 85);
+        img.to_rgb8()
+            .write_with_encoder(encoder)
+            .map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&tmp, dst).map_err(|e| e.to_string())
+}
+
+async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response> {
+    let response = ServeFile::new(path)
+        .oneshot(request)
+        .await
+        .map_err(ApiError::internal)?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Err(ApiError::not_found("file"));
+    }
+    Ok(response.map(Body::new).into_response())
+}
+
+/// The original media file, for direct play. Supports HTTP range requests (seeking).
+#[utoipa::path(get, path = "/items/{id}/stream", tag = "playback",
+    params(("id" = i64, Path, description = "Item id"), StreamParams),
+    responses(
+        (status = 200, description = "The file", content_type = "video/*"),
+        (status = 206, description = "Partial content", content_type = "video/*"),
+        (status = 404, body = myflix_core::ApiErrorBody),
+    ))]
+pub async fn stream(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+    Query(params): Query<StreamParams>,
+    request: Request<Body>,
+) -> ApiResult<Response> {
+    let item = visible_item(&state, &current, id).await?;
+    if !item.kind.is_playable() {
+        return Err(ApiError::bad_request(
+            "only movies and episodes can be played",
+        ));
+    }
+    let files = items::files_for_item(&state.db, id).await?;
+    let file = match params.file_id {
+        Some(file_id) => files.into_iter().find(|f| f.id == file_id),
+        None => files.into_iter().next(),
+    }
+    .ok_or_else(|| ApiError::not_found("file"))?;
+    let mut response = serve_file(FsPath::new(&file.path), request).await?;
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-transform"),
+    );
+    Ok(response)
+}
+
+/// Reports the playback position (call every ~10 s and on pause/stop).
+#[utoipa::path(post, path = "/items/{id}/progress", tag = "playback", request_body = ProgressRequest,
+    params(("id" = i64, Path, description = "Item id")),
+    responses((status = 200, body = UserDataDto), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn progress(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+    Json(req): Json<ProgressRequest>,
+) -> ApiResult<Json<UserDataDto>> {
+    let item = visible_item(&state, &current, id).await?;
+    if !item.kind.is_playable() {
+        return Err(ApiError::bad_request(
+            "only movies and episodes have a position",
+        ));
+    }
+    let duration = req.duration_ms.or(item.runtime_ms);
+    let played = user_data::set_progress(
+        &state.db,
+        current.user.id,
+        id,
+        req.position_ms.max(0),
+        duration,
+    )
+    .await?;
+    state.bus.publish(if played {
+        Event::ItemPlayed {
+            user_id: current.user.id,
+            item_id: id,
+            played: true,
+        }
+    } else {
+        Event::PlaybackProgress {
+            user_id: current.user.id,
+            item_id: id,
+            position_ms: req.position_ms,
+        }
+    });
+    let data = user_data::get(&state.db, current.user.id, id).await?;
+    Ok(Json(UserDataDto {
+        position_ms: data.position_ms,
+        played: data.played,
+    }))
+}
+
+async fn set_played(
+    state: &AppState,
+    current: &CurrentUser,
+    id: i64,
+    played: bool,
+) -> ApiResult<Json<UserDataDto>> {
+    visible_item(state, current, id).await?;
+    user_data::set_played(&state.db, current.user.id, id, played).await?;
+    state.bus.publish(Event::ItemPlayed {
+        user_id: current.user.id,
+        item_id: id,
+        played,
+    });
+    let data = user_data::get(&state.db, current.user.id, id).await?;
+    Ok(Json(UserDataDto {
+        position_ms: data.position_ms,
+        played: data.played || played,
+    }))
+}
+
+/// Marks an item watched. For a series or season: every episode in it.
+#[utoipa::path(post, path = "/items/{id}/played", tag = "playback",
+    params(("id" = i64, Path, description = "Item id")),
+    responses((status = 200, body = UserDataDto)))]
+pub async fn mark_played(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<UserDataDto>> {
+    set_played(&state, &current, id, true).await
+}
+
+/// Marks an item unwatched. For a series or season: every episode in it.
+#[utoipa::path(delete, path = "/items/{id}/played", tag = "playback",
+    params(("id" = i64, Path, description = "Item id")),
+    responses((status = 200, body = UserDataDto)))]
+pub async fn mark_unplayed(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<UserDataDto>> {
+    set_played(&state, &current, id, false).await
+}
+
+/// Re-fetches metadata for an item and everything below it.
+#[utoipa::path(post, path = "/items/{id}/refresh", tag = "items",
+    params(("id" = i64, Path, description = "Item id")),
+    responses((status = 202, description = "Refresh queued"), (status = 404, body = myflix_core::ApiErrorBody)))]
+pub async fn refresh(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let item = visible_item(&state, &admin, id).await?;
+    let mut ids = vec![item.id];
+    if matches!(item.kind, ItemKind::Series | ItemKind::Season) {
+        let mut frontier = vec![item.id];
+        while let Some(parent) = frontier.pop() {
+            for child in items::children(&state.db, parent, admin.user.id).await? {
+                ids.push(child.id);
+                frontier.push(child.id);
+            }
+        }
+    }
+    for id in &ids {
+        items::clear_metadata_refreshed(&state.db, *id).await?;
+    }
+    state.library.queue_refresh(ids);
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn widths_bucket_up() {
+        assert_eq!(bucket(1), 160);
+        assert_eq!(bucket(300), 320);
+        assert_eq!(bucket(320), 320);
+        assert_eq!(bucket(5000), 1920);
+    }
+}

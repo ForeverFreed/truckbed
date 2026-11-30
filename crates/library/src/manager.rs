@@ -87,6 +87,8 @@ struct Inner {
     queue: Mutex<VecDeque<Job>>,
     wake: Notify,
     status: RwLock<Option<TaskStatus>>,
+    /// One scan at a time, whoever calls [`LibraryManager::scan`].
+    scan_lock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -142,6 +144,7 @@ impl LibraryManager {
                 queue: Mutex::new(VecDeque::new()),
                 wake: Notify::new(),
                 status: RwLock::new(None),
+                scan_lock: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -253,6 +256,7 @@ impl LibraryManager {
 
     /// Scans a library now (scan → probe → metadata) and returns what changed.
     pub async fn scan(&self, library_id: i64, refresh_all: bool) -> Result<ScanReport, DbError> {
+        let _guard = self.inner.scan_lock.lock().await;
         let db = &self.inner.db;
         let bus = &self.inner.bus;
         let Some(library) = libraries::get(db, library_id).await? else {

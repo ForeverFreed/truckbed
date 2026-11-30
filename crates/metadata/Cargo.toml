@@ -1,0 +1,31 @@
+[package]
+name = "myflix-metadata"
+description = "MyFlix metadata providers: local NFO/artwork and TMDB"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+myflix-core.workspace = true
+myflix-db.workspace = true
+myflix-events.workspace = true
+myflix-library.workspace = true
+quick-xml.workspace = true
+regex = "1"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

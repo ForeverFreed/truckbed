@@ -13,8 +13,137 @@ pub fn registry() -> SettingsRegistry {
     let mut registry = SettingsRegistry::new();
     registry
         .register::<ServerSettings>()
-        .register::<LoggingSettings>();
+        .register::<LoggingSettings>()
+        .register::<AuthSettings>()
+        .register::<LibrarySettings>()
+        .register::<MetadataSettings>();
     registry
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuthSettings {
+    /// Sign devices out after this many days without activity.
+    pub session_days: u32,
+    /// Mark the session cookie `Secure`. Turn on when MyFlix is served over HTTPS
+    /// (e.g. behind a TLS reverse proxy); browsers then never send it over plain HTTP.
+    pub secure_cookies: bool,
+}
+
+impl Default for AuthSettings {
+    fn default() -> Self {
+        Self {
+            session_days: 30,
+            secure_cookies: false,
+        }
+    }
+}
+
+impl SettingsSection for AuthSettings {
+    const KEY: &'static str = "auth";
+    const TITLE: &'static str = "Accounts & sign-in";
+
+    fn validate(&self) -> Result<(), String> {
+        if self.session_days == 0 {
+            return Err("session_days must be at least 1".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct LibrarySettings {
+    /// Rescan a library shortly after files in it change. Network shares (NFS/SMB)
+    /// usually don't report changes; the periodic scan covers them.
+    #[schemars(extend("x-restart" = true))]
+    pub watch_files: bool,
+    /// Rescan every library this often, in minutes. 0 turns periodic scans off.
+    #[schemars(extend("x-restart" = true))]
+    pub scan_interval_minutes: u64,
+    /// Files probed in parallel during a scan. Raise for fast local disks, lower for
+    /// slow network shares.
+    #[schemars(extend("x-restart" = true))]
+    pub probe_concurrency: u32,
+    /// Index keyframes of every video in the background (needed for seamless quality
+    /// switching later). Reads each file once.
+    #[schemars(extend("x-restart" = true))]
+    pub extract_keyframes: bool,
+    /// The `ffprobe` executable.
+    #[schemars(extend("x-restart" = true))]
+    pub ffprobe_path: String,
+}
+
+impl Default for LibrarySettings {
+    fn default() -> Self {
+        Self {
+            watch_files: true,
+            scan_interval_minutes: 360,
+            probe_concurrency: 2,
+            extract_keyframes: true,
+            ffprobe_path: "ffprobe".into(),
+        }
+    }
+}
+
+impl SettingsSection for LibrarySettings {
+    const KEY: &'static str = "library";
+    const TITLE: &'static str = "Libraries";
+
+    fn validate(&self) -> Result<(), String> {
+        if !(1..=32).contains(&self.probe_concurrency) {
+            return Err("probe_concurrency must be between 1 and 32".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct MetadataSettings {
+    /// Your own TMDB API key (v3 key or v4 read-access token). Leave empty to use the key
+    /// built into this release, if it has one.
+    #[schemars(extend("x-secret" = true, "x-restart" = true))]
+    pub tmdb_api_key: Option<String>,
+    /// Use TMDB at all. Off: only local NFO files and artwork are used.
+    #[schemars(extend("x-restart" = true))]
+    pub tmdb_enabled: bool,
+    /// Language (and region, for age ratings) of fetched metadata, e.g. `en-US`, `de-DE`.
+    #[schemars(extend("x-restart" = true))]
+    pub language: String,
+    /// Download posters and backdrops when there are no local images.
+    #[schemars(extend("x-restart" = true))]
+    pub download_images: bool,
+}
+
+impl Default for MetadataSettings {
+    fn default() -> Self {
+        Self {
+            tmdb_api_key: None,
+            tmdb_enabled: true,
+            language: "en-US".into(),
+            download_images: true,
+        }
+    }
+}
+
+impl SettingsSection for MetadataSettings {
+    const KEY: &'static str = "metadata";
+    const TITLE: &'static str = "Metadata";
+
+    fn validate(&self) -> Result<(), String> {
+        let ok = self.language.len() == 5
+            && self.language.as_bytes()[2] == b'-'
+            && self.language[..2].chars().all(|c| c.is_ascii_lowercase())
+            && self.language[3..].chars().all(|c| c.is_ascii_uppercase());
+        if !ok {
+            return Err(format!(
+                "language `{}` must look like `en-US`",
+                self.language
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
