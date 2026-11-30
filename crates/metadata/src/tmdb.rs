@@ -184,7 +184,7 @@ impl TmdbClient {
         image_url: impl Into<String>,
     ) -> Self {
         let http = reqwest::Client::builder()
-            .user_agent(concat!("MyFlix/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Nitrate/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
             .build()
             .expect("HTTP client");

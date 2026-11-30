@@ -1,4 +1,4 @@
-import type { Library, User } from "@myflix/api-client";
+import type { Library, User } from "@nitrate/api-client";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { Shell } from "./components/Shell";

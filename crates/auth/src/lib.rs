@@ -15,9 +15,9 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use myflix_db::sessions::{self, NewSession, Session};
-use myflix_db::users::{self, User};
-use myflix_db::{Db, DbError, now_ms};
+use nitrate_db::sessions::{self, NewSession, Session};
+use nitrate_db::users::{self, User};
+use nitrate_db::{Db, DbError, now_ms};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 
@@ -239,8 +239,8 @@ impl LoginLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myflix_core::model::Role;
-    use myflix_db::users::NewUser;
+    use nitrate_core::model::Role;
+    use nitrate_db::users::NewUser;
 
     #[tokio::test]
     async fn password_round_trip() {

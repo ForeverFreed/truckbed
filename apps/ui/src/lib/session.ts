@@ -1,4 +1,4 @@
-import type { Library, User } from "@myflix/api-client";
+import type { Library, User } from "@nitrate/api-client";
 import { createContext, useContext } from "react";
 
 export type Session = {

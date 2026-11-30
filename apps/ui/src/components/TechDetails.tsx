@@ -1,4 +1,4 @@
-import type { MediaFile, MediaStream } from "@myflix/api-client";
+import type { MediaFile, MediaStream } from "@nitrate/api-client";
 import {
   channelsLabel,
   codecName,

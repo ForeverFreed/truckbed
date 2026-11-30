@@ -291,7 +291,7 @@ export interface paths {
         get: operations["get_library"];
         put?: never;
         post?: never;
-        /** Removes a library and everything in it from MyFlix. Files on disk are untouched. */
+        /** Removes a library and everything in it from Nitrate. Files on disk are untouched. */
         delete: operations["delete_library"];
         options?: never;
         head?: never;
@@ -715,7 +715,7 @@ export interface components {
          */
         LibraryKind: "movies" | "shows";
         LoginRequest: {
-            /** @description Client app identifier, e.g. "myflix-web". */
+            /** @description Client app identifier, e.g. "nitrate-web". */
             client?: string | null;
             /** @description Shown in the device list, e.g. "Living room TV". */
             deviceName?: string | null;

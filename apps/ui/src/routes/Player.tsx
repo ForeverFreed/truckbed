@@ -1,4 +1,4 @@
-import { itemStreamUrl, type ItemDetail, type ItemSummary } from "@myflix/api-client";
+import { itemStreamUrl, type ItemDetail, type ItemSummary } from "@nitrate/api-client";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { ErrorState, Loading } from "../components/States";
@@ -179,7 +179,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
               </p>
               <p className="muted">
                 Server-side transcoding, which converts files on the fly for any device, arrives in the next phase of
-                MyFlix. Until then, try a browser or device that supports these formats.
+                Nitrate. Until then, try a browser or device that supports these formats.
               </p>
             </>
           ) : (

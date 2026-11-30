@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use myflix_core::model::{ImageKind, ItemKind, LibraryKind};
-use myflix_db::{Db, items, libraries};
-use myflix_events::EventBus;
-use myflix_library::{LibraryManager, ScanOptions};
+use nitrate_core::model::{ImageKind, ItemKind, LibraryKind};
+use nitrate_db::{Db, items, libraries};
+use nitrate_events::EventBus;
+use nitrate_library::{LibraryManager, ScanOptions};
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};

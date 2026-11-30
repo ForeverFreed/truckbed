@@ -1,4 +1,4 @@
-import type { Library, LibraryActivity, LibraryKind } from "@myflix/api-client";
+import type { Library, LibraryActivity, LibraryKind } from "@nitrate/api-client";
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearch } from "wouter";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
@@ -212,7 +212,7 @@ export function AdminLibraries() {
           title={`Delete “${deleting.name}”?`}
           message={
             <p>
-              The library and its watch history are removed from MyFlix. Your media files on disk are not touched.
+              The library and its watch history are removed from Nitrate. Your media files on disk are not touched.
             </p>
           }
           error={deleteError}

@@ -1,5 +1,5 @@
 {
-  "name": "@myflix/ui",
+  "name": "@nitrate/ui",
   "version": "0.0.1",
   "private": true,
   "license": "GPL-3.0-or-later",
@@ -12,7 +12,7 @@
     "budget": "node scripts/check-budget.mjs"
   },
   "dependencies": {
-    "@myflix/api-client": "workspace:*",
+    "@nitrate/api-client": "workspace:*",
     "@tanstack/react-virtual": "^3.14.29",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

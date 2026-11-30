@@ -1,6 +1,6 @@
 //! `libraries` and `library_paths`.
 
-use myflix_core::model::LibraryKind;
+use nitrate_core::model::LibraryKind;
 use sqlx::FromRow;
 
 use crate::{Db, Result, now_ms, parse_enum};

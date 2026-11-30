@@ -1,4 +1,4 @@
-import type { User } from "@myflix/api-client";
+import type { User } from "@nitrate/api-client";
 import { useState, type FormEvent } from "react";
 import { Brand } from "../components/Shell";
 import { InlineError } from "../components/States";
@@ -17,7 +17,7 @@ export function Login({ onDone }: { onDone: (user: User) => void }) {
     try {
       const res = await call(
         api.POST("/api/v1/auth/login", {
-          body: { username: username.trim(), password, client: "myflix-web", deviceName: browserName() },
+          body: { username: username.trim(), password, client: "nitrate-web", deviceName: browserName() },
         }),
       );
       onDone(res.user);

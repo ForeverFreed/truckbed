@@ -1,4 +1,4 @@
-import type { ItemSummary, Library } from "@myflix/api-client";
+import type { ItemSummary, Library } from "@nitrate/api-client";
 import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { LandscapeCard, PosterCard } from "../components/Cards";

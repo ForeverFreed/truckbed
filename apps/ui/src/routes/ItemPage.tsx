@@ -1,4 +1,4 @@
-import type { ItemDetail, ItemSummary } from "@myflix/api-client";
+import type { ItemDetail, ItemSummary } from "@nitrate/api-client";
 import { useState, type ReactNode } from "react";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 import { Artwork } from "../components/Artwork";

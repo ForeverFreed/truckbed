@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use myflix_core::model::ImageKind;
+use nitrate_core::model::ImageKind;
 
 pub const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 

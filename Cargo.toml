@@ -7,18 +7,18 @@ version = "0.0.1"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/ForeverFreed/myflix"
+repository = "https://github.com/ForeverFreed/nitrate"
 publish = false
 
 [workspace.dependencies]
-myflix-core = { path = "crates/core" }
-myflix-settings = { path = "crates/settings" }
-myflix-api = { path = "crates/api" }
-myflix-auth = { path = "crates/auth" }
-myflix-db = { path = "crates/db" }
-myflix-events = { path = "crates/events" }
-myflix-library = { path = "crates/library" }
-myflix-metadata = { path = "crates/metadata" }
+nitrate-core = { path = "crates/core" }
+nitrate-settings = { path = "crates/settings" }
+nitrate-api = { path = "crates/api" }
+nitrate-auth = { path = "crates/auth" }
+nitrate-db = { path = "crates/db" }
+nitrate-events = { path = "crates/events" }
+nitrate-library = { path = "crates/library" }
+nitrate-metadata = { path = "crates/metadata" }
 
 anyhow = "1"
 argon2 = { version = "0.5", features = ["std"] }

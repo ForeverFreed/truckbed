@@ -1,4 +1,4 @@
-//! The MyFlix HTTP API.
+//! The Nitrate HTTP API.
 //!
 //! Routes are declared with `utoipa` annotations, and the OpenAPI document is built from
 //! the same router, so the spec can't drift from the code. `openapi.json` at the repo root
@@ -13,7 +13,7 @@
 use axum::extract::State;
 use axum::routing::any;
 use axum::{Json, Router};
-use myflix_core::{ApiErrorBody, Health, HealthStatus, ServerInfo};
+use nitrate_core::{ApiErrorBody, Health, HealthStatus, ServerInfo};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
@@ -32,8 +32,8 @@ use routes::{auth, items, libraries, users};
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "MyFlix API",
-        description = "HTTP API of the MyFlix media server. Generated from the server code.",
+        title = "Nitrate API",
+        description = "HTTP API of the Nitrate media server. Generated from the server code.",
         license(name = "GPL-3.0-or-later", identifier = "GPL-3.0-or-later"),
     ),
     tags(
@@ -47,8 +47,8 @@ use routes::{auth, items, libraries, users};
     // Types only referenced from parameters must be listed, or their $refs dangle.
     components(schemas(
         ApiErrorBody,
-        myflix_core::events::Event,
-        myflix_core::model::ImageKind,
+        nitrate_core::events::Event,
+        nitrate_core::model::ImageKind,
         dto::SortField,
         dto::SortOrder,
     )),
@@ -124,7 +124,7 @@ pub fn router(state: AppState) -> Router {
 /// The OpenAPI document describing [`router`].
 pub fn openapi() -> utoipa::openapi::OpenApi {
     let (_, mut doc) = api_router().split_for_parts();
-    doc.info.version = myflix_core::SERVER_VERSION.to_owned();
+    doc.info.version = nitrate_core::SERVER_VERSION.to_owned();
     doc
 }
 

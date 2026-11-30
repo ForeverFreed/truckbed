@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use myflix_settings::{SettingsRegistry, SettingsSection};
+use nitrate_settings::{SettingsRegistry, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +25,7 @@ pub fn registry() -> SettingsRegistry {
 pub struct AuthSettings {
     /// Sign devices out after this many days without activity.
     pub session_days: u32,
-    /// Mark the session cookie `Secure`. Turn on when MyFlix is served over HTTPS
+    /// Mark the session cookie `Secure`. Turn on when Nitrate is served over HTTPS
     /// (e.g. behind a TLS reverse proxy); browsers then never send it over plain HTTP.
     pub secure_cookies: bool,
 }
@@ -166,7 +166,7 @@ pub struct ServerSettings {
 impl Default for ServerSettings {
     fn default() -> Self {
         Self {
-            name: "MyFlix".into(),
+            name: "Nitrate".into(),
             bind: "0.0.0.0:8420".into(),
             web_dir: None,
             shutdown_grace_secs: 10,
@@ -198,7 +198,7 @@ impl SettingsSection for ServerSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct LoggingSettings {
-    /// Log filter, e.g. `info` or `info,myflix_api=debug`. `RUST_LOG`, if set, wins.
+    /// Log filter, e.g. `info` or `info,nitrate_api=debug`. `RUST_LOG`, if set, wins.
     pub level: String,
     /// Output format. `json` is one object per line, for log collectors.
     pub format: LogFormat,
@@ -227,12 +227,12 @@ impl SettingsSection for LoggingSettings {
     const TITLE: &'static str = "Logging";
 }
 
-/// Where the server keeps its files. Set by CLI flags or `MYFLIX_{CONFIG,DATA,CACHE}_DIR`;
+/// Where the server keeps its files. Set by CLI flags or `NITRATE_{CONFIG,DATA,CACHE}_DIR`;
 /// otherwise the platform defaults (XDG on Linux, `%APPDATA%` on Windows). The container
 /// image sets `/config`, `/data` and `/cache`.
 #[derive(Debug, Clone)]
 pub struct Dirs {
-    /// `myflix.toml` lives here.
+    /// `nitrate.toml` lives here.
     pub config: PathBuf,
     /// Database, metadata, images.
     pub data: PathBuf,
@@ -246,7 +246,7 @@ impl Dirs {
         data: Option<PathBuf>,
         cache: Option<PathBuf>,
     ) -> anyhow::Result<Self> {
-        let project = directories::ProjectDirs::from("", "", "myflix");
+        let project = directories::ProjectDirs::from("", "", "nitrate");
         let fallback = |pick: fn(&directories::ProjectDirs) -> PathBuf| {
             project.as_ref().map(pick).ok_or_else(|| {
                 anyhow::anyhow!("no home directory; pass --config-dir/--data-dir/--cache-dir")
@@ -260,7 +260,7 @@ impl Dirs {
     }
 
     pub fn config_file(&self) -> PathBuf {
-        self.config.join("myflix.toml")
+        self.config.join("nitrate.toml")
     }
 
     pub fn create_all(&self) -> std::io::Result<()> {

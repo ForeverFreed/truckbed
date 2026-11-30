@@ -1,4 +1,4 @@
-import { createClient, type ApiErrorBody } from "@myflix/api-client";
+import { createClient, type ApiErrorBody } from "@nitrate/api-client";
 import { useEffect, useState, type DependencyList } from "react";
 
 /** The shared API client. The UI is served by the server it talks to, so same origin and the session cookie authenticates every request. */

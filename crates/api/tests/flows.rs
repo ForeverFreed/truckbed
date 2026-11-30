@@ -7,11 +7,11 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
-use myflix_api::{AppState, AppStateInner, AuthConfig};
-use myflix_auth::LoginLimiter;
-use myflix_db::Db;
-use myflix_events::EventBus;
-use myflix_library::{LibraryManager, NoMetadata, ScanOptions};
+use nitrate_api::{AppState, AppStateInner, AuthConfig};
+use nitrate_auth::LoginLimiter;
+use nitrate_db::Db;
+use nitrate_events::EventBus;
+use nitrate_library::{LibraryManager, NoMetadata, ScanOptions};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -54,7 +54,7 @@ async fn harness() -> Harness {
         image_cache: cache.path().to_path_buf(),
     }));
     Harness {
-        app: myflix_api::router(state.clone()),
+        app: nitrate_api::router(state.clone()),
         state,
         media: tempfile::tempdir().unwrap(),
         _cache: cache,
@@ -368,7 +368,7 @@ async fn libraries_browse_stream_and_watch_state() {
 async fn cookie_auth_rejects_cross_origin_writes() {
     let h = harness().await;
     let admin = h.admin().await;
-    let cookie = format!("myflix_session={admin}");
+    let cookie = format!("nitrate_session={admin}");
     let foreign = h
         .send(
             Method::POST,
@@ -409,25 +409,25 @@ async fn images_are_resized_and_cached() {
     image::RgbImage::from_pixel(1000, 1500, image::Rgb([109, 40, 217]))
         .save(movie_dir.join("poster.png"))
         .unwrap();
-    let lib = myflix_db::libraries::create(
+    let lib = nitrate_db::libraries::create(
         &h.state.db,
         "Movies",
-        myflix_core::model::LibraryKind::Movies,
+        nitrate_core::model::LibraryKind::Movies,
         &[h.media.path().to_string_lossy().into_owned()],
     )
     .await
     .unwrap();
     h.state.library.scan(lib, false).await.unwrap();
     let item =
-        myflix_db::items::list_by_kind(&h.state.db, lib, myflix_core::model::ItemKind::Movie)
+        nitrate_db::items::list_by_kind(&h.state.db, lib, nitrate_core::model::ItemKind::Movie)
             .await
             .unwrap()[0]
             .id;
     // NoMetadata is used here, so register the local poster directly.
-    myflix_db::items::set_image(
+    nitrate_db::items::set_image(
         &h.state.db,
         item,
-        myflix_core::model::ImageKind::Poster,
+        nitrate_core::model::ImageKind::Poster,
         &movie_dir.join("poster.png").to_string_lossy(),
         "local",
     )

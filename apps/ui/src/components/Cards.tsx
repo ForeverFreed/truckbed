@@ -1,4 +1,4 @@
-import type { ItemSummary } from "@myflix/api-client";
+import type { ItemSummary } from "@nitrate/api-client";
 import { Link } from "wouter";
 import { episodeLabel, formatRuntime } from "../lib/format";
 import { Artwork } from "./Artwork";

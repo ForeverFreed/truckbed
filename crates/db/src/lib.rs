@@ -1,4 +1,4 @@
-//! The MyFlix database.
+//! The Nitrate database.
 //!
 //! SQLite (WAL) only for v1; PLAN.md §0. All SQL lives in this crate, behind repository
 //! functions grouped by table, and sticks to portable SQL where it can, so a Postgres
@@ -128,7 +128,7 @@ fn to_json_list(values: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use myflix_core::model::{LibraryKind, Role};
+    use nitrate_core::model::{LibraryKind, Role};
 
     pub async fn db() -> Db {
         Db::in_memory().await.unwrap()
@@ -163,9 +163,9 @@ mod tests {
 
     #[tokio::test]
     async fn migrations_apply_on_disk_and_reopen() {
-        let dir = std::env::temp_dir().join(format!("myflix-db-test-{}", now_ms()));
+        let dir = std::env::temp_dir().join(format!("nitrate-db-test-{}", now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("myflix.db");
+        let path = dir.join("nitrate.db");
         let db = Db::open(&path).await.unwrap();
         db.close().await;
         // Reopening runs the migrator again; it must be a no-op.

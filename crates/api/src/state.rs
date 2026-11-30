@@ -7,16 +7,16 @@ use std::time::Duration;
 use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use axum::http::{Method, header};
-use myflix_auth::LoginLimiter;
-use myflix_db::Db;
-use myflix_db::users::User;
-use myflix_events::EventBus;
-use myflix_library::{LibraryManager, LibraryWatcher};
+use nitrate_auth::LoginLimiter;
+use nitrate_db::Db;
+use nitrate_db::users::User;
+use nitrate_events::EventBus;
+use nitrate_library::{LibraryManager, LibraryWatcher};
 
 use crate::error::ApiError;
 
 /// Name of the session cookie used by browsers.
-pub const SESSION_COOKIE: &str = "myflix_session";
+pub const SESSION_COOKIE: &str = "nitrate_session";
 
 #[derive(Debug, Clone)]
 pub struct AuthConfig {
@@ -60,7 +60,7 @@ impl AppState {
         let Some(watcher) = &self.watcher else {
             return;
         };
-        match myflix_db::libraries::list(&self.db).await {
+        match nitrate_db::libraries::list(&self.db).await {
             Ok(libs) => {
                 let roots: Vec<(i64, Vec<String>)> =
                     libs.into_iter().map(|l| (l.id, l.paths)).collect();
@@ -78,7 +78,7 @@ impl AppState {
 
 /// The signed-in user. Accepts, in order:
 /// * `Authorization: Bearer <token>` (apps);
-/// * the `myflix_session` cookie (browsers);
+/// * the `nitrate_session` cookie (browsers);
 /// * `?token=<token>` on GET/HEAD requests only, for media URLs used by `<video>`/`<img>`
 ///   elements and players that can't send headers.
 ///
@@ -166,7 +166,7 @@ where
         if via_cookie && !same_origin(parts) {
             return Err(ApiError::forbidden("cross-origin request rejected"));
         }
-        match myflix_auth::authenticate(&state.db, &token, state.auth.session_ttl).await? {
+        match nitrate_auth::authenticate(&state.db, &token, state.auth.session_ttl).await? {
             Some((user, session)) => Ok(CurrentUser {
                 user,
                 session_id: session.id,

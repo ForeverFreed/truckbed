@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Run a command inside the sandboxed MyFlix dev container.
+# Run a command inside the sandboxed Nitrate dev container.
 #   dev/mf image                 -> build the dev image
 #   dev/mf check                 -> everything CI runs (fmt, clippy, tests, codegen drift, UI build)
 #   dev/mf codegen               -> regenerate openapi.json, settings.schema.json and the TS API client
 #   dev/mf ui                    -> build the web UI (apps/ui/dist)
-#   dev/mf server [args]         -> run myflix-server on 127.0.0.1:8420, serving apps/ui/dist
+#   dev/mf server [args]         -> run nitrate-server on 127.0.0.1:8420, serving apps/ui/dist
 #   dev/mf ui-dev                -> Vite dev server on 127.0.0.1:5173 (proxies /api to the server)
 #   dev/mf gen-media             -> generate sample clips into dev/state/media
-#   dev/mf <any command>         -> e.g. dev/mf cargo test -p myflix-settings
+#   dev/mf <any command>         -> e.g. dev/mf cargo test -p nitrate-settings
 #
 # Sandboxing: runs as your uid (no root-owned files). The only host paths mounted are the
 # repo (/src) and dev/state (HOME, cargo/pnpm caches, build output, server data, sample
@@ -17,7 +17,7 @@ set -euo pipefail
 DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$DEV_DIR/.." && pwd)"
 STATE="$DEV_DIR/state"
-IMAGE="myflix-dev:latest"
+IMAGE="nitrate-dev:latest"
 
 if [[ "${1:-}" == "image" ]]; then
     # Host networking: apt fetches from the default build bridge stall on this host.
@@ -47,21 +47,21 @@ run() { exec docker run "${common[@]}" "$@"; }
 case "${1:-}" in
     check)    shift; run "$IMAGE" dev/scripts/check.sh "$@" ;;
     codegen)  shift; run "$IMAGE" dev/scripts/codegen.sh "$@" ;;
-    ui)       shift; run "$IMAGE" sh -c 'pnpm install --frozen-lockfile && pnpm --filter @myflix/ui build' ;;
+    ui)       shift; run "$IMAGE" sh -c 'pnpm install --frozen-lockfile && pnpm --filter @nitrate/ui build' ;;
     gen-media) shift; run "$IMAGE" dev/scripts/gen-media.sh "$@" ;;
     server)
         shift
-        run --name myflix-dev-server -p 127.0.0.1:8420:8420 \
-            -e MYFLIX__SERVER__BIND=0.0.0.0:8420 \
-            -e MYFLIX__SERVER__WEB_DIR=/src/apps/ui/dist \
-            "$IMAGE" cargo run -p myflix-server -- \
+        run --name nitrate-dev-server -p 127.0.0.1:8420:8420 \
+            -e NITRATE__SERVER__BIND=0.0.0.0:8420 \
+            -e NITRATE__SERVER__WEB_DIR=/src/apps/ui/dist \
+            "$IMAGE" cargo run -p nitrate-server -- \
             --config-dir /state/config --data-dir /state/data --cache-dir /state/cache "$@"
         ;;
     ui-dev)
         shift
-        run --name myflix-dev-ui -p 127.0.0.1:5173:5173 --add-host=host.docker.internal:host-gateway \
-            -e MYFLIX_API_PROXY="${MYFLIX_API_PROXY:-http://host.docker.internal:8420}" \
-            "$IMAGE" pnpm --filter @myflix/ui dev --host 0.0.0.0 "$@"
+        run --name nitrate-dev-ui -p 127.0.0.1:5173:5173 --add-host=host.docker.internal:host-gateway \
+            -e NITRATE_API_PROXY="${NITRATE_API_PROXY:-http://host.docker.internal:8420}" \
+            "$IMAGE" pnpm --filter @nitrate/ui dev --host 0.0.0.0 "$@"
         ;;
     "") echo "usage: dev/mf <image|check|codegen|ui|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
     *) run "$IMAGE" "$@" ;;

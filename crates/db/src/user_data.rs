@@ -122,7 +122,7 @@ mod tests {
     use super::*;
     use crate::items::{ScannedItem, upsert_scanned};
     use crate::test_support;
-    use myflix_core::model::{ItemKind, LibraryKind, Role};
+    use nitrate_core::model::{ItemKind, LibraryKind, Role};
 
     #[tokio::test]
     async fn progress_thresholds_and_played_toggle() {

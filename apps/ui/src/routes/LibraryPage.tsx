@@ -1,4 +1,4 @@
-import type { ItemSummary, SortField, SortOrder } from "@myflix/api-client";
+import type { ItemSummary, SortField, SortOrder } from "@nitrate/api-client";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";

@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 // The oldest engine we support is Samsung Tizen 6.5 (2022 TVs, Chromium M85); LG webOS 22
 // is Chromium 87. Everything is compiled down to that. See PLAN.md §0.
 const TV_FLOOR = "chrome85";
-const apiProxy = process.env.MYFLIX_API_PROXY ?? "http://127.0.0.1:8420";
+const apiProxy = process.env.NITRATE_API_PROXY ?? "http://127.0.0.1:8420";
 
 export default defineConfig({
   plugins: [

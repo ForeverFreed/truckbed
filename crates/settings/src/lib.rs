@@ -1,9 +1,9 @@
-//! The MyFlix settings registry.
+//! The Nitrate settings registry.
 //!
-//! Every setting in MyFlix is declared exactly once, as a field on a [`SettingsSection`]
+//! Every setting in Nitrate is declared exactly once, as a field on a [`SettingsSection`]
 //! struct, and registered here. From that single declaration we get:
 //!
-//! * **layered loading**: built-in defaults < `myflix.toml` < `MYFLIX__SECTION__KEY` env vars;
+//! * **layered loading**: built-in defaults < `nitrate.toml` < `NITRATE__SECTION__KEY` env vars;
 //! * **validation**: unknown keys and bad values are errors that name the offending key;
 //! * **a JSON Schema** of all sections, which the dashboard renders forms from (so a new
 //!   setting appears in the UI without frontend work) and which is committed as
@@ -34,12 +34,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-/// Prefix of environment variables that override settings: `MYFLIX__SERVER__BIND`.
-pub const ENV_PREFIX: &str = "MYFLIX__";
+/// Prefix of environment variables that override settings: `NITRATE__SERVER__BIND`.
+pub const ENV_PREFIX: &str = "NITRATE__";
 /// Separator between section and key in environment variable names.
 pub const ENV_SEPARATOR: &str = "__";
 
-/// A group of related settings, stored under `[KEY]` in `myflix.toml`.
+/// A group of related settings, stored under `[KEY]` in `nitrate.toml`.
 ///
 /// Sections should use `#[serde(default, deny_unknown_fields)]`, so a partial section in the
 /// file is filled from defaults and typos are reported instead of silently ignored.
@@ -222,7 +222,7 @@ impl SettingsRegistry {
             .collect();
         json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "title": "MyFlix settings",
+            "title": "Nitrate settings",
             "description": "Generated from the settings registry. Do not edit; run `dev/mf codegen`.",
             "type": "object",
             "additionalProperties": false,
@@ -348,9 +348,12 @@ mod tests {
     #[test]
     fn file_then_env_override_in_order() {
         Jail::expect_with(|jail| {
-            jail.create_file("myflix.toml", "[demo]\nport = 9000\nname = \"from-file\"\n")?;
-            jail.set_env("MYFLIX__DEMO__NAME", "from-env");
-            let path = jail.directory().join("myflix.toml");
+            jail.create_file(
+                "nitrate.toml",
+                "[demo]\nport = 9000\nname = \"from-file\"\n",
+            )?;
+            jail.set_env("NITRATE__DEMO__NAME", "from-env");
+            let path = jail.directory().join("nitrate.toml");
             let demo: Demo = registry().load(Some(&path)).unwrap().settings.get();
             assert_eq!(demo.port, 9000, "file overrides default");
             assert_eq!(demo.name, "from-env", "env overrides file");
@@ -361,8 +364,8 @@ mod tests {
     #[test]
     fn partial_section_keeps_other_defaults() {
         Jail::expect_with(|jail| {
-            jail.create_file("myflix.toml", "[demo]\nname = \"x\"\n")?;
-            let path = jail.directory().join("myflix.toml");
+            jail.create_file("nitrate.toml", "[demo]\nname = \"x\"\n")?;
+            let path = jail.directory().join("nitrate.toml");
             let demo: Demo = registry().load(Some(&path)).unwrap().settings.get();
             assert_eq!(demo.port, 8420);
             Ok(())
@@ -372,7 +375,7 @@ mod tests {
     #[test]
     fn unknown_field_is_an_error_naming_the_key() {
         Jail::expect_with(|jail| {
-            jail.set_env("MYFLIX__DEMO__PROT", "1");
+            jail.set_env("NITRATE__DEMO__PROT", "1");
             let err = registry().load(None).unwrap_err().to_string();
             assert!(err.contains("prot"), "{err}");
             Ok(())
@@ -382,7 +385,7 @@ mod tests {
     #[test]
     fn validation_errors_name_the_section() {
         Jail::expect_with(|jail| {
-            jail.set_env("MYFLIX__DEMO__PORT", "0");
+            jail.set_env("NITRATE__DEMO__PORT", "0");
             let err = registry().load(None).unwrap_err().to_string();
             assert!(
                 err.contains("[demo]") && err.contains("port must not be 0"),
@@ -395,8 +398,8 @@ mod tests {
     #[test]
     fn unknown_section_is_a_warning() {
         Jail::expect_with(|jail| {
-            jail.create_file("myflix.toml", "[nope]\nx = 1\n")?;
-            let path = jail.directory().join("myflix.toml");
+            jail.create_file("nitrate.toml", "[nope]\nx = 1\n")?;
+            let path = jail.directory().join("nitrate.toml");
             let loaded = registry().load(Some(&path)).unwrap();
             assert_eq!(loaded.warnings.len(), 1);
             assert!(loaded.warnings[0].contains("nope"));
@@ -411,7 +414,7 @@ mod tests {
         assert_eq!(port["description"], "Port to listen on.");
         assert_eq!(port["default"], 8420);
         assert_eq!(port["x-restart"], true);
-        assert_eq!(port["x-env"], "MYFLIX__DEMO__PORT");
+        assert_eq!(port["x-env"], "NITRATE__DEMO__PORT");
         assert_eq!(schema["properties"]["demo"]["title"], "Demo");
     }
 

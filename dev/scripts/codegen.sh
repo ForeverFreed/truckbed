@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Regenerate every committed, generated file from its source of truth:
-#   openapi.json                         <- myflix-api routes (utoipa)
+#   openapi.json                         <- nitrate-api routes (utoipa)
 #   settings.schema.json                 <- settings registry
 #   packages/api-client-ts/src/schema.d.ts <- openapi.json
 # Runs inside the dev container (dev/mf codegen). CI runs it and fails on any diff.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-cargo run --quiet -p myflix-server -- openapi > openapi.json
-cargo run --quiet -p myflix-server -- settings-schema > settings.schema.json
+cargo run --quiet -p nitrate-server -- openapi > openapi.json
+cargo run --quiet -p nitrate-server -- settings-schema > settings.schema.json
 pnpm install --frozen-lockfile --silent
-pnpm --filter @myflix/api-client gen
+pnpm --filter @nitrate/api-client gen
 echo "codegen: ok"

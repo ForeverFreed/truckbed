@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "MyFlix API",
-    "description": "HTTP API of the MyFlix media server. Generated from the server code.",
+    "title": "Nitrate API",
+    "description": "HTTP API of the Nitrate media server. Generated from the server code.",
     "license": {
       "name": "GPL-3.0-or-later",
       "identifier": "GPL-3.0-or-later"
@@ -752,7 +752,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Removes a library and everything in it from MyFlix. Files on disk are untouched.",
+        "summary": "Removes a library and everything in it from Nitrate. Files on disk are untouched.",
         "operationId": "delete_library",
         "parameters": [
           {
@@ -2168,7 +2168,7 @@
               "string",
               "null"
             ],
-            "description": "Client app identifier, e.g. \"myflix-web\"."
+            "description": "Client app identifier, e.g. \"nitrate-web\"."
           },
           "deviceName": {
             "type": [
@@ -2718,7 +2718,7 @@
       "cookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "myflix_session"
+        "name": "nitrate_session"
       }
     }
   },

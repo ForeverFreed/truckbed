@@ -16,7 +16,7 @@ step "tests"
 if [ ! -d /state/media/movies ]; then
     dev/scripts/gen-media.sh /state/media
 fi
-MYFLIX_SAMPLE_MEDIA=/state/media cargo test --workspace --locked
+NITRATE_SAMPLE_MEDIA=/state/media cargo test --workspace --locked
 
 step "codegen drift"
 dev/scripts/codegen.sh
@@ -27,12 +27,12 @@ fi
 
 step "UI typecheck + build"
 pnpm -r typecheck
-pnpm --filter @myflix/ui build
+pnpm --filter @nitrate/ui build
 
 step "UI budget"
-pnpm --filter @myflix/ui budget
+pnpm --filter @nitrate/ui budget
 
 step "clippy (embed-ui, needs the UI build)"
-cargo clippy -p myflix-server --features embed-ui --locked -- -D warnings
+cargo clippy -p nitrate-server --features embed-ui --locked -- -D warnings
 
 step "all checks passed"

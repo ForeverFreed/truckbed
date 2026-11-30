@@ -3,11 +3,11 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use myflix_auth::{check_password_policy, check_username};
-use myflix_core::events::Event;
-use myflix_core::model::Role;
-use myflix_db::sessions;
-use myflix_db::users::{self, NewUser, UserUpdate};
+use nitrate_auth::{check_password_policy, check_username};
+use nitrate_core::events::Event;
+use nitrate_core::model::Role;
+use nitrate_db::sessions;
+use nitrate_db::users::{self, NewUser, UserUpdate};
 
 use crate::dto::{CreateUserRequest, UpdateUserRequest, UserDto};
 use crate::error::{ApiError, ApiResult};
@@ -15,7 +15,7 @@ use crate::state::{AdminUser, AppState};
 
 /// Every account on the server.
 #[utoipa::path(get, path = "/users", tag = "users",
-    responses((status = 200, body = [UserDto]), (status = 403, body = myflix_core::ApiErrorBody)))]
+    responses((status = 200, body = [UserDto]), (status = 403, body = nitrate_core::ApiErrorBody)))]
 pub async fn list_users(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -31,7 +31,7 @@ pub async fn list_users(
 
 /// Creates an account.
 #[utoipa::path(post, path = "/users", tag = "users", request_body = CreateUserRequest,
-    responses((status = 201, body = UserDto), (status = 409, description = "Username taken", body = myflix_core::ApiErrorBody)))]
+    responses((status = 201, body = UserDto), (status = 409, description = "Username taken", body = nitrate_core::ApiErrorBody)))]
 pub async fn create_user(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -39,7 +39,7 @@ pub async fn create_user(
 ) -> ApiResult<(StatusCode, Json<UserDto>)> {
     check_username(&req.username).map_err(ApiError::bad_request)?;
     check_password_policy(&req.password).map_err(ApiError::bad_request)?;
-    let hash = myflix_auth::hash_password(req.password).await?;
+    let hash = nitrate_auth::hash_password(req.password).await?;
     let id = users::create(
         &state.db,
         &NewUser {
@@ -65,7 +65,7 @@ pub async fn create_user(
 /// Changes an account. Resetting the password or disabling signs the user out everywhere.
 #[utoipa::path(patch, path = "/users/{id}", tag = "users", request_body = UpdateUserRequest,
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 200, body = UserDto), (status = 404, body = myflix_core::ApiErrorBody)))]
+    responses((status = 200, body = UserDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
 pub async fn update_user(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,
@@ -86,7 +86,7 @@ pub async fn update_user(
     let password_hash = match req.password {
         Some(password) => {
             check_password_policy(&password).map_err(ApiError::bad_request)?;
-            Some(myflix_auth::hash_password(password).await?)
+            Some(nitrate_auth::hash_password(password).await?)
         }
         None => None,
     };
@@ -118,7 +118,7 @@ pub async fn update_user(
 /// Deletes an account and its watch history.
 #[utoipa::path(delete, path = "/users/{id}", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 204, description = "Deleted"), (status = 409, body = myflix_core::ApiErrorBody)))]
+    responses((status = 204, description = "Deleted"), (status = 409, body = nitrate_core::ApiErrorBody)))]
 pub async fn delete_user(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,

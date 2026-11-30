@@ -1,6 +1,6 @@
 [package]
-name = "myflix-core"
-description = "Domain types shared by the MyFlix server and clients"
+name = "nitrate-core"
+description = "Domain types shared by the Nitrate server and clients"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

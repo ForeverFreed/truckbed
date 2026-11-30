@@ -1,10 +1,10 @@
 //! Request and response bodies. These are the public contract (via OpenAPI); database
 //! rows never leave the server directly.
 
-use myflix_core::model::{ImageKind, ItemKind, LibraryKind, Role, StreamKind};
-use myflix_db::items::{ExternalSubtitle, ItemSummary, MediaFile, MediaStream};
-use myflix_db::libraries::Library;
-use myflix_db::users::User;
+use nitrate_core::model::{ImageKind, ItemKind, LibraryKind, Role, StreamKind};
+use nitrate_db::items::{ExternalSubtitle, ItemSummary, MediaFile, MediaStream};
+use nitrate_db::libraries::Library;
+use nitrate_db::users::User;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -64,7 +64,7 @@ pub struct LoginRequest {
     pub password: String,
     /// Shown in the device list, e.g. "Living room TV".
     pub device_name: Option<String>,
-    /// Client app identifier, e.g. "myflix-web".
+    /// Client app identifier, e.g. "nitrate-web".
     pub client: Option<String>,
 }
 

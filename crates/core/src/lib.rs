@@ -1,4 +1,4 @@
-//! Domain types shared by the MyFlix server and its clients.
+//! Domain types shared by the Nitrate server and its clients.
 //!
 //! Everything here is plain data: no I/O, no async runtime, so it can be compiled into
 //! `client-core` (native and WASM) later without dragging server dependencies along.
@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 pub mod events;
 pub mod model;
 
-/// Version of the MyFlix server crate set (workspace version).
+/// Version of the Nitrate server crate set (workspace version).
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Major version of the HTTP API. Bumped only on breaking changes; routes live under

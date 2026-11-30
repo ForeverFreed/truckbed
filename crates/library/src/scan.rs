@@ -8,11 +8,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use myflix_core::events::Event;
-use myflix_core::model::{ItemKind, LibraryKind};
-use myflix_db::items::{self, FileChange, NewExternalSubtitle, ScannedItem};
-use myflix_db::{Db, DbError};
-use myflix_events::EventBus;
+use nitrate_core::events::Event;
+use nitrate_core::model::{ItemKind, LibraryKind};
+use nitrate_db::items::{self, FileChange, NewExternalSubtitle, ScannedItem};
+use nitrate_db::{Db, DbError};
+use nitrate_events::EventBus;
 
 use crate::naming::{self, NameIds};
 

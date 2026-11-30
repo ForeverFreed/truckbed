@@ -4,8 +4,8 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use myflix_core::model::StreamKind;
-use myflix_db::items::{MediaStream, ProbeResult};
+use nitrate_core::model::StreamKind;
+use nitrate_db::items::{MediaStream, ProbeResult};
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -371,12 +371,12 @@ mod tests {
         assert!(parse_probe(b"not json").is_err());
     }
 
-    /// Runs real ffprobe against `dev/mf gen-media` output when `MYFLIX_SAMPLE_MEDIA` points at
-    /// it (CI sets it; locally: `MYFLIX_SAMPLE_MEDIA=/state/media dev/mf cargo test`).
+    /// Runs real ffprobe against `dev/mf gen-media` output when `NITRATE_SAMPLE_MEDIA` points at
+    /// it (CI sets it; locally: `NITRATE_SAMPLE_MEDIA=/state/media dev/mf cargo test`).
     #[tokio::test]
     async fn real_ffprobe_on_sample_media() {
-        let Ok(root) = std::env::var("MYFLIX_SAMPLE_MEDIA") else {
-            eprintln!("MYFLIX_SAMPLE_MEDIA not set; skipping");
+        let Ok(root) = std::env::var("NITRATE_SAMPLE_MEDIA") else {
+            eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
             return;
         };
         let root = std::path::PathBuf::from(root);

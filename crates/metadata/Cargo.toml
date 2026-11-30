@@ -1,6 +1,6 @@
 [package]
-name = "myflix-metadata"
-description = "MyFlix metadata providers: local NFO/artwork and TMDB"
+name = "nitrate-metadata"
+description = "Nitrate metadata providers: local NFO/artwork and TMDB"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,10 +10,10 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-myflix-core.workspace = true
-myflix-db.workspace = true
-myflix-events.workspace = true
-myflix-library.workspace = true
+nitrate-core.workspace = true
+nitrate-db.workspace = true
+nitrate-events.workspace = true
+nitrate-library.workspace = true
 quick-xml.workspace = true
 regex = "1"
 reqwest.workspace = true

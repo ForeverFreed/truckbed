@@ -1,4 +1,4 @@
-//! The MyFlix server: wiring of settings, API, UI and process lifecycle.
+//! The Nitrate server: wiring of settings, API, UI and process lifecycle.
 
 pub mod config;
 pub mod startup;
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use axum::Router;
-use myflix_api::AppState;
+use nitrate_api::AppState;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tower_http::compression::CompressionLayer;
@@ -27,7 +27,7 @@ pub fn app(state: AppState, server: &ServerSettings) -> Router {
         }
         None => embedded_ui(),
     };
-    myflix_api::router(state)
+    nitrate_api::router(state)
         .fallback_service(ui)
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())

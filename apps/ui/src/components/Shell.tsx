@@ -18,7 +18,7 @@ export function Brand() {
   return (
     <span className="brand">
       <span className="brand-mark" aria-hidden="true" />
-      <span className="brand-name">MyFlix</span>
+      <span className="brand-name">Nitrate</span>
     </span>
   );
 }
@@ -36,7 +36,7 @@ export function Shell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <header className="topbar">
-        <Link href="/" className="brand-link" aria-label="MyFlix home">
+        <Link href="/" className="brand-link" aria-label="Nitrate home">
           <Brand />
         </Link>
         <nav className="nav" aria-label="Main">

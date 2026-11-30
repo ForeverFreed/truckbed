@@ -1,4 +1,4 @@
-# Sandboxed MyFlix dev toolchain: Rust + Node/pnpm + ffmpeg (for the sample-media generator).
+# Sandboxed Nitrate dev toolchain: Rust + Node/pnpm + ffmpeg (for the sample-media generator).
 # Nothing is installed on the host. dev/mf shows how this image is run.
 FROM node:24-bookworm AS node
 

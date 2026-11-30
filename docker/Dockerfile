@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# MyFlix server image. Build from the repo root:
-#   docker build -f docker/Dockerfile -t ghcr.io/foreverfreed/myflix:dev .
+# Nitrate server image. Build from the repo root:
+#   docker build -f docker/Dockerfile -t ghcr.io/foreverfreed/nitrate:dev .
 # Multi-arch (CI): docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile .
 
 # ---- web UI -------------------------------------------------------------------------------
@@ -13,18 +13,18 @@ COPY packages/api-client-ts/package.json packages/api-client-ts/
 RUN pnpm install --frozen-lockfile
 COPY apps/ui apps/ui
 COPY packages packages
-RUN pnpm --filter @myflix/ui build
+RUN pnpm --filter @nitrate/ui build
 
 # ---- server -------------------------------------------------------------------------------
 FROM rust:1.100-bookworm AS server
 WORKDIR /src
-# Optional project TMDB key baked into the binary (--build-arg MYFLIX_TMDB_API_KEY=...).
-ARG MYFLIX_TMDB_API_KEY=
+# Optional project TMDB key baked into the binary (--build-arg NITRATE_TMDB_API_KEY=...).
+ARG NITRATE_TMDB_API_KEY=
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY --from=ui /src/apps/ui/dist apps/ui/dist
-RUN cargo build --release --locked -p myflix-server --features embed-ui \
-    && cp target/release/myflix-server /usr/local/bin/myflix-server
+RUN cargo build --release --locked -p nitrate-server --features embed-ui \
+    && cp target/release/nitrate-server /usr/local/bin/nitrate-server
 
 # ---- runtime ------------------------------------------------------------------------------
 FROM debian:bookworm-slim
@@ -34,28 +34,28 @@ FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tini ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 1000 myflix \
-    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin myflix \
+    && groupadd --gid 1000 nitrate \
+    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin nitrate \
     && mkdir -p /config /data /cache \
-    && chown myflix:myflix /config /data /cache
+    && chown nitrate:nitrate /config /data /cache
 
-COPY --from=server /usr/local/bin/myflix-server /usr/local/bin/myflix-server
+COPY --from=server /usr/local/bin/nitrate-server /usr/local/bin/nitrate-server
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-ENV MYFLIX_CONFIG_DIR=/config \
-    MYFLIX_DATA_DIR=/data \
-    MYFLIX_CACHE_DIR=/cache \
-    MYFLIX__SERVER__BIND=0.0.0.0:8420
+ENV NITRATE_CONFIG_DIR=/config \
+    NITRATE_DATA_DIR=/data \
+    NITRATE_CACHE_DIR=/cache \
+    NITRATE__SERVER__BIND=0.0.0.0:8420
 
 VOLUME ["/config", "/data", "/cache"]
 EXPOSE 8420
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["myflix-server", "healthcheck"]
+    CMD ["nitrate-server", "healthcheck"]
 
-LABEL org.opencontainers.image.title="MyFlix" \
+LABEL org.opencontainers.image.title="Nitrate" \
       org.opencontainers.image.description="Open-source media server" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.source="https://github.com/ForeverFreed/myflix"
+      org.opencontainers.image.source="https://github.com/ForeverFreed/nitrate"
 
 ENTRYPOINT ["tini", "--", "entrypoint.sh"]
-CMD ["myflix-server"]
+CMD ["nitrate-server"]

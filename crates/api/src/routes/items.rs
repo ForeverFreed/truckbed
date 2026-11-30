@@ -7,10 +7,10 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use myflix_core::events::Event;
-use myflix_core::model::{ImageKind, ItemKind};
-use myflix_db::items::{self, ListQuery, SortBy};
-use myflix_db::user_data;
+use nitrate_core::events::Event;
+use nitrate_core::model::{ImageKind, ItemKind};
+use nitrate_db::items::{self, ListQuery, SortBy};
+use nitrate_db::user_data;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
@@ -33,7 +33,7 @@ async fn visible_item(state: &AppState, current: &CurrentUser, id: i64) -> ApiRe
 /// Top-level items (movies or series) of a library, sorted and paged.
 #[utoipa::path(get, path = "/libraries/{id}/items", tag = "items",
     params(("id" = i64, Path, description = "Library id"), ListItemsParams),
-    responses((status = 200, body = ItemPage), (status = 404, body = myflix_core::ApiErrorBody)))]
+    responses((status = 200, body = ItemPage), (status = 404, body = nitrate_core::ApiErrorBody)))]
 pub async fn list_items(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -41,7 +41,7 @@ pub async fn list_items(
     Query(params): Query<ListItemsParams>,
 ) -> ApiResult<Json<ItemPage>> {
     if !current.user.can_access_library(library_id)
-        || myflix_db::libraries::get(&state.db, library_id)
+        || nitrate_db::libraries::get(&state.db, library_id)
             .await?
             .is_none()
     {
@@ -73,7 +73,7 @@ pub async fn list_items(
 /// Everything about one item, including its files and streams.
 #[utoipa::path(get, path = "/items/{id}", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = ItemDetailDto), (status = 404, body = myflix_core::ApiErrorBody)))]
+    responses((status = 200, body = ItemDetailDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
 pub async fn get_item(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -127,7 +127,7 @@ pub async fn get_item(
 /// Seasons of a series, or episodes of a season.
 #[utoipa::path(get, path = "/items/{id}/children", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = myflix_core::ApiErrorBody)))]
+    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = nitrate_core::ApiErrorBody)))]
 pub async fn children(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -204,7 +204,7 @@ fn bucket(width: u32) -> u32 {
 /// immutable and cached for a year.
 #[utoipa::path(get, path = "/items/{id}/images/{kind}", tag = "items",
     params(("id" = i64, Path, description = "Item id"), ("kind" = ImageKind, Path, description = "Image kind"), ImageParams),
-    responses((status = 200, description = "The image", content_type = "image/*"), (status = 404, body = myflix_core::ApiErrorBody)))]
+    responses((status = 200, description = "The image", content_type = "image/*"), (status = 404, body = nitrate_core::ApiErrorBody)))]
 pub async fn image(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -304,7 +304,7 @@ async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response
     responses(
         (status = 200, description = "The file", content_type = "video/*"),
         (status = 206, description = "Partial content", content_type = "video/*"),
-        (status = 404, body = myflix_core::ApiErrorBody),
+        (status = 404, body = nitrate_core::ApiErrorBody),
     ))]
 pub async fn stream(
     State(state): State<AppState>,
@@ -336,7 +336,7 @@ pub async fn stream(
 /// Reports the playback position (call every ~10 s and on pause/stop).
 #[utoipa::path(post, path = "/items/{id}/progress", tag = "playback", request_body = ProgressRequest,
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = UserDataDto), (status = 404, body = myflix_core::ApiErrorBody)))]
+    responses((status = 200, body = UserDataDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
 pub async fn progress(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -425,7 +425,7 @@ pub async fn mark_unplayed(
 /// Re-fetches metadata for an item and everything below it.
 #[utoipa::path(post, path = "/items/{id}/refresh", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 202, description = "Refresh queued"), (status = 404, body = myflix_core::ApiErrorBody)))]
+    responses((status = 202, description = "Refresh queued"), (status = 404, body = nitrate_core::ApiErrorBody)))]
 pub async fn refresh(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,

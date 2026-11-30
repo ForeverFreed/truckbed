@@ -5,15 +5,15 @@ Notes for AI agents (and humans) working in this repo. Read `PLAN.md` first. §0
 ## Hard rules
 
 - **Sandboxed toolchain.** Run cargo/pnpm/node/ffmpeg only through `dev/mf` (Docker). Don't install toolchains or packages on the host, and don't use the host's `cargo`/`node`.
-- **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. MyFlix is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
+- **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. Nitrate is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/mf codegen`, commit both.
 - **`dev/mf check` must pass before every commit.** It is exactly what CI runs.
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when AI-written. Don't push or open PRs unless asked.
 
 ## Conventions
 
-- **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files. The only exceptions are the bootstrap paths `MYFLIX_{CONFIG,DATA,CACHE}_DIR`.
+- **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files. The only exceptions are the bootstrap paths `NITRATE_{CONFIG,DATA,CACHE}_DIR`.
 - **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Every handler carries a `#[utoipa::path]`, so it appears in the contract.
-- **UI:** must run on Chromium 85 (2022 TVs). No runtime CSS-in-JS, virtualize long lists, keep the JS budget (`apps/ui/scripts/check-budget.mjs`) green. Talk to the server only through `@myflix/api-client`.
+- **UI:** must run on Chromium 85 (2022 TVs). No runtime CSS-in-JS, virtualize long lists, keep the JS budget (`apps/ui/scripts/check-budget.mjs`) green. Talk to the server only through `@nitrate/api-client`.
 - **Platforms:** Linux first (x86_64 + aarch64), Windows must build and pass its tests. Wrap Unix-only code in `#[cfg(unix)]` with a Windows fallback.
 - **Media in tests:** synthetic only (`dev/mf gen-media`). Never commit real media.

@@ -3,20 +3,20 @@ use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use myflix_server::config::{self, Dirs, LoggingSettings, ServerSettings};
+use nitrate_server::config::{self, Dirs, LoggingSettings, ServerSettings};
 
-/// The MyFlix media server.
+/// The Nitrate media server.
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Directory holding myflix.toml.
-    #[arg(long, env = "MYFLIX_CONFIG_DIR", global = true)]
+    /// Directory holding nitrate.toml.
+    #[arg(long, env = "NITRATE_CONFIG_DIR", global = true)]
     config_dir: Option<PathBuf>,
     /// Directory for the database, metadata and images.
-    #[arg(long, env = "MYFLIX_DATA_DIR", global = true)]
+    #[arg(long, env = "NITRATE_DATA_DIR", global = true)]
     data_dir: Option<PathBuf>,
     /// Directory for transcodes and other disposable files.
-    #[arg(long, env = "MYFLIX_CACHE_DIR", global = true)]
+    #[arg(long, env = "NITRATE_CACHE_DIR", global = true)]
     cache_dir: Option<PathBuf>,
 
     #[command(subcommand)]
@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
 
     let command = match cli.command.unwrap_or(Command::Serve) {
         Command::Openapi => {
-            println!("{}", myflix_api::openapi().to_pretty_json()?);
+            println!("{}", nitrate_api::openapi().to_pretty_json()?);
             return Ok(());
         }
         Command::SettingsSchema => {
@@ -68,10 +68,12 @@ fn main() -> anyhow::Result<()> {
         Command::Healthcheck => {
             let server: ServerSettings = loaded.settings.get();
             let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
-            runtime.block_on(myflix_server::healthcheck(myflix_server::probe_addr(bind)))
+            runtime.block_on(nitrate_server::healthcheck(nitrate_server::probe_addr(
+                bind,
+            )))
         }
         Command::Serve | Command::Openapi | Command::SettingsSchema => {
-            myflix_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
+            nitrate_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
             for warning in &loaded.warnings {
                 tracing::warn!("{warning}");
             }
@@ -80,23 +82,23 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
-async fn serve(dirs: &Dirs, settings: &myflix_settings::Settings) -> anyhow::Result<()> {
+async fn serve(dirs: &Dirs, settings: &nitrate_settings::Settings) -> anyhow::Result<()> {
     let server: ServerSettings = settings.get();
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         config = %dirs.config.display(),
         data = %dirs.data.display(),
         cache = %dirs.cache.display(),
-        "starting MyFlix"
+        "starting Nitrate"
     );
     let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
-    let started = myflix_server::startup::start(dirs, settings).await?;
+    let started = nitrate_server::startup::start(dirs, settings).await?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("cannot listen on {bind}"))?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
-    let app = myflix_server::app(started.state.clone(), &server);
-    let result = myflix_server::serve(
+    let app = nitrate_server::app(started.state.clone(), &server);
+    let result = nitrate_server::serve(
         listener,
         app,
         Duration::from_secs(server.shutdown_grace_secs),

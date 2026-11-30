@@ -5,14 +5,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context;
-use myflix_api::{AppState, AppStateInner, AuthConfig};
-use myflix_auth::LoginLimiter;
-use myflix_db::Db;
-use myflix_events::EventBus;
-use myflix_library::{LibraryManager, LibraryWatcher, ScanOptions};
-use myflix_metadata::tmdb::TmdbClient;
-use myflix_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
-use myflix_settings::Settings;
+use nitrate_api::{AppState, AppStateInner, AuthConfig};
+use nitrate_auth::LoginLimiter;
+use nitrate_db::Db;
+use nitrate_events::EventBus;
+use nitrate_library::{LibraryManager, LibraryWatcher, ScanOptions};
+use nitrate_metadata::tmdb::TmdbClient;
+use nitrate_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
+use nitrate_settings::Settings;
 
 use crate::config::{AuthSettings, Dirs, LibrarySettings, MetadataSettings, ServerSettings};
 
@@ -30,7 +30,7 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
     let library: LibrarySettings = settings.get();
     let metadata: MetadataSettings = settings.get();
 
-    let db_path = dirs.data.join("myflix.db");
+    let db_path = dirs.data.join("nitrate.db");
     let db = Db::open(&db_path)
         .await
         .with_context(|| format!("cannot open database {}", db_path.display()))?;
@@ -47,7 +47,7 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
             None => {
                 tracing::warn!(
                     "no TMDB API key: only local NFO files and artwork will be used. \
-                     Set metadata.tmdb_api_key (MYFLIX__METADATA__TMDB_API_KEY) to fetch metadata."
+                     Set metadata.tmdb_api_key (NITRATE__METADATA__TMDB_API_KEY) to fetch metadata."
                 );
                 None
             }
@@ -88,14 +88,14 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
 
     // First run: no users yet. Only someone who can read the log or the config folder can
     // claim the server.
-    let (setup_token, setup_token_file) = if myflix_db::users::count(&db).await? == 0 {
-        let token = myflix_auth::new_setup_token();
+    let (setup_token, setup_token_file) = if nitrate_db::users::count(&db).await? == 0 {
+        let token = nitrate_auth::new_setup_token();
         let file = dirs.config.join("setup-token");
         if let Err(e) = write_private(&file, &token) {
             tracing::warn!(path = %file.display(), "cannot write setup token file: {e}");
         }
         tracing::warn!(
-            "\n\n    MyFlix is not set up yet. Open the web UI and enter this setup token:\n\n        {token}\n\n    (also saved in {})\n",
+            "\n\n    Nitrate is not set up yet. Open the web UI and enter this setup token:\n\n        {token}\n\n    (also saved in {})\n",
             file.display()
         );
         (Some(token), Some(file))
@@ -126,7 +126,7 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
         let mut ticker = tokio::time::interval(Duration::from_secs(6 * 3600));
         loop {
             ticker.tick().await;
-            if let Err(e) = myflix_db::sessions::delete_expired(&cleanup_db).await {
+            if let Err(e) = nitrate_db::sessions::delete_expired(&cleanup_db).await {
                 tracing::warn!("session cleanup failed: {e}");
             }
         }

@@ -1,6 +1,6 @@
 [package]
-name = "myflix-db"
-description = "MyFlix database: SQLite pool, migrations and repositories"
+name = "nitrate-db"
+description = "Nitrate database: SQLite pool, migrations and repositories"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-myflix-core.workspace = true
+nitrate-core.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true

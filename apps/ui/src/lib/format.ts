@@ -1,4 +1,4 @@
-import type { MediaStream } from "@myflix/api-client";
+import type { MediaStream } from "@nitrate/api-client";
 
 /** "1h 52m", "47m". */
 export function formatRuntime(ms: number | null | undefined): string {

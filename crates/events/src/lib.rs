@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-pub use myflix_core::events::Event;
+pub use nitrate_core::events::Event;
 use tokio::sync::broadcast;
 
 pub type Receiver = broadcast::Receiver<Arc<Event>>;

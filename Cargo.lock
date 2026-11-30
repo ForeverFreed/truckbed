@@ -1477,17 +1477,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "myflix-api"
+name = "nitrate-api"
 version = "0.0.1"
 dependencies = [
  "axum",
  "http-body-util",
  "image",
- "myflix-auth",
- "myflix-core",
- "myflix-db",
- "myflix-events",
- "myflix-library",
+ "nitrate-auth",
+ "nitrate-core",
+ "nitrate-db",
+ "nitrate-events",
+ "nitrate-library",
  "serde",
  "serde_json",
  "tempfile",
@@ -1500,13 +1500,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "myflix-auth"
+name = "nitrate-auth"
 version = "0.0.1"
 dependencies = [
  "argon2",
  "base64 0.22.1",
- "myflix-core",
- "myflix-db",
+ "nitrate-core",
+ "nitrate-db",
  "rand 0.9.5",
  "sha2 0.10.9",
  "thiserror",
@@ -1514,7 +1514,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "myflix-core"
+name = "nitrate-core"
 version = "0.0.1"
 dependencies = [
  "serde",
@@ -1523,10 +1523,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "myflix-db"
+name = "nitrate-db"
 version = "0.0.1"
 dependencies = [
- "myflix-core",
+ "nitrate-core",
  "serde_json",
  "sqlx",
  "thiserror",
@@ -1535,23 +1535,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "myflix-events"
+name = "nitrate-events"
 version = "0.0.1"
 dependencies = [
- "myflix-core",
+ "nitrate-core",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "myflix-library"
+name = "nitrate-library"
 version = "0.0.1"
 dependencies = [
  "async-trait",
  "futures",
- "myflix-core",
- "myflix-db",
- "myflix-events",
+ "nitrate-core",
+ "nitrate-db",
+ "nitrate-events",
  "notify",
  "regex",
  "serde",
@@ -1564,14 +1564,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "myflix-metadata"
+name = "nitrate-metadata"
 version = "0.0.1"
 dependencies = [
  "async-trait",
- "myflix-core",
- "myflix-db",
- "myflix-events",
- "myflix-library",
+ "nitrate-core",
+ "nitrate-db",
+ "nitrate-events",
+ "nitrate-library",
  "quick-xml",
  "regex",
  "reqwest",
@@ -1585,7 +1585,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "myflix-server"
+name = "nitrate-server"
 version = "0.0.1"
 dependencies = [
  "anyhow",
@@ -1593,13 +1593,13 @@ dependencies = [
  "clap",
  "directories",
  "mime_guess",
- "myflix-api",
- "myflix-auth",
- "myflix-db",
- "myflix-events",
- "myflix-library",
- "myflix-metadata",
- "myflix-settings",
+ "nitrate-api",
+ "nitrate-auth",
+ "nitrate-db",
+ "nitrate-events",
+ "nitrate-library",
+ "nitrate-metadata",
+ "nitrate-settings",
  "rust-embed",
  "schemars",
  "serde",
@@ -1612,7 +1612,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "myflix-settings"
+name = "nitrate-settings"
 version = "0.0.1"
 dependencies = [
  "figment",

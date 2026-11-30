@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use myflix_core::ApiErrorBody;
+use nitrate_core::ApiErrorBody;
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -82,8 +82,8 @@ impl IntoResponse for ApiError {
     }
 }
 
-impl From<myflix_db::DbError> for ApiError {
-    fn from(e: myflix_db::DbError) -> Self {
+impl From<nitrate_db::DbError> for ApiError {
+    fn from(e: nitrate_db::DbError) -> Self {
         if e.is_unique_violation() {
             return ApiError::conflict(e.to_string());
         }
@@ -91,10 +91,10 @@ impl From<myflix_db::DbError> for ApiError {
     }
 }
 
-impl From<myflix_auth::AuthError> for ApiError {
-    fn from(e: myflix_auth::AuthError) -> Self {
+impl From<nitrate_auth::AuthError> for ApiError {
+    fn from(e: nitrate_auth::AuthError) -> Self {
         match e {
-            myflix_auth::AuthError::Db(e) => e.into(),
+            nitrate_auth::AuthError::Db(e) => e.into(),
             other => ApiError::internal(other),
         }
     }

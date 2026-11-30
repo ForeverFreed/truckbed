@@ -1,4 +1,4 @@
-// Typed client for the MyFlix API. Types come from src/schema.d.ts, which is generated
+// Typed client for the Nitrate API. Types come from src/schema.d.ts, which is generated
 // from openapi.json by `dev/mf codegen`; CI fails if either is stale.
 import createFetchClient, { type ClientOptions } from "openapi-fetch";
 import type { components, paths } from "./schema";
@@ -36,7 +36,7 @@ export function createClient(options: ClientOptions = {}) {
   return createFetchClient<paths>(options);
 }
 
-export type MyFlixClient = ReturnType<typeof createClient>;
+export type NitrateClient = ReturnType<typeof createClient>;
 
 /**
  * URL of an item's artwork, or `null` when the item has no image of that kind.

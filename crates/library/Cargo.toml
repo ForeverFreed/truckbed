@@ -1,6 +1,6 @@
 [package]
-name = "myflix-library"
-description = "MyFlix library scanning, probing and watching"
+name = "nitrate-library"
+description = "Nitrate library scanning, probing and watching"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,9 +11,9 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 futures.workspace = true
-myflix-core.workspace = true
-myflix-db.workspace = true
-myflix-events.workspace = true
+nitrate-core.workspace = true
+nitrate-db.workspace = true
+nitrate-events.workspace = true
 notify.workspace = true
 regex = "1"
 serde.workspace = true

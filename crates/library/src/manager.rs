@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use futures::StreamExt;
-use myflix_core::events::Event;
-use myflix_db::{Db, DbError, items, libraries};
-use myflix_events::EventBus;
+use nitrate_core::events::Event;
+use nitrate_db::{Db, DbError, items, libraries};
+use nitrate_events::EventBus;
 use tokio::sync::Notify;
 
 use crate::probe::Prober;
@@ -406,7 +406,7 @@ impl LibraryManager {
                     .await
                     .map(|s| {
                         s.iter()
-                            .any(|s| s.kind == Some(myflix_core::model::StreamKind::Video))
+                            .any(|s| s.kind == Some(nitrate_core::model::StreamKind::Video))
                     })
                     .unwrap_or(false);
                 let keyframes = if has_video {
@@ -440,7 +440,7 @@ impl LibraryManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myflix_core::model::LibraryKind;
+    use nitrate_core::model::LibraryKind;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     struct CountingRefresher(AtomicU64);

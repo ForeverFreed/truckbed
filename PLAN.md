@@ -1,4 +1,4 @@
-# PLAN: MyFlix
+# PLAN: Nitrate
 
 Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(proposed)* is a recommendation that still needs your sign-off. The open questions are at the bottom.
 
@@ -13,7 +13,7 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
   - no Jellyfin source is copied, translated or used as a reference for implementation;
   - the compat layer is written only from Jellyfin's published OpenAPI spec and observed client traffic;
   - "Jellyfin" is used only descriptively ("works with Jellyfin clients"), never in product names or branding.
-- **2026-11-29: Metadata default is TMDB.** MyFlix registers its own project TMDB API key and bundles it, so it works out of the box, the way Jellyfin does. Owners can override it with their own key. Local NFO/sidecar files always take priority.
+- **2026-11-29: Metadata default is TMDB.** Nitrate registers its own project TMDB API key and bundles it, so it works out of the box, the way Jellyfin does. Owners can override it with their own key. Local NFO/sidecar files always take priority.
 - **2026-11-29: Scope is movies and TV first.** Music and books come later but are designed for now. The schema uses a generic `items` table (with `kind` and `parent_id`), and kind-specific detail tables, so new media kinds can be added without migrating existing data. Provider, scanner and UI interfaces take a media kind rather than assuming video. Nothing music- or book-specific gets built until after v1.
 - **2026-11-29: Test hardware.**
   - NVIDIA (NVENC), AMD Radeon (VAAPI on Linux) and Intel (VAAPI/QSV).
@@ -36,8 +36,8 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
   It also keeps React Native (incl. `react-native-tvos`) open as a route to tvOS/Roku-class targets that have no WebView. Escape hatch if a TV profile misses its budget: alias `react` → `preact/compat` for that build only.
 - **2026-11-29: Minimum smart TVs are 2022 models.** That means LG webOS 22 (Chromium 87) and Samsung Tizen 6.5 (Chromium M85). M85 is the floor, so the JS build target is `chrome85`. Every modern feature we rely on exists there: ES2020, MSE, fMP4 HLS through hls.js, IntersectionObserver. The CI test matrix includes a Chromium 85 profile.
 - **2026-11-29: Linux and Docker are the primary targets.** Windows is secondary but supported. See §2 "Deployment".
-- **2026-11-29: Production target.** Eventually a Docker VM with an NVIDIA GPU passed through. **Jellyfin stays the production server** until MyFlix is tested and stable, so nothing here may assume or touch the live Jellyfin setup.
-- **2026-11-29: Image name is `ghcr.io/foreverfreed/myflix`** (repo `ForeverFreed/myflix`) for now.
+- **2026-11-29: Production target.** Eventually a Docker VM with an NVIDIA GPU passed through. **Jellyfin stays the production server** until Nitrate is tested and stable, so nothing here may assume or touch the live Jellyfin setup.
+- **2026-11-29: Image name is `ghcr.io/foreverfreed/nitrate`** (repo `ForeverFreed/nitrate`) for now.
 - **2026-11-29: "MyFlix" is a working name only.** The conflict search found:
   - a US trademark application for MYFLIX by MyFlix Holdings LLC (serial 88028001, class 35, online film retail);
   - Hannover House's "MyFlix" streaming service;
@@ -45,7 +45,8 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
   - dozens of "MyFlix" APKs, which would cause app-store confusion;
   - "-flix" names also invite Netflix trademark objections.
 
-  So: rename before any public release, app-store listing or announcement. Code identifiers (`myflix-*` crates, `@myflix/*` packages, `MYFLIX__` env vars) are confined so a rename is one mechanical pass.
+  So it was renamed (see below). Rename before any public release, app-store listing or announcement. Code identifiers (`myflix-*` crates, `@myflix/*` packages, `MYFLIX__` env vars) are confined so a rename is one mechanical pass.
+- **2026-11-30: Working name is now "Nitrate"** (after nitrate film stock). Every identifier was renamed: `nitrate-*` crates, `@nitrate/*` packages, `NITRATE__` env vars, the `nitrate_session` cookie, image `ghcr.io/foreverfreed/nitrate`. A quick search found no media server by that name; there is an older open-source test-case manager called Nitrate (Python) and the FilmConvert Nitrate colour plugin, both in other niches. Still a working name: do a proper trademark check before any public release.
 - **2026-11-29: Default port is 8420** (Jellyfin uses 8096, so both can run side by side during testing).
 
 ## 1. Goals, restated as requirements
@@ -66,7 +67,7 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 ## 2. Architecture overview
 
 ```
-                ┌─────────────────────── myflix-server (Rust) ───────────────────────┐
+                ┌─────────────────────── nitrate-server (Rust) ───────────────────────┐
  clients ──HTTP─►  api (axum)  ── auth ── settings registry ── plugin host (wasmtime) │
   (web/TV/      │      │                                                             │
    mobile/      │      ├── library (scanner, watcher, db)                            │
@@ -81,13 +82,13 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 - **DB:** `sqlx` with **SQLite only for v1** (WAL mode, zero setup). All queries go through a repository layer in `crates/db` and avoid SQLite-only SQL, so Postgres can be added later without touching call sites.
 - **Media probing and transcoding:** an **ffmpeg subprocess** behind a `Transcoder` trait. Rust ffmpeg bindings and GStreamer are both possible, but the subprocess model is what keeps HW-accel coverage broad and crash isolation free (a bad file kills a child process, not the server). Ship or point at a pinned ffmpeg build (like jellyfin-ffmpeg).
 - **Background jobs:** in-process job queue (scan, metadata refresh, trickplay/thumbnail generation), visible and controllable from the dashboard.
-- **Single binary.** The web UI is embedded with `rust-embed`, so `myflix-server` alone gives a working server and UI.
+- **Single binary.** The web UI is embedded with `rust-embed`, so `nitrate-server` alone gives a working server and UI.
 - **Internal event bus** from Phase 1 (`ItemAdded`, `PlaybackStarted`, `UserCreated`…), built on tokio broadcast. Server features and, later, plugins subscribe to the same bus, so plugin hooks don't need retrofitting.
 
 ### Deployment: Linux first, Docker native
 - **Tier 1, built and tested in CI for every change:**
   - Linux x86_64 and aarch64;
-  - an official multi-arch **OCI image** (`ghcr.io/<org>/myflix`).
+  - an official multi-arch **OCI image** (`ghcr.io/<org>/nitrate`).
 - **Tier 2: Windows x86_64.** It is built and its unit tests run in CI. HW accel uses NVENC/QSV/AMF via D3D11. No Windows-only features.
 - **Container conventions:**
   - Separate volumes for `/config`, `/data` (DB, metadata) and `/cache` (transcodes, which can live on tmpfs), plus read-only media mounts.
@@ -95,7 +96,7 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
   - `HEALTHCHECK` against `/health`.
   - Clean SIGTERM shutdown: active encodes are stopped and the DB is checkpointed.
   - Logs go to stdout as structured JSON or pretty text.
-  - Every setting can also be overridden by an environment variable (`MYFLIX__SECTION__KEY`).
+  - Every setting can also be overridden by an environment variable (`NITRATE__SECTION__KEY`).
 - **GPU in containers:**
   - VAAPI/QSV: pass `/dev/dri`, with group mapping for `render`/`video`.
   - NVIDIA: NVIDIA Container Toolkit (`--gpus`, `NVIDIA_DRIVER_CAPABILITIES=video,compute,utility`).
@@ -116,7 +117,7 @@ Lessons carried over from the Jellyfin ABR work:
 
 ### Library and metadata (R1, R4, R5)
 - Scanner plus filesystem watcher (`notify` crate). Fallback to periodic rescans for NFS/SMB, where inotify doesn't work. This matters for NFS-mounted libraries.
-- `MetadataProvider` trait with a priority order per library. Built-in providers: **local** (NFO, sidecar images, embedded tags), **TMDB** (the de facto source, using MyFlix's bundled project key; see §0), and **OpenSubtitles** for subtitles. Everything else comes as plugins: Wikidata, TVDB, AniDB, and so on.
+- `MetadataProvider` trait with a priority order per library. Built-in providers: **local** (NFO, sidecar images, embedded tags), **TMDB** (the de facto source, using Nitrate's bundled project key; see §0), and **OpenSubtitles** for subtitles. Everything else comes as plugins: Wikidata, TVDB, AniDB, and so on.
 - Tracks: probe all audio/subtitle streams at scan time. External `.srt/.ass/.vtt` are picked up by filename convention. Text subs are converted to WebVTT for HLS. Image subs (PGS/VobSub) are burned in only when the client can't render them. Per-user language preferences decide the defaults.
 
 ### Auth and accounts (R8)
@@ -152,7 +153,7 @@ Lessons carried over from the Jellyfin ABR work:
   5. **settings** (via the registry);
   6. **auth providers** (LDAP/OIDC);
   7. **UI extensions**: declarative dashboard panels at first, sandboxed iframes later.
-- Versioned interfaces (`myflix:plugin@1.x`) with semver promises, plus a plugin manifest (id, version, required capabilities, min server version). Installing a plugin is done from the dashboard (upload or repository URL).
+- Versioned interfaces (`nitrate:plugin@1.x`) with semver promises, plus a plugin manifest (id, version, required capabilities, min server version). Installing a plugin is done from the dashboard (upload or repository URL).
 - Escape hatch: an out-of-process plugin over gRPC/HTTP for heavy work that WASM can't do (e.g. ML).
 
 ## 3. Clients (R9, R10). The big decision.
@@ -189,10 +190,10 @@ The web-first approach covers the most platforms with one UI codebase.
 ## 4. Repository layout *(proposed)*
 
 ```
-myflix/
+nitrate/
 ├── Cargo.toml                 # workspace
 ├── crates/
-│   ├── server/                # binary: myflix-server
+│   ├── server/                # binary: nitrate-server
 │   ├── api/                   # axum routes + OpenAPI (utoipa)
 │   ├── core/                  # domain types shared by server + clients
 │   ├── db/                    # sqlx, migrations (SQLite; Postgres-ready)

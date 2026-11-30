@@ -1,6 +1,6 @@
 //! `users` and `user_library_access`.
 
-use myflix_core::model::Role;
+use nitrate_core::model::Role;
 use sqlx::FromRow;
 
 use crate::{Db, DbError, Result, now_ms, parse_enum};
@@ -233,7 +233,7 @@ pub async fn delete(db: &Db, id: i64) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::test_support;
-    use myflix_core::model::LibraryKind;
+    use nitrate_core::model::LibraryKind;
 
     #[tokio::test]
     async fn create_get_update_delete() {

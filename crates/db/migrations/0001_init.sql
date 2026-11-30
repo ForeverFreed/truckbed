@@ -1,4 +1,4 @@
--- MyFlix initial schema.
+-- Nitrate initial schema.
 --
 -- Times are INTEGER unix milliseconds (UTC). IDs are INTEGER rowids.
 -- `kind` columns are validated in Rust rather than with CHECK constraints, so new kinds

@@ -96,7 +96,7 @@ pub async fn delete_expired(db: &Db) -> Result<u64> {
 mod tests {
     use super::*;
     use crate::test_support;
-    use myflix_core::model::Role;
+    use nitrate_core::model::Role;
 
     #[tokio::test]
     async fn lifecycle() {

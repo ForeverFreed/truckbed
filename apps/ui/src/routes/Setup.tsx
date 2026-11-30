@@ -1,4 +1,4 @@
-import type { User } from "@myflix/api-client";
+import type { User } from "@nitrate/api-client";
 import { useState, type FormEvent } from "react";
 import { Brand } from "../components/Shell";
 import { InlineError } from "../components/States";
@@ -46,7 +46,7 @@ export function Setup({ onDone }: { onDone: (user: User) => void }) {
     <div className="auth-page">
       <form className="auth-card auth-card-wide form" onSubmit={submit}>
         <Brand />
-        <h1>Welcome to MyFlix</h1>
+        <h1>Welcome to Nitrate</h1>
         <p className="muted">Create the administrator account to finish setting up this server.</p>
 
         <label className="field">
@@ -65,14 +65,14 @@ export function Setup({ onDone }: { onDone: (user: User) => void }) {
         </label>
         <div id="token-help" className="help-box">
           <p>
-            The setup token proves you own this server. It's printed in the server log when MyFlix starts,
+            The setup token proves you own this server. It's printed in the server log when Nitrate starts,
             and saved to the file <code>setup-token</code> in the server's config folder.
           </p>
           <p>With Docker, for example:</p>
           <pre>
-            <code>docker exec myflix cat /config/setup-token</code>
+            <code>docker exec nitrate cat /config/setup-token</code>
           </pre>
-          <p className="muted">or look for “setup token” in <code>docker logs myflix</code>.</p>
+          <p className="muted">or look for “setup token” in <code>docker logs nitrate</code>.</p>
         </div>
 
         <label className="field">

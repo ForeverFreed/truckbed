@@ -1,4 +1,4 @@
-import { itemImageUrl, type ImageKind, type ImageRef } from "@myflix/api-client";
+import { itemImageUrl, type ImageKind, type ImageRef } from "@nitrate/api-client";
 import { useState, type CSSProperties } from "react";
 
 type Props = {

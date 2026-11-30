@@ -8,9 +8,9 @@
       "properties": {
         "secure_cookies": {
           "default": false,
-          "description": "Mark the session cookie `Secure`. Turn on when MyFlix is served over HTTPS\n(e.g. behind a TLS reverse proxy); browsers then never send it over plain HTTP.",
+          "description": "Mark the session cookie `Secure`. Turn on when Nitrate is served over HTTPS\n(e.g. behind a TLS reverse proxy); browsers then never send it over plain HTTP.",
           "type": "boolean",
-          "x-env": "MYFLIX__AUTH__SECURE_COOKIES"
+          "x-env": "NITRATE__AUTH__SECURE_COOKIES"
         },
         "session_days": {
           "default": 30,
@@ -18,7 +18,7 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
-          "x-env": "MYFLIX__AUTH__SESSION_DAYS"
+          "x-env": "NITRATE__AUTH__SESSION_DAYS"
         }
       },
       "title": "Accounts & sign-in",
@@ -31,14 +31,14 @@
           "default": true,
           "description": "Index keyframes of every video in the background (needed for seamless quality\nswitching later). Reads each file once.",
           "type": "boolean",
-          "x-env": "MYFLIX__LIBRARY__EXTRACT_KEYFRAMES",
+          "x-env": "NITRATE__LIBRARY__EXTRACT_KEYFRAMES",
           "x-restart": true
         },
         "ffprobe_path": {
           "default": "ffprobe",
           "description": "The `ffprobe` executable.",
           "type": "string",
-          "x-env": "MYFLIX__LIBRARY__FFPROBE_PATH",
+          "x-env": "NITRATE__LIBRARY__FFPROBE_PATH",
           "x-restart": true
         },
         "probe_concurrency": {
@@ -47,7 +47,7 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
-          "x-env": "MYFLIX__LIBRARY__PROBE_CONCURRENCY",
+          "x-env": "NITRATE__LIBRARY__PROBE_CONCURRENCY",
           "x-restart": true
         },
         "scan_interval_minutes": {
@@ -56,14 +56,14 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer",
-          "x-env": "MYFLIX__LIBRARY__SCAN_INTERVAL_MINUTES",
+          "x-env": "NITRATE__LIBRARY__SCAN_INTERVAL_MINUTES",
           "x-restart": true
         },
         "watch_files": {
           "default": true,
           "description": "Rescan a library shortly after files in it change. Network shares (NFS/SMB)\nusually don't report changes; the periodic scan covers them.",
           "type": "boolean",
-          "x-env": "MYFLIX__LIBRARY__WATCH_FILES",
+          "x-env": "NITRATE__LIBRARY__WATCH_FILES",
           "x-restart": true
         }
       },
@@ -88,13 +88,13 @@
               "type": "string"
             }
           ],
-          "x-env": "MYFLIX__LOGGING__FORMAT"
+          "x-env": "NITRATE__LOGGING__FORMAT"
         },
         "level": {
           "default": "info",
-          "description": "Log filter, e.g. `info` or `info,myflix_api=debug`. `RUST_LOG`, if set, wins.",
+          "description": "Log filter, e.g. `info` or `info,nitrate_api=debug`. `RUST_LOG`, if set, wins.",
           "type": "string",
-          "x-env": "MYFLIX__LOGGING__LEVEL"
+          "x-env": "NITRATE__LOGGING__LEVEL"
         }
       },
       "title": "Logging",
@@ -107,14 +107,14 @@
           "default": true,
           "description": "Download posters and backdrops when there are no local images.",
           "type": "boolean",
-          "x-env": "MYFLIX__METADATA__DOWNLOAD_IMAGES",
+          "x-env": "NITRATE__METADATA__DOWNLOAD_IMAGES",
           "x-restart": true
         },
         "language": {
           "default": "en-US",
           "description": "Language (and region, for age ratings) of fetched metadata, e.g. `en-US`, `de-DE`.",
           "type": "string",
-          "x-env": "MYFLIX__METADATA__LANGUAGE",
+          "x-env": "NITRATE__METADATA__LANGUAGE",
           "x-restart": true
         },
         "tmdb_api_key": {
@@ -124,7 +124,7 @@
             "string",
             "null"
           ],
-          "x-env": "MYFLIX__METADATA__TMDB_API_KEY",
+          "x-env": "NITRATE__METADATA__TMDB_API_KEY",
           "x-restart": true,
           "x-secret": true
         },
@@ -132,7 +132,7 @@
           "default": true,
           "description": "Use TMDB at all. Off: only local NFO files and artwork are used.",
           "type": "boolean",
-          "x-env": "MYFLIX__METADATA__TMDB_ENABLED",
+          "x-env": "NITRATE__METADATA__TMDB_ENABLED",
           "x-restart": true
         }
       },
@@ -146,14 +146,14 @@
           "default": "0.0.0.0:8420",
           "description": "Address and port to listen on, e.g. `0.0.0.0:8420` (all IPv4 interfaces) or\n`[::]:8420` (IPv6, and IPv4 too on most Linux systems).",
           "type": "string",
-          "x-env": "MYFLIX__SERVER__BIND",
+          "x-env": "NITRATE__SERVER__BIND",
           "x-restart": true
         },
         "name": {
-          "default": "MyFlix",
+          "default": "Nitrate",
           "description": "Name shown to users and on client connection screens.",
           "type": "string",
-          "x-env": "MYFLIX__SERVER__NAME"
+          "x-env": "NITRATE__SERVER__NAME"
         },
         "shutdown_grace_secs": {
           "default": 10,
@@ -161,7 +161,7 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer",
-          "x-env": "MYFLIX__SERVER__SHUTDOWN_GRACE_SECS"
+          "x-env": "NITRATE__SERVER__SHUTDOWN_GRACE_SECS"
         },
         "web_dir": {
           "default": null,
@@ -170,7 +170,7 @@
             "string",
             "null"
           ],
-          "x-env": "MYFLIX__SERVER__WEB_DIR",
+          "x-env": "NITRATE__SERVER__WEB_DIR",
           "x-restart": true
         }
       },
@@ -178,6 +178,6 @@
       "type": "object"
     }
   },
-  "title": "MyFlix settings",
+  "title": "Nitrate settings",
   "type": "object"
 }

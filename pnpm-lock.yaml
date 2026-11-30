@@ -10,7 +10,7 @@ importers:
 
   apps/ui:
     dependencies:
-      '@myflix/api-client':
+      '@nitrate/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client-ts
       '@tanstack/react-virtual':

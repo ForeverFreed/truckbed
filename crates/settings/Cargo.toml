@@ -1,5 +1,5 @@
 [package]
-name = "myflix-settings"
+name = "nitrate-settings"
 description = "Typed settings registry: declarations, layered loading and JSON Schema export"
 version.workspace = true
 edition.workspace = true

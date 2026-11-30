@@ -1,4 +1,4 @@
-import type { Role, User } from "@myflix/api-client";
+import type { Role, User } from "@nitrate/api-client";
 import { useState, type FormEvent } from "react";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { ErrorState, InlineError, Loading } from "../../components/States";

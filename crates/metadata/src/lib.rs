@@ -8,13 +8,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use myflix_core::events::Event;
-use myflix_core::model::{ImageKind, ItemKind};
-use myflix_db::items::{self, Item, ItemMetadata};
-use myflix_db::{Db, DbError};
-use myflix_events::EventBus;
-use myflix_library::MetadataRefresher;
-use myflix_library::naming;
+use nitrate_core::events::Event;
+use nitrate_core::model::{ImageKind, ItemKind};
+use nitrate_db::items::{self, Item, ItemMetadata};
+use nitrate_db::{Db, DbError};
+use nitrate_events::EventBus;
+use nitrate_library::MetadataRefresher;
+use nitrate_library::naming;
 
 pub mod local;
 pub mod nfo;
@@ -23,10 +23,10 @@ pub mod tmdb;
 use nfo::Nfo;
 use tmdb::{SeasonDetails, TmdbClient, TmdbError};
 
-/// A TMDB key baked in at build time (`MYFLIX_TMDB_API_KEY`), so metadata works out of the
+/// A TMDB key baked in at build time (`NITRATE_TMDB_API_KEY`), so metadata works out of the
 /// box. Owners can always set their own key in the settings.
 pub fn built_in_tmdb_key() -> Option<&'static str> {
-    option_env!("MYFLIX_TMDB_API_KEY")
+    option_env!("NITRATE_TMDB_API_KEY")
         .map(str::trim)
         .filter(|k| !k.is_empty())
 }
