@@ -104,6 +104,7 @@ async fn serve(dirs: &Dirs, settings: &nitrate_settings::Settings) -> anyhow::Re
         Duration::from_secs(server.shutdown_grace_secs),
     )
     .await;
+    started.state.transcoder.stop_all().await;
     started.db.close().await;
     result
 }

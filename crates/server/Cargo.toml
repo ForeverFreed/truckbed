@@ -29,6 +29,7 @@ nitrate-db.workspace = true
 nitrate-events.workspace = true
 nitrate-library.workspace = true
 nitrate-metadata.workspace = true
+nitrate-transcode.workspace = true
 nitrate-settings.workspace = true
 rust-embed = { workspace = true, optional = true }
 schemars.workspace = true

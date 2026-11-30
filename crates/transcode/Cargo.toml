@@ -1,0 +1,29 @@
+[package]
+name = "nitrate-transcode"
+description = "Nitrate playback decisions, ffmpeg jobs and HLS packaging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nitrate-core.workspace = true
+nitrate-db.workspace = true
+rand.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true }
+
+[dev-dependencies]
+nitrate-library.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

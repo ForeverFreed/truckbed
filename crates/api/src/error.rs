@@ -60,6 +60,12 @@ impl ApiError {
         e
     }
 
+    pub fn unavailable(message: impl Into<String>, retry_after_secs: u64) -> Self {
+        let mut e = Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message);
+        e.retry_after = Some(retry_after_secs);
+        e
+    }
+
     pub fn internal(error: impl std::fmt::Display) -> Self {
         tracing::error!("internal error: {error}");
         Self::new(
@@ -79,6 +85,35 @@ impl IntoResponse for ApiError {
             response.headers_mut().insert(header::RETRY_AFTER, v);
         }
         response
+    }
+}
+
+impl From<nitrate_transcode::SessionError> for ApiError {
+    fn from(e: nitrate_transcode::SessionError) -> Self {
+        use nitrate_transcode::SessionError as E;
+        match e {
+            E::NotFound => ApiError::not_found("playback session"),
+            E::NoSuchSegment => ApiError::not_found("segment"),
+            E::Busy(_) => ApiError::unavailable(e.to_string(), 30),
+            // Players retry segment requests that fail with 503.
+            E::Timeout => ApiError::unavailable(e.to_string(), 1),
+            E::Failed(_) => ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "transcode_failed",
+                e.to_string(),
+            ),
+            E::Spawn { .. } | E::Io(_) => ApiError::internal(e),
+        }
+    }
+}
+
+impl From<nitrate_transcode::decision::DecisionError> for ApiError {
+    fn from(e: nitrate_transcode::decision::DecisionError) -> Self {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "cannot_play",
+            e.to_string(),
+        )
     }
 }
 

@@ -19,6 +19,7 @@ nitrate-db = { path = "crates/db" }
 nitrate-events = { path = "crates/events" }
 nitrate-library = { path = "crates/library" }
 nitrate-metadata = { path = "crates/metadata" }
+nitrate-transcode = { path = "crates/transcode" }
 
 anyhow = "1"
 argon2 = { version = "0.5", features = ["std"] }
@@ -41,6 +42,7 @@ clap = { version = "4", features = ["derive", "env"] }
 directories = "6"
 figment = { version = "0.10", features = ["toml", "env"] }
 mime_guess = "2"
+nix = { version = "0.32", default-features = false, features = ["signal"] }
 rust-embed = "8"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

@@ -390,6 +390,79 @@
         }
       }
     },
+    "/api/v1/items/{id}/playback": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Decides how to play an item on this client and, unless it plays as-is, starts an HLS\nsession at `startMs`.",
+        "operationId": "start_playback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This client can't play the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many transcodes running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/{id}/played": {
       "post": {
         "tags": [
@@ -983,6 +1056,176 @@
         "security": []
       }
     },
+    "/api/v1/playback": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Every running playback session (admins).",
+        "operationId": "list_sessions",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{session}": {
+      "delete": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Ends a playback session (stops its encoder and deletes its files).",
+        "operationId": "stop_playback",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "description": "Playback session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{session}/master.m3u8": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "The HLS master playlist of a session.",
+        "operationId": "master",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "description": "Playback session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HLS master playlist",
+            "content": {
+              "application/vnd.apple.mpegurl": {}
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{session}/{rendition}/{file}": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment\n(`{n}.m4s`). Segments are produced on demand; a request may wait for the encoder.",
+        "operationId": "rendition_file",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "description": "Playback session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rendition",
+            "in": "path",
+            "description": "Rendition id, from the master playlist",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "`index.m3u8`, `init.mp4` or `{n}.m4s`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Playlist or segment"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not ready in time; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/setup": {
       "get": {
         "tags": [
@@ -1320,6 +1563,54 @@
           }
         }
       },
+      "AudioPlan": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "copy"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "codec",
+              "channels",
+              "bitrate",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "encode"
+                ]
+              },
+              "bitrate": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "channels": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "codec": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
@@ -1332,6 +1623,81 @@
           },
           "newPassword": {
             "type": "string"
+          }
+        }
+      },
+      "ClientCapabilities": {
+        "type": "object",
+        "description": "What a client can decode, as reported by the client itself.",
+        "properties": {
+          "audioCodecs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Audio codecs: `aac`, `mp3`, `opus`, `flac`, `ac3`, `eac3`.",
+            "default": [
+              "aac",
+              "mp3"
+            ]
+          },
+          "containers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Containers it plays directly from a URL: `mp4`, `webm`, `mkv`, ...",
+            "default": [
+              "mp4"
+            ]
+          },
+          "hdr": {
+            "type": "boolean",
+            "description": "Can show HDR10/HLG. Without it, HDR video is tone-mapped to SDR.",
+            "default": false
+          },
+          "hls": {
+            "type": "boolean",
+            "description": "Plays HLS with fMP4 segments (natively or through Media Source Extensions).",
+            "default": true
+          },
+          "maxAudioChannels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "default": 2,
+            "minimum": 0
+          },
+          "maxBitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Total bits per second the connection should carry.",
+            "default": null,
+            "minimum": 0
+          },
+          "maxHeight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "default": null,
+            "minimum": 0
+          },
+          "videoCodecs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Video codecs: `h264`, `hevc`, `av1`, `vp9`.",
+            "default": [
+              "h264"
+            ]
           }
         }
       },
@@ -2297,6 +2663,134 @@
           }
         }
       },
+      "PlayMode": {
+        "type": "string",
+        "enum": [
+          "direct",
+          "remux",
+          "transcode"
+        ]
+      },
+      "PlaybackInfo": {
+        "type": "object",
+        "required": [
+          "mode",
+          "reasons",
+          "url",
+          "fileId",
+          "video"
+        ],
+        "properties": {
+          "audio": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AudioPlan"
+              }
+            ]
+          },
+          "audioStreamIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "burnSubtitleIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "encoder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Encoder used for re-encoded video (`software`, `vaapi`, `nvenc`)."
+          },
+          "fileId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PlayMode"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "description": "Why the file isn't played as-is (empty for direct play)."
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HLS session; end it with `DELETE /playback/{session}` when playback stops."
+          },
+          "url": {
+            "type": "string",
+            "description": "What to load: the file itself (direct) or an HLS master playlist."
+          },
+          "video": {
+            "$ref": "#/components/schemas/VideoPlan"
+          }
+        }
+      },
+      "PlaybackRequest": {
+        "type": "object",
+        "properties": {
+          "audioStreamIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Source stream index of the audio track (default: the file's default track)."
+          },
+          "burnSubtitleIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Source stream index of a subtitle to draw into the picture (forces a transcode)."
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/ClientCapabilities",
+            "description": "What the client can play."
+          },
+          "fileId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Which version of the item (default: the first)."
+          },
+          "forceTranscode": {
+            "type": "boolean",
+            "description": "Re-encode even if the file could be played or remuxed."
+          },
+          "startMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Where to start, in ms."
+          }
+        }
+      },
       "ProgressRequest": {
         "type": "object",
         "required": [
@@ -2316,6 +2810,24 @@
             "format": "int64"
           }
         }
+      },
+      "Reason": {
+        "type": "string",
+        "description": "Why a file can't be played as-is.",
+        "enum": [
+          "container_not_supported",
+          "video_codec_not_supported",
+          "video_bit_depth_not_supported",
+          "hdr_not_supported",
+          "resolution_too_high",
+          "bitrate_too_high",
+          "audio_codec_not_supported",
+          "too_many_audio_channels",
+          "audio_track_selected",
+          "subtitle_burn_in",
+          "no_keyframe_index",
+          "transcode_requested"
+        ]
       },
       "Role": {
         "type": "string",
@@ -2357,6 +2869,68 @@
           "version": {
             "type": "string",
             "description": "Server version (semver)."
+          }
+        }
+      },
+      "SessionInfo": {
+        "type": "object",
+        "description": "A live playback session, as listed for admins.",
+        "required": [
+          "id",
+          "userId",
+          "itemId",
+          "fileId",
+          "mode",
+          "rendition",
+          "encoder",
+          "throttled",
+          "segmentsReady",
+          "segmentCount"
+        ],
+        "properties": {
+          "encoder": {
+            "type": "string"
+          },
+          "fileId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PlayMode"
+          },
+          "rendition": {
+            "type": "string"
+          },
+          "segmentCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "segmentsReady": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Encoding speed relative to realtime (1.0 = realtime), when known."
+          },
+          "throttled": {
+            "type": "boolean",
+            "description": "The encoder is paused because it's far enough ahead of the player."
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -2708,6 +3282,67 @@
             "type": "string"
           }
         }
+      },
+      "VideoPlan": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "copy"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "codec",
+              "width",
+              "height",
+              "bitrate",
+              "tonemap",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "encode"
+                ]
+              },
+              "bitrate": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Peak bits per second.",
+                "minimum": 0
+              },
+              "codec": {
+                "type": "string",
+                "description": "Output codec (`h264`)."
+              },
+              "height": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "tonemap": {
+                "type": "boolean",
+                "description": "HDR source shown on an SDR client."
+              },
+              "width": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            }
+          }
+        ]
       }
     },
     "securitySchemes": {

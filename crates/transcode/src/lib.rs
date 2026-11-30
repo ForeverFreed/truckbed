@@ -1,0 +1,16 @@
+//! Playback: deciding how a client plays a file, and producing HLS for it with ffmpeg.
+//!
+//! * [`decision`]: direct play, remux or transcode, from what the client can decode.
+//! * [`session`]: playback sessions running ffmpeg jobs, restarted on seeks.
+//! * [`hls`] and [`mp4`]: playlists and the bits of MP4 needed to file segments.
+//! * [`command`]: ffmpeg command lines and the [`command::VideoEncoder`] backends.
+
+pub mod command;
+pub mod decision;
+pub mod hls;
+pub mod mp4;
+pub mod session;
+
+pub use command::{Software, VideoEncoder};
+pub use decision::{ClientCapabilities, Decision, PlayMode, Reason};
+pub use session::{SessionError, SessionInfo, SessionSpec, TranscodeConfig, TranscodeManager};

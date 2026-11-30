@@ -1,0 +1,597 @@
+//! Deciding how a client plays a file: as-is, remuxed into HLS, or transcoded.
+
+use nitrate_core::model::StreamKind;
+use nitrate_db::items::{MediaFile, MediaStream};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+/// What a client can decode, as reported by the client itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ClientCapabilities {
+    /// Containers it plays directly from a URL: `mp4`, `webm`, `mkv`, ...
+    pub containers: Vec<String>,
+    /// Video codecs: `h264`, `hevc`, `av1`, `vp9`.
+    pub video_codecs: Vec<String>,
+    /// Audio codecs: `aac`, `mp3`, `opus`, `flac`, `ac3`, `eac3`.
+    pub audio_codecs: Vec<String>,
+    /// Plays HLS with fMP4 segments (natively or through Media Source Extensions).
+    pub hls: bool,
+    /// Can show HDR10/HLG. Without it, HDR video is tone-mapped to SDR.
+    pub hdr: bool,
+    pub max_height: Option<u32>,
+    /// Total bits per second the connection should carry.
+    pub max_bitrate: Option<u64>,
+    pub max_audio_channels: Option<u32>,
+}
+
+impl Default for ClientCapabilities {
+    fn default() -> Self {
+        Self {
+            containers: vec!["mp4".into()],
+            video_codecs: vec!["h264".into()],
+            audio_codecs: vec!["aac".into(), "mp3".into()],
+            hls: true,
+            hdr: false,
+            max_height: None,
+            max_bitrate: None,
+            max_audio_channels: Some(2),
+        }
+    }
+}
+
+impl ClientCapabilities {
+    fn video(&self, codec: &str) -> bool {
+        self.video_codecs
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(codec))
+    }
+
+    fn audio(&self, codec: &str) -> bool {
+        self.audio_codecs
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(codec))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayMode {
+    /// The original file, as-is.
+    Direct,
+    /// HLS with the video stream-copied (audio may be converted).
+    Remux,
+    /// HLS with re-encoded video.
+    Transcode,
+}
+
+/// Why a file can't be played as-is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    ContainerNotSupported,
+    VideoCodecNotSupported,
+    VideoBitDepthNotSupported,
+    HdrNotSupported,
+    ResolutionTooHigh,
+    BitrateTooHigh,
+    AudioCodecNotSupported,
+    TooManyAudioChannels,
+    /// A non-default audio track was picked; files played as-is only give the default one.
+    AudioTrackSelected,
+    SubtitleBurnIn,
+    /// Stream copy needs the file's keyframe index, which isn't built yet.
+    NoKeyframeIndex,
+    TranscodeRequested,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", tag = "action")]
+pub enum VideoPlan {
+    Copy,
+    Encode {
+        /// Output codec (`h264`).
+        codec: String,
+        width: u32,
+        height: u32,
+        /// Peak bits per second.
+        bitrate: u64,
+        /// HDR source shown on an SDR client.
+        tonemap: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", tag = "action")]
+pub enum AudioPlan {
+    Copy,
+    Encode {
+        codec: String,
+        channels: u32,
+        bitrate: u64,
+    },
+}
+
+/// The chosen way to play a file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decision {
+    pub mode: PlayMode,
+    pub reasons: Vec<Reason>,
+    /// Source stream index of the video.
+    pub video_index: i32,
+    pub video: VideoPlan,
+    /// Source stream index of the audio, if the file has any.
+    pub audio_index: Option<i32>,
+    pub audio: Option<AudioPlan>,
+    /// Source stream index of an image subtitle drawn into the picture.
+    pub burn_subtitle: Option<i32>,
+}
+
+/// User and server choices that shape the decision.
+#[derive(Debug, Clone, Default)]
+pub struct Request {
+    pub audio_index: Option<i32>,
+    pub burn_subtitle: Option<i32>,
+    pub force_transcode: bool,
+    pub has_keyframes: bool,
+    /// Server-wide cap on transcode height.
+    pub max_transcode_height: Option<u32>,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum DecisionError {
+    #[error("the file has no video stream")]
+    NoVideo,
+    #[error("no such audio stream")]
+    NoSuchAudio,
+    #[error("no such subtitle stream")]
+    NoSuchSubtitle,
+    #[error("this client can't play HLS, and the file can't be played as-is")]
+    NeedsHls,
+}
+
+/// Maps an ffprobe format name to the short container name clients report.
+pub fn container_name(format: &str, streams: &[MediaStream]) -> &'static str {
+    let f = format.to_ascii_lowercase();
+    if f.contains("mp4") || f.contains("mov") {
+        "mp4"
+    } else if f.contains("matroska") || f.contains("webm") {
+        let webm_codecs = streams.iter().all(|s| match s.kind {
+            Some(StreamKind::Video) => matches!(s.codec.as_deref(), Some("vp8" | "vp9" | "av1")),
+            Some(StreamKind::Audio) => matches!(s.codec.as_deref(), Some("opus" | "vorbis")),
+            Some(StreamKind::Subtitle) => s.codec.as_deref() == Some("webvtt"),
+            _ => true,
+        });
+        if webm_codecs { "webm" } else { "mkv" }
+    } else if f.contains("avi") {
+        "avi"
+    } else if f.contains("mpegts") {
+        "ts"
+    } else {
+        "other"
+    }
+}
+
+/// Codecs that can go into fMP4 HLS segments as they are.
+fn copyable_video(codec: &str) -> bool {
+    matches!(codec, "h264" | "hevc" | "av1")
+}
+
+fn copyable_audio(codec: &str) -> bool {
+    matches!(codec, "aac" | "opus" | "flac" | "ac3" | "eac3")
+}
+
+/// Image-based subtitle codecs, which can't be converted to text.
+pub fn is_image_subtitle(codec: &str) -> bool {
+    matches!(
+        codec,
+        "hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub"
+    )
+}
+
+/// Peak video bitrate for a transcode to `height` lines.
+pub fn video_bitrate_for(height: u32) -> u64 {
+    match height {
+        h if h > 1440 => 20_000_000,
+        h if h > 1080 => 12_000_000,
+        h if h > 720 => 8_000_000,
+        h if h > 480 => 4_000_000,
+        h if h > 360 => 2_000_000,
+        _ => 1_000_000,
+    }
+}
+
+fn even(x: u32) -> u32 {
+    (x / 2 * 2).max(2)
+}
+
+pub fn decide(
+    file: &MediaFile,
+    streams: &[MediaStream],
+    caps: &ClientCapabilities,
+    req: &Request,
+) -> Result<Decision, DecisionError> {
+    let video = streams
+        .iter()
+        .find(|s| s.kind == Some(StreamKind::Video))
+        .ok_or(DecisionError::NoVideo)?;
+    let audios: Vec<&MediaStream> = streams
+        .iter()
+        .filter(|s| s.kind == Some(StreamKind::Audio))
+        .collect();
+    let default_audio = audios
+        .iter()
+        .find(|s| s.is_default)
+        .or_else(|| audios.first())
+        .copied();
+    let audio = match req.audio_index {
+        Some(i) => Some(
+            *audios
+                .iter()
+                .find(|s| s.index == i)
+                .ok_or(DecisionError::NoSuchAudio)?,
+        ),
+        None => default_audio,
+    };
+    if let Some(i) = req.burn_subtitle {
+        streams
+            .iter()
+            .find(|s| s.index == i && s.kind == Some(StreamKind::Subtitle))
+            .ok_or(DecisionError::NoSuchSubtitle)?;
+    }
+
+    let vcodec = video.codec.as_deref().unwrap_or("");
+    let height = video.height.unwrap_or(0).max(0) as u32;
+    let width = video.width.unwrap_or(0).max(0) as u32;
+    let bit_depth = video.bit_depth.unwrap_or(8);
+
+    // Reasons the video stream itself can't be sent as it is.
+    let mut video_reasons = Vec::new();
+    if !caps.video(vcodec) {
+        video_reasons.push(Reason::VideoCodecNotSupported);
+    }
+    // Browsers decode 8-bit H.264 only; 10-bit is fine for HEVC/AV1 where supported.
+    if vcodec == "h264" && bit_depth > 8 {
+        video_reasons.push(Reason::VideoBitDepthNotSupported);
+    }
+    if video.hdr.is_some() && !caps.hdr {
+        video_reasons.push(Reason::HdrNotSupported);
+    }
+    if caps.max_height.is_some_and(|m| height > m) {
+        video_reasons.push(Reason::ResolutionTooHigh);
+    }
+    if let (Some(max), Some(br)) = (caps.max_bitrate, file.bitrate)
+        && br as u64 > max
+    {
+        video_reasons.push(Reason::BitrateTooHigh);
+    }
+    if req.burn_subtitle.is_some() {
+        video_reasons.push(Reason::SubtitleBurnIn);
+    }
+    if req.force_transcode {
+        video_reasons.push(Reason::TranscodeRequested);
+    }
+
+    let mut audio_reasons = Vec::new();
+    let max_channels = caps.max_audio_channels.unwrap_or(2).max(1);
+    if let Some(a) = audio {
+        let codec = a.codec.as_deref().unwrap_or("");
+        if !caps.audio(codec) {
+            audio_reasons.push(Reason::AudioCodecNotSupported);
+        }
+        if a.channels.unwrap_or(2).max(1) as u32 > max_channels {
+            audio_reasons.push(Reason::TooManyAudioChannels);
+        }
+    }
+    let picked_other_audio = audio.map(|a| a.index) != default_audio.map(|a| a.index);
+
+    let container = container_name(file.container.as_deref().unwrap_or(""), streams);
+    let container_ok = caps.containers.iter().any(|c| c == container);
+
+    // Into HLS segments only some codecs can be copied, whatever the client plays.
+    let audio_copyable = audio.is_some_and(|a| copyable_audio(a.codec.as_deref().unwrap_or("")));
+    let video_copyable = copyable_video(vcodec);
+    let audio_plan = |reasons: &[Reason]| {
+        audio.map(|a| {
+            if reasons.is_empty() && audio_copyable {
+                AudioPlan::Copy
+            } else {
+                let channels = (a.channels.unwrap_or(2).max(1) as u32).min(max_channels);
+                let channels = if channels > 2 { 6 } else { channels };
+                AudioPlan::Encode {
+                    codec: "aac".into(),
+                    channels,
+                    bitrate: if channels > 2 { 384_000 } else { 192_000 },
+                }
+            }
+        })
+    };
+
+    if video_reasons.is_empty() && audio_reasons.is_empty() && container_ok && !picked_other_audio {
+        return Ok(Decision {
+            mode: PlayMode::Direct,
+            reasons: Vec::new(),
+            video_index: video.index,
+            video: VideoPlan::Copy,
+            audio_index: audio.map(|a| a.index),
+            audio: audio.map(|_| AudioPlan::Copy),
+            burn_subtitle: None,
+        });
+    }
+    if !caps.hls {
+        return Err(DecisionError::NeedsHls);
+    }
+
+    let mut reasons = Vec::new();
+    if !container_ok {
+        reasons.push(Reason::ContainerNotSupported);
+    }
+    if picked_other_audio {
+        reasons.push(Reason::AudioTrackSelected);
+    }
+    reasons.extend(video_reasons.iter().copied());
+    reasons.extend(audio_reasons.iter().copied());
+
+    if video_reasons.is_empty() && video_copyable && req.has_keyframes {
+        return Ok(Decision {
+            mode: PlayMode::Remux,
+            reasons,
+            video_index: video.index,
+            video: VideoPlan::Copy,
+            audio_index: audio.map(|a| a.index),
+            audio: audio_plan(&audio_reasons),
+            burn_subtitle: None,
+        });
+    }
+    if video_reasons.is_empty() && video_copyable {
+        reasons.push(Reason::NoKeyframeIndex);
+    } else if video_reasons.is_empty() {
+        reasons.push(Reason::VideoCodecNotSupported);
+    }
+
+    let mut target_h = if height == 0 { 1080 } else { height };
+    if let Some(m) = caps.max_height {
+        target_h = target_h.min(m);
+    }
+    if let Some(m) = req.max_transcode_height {
+        target_h = target_h.min(m);
+    }
+    let audio_bits = match audio_plan(&audio_reasons) {
+        Some(AudioPlan::Encode { bitrate, .. }) => bitrate,
+        Some(AudioPlan::Copy) => audio.and_then(|a| a.bitrate).unwrap_or(640_000) as u64,
+        None => 0,
+    };
+    let mut bitrate = video_bitrate_for(target_h);
+    if let Some(max) = caps.max_bitrate {
+        bitrate = bitrate.min(max.saturating_sub(audio_bits).max(300_000));
+    }
+    let target_h = even(target_h);
+    let target_w = if width > 0 && height > 0 {
+        even((u64::from(width) * u64::from(target_h) / u64::from(height)) as u32)
+    } else {
+        even(target_h * 16 / 9)
+    };
+
+    Ok(Decision {
+        mode: PlayMode::Transcode,
+        reasons,
+        video_index: video.index,
+        video: VideoPlan::Encode {
+            codec: "h264".into(),
+            width: target_w,
+            height: target_h,
+            bitrate,
+            tonemap: video.hdr.is_some() && !caps.hdr,
+        },
+        audio_index: audio.map(|a| a.index),
+        audio: audio_plan(&audio_reasons),
+        burn_subtitle: req.burn_subtitle,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn stream(index: i32, kind: StreamKind, codec: &str) -> MediaStream {
+        MediaStream {
+            index,
+            kind: Some(kind),
+            codec: Some(codec.into()),
+            profile: None,
+            language: None,
+            title: None,
+            is_default: false,
+            is_forced: false,
+            is_hearing_impaired: false,
+            width: (kind == StreamKind::Video).then_some(1920),
+            height: (kind == StreamKind::Video).then_some(1080),
+            frame_rate: (kind == StreamKind::Video).then_some(23.976),
+            pix_fmt: None,
+            bit_depth: (kind == StreamKind::Video).then_some(8),
+            color_primaries: None,
+            color_transfer: None,
+            hdr: None,
+            channels: (kind == StreamKind::Audio).then_some(2),
+            channel_layout: None,
+            sample_rate: None,
+            bitrate: None,
+        }
+    }
+
+    pub(crate) fn file(container: &str) -> MediaFile {
+        MediaFile {
+            id: 1,
+            item_id: 1,
+            path: "/m/a.mkv".into(),
+            size: 1,
+            mtime_ms: 0,
+            container: Some(container.into()),
+            duration_ms: Some(60_000),
+            bitrate: Some(6_000_000),
+            probed_at: Some(1),
+            probe_error: None,
+            keyframes_at: Some(1),
+        }
+    }
+
+    fn browser() -> ClientCapabilities {
+        ClientCapabilities {
+            containers: vec!["mp4".into(), "webm".into()],
+            video_codecs: vec!["h264".into(), "vp9".into(), "av1".into()],
+            audio_codecs: vec!["aac".into(), "mp3".into(), "opus".into(), "flac".into()],
+            ..Default::default()
+        }
+    }
+
+    fn keyed() -> Request {
+        Request {
+            has_keyframes: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn mp4_h264_aac_plays_directly() {
+        let s = [
+            stream(0, StreamKind::Video, "h264"),
+            stream(1, StreamKind::Audio, "aac"),
+        ];
+        let d = decide(&file("mov,mp4,m4a,3gp,3g2,mj2"), &s, &browser(), &keyed()).unwrap();
+        assert_eq!(d.mode, PlayMode::Direct);
+    }
+
+    #[test]
+    fn mkv_is_remuxed_and_ac3_converted() {
+        let mut ac3 = stream(1, StreamKind::Audio, "ac3");
+        ac3.channels = Some(6);
+        let s = [stream(0, StreamKind::Video, "h264"), ac3];
+        let d = decide(&file("matroska,webm"), &s, &browser(), &keyed()).unwrap();
+        assert_eq!(d.mode, PlayMode::Remux);
+        assert_eq!(
+            d.reasons,
+            vec![
+                Reason::ContainerNotSupported,
+                Reason::AudioCodecNotSupported,
+                Reason::TooManyAudioChannels
+            ]
+        );
+        assert_eq!(
+            d.audio,
+            Some(AudioPlan::Encode {
+                codec: "aac".into(),
+                channels: 2,
+                bitrate: 192_000
+            })
+        );
+        // Without a keyframe index the video has to be re-encoded.
+        let d = decide(&file("matroska,webm"), &s, &browser(), &Request::default()).unwrap();
+        assert_eq!(d.mode, PlayMode::Transcode);
+        assert!(d.reasons.contains(&Reason::NoKeyframeIndex));
+    }
+
+    #[test]
+    fn picking_a_second_audio_track_needs_hls() {
+        let mut a1 = stream(1, StreamKind::Audio, "aac");
+        a1.is_default = true;
+        let s = [
+            stream(0, StreamKind::Video, "h264"),
+            a1,
+            stream(2, StreamKind::Audio, "aac"),
+        ];
+        let req = Request {
+            audio_index: Some(2),
+            ..keyed()
+        };
+        let d = decide(&file("mov,mp4"), &s, &browser(), &req).unwrap();
+        assert_eq!(d.mode, PlayMode::Remux);
+        assert_eq!(d.reasons, vec![Reason::AudioTrackSelected]);
+        assert_eq!(d.audio_index, Some(2));
+        let bad = Request {
+            audio_index: Some(9),
+            ..keyed()
+        };
+        assert_eq!(
+            decide(&file("mov,mp4"), &s, &browser(), &bad),
+            Err(DecisionError::NoSuchAudio)
+        );
+    }
+
+    #[test]
+    fn hdr_hevc_is_tonemapped_and_capped() {
+        let mut v = stream(0, StreamKind::Video, "hevc");
+        v.width = Some(3840);
+        v.height = Some(2160);
+        v.bit_depth = Some(10);
+        v.hdr = Some("hdr10".into());
+        let s = [v, stream(1, StreamKind::Audio, "eac3")];
+        let caps = ClientCapabilities {
+            max_height: Some(1080),
+            max_bitrate: Some(5_000_000),
+            ..browser()
+        };
+        let d = decide(&file("matroska,webm"), &s, &caps, &keyed()).unwrap();
+        assert_eq!(d.mode, PlayMode::Transcode);
+        assert_eq!(
+            d.video,
+            VideoPlan::Encode {
+                codec: "h264".into(),
+                width: 1920,
+                height: 1080,
+                bitrate: 4_808_000,
+                tonemap: true
+            }
+        );
+        assert!(d.reasons.contains(&Reason::HdrNotSupported));
+        assert!(d.reasons.contains(&Reason::ResolutionTooHigh));
+    }
+
+    #[test]
+    fn burn_in_and_containers() {
+        let s = [
+            stream(0, StreamKind::Video, "h264"),
+            stream(1, StreamKind::Audio, "aac"),
+            stream(2, StreamKind::Subtitle, "hdmv_pgs_subtitle"),
+        ];
+        let req = Request {
+            burn_subtitle: Some(2),
+            ..keyed()
+        };
+        let d = decide(&file("mov,mp4"), &s, &browser(), &req).unwrap();
+        assert_eq!((d.mode, d.burn_subtitle), (PlayMode::Transcode, Some(2)));
+        assert_eq!(d.audio, Some(AudioPlan::Copy));
+
+        let webm = [
+            stream(0, StreamKind::Video, "vp9"),
+            stream(1, StreamKind::Audio, "opus"),
+        ];
+        assert_eq!(container_name("matroska,webm", &webm), "webm");
+        assert_eq!(container_name("matroska,webm", &s), "mkv");
+        assert_eq!(
+            decide(&file("matroska,webm"), &webm, &browser(), &keyed())
+                .unwrap()
+                .mode,
+            PlayMode::Direct
+        );
+    }
+
+    #[test]
+    fn legacy_codecs_transcode() {
+        let s = [
+            stream(0, StreamKind::Video, "mpeg4"),
+            stream(1, StreamKind::Audio, "mp3"),
+        ];
+        let d = decide(&file("avi"), &s, &browser(), &keyed()).unwrap();
+        assert_eq!(d.mode, PlayMode::Transcode);
+        // MP3 plays in browsers, but isn't copied into HLS segments.
+        assert!(matches!(d.audio, Some(AudioPlan::Encode { .. })));
+        let no_hls = ClientCapabilities {
+            hls: false,
+            ..browser()
+        };
+        assert_eq!(
+            decide(&file("avi"), &s, &no_hls, &keyed()),
+            Err(DecisionError::NeedsHls)
+        );
+    }
+}

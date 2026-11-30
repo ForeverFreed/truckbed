@@ -176,6 +176,85 @@
       },
       "title": "Server",
       "type": "object"
+    },
+    "transcoding": {
+      "additionalProperties": false,
+      "properties": {
+        "ffmpeg_path": {
+          "default": "ffmpeg",
+          "description": "The `ffmpeg` executable.",
+          "type": "string",
+          "x-env": "NITRATE__TRANSCODING__FFMPEG_PATH",
+          "x-restart": true
+        },
+        "idle_timeout_seconds": {
+          "default": 300,
+          "description": "End playback sessions after this many seconds without requests (paused players).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer",
+          "x-env": "NITRATE__TRANSCODING__IDLE_TIMEOUT_SECONDS",
+          "x-restart": true
+        },
+        "max_height": {
+          "default": null,
+          "description": "Never transcode above this height (e.g. 1080), whatever the source. Empty: no limit.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-env": "NITRATE__TRANSCODING__MAX_HEIGHT",
+          "x-restart": true
+        },
+        "max_transcodes": {
+          "default": 4,
+          "description": "Transcodes allowed at once. Remuxing (no re-encode) doesn't count.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer",
+          "x-env": "NITRATE__TRANSCODING__MAX_TRANSCODES",
+          "x-restart": true
+        },
+        "segment_seconds": {
+          "default": 6,
+          "description": "Length of transcoded HLS segments, in seconds.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer",
+          "x-env": "NITRATE__TRANSCODING__SEGMENT_SECONDS",
+          "x-restart": true
+        },
+        "software_preset": {
+          "default": "veryfast",
+          "description": "x264 speed/quality trade-off for software encoding: `ultrafast`, `superfast`,\n`veryfast`, `faster`, `fast`, `medium`. Slower is smaller and sharper but needs more CPU.",
+          "type": "string",
+          "x-env": "NITRATE__TRANSCODING__SOFTWARE_PRESET",
+          "x-restart": true
+        },
+        "throttle_seconds": {
+          "default": 90,
+          "description": "Pause the encoder when it's this many seconds ahead of the player.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer",
+          "x-env": "NITRATE__TRANSCODING__THROTTLE_SECONDS",
+          "x-restart": true
+        },
+        "transcode_dir": {
+          "default": null,
+          "description": "Where transcodes are written. Empty: `<cache dir>/transcodes`. A tmpfs or fast SSD\nis ideal.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-env": "NITRATE__TRANSCODING__TRANSCODE_DIR",
+          "x-restart": true
+        }
+      },
+      "title": "Transcoding",
+      "type": "object"
     }
   },
   "title": "Nitrate settings",

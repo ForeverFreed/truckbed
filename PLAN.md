@@ -244,12 +244,21 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
   - Generic `items` schema; **movie and TV libraries** (series/season/episode).
   - Scanner + watcher with NFS fallback, ffprobe and keyframe extraction.
   - Local/NFO + TMDB metadata, browse grids, direct play in the browser (HTTP range), watch state/resume.
-- **Phase 2: Transcoding.**
-  - `Transcoder` trait; software x264 as the reference.
-  - HLS (fMP4) single rendition.
-  - GPU probe for VAAPI (AMD/Intel) and NVENC (Pascal floor), plus a GPU picker (a setting from the registry, rendered by a minimal dashboard).
-  - Audio track selection, WebVTT subtitles, PGS burn-in.
-  - `dev/hwtest` script for each backend.
+- **Phase 2: Transcoding.** In progress. Sub-phases, each committed separately:
+  - **2a. Pipeline.** `nitrate-transcode` crate:
+    - a playback decision (direct play / remux / transcode, with reasons) from client capabilities;
+    - an ffmpeg command builder and a `VideoEncoder` backend seam, with software x264 as the reference;
+    - HLS fMP4 single rendition with server-generated VOD playlists, so seeking anywhere works immediately;
+    - per-rendition job directories, lazy restart on seek, throttling, idle cleanup.
+    - API: `POST /items/{id}/playback`, plus `/playback/{session}/...` for the playlists and segments.
+  - **2b. Tracks.** Audio track selection, text subtitles as WebVTT, and image subtitles (PGS/VobSub) burned in.
+  - **2c. GPU.** Probe for VAAPI (AMD/Intel) and NVENC (Pascal floor): GPU-side scale, tone-mapping and burn-in, software fallback when a GPU job fails, and a `dev/hwtest` script per backend.
+  - **2d. UI.** An hls.js player with audio/subtitle/quality menus, and a minimal settings page rendered from the registry schema, showing the transcoding section and GPU picker.
+  - Findings from the ffmpeg 5.1 spike, 2026-11-30:
+    - The hls muxer rebases every job to t=0. `-output_ts_offset T` plus `-hls_segment_options movflags=+frag_discont` keeps restarted jobs on the source timeline.
+    - `-fflags +bitexact` (plus the per-stream flags) makes `init.mp4` byte-identical across restarts.
+    - Matroska input seeks land one GOP early in copy mode, so ffmpeg's segment numbers can't be trusted. The server reads each finished segment's `tfdt` and files it under the matching playlist index.
+    - Transcode segments are fixed at 6 s, with forced keyframes and scene-cut off. Remux segments are one per source GOP, from the keyframe index; with no index, fall back to a transcode.
 - **Phase 3: ABR.**
   - Ladder generation, lazy per-rendition jobs, aligned segments.
   - Automated switching tests (md5/PTS checks per rung).

@@ -23,7 +23,11 @@ use crate::state::{AdminUser, AppState, CurrentUser};
 
 /// Loads an item the user may see, or 404 (also for items in libraries they can't access,
 /// so ids don't leak).
-async fn visible_item(state: &AppState, current: &CurrentUser, id: i64) -> ApiResult<items::Item> {
+pub(crate) async fn visible_item(
+    state: &AppState,
+    current: &CurrentUser,
+    id: i64,
+) -> ApiResult<items::Item> {
     items::get(&state.db, id)
         .await?
         .filter(|i| current.user.can_access_library(i.library_id))
@@ -287,7 +291,7 @@ fn resize(src: &FsPath, dst: &FsPath, width: u32, keep_png: bool) -> Result<(), 
     std::fs::rename(&tmp, dst).map_err(|e| e.to_string())
 }
 
-async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response> {
+pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response> {
     let response = ServeFile::new(path)
         .oneshot(request)
         .await

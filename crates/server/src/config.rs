@@ -16,7 +16,8 @@ pub fn registry() -> SettingsRegistry {
         .register::<LoggingSettings>()
         .register::<AuthSettings>()
         .register::<LibrarySettings>()
-        .register::<MetadataSettings>();
+        .register::<MetadataSettings>()
+        .register::<TranscodingSettings>();
     registry
 }
 
@@ -295,5 +296,94 @@ mod tests {
             ..Default::default()
         };
         assert!(settings.validate().unwrap_err().contains("localhost"));
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct TranscodingSettings {
+    /// The `ffmpeg` executable.
+    #[schemars(extend("x-restart" = true))]
+    pub ffmpeg_path: String,
+    /// x264 speed/quality trade-off for software encoding: `ultrafast`, `superfast`,
+    /// `veryfast`, `faster`, `fast`, `medium`. Slower is smaller and sharper but needs more CPU.
+    #[schemars(extend("x-restart" = true))]
+    pub software_preset: String,
+    /// Never transcode above this height (e.g. 1080), whatever the source. Empty: no limit.
+    #[schemars(extend("x-restart" = true))]
+    pub max_height: Option<u32>,
+    /// Transcodes allowed at once. Remuxing (no re-encode) doesn't count.
+    #[schemars(extend("x-restart" = true))]
+    pub max_transcodes: u32,
+    /// Length of transcoded HLS segments, in seconds.
+    #[schemars(extend("x-restart" = true))]
+    pub segment_seconds: u32,
+    /// Pause the encoder when it's this many seconds ahead of the player.
+    #[schemars(extend("x-restart" = true))]
+    pub throttle_seconds: u32,
+    /// End playback sessions after this many seconds without requests (paused players).
+    #[schemars(extend("x-restart" = true))]
+    pub idle_timeout_seconds: u32,
+    /// Where transcodes are written. Empty: `<cache dir>/transcodes`. A tmpfs or fast SSD
+    /// is ideal.
+    #[schemars(extend("x-restart" = true))]
+    pub transcode_dir: Option<String>,
+}
+
+impl Default for TranscodingSettings {
+    fn default() -> Self {
+        Self {
+            ffmpeg_path: "ffmpeg".into(),
+            software_preset: "veryfast".into(),
+            max_height: None,
+            max_transcodes: 4,
+            segment_seconds: 6,
+            throttle_seconds: 90,
+            idle_timeout_seconds: 300,
+            transcode_dir: None,
+        }
+    }
+}
+
+const PRESETS: &[&str] = &[
+    "ultrafast",
+    "superfast",
+    "veryfast",
+    "faster",
+    "fast",
+    "medium",
+    "slow",
+    "slower",
+    "veryslow",
+];
+
+impl SettingsSection for TranscodingSettings {
+    const KEY: &'static str = "transcoding";
+    const TITLE: &'static str = "Transcoding";
+
+    fn validate(&self) -> Result<(), String> {
+        if !PRESETS.contains(&self.software_preset.as_str()) {
+            return Err(format!(
+                "software_preset `{}` must be one of {}",
+                self.software_preset,
+                PRESETS.join(", ")
+            ));
+        }
+        if !(2..=10).contains(&self.segment_seconds) {
+            return Err("segment_seconds must be between 2 and 10".into());
+        }
+        if self.max_transcodes == 0 {
+            return Err("max_transcodes must be at least 1".into());
+        }
+        if self.max_height.is_some_and(|h| h < 144) {
+            return Err("max_height must be at least 144".into());
+        }
+        if self.throttle_seconds < 2 * self.segment_seconds {
+            return Err("throttle_seconds must be at least twice segment_seconds".into());
+        }
+        if self.idle_timeout_seconds < 30 {
+            return Err("idle_timeout_seconds must be at least 30".into());
+        }
+        Ok(())
     }
 }

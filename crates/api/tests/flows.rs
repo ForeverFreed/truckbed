@@ -25,13 +25,17 @@ struct Harness {
 }
 
 async fn harness() -> Harness {
+    harness_with("/nonexistent/ffprobe").await
+}
+
+async fn harness_with(ffprobe: &str) -> Harness {
     let db = Db::in_memory().await.unwrap();
     let bus = EventBus::default();
     let manager = LibraryManager::start(
         db.clone(),
         bus.clone(),
         ScanOptions {
-            ffprobe_path: "/nonexistent/ffprobe".into(),
+            ffprobe_path: ffprobe.into(),
             extract_keyframes: false,
             ..Default::default()
         },
@@ -52,6 +56,17 @@ async fn harness() -> Harness {
         setup_token: Mutex::new(Some(SETUP_TOKEN.into())),
         setup_token_file: None,
         image_cache: cache.path().to_path_buf(),
+        transcoder: nitrate_transcode::TranscodeManager::start(
+            nitrate_transcode::TranscodeConfig {
+                work_dir: cache.path().join("transcodes"),
+                ..Default::default()
+            },
+            Arc::new(nitrate_transcode::Software {
+                preset: "ultrafast".into(),
+            }),
+        )
+        .unwrap(),
+        max_transcode_height: None,
     }));
     Harness {
         app: nitrate_api::router(state.clone()),
@@ -466,4 +481,200 @@ async fn images_are_resized_and_cached() {
         )
         .await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}
+
+/// Real ffprobe/ffmpeg on `dev/mf gen-media` output (skipped without `NITRATE_SAMPLE_MEDIA`).
+#[tokio::test]
+async fn hls_playback_end_to_end() {
+    let Ok(media) = std::env::var("NITRATE_SAMPLE_MEDIA") else {
+        eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
+        return;
+    };
+    let h = harness_with("ffprobe").await;
+    let admin = h.admin().await;
+    let movies = std::path::Path::new(&media).join("movies");
+    let created = h
+        .post(
+            "/api/v1/libraries",
+            Some(&admin),
+            json!({"name": "Movies", "kind": "movies", "paths": [movies.to_string_lossy()]}),
+        )
+        .await;
+    let lib = created.json()["id"].as_i64().unwrap();
+    h.state.library.scan(lib, false).await.unwrap();
+    // The background worker would do this after a scan.
+    let prober = nitrate_library::Prober::new("ffprobe");
+    for item in
+        nitrate_db::items::list_by_kind(&h.state.db, lib, nitrate_core::model::ItemKind::Movie)
+            .await
+            .unwrap()
+    {
+        for f in nitrate_db::items::files_for_item(&h.state.db, item.id)
+            .await
+            .unwrap()
+        {
+            let kf = prober
+                .keyframes(std::path::Path::new(&f.path), Duration::from_secs(60))
+                .await
+                .unwrap();
+            nitrate_db::items::set_keyframes(&h.state.db, f.id, &kf)
+                .await
+                .unwrap();
+        }
+    }
+    let page = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?sort=title"),
+            Some(&admin),
+        )
+        .await
+        .json();
+    let find = |title: &str| {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["title"] == title)
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let browser = json!({
+        "containers": ["mp4", "webm"],
+        "videoCodecs": ["h264"],
+        "audioCodecs": ["aac", "mp3", "opus", "flac"],
+        "hls": true
+    });
+
+    // MKV with H.264 + AAC: remuxed, video untouched.
+    let one = find("Test Pattern One");
+    let r = h
+        .post(
+            &format!("/api/v1/items/{one}/playback"),
+            Some(&admin),
+            json!({"capabilities": browser}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.json());
+    let info = r.json();
+    assert_eq!(info["mode"], "remux");
+    assert_eq!(info["reasons"], json!(["container_not_supported"]));
+    assert_eq!(info["video"]["action"], "copy");
+    let session = info["sessionId"].as_str().unwrap().to_owned();
+    let url = info["url"].as_str().unwrap().to_owned();
+
+    let master = h.get(&url, Some(&admin)).await;
+    assert_eq!(master.status, StatusCode::OK);
+    assert_eq!(
+        master.headers[header::CONTENT_TYPE],
+        "application/vnd.apple.mpegurl"
+    );
+    let master = String::from_utf8(master.body).unwrap();
+    let variant = master
+        .lines()
+        .find(|l| l.ends_with("index.m3u8"))
+        .unwrap()
+        .to_owned();
+    let base = format!(
+        "/api/v1/playback/{session}/{}",
+        variant.trim_end_matches("index.m3u8")
+    );
+    let media =
+        String::from_utf8(h.get(&format!("{base}index.m3u8"), Some(&admin)).await.body).unwrap();
+    assert!(media.contains("#EXT-X-MAP:URI=\"init.mp4\""));
+    assert!(media.ends_with("#EXT-X-ENDLIST\n"));
+    let init = h.get(&format!("{base}init.mp4"), Some(&admin)).await;
+    assert_eq!(init.status, StatusCode::OK);
+    let seg = h.get(&format!("{base}1.m4s"), Some(&admin)).await;
+    assert_eq!(seg.status, StatusCode::OK);
+    assert_eq!(seg.headers[header::CONTENT_TYPE], "video/mp4");
+    let tracks = nitrate_transcode::mp4::parse_init(&init.body);
+    let start = nitrate_transcode::mp4::segment_start_ms(&tracks, &seg.body).unwrap();
+    assert!(
+        (10_300..10_700).contains(&start),
+        "segment 1 starts at the second keyframe: {start}"
+    );
+    assert_eq!(
+        h.get(&format!("{base}9999.m4s"), Some(&admin)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.get(
+            &format!("/api/v1/playback/{session}/other/index.m3u8"),
+            Some(&admin)
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Other users can't see it; admins can list it.
+    h.post(
+        "/api/v1/users",
+        Some(&admin),
+        json!({"username": "guest", "password": "guest password", "allLibraries": true}),
+    )
+    .await;
+    let guest = h.login("guest", "guest password").await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        h.get(&url, Some(&guest)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.get("/api/v1/playback", Some(&guest)).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let list = h.get("/api/v1/playback", Some(&admin)).await.json();
+    assert_eq!(list[0]["id"], session.as_str());
+    assert_eq!(list[0]["mode"], "remux");
+
+    let stop = h
+        .send(
+            Method::DELETE,
+            &format!("/api/v1/playback/{session}"),
+            Some(&admin),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(stop.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        h.get(&url, Some(&admin)).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // MPEG-4 Part 2 in AVI: transcoded, starting mid-file.
+    let legacy = find("Legacy Codec Test");
+    let info = h
+        .post(
+            &format!("/api/v1/items/{legacy}/playback"),
+            Some(&guest),
+            json!({"capabilities": browser, "startMs": 12_500}),
+        )
+        .await
+        .json();
+    assert_eq!(info["mode"], "transcode", "{info:?}");
+    assert_eq!(info["video"]["codec"], "h264");
+    assert_eq!(info["encoder"], "software");
+    let url = info["url"].as_str().unwrap();
+    let master = String::from_utf8(h.get(url, Some(&guest)).await.body).unwrap();
+    assert!(master.contains("CODECS=\"avc1."), "{master}");
+
+    // Direct play stays direct.
+    let mp4 = json!({"containers": ["mkv"], "videoCodecs": ["h264"], "audioCodecs": ["aac"], "hls": false});
+    let info = h
+        .post(
+            &format!("/api/v1/items/{one}/playback"),
+            Some(&guest),
+            json!({"capabilities": mp4}),
+        )
+        .await
+        .json();
+    assert_eq!(info["mode"], "direct");
+    assert!(info["url"].as_str().unwrap().contains("/stream?fileId="));
+    assert!(info["sessionId"].is_null());
+    h.state.transcoder.stop_all().await;
 }

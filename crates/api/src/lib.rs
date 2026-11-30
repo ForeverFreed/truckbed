@@ -27,7 +27,7 @@ pub mod state;
 pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig};
 
-use routes::{auth, items, libraries, users};
+use routes::{auth, items, libraries, playback, users};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -106,7 +106,12 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(items::stream))
         .routes(routes!(items::progress))
         .routes(routes!(items::mark_played, items::mark_unplayed))
-        .routes(routes!(items::refresh));
+        .routes(routes!(items::refresh))
+        .routes(routes!(playback::start_playback))
+        .routes(routes!(playback::list_sessions))
+        .routes(routes!(playback::master))
+        .routes(routes!(playback::rendition_file))
+        .routes(routes!(playback::stop_playback));
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .nest("/api/v1", v1)

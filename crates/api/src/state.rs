@@ -40,6 +40,9 @@ pub struct AppStateInner {
     pub setup_token_file: Option<PathBuf>,
     /// Resized images are cached here.
     pub image_cache: PathBuf,
+    pub transcoder: nitrate_transcode::TranscodeManager,
+    /// Server-wide cap on transcode height (`None`: source height).
+    pub max_transcode_height: Option<u32>,
 }
 
 /// Shared state handed to every handler. Cheap to clone.

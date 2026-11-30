@@ -160,6 +160,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{id}/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decides how to play an item on this client and, unless it plays as-is, starts an HLS
+         *     session at `startMs`.
+         */
+        post: operations["start_playback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}/played": {
         parameters: {
             query?: never;
@@ -349,6 +369,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every running playback session (admins). */
+        get: operations["list_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playback/{session}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Ends a playback session (stops its encoder and deletes its files). */
+        delete: operations["stop_playback"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playback/{session}/master.m3u8": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The HLS master playlist of a session. */
+        get: operations["master"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playback/{session}/{rendition}/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment
+         *     (`{n}.m4s`). Segments are produced on demand; a request may wait for the encoder.
+         */
+        get: operations["rendition_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup": {
         parameters: {
             query?: never;
@@ -474,9 +565,72 @@ export interface components {
             /** @description Human-readable message. Not stable; don't match on it. */
             message: string;
         };
+        AudioPlan: {
+            /** @enum {string} */
+            action: "copy";
+        } | {
+            /** @enum {string} */
+            action: "encode";
+            /** Format: int64 */
+            bitrate: number;
+            /** Format: int32 */
+            channels: number;
+            codec: string;
+        };
         ChangePasswordRequest: {
             currentPassword: string;
             newPassword: string;
+        };
+        /** @description What a client can decode, as reported by the client itself. */
+        ClientCapabilities: {
+            /**
+             * @description Audio codecs: `aac`, `mp3`, `opus`, `flac`, `ac3`, `eac3`.
+             * @default [
+             *       "aac",
+             *       "mp3"
+             *     ]
+             */
+            audioCodecs: string[];
+            /**
+             * @description Containers it plays directly from a URL: `mp4`, `webm`, `mkv`, ...
+             * @default [
+             *       "mp4"
+             *     ]
+             */
+            containers: string[];
+            /**
+             * @description Can show HDR10/HLG. Without it, HDR video is tone-mapped to SDR.
+             * @default false
+             */
+            hdr: boolean;
+            /**
+             * @description Plays HLS with fMP4 segments (natively or through Media Source Extensions).
+             * @default true
+             */
+            hls: boolean;
+            /**
+             * Format: int32
+             * @default 2
+             */
+            maxAudioChannels: number | null;
+            /**
+             * Format: int64
+             * @description Total bits per second the connection should carry.
+             * @default null
+             */
+            maxBitrate: number | null;
+            /**
+             * Format: int32
+             * @default null
+             */
+            maxHeight: number | null;
+            /**
+             * @description Video codecs: `h264`, `hevc`, `av1`, `vp9`.
+             * @default [
+             *       "h264"
+             *     ]
+             */
+            videoCodecs: string[];
         };
         CreateLibraryRequest: {
             kind: components["schemas"]["LibraryKind"];
@@ -753,6 +907,55 @@ export interface components {
             kind: components["schemas"]["ItemKind"];
             title: string;
         };
+        /** @enum {string} */
+        PlayMode: "direct" | "remux" | "transcode";
+        PlaybackInfo: {
+            audio?: null | components["schemas"]["AudioPlan"];
+            /** Format: int32 */
+            audioStreamIndex?: number | null;
+            /** Format: int32 */
+            burnSubtitleIndex?: number | null;
+            /** Format: int64 */
+            durationMs?: number | null;
+            /** @description Encoder used for re-encoded video (`software`, `vaapi`, `nvenc`). */
+            encoder?: string | null;
+            /** Format: int64 */
+            fileId: number;
+            mode: components["schemas"]["PlayMode"];
+            /** @description Why the file isn't played as-is (empty for direct play). */
+            reasons: components["schemas"]["Reason"][];
+            /** @description HLS session; end it with `DELETE /playback/{session}` when playback stops. */
+            sessionId?: string | null;
+            /** @description What to load: the file itself (direct) or an HLS master playlist. */
+            url: string;
+            video: components["schemas"]["VideoPlan"];
+        };
+        PlaybackRequest: {
+            /**
+             * Format: int32
+             * @description Source stream index of the audio track (default: the file's default track).
+             */
+            audioStreamIndex?: number | null;
+            /**
+             * Format: int32
+             * @description Source stream index of a subtitle to draw into the picture (forces a transcode).
+             */
+            burnSubtitleIndex?: number | null;
+            /** @description What the client can play. */
+            capabilities?: components["schemas"]["ClientCapabilities"];
+            /**
+             * Format: int64
+             * @description Which version of the item (default: the first).
+             */
+            fileId?: number | null;
+            /** @description Re-encode even if the file could be played or remuxed. */
+            forceTranscode?: boolean;
+            /**
+             * Format: int64
+             * @description Where to start, in ms.
+             */
+            startMs?: number;
+        };
         ProgressRequest: {
             /**
              * Format: int64
@@ -762,6 +965,11 @@ export interface components {
             /** Format: int64 */
             positionMs: number;
         };
+        /**
+         * @description Why a file can't be played as-is.
+         * @enum {string}
+         */
+        Reason: "container_not_supported" | "video_codec_not_supported" | "video_bit_depth_not_supported" | "hdr_not_supported" | "resolution_too_high" | "bitrate_too_high" | "audio_codec_not_supported" | "too_many_audio_channels" | "audio_track_selected" | "subtitle_burn_in" | "no_keyframe_index" | "transcode_requested";
         /**
          * @description Account role.
          * @enum {string}
@@ -785,6 +993,28 @@ export interface components {
             os: string;
             /** @description Server version (semver). */
             version: string;
+        };
+        /** @description A live playback session, as listed for admins. */
+        SessionInfo: {
+            encoder: string;
+            /** Format: int64 */
+            fileId: number;
+            id: string;
+            /** Format: int64 */
+            itemId: number;
+            mode: components["schemas"]["PlayMode"];
+            rendition: string;
+            segmentCount: number;
+            segmentsReady: number;
+            /**
+             * Format: double
+             * @description Encoding speed relative to realtime (1.0 = realtime), when known.
+             */
+            speed?: number | null;
+            /** @description The encoder is paused because it's far enough ahead of the player. */
+            throttled: boolean;
+            /** Format: int64 */
+            userId: number;
         };
         SetupRequest: {
             displayName?: string | null;
@@ -877,6 +1107,26 @@ export interface components {
             libraryIds: number[];
             role: components["schemas"]["Role"];
             username: string;
+        };
+        VideoPlan: {
+            /** @enum {string} */
+            action: "copy";
+        } | {
+            /** @enum {string} */
+            action: "encode";
+            /**
+             * Format: int64
+             * @description Peak bits per second.
+             */
+            bitrate: number;
+            /** @description Output codec (`h264`). */
+            codec: string;
+            /** Format: int32 */
+            height: number;
+            /** @description HDR source shown on an SDR client. */
+            tonemap: boolean;
+            /** Format: int32 */
+            width: number;
         };
     };
     responses: never;
@@ -1140,6 +1390,58 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    start_playback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybackRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This client can't play the file */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Too many transcodes running */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1568,6 +1870,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    list_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    stop_playback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playback session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    master: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playback session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HLS master playlist */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.apple.mpegurl": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    rendition_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playback session id */
+                session: string;
+                /** @description Rendition id, from the master playlist */
+                rendition: string;
+                /** @description `index.m3u8`, `init.mp4` or `{n}.m4s` */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Playlist or segment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Not ready in time; retry */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
         };

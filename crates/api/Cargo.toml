@@ -16,6 +16,7 @@ nitrate-core.workspace = true
 nitrate-db.workspace = true
 nitrate-events.workspace = true
 nitrate-library.workspace = true
+nitrate-transcode.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

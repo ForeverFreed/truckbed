@@ -14,7 +14,9 @@ use nitrate_metadata::tmdb::TmdbClient;
 use nitrate_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
 use nitrate_settings::Settings;
 
-use crate::config::{AuthSettings, Dirs, LibrarySettings, MetadataSettings, ServerSettings};
+use crate::config::{
+    AuthSettings, Dirs, LibrarySettings, MetadataSettings, ServerSettings, TranscodingSettings,
+};
 
 pub struct Started {
     pub state: AppState,
@@ -29,6 +31,7 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
     let auth: AuthSettings = settings.get();
     let library: LibrarySettings = settings.get();
     let metadata: MetadataSettings = settings.get();
+    let transcoding: TranscodingSettings = settings.get();
 
     let db_path = dirs.data.join("nitrate.db");
     let db = Db::open(&db_path)
@@ -103,6 +106,44 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
         (None, None)
     };
 
+    let transcoder = nitrate_transcode::TranscodeManager::start(
+        nitrate_transcode::TranscodeConfig {
+            ffmpeg_path: transcoding.ffmpeg_path.clone(),
+            work_dir: transcoding
+                .transcode_dir
+                .clone()
+                .filter(|d| !d.trim().is_empty())
+                .map(Into::into)
+                .unwrap_or_else(|| dirs.cache.join("transcodes")),
+            segment_secs: transcoding.segment_seconds,
+            throttle_ahead: Duration::from_secs(transcoding.throttle_seconds.into()),
+            idle_timeout: Duration::from_secs(transcoding.idle_timeout_seconds.into()),
+            max_transcodes: transcoding.max_transcodes as usize,
+            segment_wait: Duration::from_secs(30),
+        },
+        Arc::new(nitrate_transcode::Software {
+            preset: transcoding.software_preset.clone(),
+        }),
+    )
+    .context("cannot prepare the transcode folder")?;
+    match tokio::process::Command::new(&transcoding.ffmpeg_path)
+        .arg("-version")
+        .output()
+        .await
+    {
+        Ok(out) if out.status.success() => {
+            let version = String::from_utf8_lossy(&out.stdout);
+            tracing::info!(
+                version = version.lines().next().unwrap_or(""),
+                "ffmpeg found"
+            );
+        }
+        _ => tracing::error!(
+            path = %transcoding.ffmpeg_path,
+            "ffmpeg not found: only direct play will work. Install it or set transcoding.ffmpeg_path."
+        ),
+    }
+
     let state = AppState(Arc::new(AppStateInner {
         server_name: server.name.clone(),
         db: db.clone(),
@@ -117,6 +158,8 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
         setup_token: Mutex::new(setup_token),
         setup_token_file,
         image_cache: dirs.cache.join("images"),
+        transcoder,
+        max_transcode_height: transcoding.max_height,
     }));
     state.sync_watcher().await;
 

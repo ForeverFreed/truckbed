@@ -1,0 +1,377 @@
+//! Building ffmpeg command lines for HLS jobs.
+
+use std::path::Path;
+
+use crate::decision::{AudioPlan, Decision, VideoPlan};
+
+/// What the video encoder is asked to produce.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EncodeTarget {
+    pub width: u32,
+    pub height: u32,
+    pub bitrate: u64,
+    pub tonemap: bool,
+    /// Keyframe every this many seconds, exactly on segment boundaries.
+    pub segment_secs: f64,
+    pub source_width: u32,
+    pub source_height: u32,
+}
+
+/// A video encoding backend: software, VAAPI, NVENC, ... Each decides how frames are decoded,
+/// filtered (scale, tone-map, subtitle overlay) and encoded.
+pub trait VideoEncoder: Send + Sync + std::fmt::Debug {
+    /// Short name for logs and the API (`software`, `vaapi`, `nvenc`).
+    fn name(&self) -> &'static str;
+    /// Arguments placed before `-i` (hardware decoding setup).
+    fn input_args(&self) -> Vec<String>;
+    /// A `-filter_complex` graph from `[video]` (and `[sub]`, if burning in) to `[vout]`.
+    fn filter_graph(&self, video: &str, sub: Option<&str>, target: &EncodeTarget) -> String;
+    /// Encoder arguments (`-c:v ...`).
+    fn encoder_args(&self, target: &EncodeTarget) -> Vec<String>;
+}
+
+/// libx264: the reference backend, available everywhere.
+#[derive(Debug, Clone)]
+pub struct Software {
+    /// x264 preset: `ultrafast` … `veryslow`.
+    pub preset: String,
+}
+
+/// HDR (PQ/HLG) to SDR BT.709 with the Hable curve, in software.
+pub const SOFTWARE_TONEMAP: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,\
+     tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
+
+impl VideoEncoder for Software {
+    fn name(&self) -> &'static str {
+        "software"
+    }
+
+    fn input_args(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn filter_graph(&self, video: &str, sub: Option<&str>, t: &EncodeTarget) -> String {
+        let mut chain = Vec::new();
+        if t.tonemap {
+            chain.push(SOFTWARE_TONEMAP.to_owned());
+        }
+        if (t.width, t.height) != (t.source_width, t.source_height) {
+            chain.push(format!("scale={}:{}:flags=bicubic", t.width, t.height));
+        }
+        chain.push("format=yuv420p".into());
+        let tail = chain.join(",");
+        match sub {
+            // Image subtitles are drawn at the source size, so overlay before scaling. The
+            // subtitle canvas can differ from the video size: scale it to match first.
+            Some(sub) => format!(
+                "{sub}{video}scale2ref[subs][base];[base][subs]overlay=eof_action=pass:repeatlast=0,{tail}[vout]"
+            ),
+            None => format!("{video}{tail}[vout]"),
+        }
+    }
+
+    fn encoder_args(&self, t: &EncodeTarget) -> Vec<String> {
+        let rate = t.bitrate.max(100_000);
+        strings(&[
+            "-c:v",
+            "libx264",
+            "-preset",
+            &self.preset,
+            "-profile:v",
+            "high",
+            "-crf",
+            "22",
+            "-maxrate",
+            &rate.to_string(),
+            "-bufsize",
+            &(rate * 2).to_string(),
+            "-g",
+            "9999",
+            "-sc_threshold",
+            "0",
+            "-force_key_frames",
+            &format!("expr:gte(t,n_forced*{})", t.segment_secs),
+        ])
+    }
+}
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn secs(ms: i64) -> String {
+    format!("{}.{:03}", ms / 1000, ms % 1000)
+}
+
+/// One ffmpeg run producing segments `start_index..` of a rendition.
+#[derive(Debug, Clone)]
+pub struct JobSpec<'a> {
+    pub input: &'a Path,
+    pub decision: &'a Decision,
+    pub encoder: &'a dyn VideoEncoder,
+    pub job_id: u32,
+    pub start_index: usize,
+    pub start_ms: i64,
+    pub segment_secs: f64,
+    pub source_width: u32,
+    pub source_height: u32,
+    pub out_dir: &'a Path,
+}
+
+impl JobSpec<'_> {
+    pub fn playlist_name(&self) -> String {
+        format!("job{}.m3u8", self.job_id)
+    }
+
+    pub fn init_name(&self) -> String {
+        format!("job{}-init.mp4", self.job_id)
+    }
+
+    /// ffmpeg's arguments (without the program).
+    pub fn args(&self) -> Vec<String> {
+        let d = self.decision;
+        let copy_video = d.video == VideoPlan::Copy;
+        let mut a = strings(&[
+            "-hide_banner",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-nostats",
+            "-progress",
+            "pipe:1",
+        ]);
+        if !copy_video {
+            a.extend(self.encoder.input_args());
+        }
+        if self.start_ms > 0 {
+            // Copy jobs seek just past the boundary keyframe so the demuxer doesn't go one
+            // GOP back for a frame that's a millisecond earlier.
+            let at = if copy_video {
+                self.start_ms + 1
+            } else {
+                self.start_ms
+            };
+            a.extend(["-ss".into(), secs(at)]);
+            if copy_video {
+                a.push("-noaccurate_seek".into());
+            }
+        }
+        a.extend(["-i".into(), self.input.to_string_lossy().into_owned()]);
+        a.extend(strings(&["-map_metadata", "-1", "-map_chapters", "-1"]));
+
+        match &d.video {
+            VideoPlan::Copy => {
+                a.extend([
+                    "-map".into(),
+                    format!("0:{}", d.video_index),
+                    "-c:v".into(),
+                    "copy".into(),
+                ]);
+            }
+            VideoPlan::Encode {
+                width,
+                height,
+                bitrate,
+                tonemap,
+                ..
+            } => {
+                let target = EncodeTarget {
+                    width: *width,
+                    height: *height,
+                    bitrate: *bitrate,
+                    tonemap: *tonemap,
+                    segment_secs: self.segment_secs,
+                    source_width: self.source_width,
+                    source_height: self.source_height,
+                };
+                let video = format!("[0:{}]", d.video_index);
+                let sub = d.burn_subtitle.map(|i| format!("[0:{i}]"));
+                let graph = self.encoder.filter_graph(&video, sub.as_deref(), &target);
+                a.extend([
+                    "-filter_complex".into(),
+                    graph,
+                    "-map".into(),
+                    "[vout]".into(),
+                ]);
+                a.extend(self.encoder.encoder_args(&target));
+            }
+        }
+        if let (Some(index), Some(plan)) = (d.audio_index, &d.audio) {
+            a.extend(["-map".into(), format!("0:{index}")]);
+            match plan {
+                AudioPlan::Copy => a.extend(strings(&["-c:a", "copy"])),
+                AudioPlan::Encode {
+                    codec,
+                    channels,
+                    bitrate,
+                } => a.extend([
+                    "-c:a".into(),
+                    codec.clone(),
+                    "-ac".into(),
+                    channels.to_string(),
+                    "-b:a".into(),
+                    bitrate.to_string(),
+                ]),
+            }
+        }
+        // Identical init segments from every job, so restarted jobs splice seamlessly.
+        a.extend(strings(&[
+            "-fflags",
+            "+bitexact",
+            "-flags:v",
+            "+bitexact",
+            "-flags:a",
+            "+bitexact",
+            "-max_muxing_queue_size",
+            "4096",
+        ]));
+        // The hls muxer starts every job at t=0. This (with frag_discont below) keeps
+        // segments on the source timeline wherever the job started.
+        a.extend(["-output_ts_offset".into(), secs(self.start_ms)]);
+        let hls_time = if copy_video {
+            // Cut at every source keyframe: segments are the file's GOPs.
+            "0.1".to_owned()
+        } else {
+            format!("{}", self.segment_secs)
+        };
+        a.extend([
+            "-f".into(),
+            "hls".into(),
+            "-hls_time".into(),
+            hls_time,
+            "-hls_segment_type".into(),
+            "fmp4".into(),
+            "-hls_fmp4_init_filename".into(),
+            self.init_name(),
+            "-hls_segment_options".into(),
+            "movflags=+frag_discont".into(),
+            "-hls_playlist_type".into(),
+            "event".into(),
+            "-hls_list_size".into(),
+            "0".into(),
+            "-start_number".into(),
+            self.start_index.to_string(),
+            "-hls_segment_filename".into(),
+            self.out_dir
+                .join(format!("job{}-%d.m4s", self.job_id))
+                .to_string_lossy()
+                .into_owned(),
+            self.out_dir
+                .join(self.playlist_name())
+                .to_string_lossy()
+                .into_owned(),
+        ]);
+        a
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decision::PlayMode;
+
+    fn decision(video: VideoPlan, audio: AudioPlan) -> Decision {
+        Decision {
+            mode: PlayMode::Transcode,
+            reasons: vec![],
+            video_index: 0,
+            video,
+            audio_index: Some(2),
+            audio: Some(audio),
+            burn_subtitle: None,
+        }
+    }
+
+    fn joined(spec: &JobSpec) -> String {
+        spec.args().join(" ")
+    }
+
+    #[test]
+    fn transcode_job() {
+        let d = decision(
+            VideoPlan::Encode {
+                codec: "h264".into(),
+                width: 1280,
+                height: 720,
+                bitrate: 4_000_000,
+                tonemap: true,
+            },
+            AudioPlan::Encode {
+                codec: "aac".into(),
+                channels: 2,
+                bitrate: 192_000,
+            },
+        );
+        let enc = Software {
+            preset: "veryfast".into(),
+        };
+        let spec = JobSpec {
+            input: Path::new("/m/a.mkv"),
+            decision: &d,
+            encoder: &enc,
+            job_id: 3,
+            start_index: 2,
+            start_ms: 12_000,
+            segment_secs: 6.0,
+            source_width: 1920,
+            source_height: 1080,
+            out_dir: Path::new("/t/s/r"),
+        };
+        let s = joined(&spec);
+        assert!(s.contains("-ss 12.000 -i /m/a.mkv"), "{s}");
+        assert!(!s.contains("noaccurate"));
+        assert!(s.contains(&format!(
+            "[0:0]{SOFTWARE_TONEMAP},scale=1280:720:flags=bicubic,format=yuv420p[vout]"
+        )));
+        assert!(s.contains("-maxrate 4000000 -bufsize 8000000"));
+        assert!(s.contains("expr:gte(t,n_forced*6)"));
+        assert!(s.contains("-map 0:2 -c:a aac -ac 2 -b:a 192000"));
+        assert!(s.contains("-output_ts_offset 12.000 -f hls -hls_time 6 "));
+        assert!(
+            s.contains("-start_number 2 -hls_segment_filename /t/s/r/job3-%d.m4s /t/s/r/job3.m3u8")
+        );
+        assert!(s.contains("-hls_fmp4_init_filename job3-init.mp4"));
+    }
+
+    #[test]
+    fn copy_job_and_burn_in() {
+        let d = decision(VideoPlan::Copy, AudioPlan::Copy);
+        let enc = Software {
+            preset: "veryfast".into(),
+        };
+        let mut spec = JobSpec {
+            input: Path::new("/m/a.mkv"),
+            decision: &d,
+            encoder: &enc,
+            job_id: 1,
+            start_index: 2,
+            start_ms: 20_875,
+            segment_secs: 6.0,
+            source_width: 1920,
+            source_height: 1080,
+            out_dir: Path::new("/t"),
+        };
+        let s = joined(&spec);
+        assert!(s.contains("-ss 20.876 -noaccurate_seek -i"), "{s}");
+        assert!(s.contains("-map 0:0 -c:v copy"));
+        assert!(s.contains("-c:a copy"));
+        assert!(s.contains("-hls_time 0.1 "));
+
+        let mut d2 = d.clone();
+        d2.video = VideoPlan::Encode {
+            codec: "h264".into(),
+            width: 1920,
+            height: 1080,
+            bitrate: 8_000_000,
+            tonemap: false,
+        };
+        d2.burn_subtitle = Some(4);
+        spec.decision = &d2;
+        spec.start_ms = 0;
+        let s = joined(&spec);
+        assert!(!s.contains("-ss "));
+        assert!(s.contains(
+            "[0:4][0:0]scale2ref[subs][base];[base][subs]overlay=eof_action=pass:repeatlast=0,format=yuv420p[vout]"
+        ));
+    }
+}
