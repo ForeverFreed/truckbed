@@ -29,6 +29,13 @@ async fn harness() -> Harness {
 }
 
 async fn harness_with(ffprobe: &str) -> Harness {
+    harness_full(ffprobe, None).await
+}
+
+async fn harness_full(
+    ffprobe: &str,
+    settings: Option<nitrate_api::state::SettingsAdmin>,
+) -> Harness {
     let db = Db::in_memory().await.unwrap();
     let bus = EventBus::default();
     let manager = LibraryManager::start(
@@ -69,6 +76,7 @@ async fn harness_with(ffprobe: &str) -> Harness {
         .unwrap(),
         max_transcode_height: None,
         hardware: Default::default(),
+        settings,
     }));
     Harness {
         app: nitrate_api::router(state.clone()),
@@ -776,4 +784,126 @@ async fn hls_playback_end_to_end() {
         assert!(r.status.is_client_error(), "{bad}: {}", r.status);
     }
     h.state.transcoder.stop_all().await;
+}
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+struct Demo {
+    /// How many.
+    #[schemars(extend("x-restart" = true))]
+    count: u32,
+    /// A password.
+    #[schemars(extend("x-secret" = true))]
+    secret: Option<String>,
+}
+
+impl Default for Demo {
+    fn default() -> Self {
+        Self {
+            count: 3,
+            secret: None,
+        }
+    }
+}
+
+impl nitrate_settings::SettingsSection for Demo {
+    const KEY: &'static str = "demo";
+    const TITLE: &'static str = "Demo";
+
+    fn validate(&self) -> Result<(), String> {
+        if self.count > 10 {
+            return Err("count must be at most 10".into());
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn settings_are_viewed_validated_and_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let config_file = dir.path().join("nitrate.toml");
+    let mut registry = nitrate_settings::SettingsRegistry::new();
+    registry.register::<Demo>();
+    let running = registry.load(None).unwrap().settings.to_json();
+    let h = harness_full(
+        "/nonexistent/ffprobe",
+        Some(nitrate_api::state::SettingsAdmin {
+            registry: Arc::new(registry),
+            config_file: config_file.clone(),
+            running,
+            write_lock: tokio::sync::Mutex::new(()),
+        }),
+    )
+    .await;
+    let admin = h.admin().await;
+
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    assert_eq!(view["values"]["demo"]["count"], 3);
+    assert_eq!(
+        view["schema"]["properties"]["demo"]["properties"]["count"]["description"],
+        "How many."
+    );
+    assert_eq!(view["restartRequired"], false);
+
+    let put = |body: Value| {
+        h.send(
+            Method::PUT,
+            "/api/v1/settings/demo",
+            Some(&admin),
+            Some(body),
+            &[],
+        )
+    };
+    let bad = put(json!({"count": 11})).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert!(
+        bad.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("at most 10")
+    );
+    assert!(!config_file.exists(), "nothing written");
+
+    let ok = put(json!({"count": 5, "secret": "hunter2"})).await;
+    assert_eq!(ok.status, StatusCode::OK, "{:?}", ok.json());
+    let view = ok.json();
+    assert_eq!(view["values"]["demo"]["count"], 5);
+    assert_eq!(
+        view["values"]["demo"]["secret"], "********",
+        "secrets are never sent back"
+    );
+    assert_eq!(view["restartRequired"], true);
+    // Sending the mask back keeps the secret.
+    put(json!({"secret": "********", "count": 6})).await;
+    let file = std::fs::read_to_string(&config_file).unwrap();
+    assert!(
+        file.contains("hunter2") && file.contains("count = 6"),
+        "{file}"
+    );
+
+    assert_eq!(
+        h.send(
+            Method::PUT,
+            "/api/v1/settings/nope",
+            Some(&admin),
+            Some(json!({})),
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    h.post(
+        "/api/v1/users",
+        Some(&admin),
+        json!({"username": "plain", "password": "plain password", "allLibraries": true}),
+    )
+    .await;
+    let user = h.login("plain", "plain password").await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        h.get("/api/v1/settings", Some(&user)).await.status,
+        StatusCode::FORBIDDEN
+    );
 }

@@ -70,6 +70,14 @@ pub enum SettingsError {
     },
     #[error("section [{0}] is registered twice")]
     Duplicate(&'static str),
+    #[error("no settings section [{0}]")]
+    UnknownSection(String),
+    #[error("cannot store `{key}`: {message}")]
+    Unsupported { key: String, message: String },
+    #[error("the config file isn't valid TOML: {0}")]
+    File(String),
+    #[error("cannot write the config file: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 impl From<Box<figment::Error>> for SettingsError {
@@ -207,6 +215,91 @@ impl SettingsRegistry {
         values
     }
 
+    /// Settings set through environment variables, as `section.key`. Those win over the
+    /// config file, so the dashboard shows them read-only.
+    pub fn env_overrides(&self) -> Vec<String> {
+        let mut keys: Vec<String> = std::env::vars()
+            .filter_map(|(name, _)| {
+                let rest = name.strip_prefix(ENV_PREFIX)?;
+                let (section, key) = rest.split_once(ENV_SEPARATOR)?;
+                let section = section.to_lowercase();
+                self.sections
+                    .contains_key(section.as_str())
+                    .then(|| format!("{section}.{}", key.to_lowercase()))
+            })
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    /// Writes section `key` of the config file: each field in `values` is set, and `null`
+    /// removes it (back to the default). Other sections, fields and comments in the file are
+    /// kept. A secret sent back as `"********"` keeps its saved value.
+    ///
+    /// The result (with environment variables on top) is validated before anything is
+    /// written, so a bad value never reaches the file. Returns the settings the file now
+    /// gives, which apply after a restart.
+    pub fn save_section(
+        &self,
+        config_file: &Path,
+        key: &str,
+        values: &Map<String, Value>,
+    ) -> Result<Loaded, SettingsError> {
+        let entry = self
+            .sections
+            .get(key)
+            .ok_or_else(|| SettingsError::UnknownSection(key.to_owned()))?;
+        let text = match std::fs::read_to_string(config_file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e.into()),
+        };
+        let mut doc: toml_edit::DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| SettingsError::File(e.to_string()))?;
+        if !doc.contains_table(key) {
+            doc.insert(key, toml_edit::Item::Table(toml_edit::Table::new()));
+        }
+        let table = doc[key]
+            .as_table_mut()
+            .ok_or_else(|| SettingsError::File(format!("[{key}] is not a table")))?;
+        let props = entry.schema.get("properties");
+        for (field, value) in values {
+            let secret = props
+                .and_then(|p| p.get(field))
+                .and_then(|p| p.get("x-secret"))
+                == Some(&Value::Bool(true));
+            if secret && value.as_str() == Some("********") {
+                continue;
+            }
+            match value {
+                Value::Null => {
+                    table.remove(field);
+                }
+                v => {
+                    let item = toml_item(v).ok_or_else(|| SettingsError::Unsupported {
+                        key: format!("{key}.{field}"),
+                        message: "only strings, numbers, booleans and lists are stored".into(),
+                    })?;
+                    table.insert(field, item);
+                }
+            }
+        }
+        let new_text = doc.to_string();
+        let figment = self
+            .defaults()
+            .merge(Toml::string(&new_text))
+            .merge(Env::prefixed(ENV_PREFIX).split(ENV_SEPARATOR));
+        let loaded = self.load_from(&figment)?;
+        if let Some(dir) = config_file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = config_file.with_extension("toml.tmp");
+        std::fs::write(&tmp, new_text)?;
+        std::fs::rename(&tmp, config_file)?;
+        Ok(loaded)
+    }
+
     /// JSON Schema (draft 2020-12) describing every registered section.
     pub fn json_schema(&self) -> Value {
         let properties: Map<String, Value> = self
@@ -253,6 +346,29 @@ impl Settings {
                 .collect(),
         )
     }
+}
+
+fn toml_item(value: &Value) -> Option<toml_edit::Item> {
+    toml_value(value).map(toml_edit::Item::Value)
+}
+
+fn toml_value(value: &Value) -> Option<toml_edit::Value> {
+    Some(match value {
+        Value::Bool(b) => (*b).into(),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => i.into(),
+            None => n.as_f64()?.into(),
+        },
+        Value::String(s) => s.as_str().into(),
+        Value::Array(items) => {
+            let mut array = toml_edit::Array::new();
+            for item in items {
+                array.push(toml_value(item)?);
+            }
+            array.into()
+        }
+        Value::Null | Value::Object(_) => return None,
+    })
 }
 
 fn extract_section<S: SettingsSection>(figment: &Figment) -> Result<Value, SettingsError> {
@@ -416,6 +532,60 @@ mod tests {
         assert_eq!(port["x-restart"], true);
         assert_eq!(port["x-env"], "NITRATE__DEMO__PORT");
         assert_eq!(schema["properties"]["demo"]["title"], "Demo");
+    }
+
+    #[test]
+    fn save_section_validates_and_keeps_the_rest_of_the_file() {
+        // Jail: env vars set by other tests (NITRATE__DEMO__*) must not leak in.
+        Jail::expect_with(|_| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("nitrate.toml");
+            std::fs::write(
+                &path,
+                "# my notes\n[demo]\nname = \"kept\"\n\n[other]\nx = 1\n",
+            )
+            .unwrap();
+            let reg = registry();
+            let set = |v: Value| v.as_object().unwrap().clone();
+
+            let loaded = reg
+                .save_section(&path, "demo", &set(json!({"port": 9001})))
+                .unwrap();
+            assert_eq!(
+                loaded.settings.get::<Demo>(),
+                Demo {
+                    port: 9001,
+                    name: "kept".into()
+                }
+            );
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                text.contains("# my notes") && text.contains("[other]"),
+                "{text}"
+            );
+
+            // Invalid values are rejected and nothing is written.
+            let err = reg
+                .save_section(&path, "demo", &set(json!({"port": 0})))
+                .unwrap_err();
+            assert!(err.to_string().contains("port must not be 0"), "{err}");
+            let err = reg
+                .save_section(&path, "demo", &set(json!({"prot": 1})))
+                .unwrap_err();
+            assert!(err.to_string().contains("prot"), "{err}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+            assert!(matches!(
+                reg.save_section(&path, "nope", &Map::new()),
+                Err(SettingsError::UnknownSection(_))
+            ));
+
+            // null: back to the default.
+            let loaded = reg
+                .save_section(&path, "demo", &set(json!({"name": null})))
+                .unwrap();
+            assert_eq!(loaded.settings.get::<Demo>().name, "demo");
+            Ok(())
+        });
     }
 
     #[test]

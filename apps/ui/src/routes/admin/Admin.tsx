@@ -2,6 +2,7 @@ import { Link, Redirect, Route, Switch, useRoute } from "wouter";
 import type { ReactNode } from "react";
 import "../../styles/admin.css";
 import { AdminLibraries } from "./AdminLibraries";
+import { AdminSettings } from "./AdminSettings";
 import { AdminUsers } from "./AdminUsers";
 
 function Tab({ href, children }: { href: string; children: ReactNode }) {
@@ -22,11 +23,13 @@ export default function Admin() {
         <nav className="season-tabs" aria-label="Admin sections">
           <Tab href="/libraries">Libraries</Tab>
           <Tab href="/users">Users</Tab>
+          <Tab href="/settings">Settings</Tab>
         </nav>
       </div>
       <Switch>
         <Route path="/libraries" component={AdminLibraries} />
         <Route path="/users" component={AdminUsers} />
+        <Route path="/settings" component={AdminSettings} />
         <Route>
           <Redirect to="/libraries" replace />
         </Route>

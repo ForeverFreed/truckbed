@@ -16,6 +16,7 @@ nitrate-core.workspace = true
 nitrate-db.workspace = true
 nitrate-events.workspace = true
 nitrate-library.workspace = true
+nitrate-settings.workspace = true
 nitrate-transcode.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -27,6 +28,7 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 
 [dev-dependencies]
+schemars.workspace = true
 http-body-util.workspace = true
 tempfile.workspace = true
 

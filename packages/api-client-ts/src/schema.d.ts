@@ -460,6 +460,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every setting: schema, saved values and what's set by environment variables. */
+        get: operations["get_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/{section}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Changes settings of one section and saves them to the config file. Fields set to `null`
+         *     go back to their defaults; fields not sent are unchanged. Values are validated first.
+         *     Settings marked `x-restart` apply after a restart.
+         */
+        put: operations["put_section"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup": {
         parameters: {
             query?: never;
@@ -1011,6 +1049,12 @@ export interface components {
             /** @description Re-encode even if the file could be played or remuxed. */
             forceTranscode?: boolean;
             /**
+             * Format: int32
+             * @description If the video has to be re-encoded anyway, make it no taller than this (e.g. the
+             *     screen's height). Unlike `capabilities.maxHeight`, this never causes a transcode.
+             */
+            preferredMaxHeight?: number | null;
+            /**
              * Format: int64
              * @description Where to start, in ms.
              */
@@ -1075,6 +1119,19 @@ export interface components {
             throttled: boolean;
             /** Format: int64 */
             userId: number;
+        };
+        SettingsView: {
+            /** @description `section.key` of settings set by environment variables: they can't be changed here. */
+            envOverrides: string[];
+            /** @description Saved values differ from the ones the server is running with. */
+            restartRequired: boolean;
+            /**
+             * @description JSON Schema of every section: titles, help text (`description`), defaults, types,
+             *     and the extensions `x-restart`, `x-secret` and `x-env`.
+             */
+            schema: Record<string, never>;
+            /** @description Saved values (config file and environment), by section. Secrets read `"********"`. */
+            values: Record<string, never>;
         };
         SetupRequest: {
             displayName?: string | null;
@@ -2133,6 +2190,79 @@ export interface operations {
             };
             /** @description Not ready in time; retry */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    put_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Section key, e.g. `transcoding` */
+                section: string;
+            };
+            cookie?: never;
+        };
+        /** @description Fields to set */
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Invalid value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

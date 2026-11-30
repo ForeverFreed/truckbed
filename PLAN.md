@@ -47,6 +47,7 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 
   So it was renamed (see below). Rename before any public release, app-store listing or announcement. Code identifiers (`myflix-*` crates, `@myflix/*` packages, `MYFLIX__` env vars) are confined so a rename is one mechanical pass.
 - **2026-11-30: Working name is now "Nitrate"** (after nitrate film stock). Every identifier was renamed: `nitrate-*` crates, `@nitrate/*` packages, `NITRATE__` env vars, the `nitrate_session` cookie, image `ghcr.io/foreverfreed/nitrate`. A quick search found no media server by that name; there is an older open-source test-case manager called Nitrate (Python) and the FilmConvert Nitrate colour plugin, both in other niches. Still a working name: do a proper trademark check before any public release.
+- **2026-11-30: Base OS is Debian 13 "trixie"** (current stable) for the dev, build and release images. Phase 0 had defaulted to bookworm (now oldstable) without a decision. Trixie gives ffmpeg 7.1 (vs 5.1) and Mesa 25 in the main archive, so current AMD/Intel GPUs work without backports. A pinned ffmpeg build with every HW backend is still the long-term plan.
 - **2026-11-29: Default port is 8420** (Jellyfin uses 8096, so both can run side by side during testing).
 
 ## 1. Goals, restated as requirements
@@ -244,7 +245,7 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
   - Generic `items` schema; **movie and TV libraries** (series/season/episode).
   - Scanner + watcher with NFS fallback, ffprobe and keyframe extraction.
   - Local/NFO + TMDB metadata, browse grids, direct play in the browser (HTTP range), watch state/resume.
-- **Phase 2: Transcoding.** In progress. Sub-phases, each committed separately:
+- **Phase 2: Transcoding.** In progress (2a–2d done; NVENC and Intel left in 2c). Sub-phases, each committed separately:
   - **2a. Pipeline.** `nitrate-transcode` crate:
     - a playback decision (direct play / remux / transcode, with reasons) from client capabilities;
     - an ffmpeg command builder and a `VideoEncoder` backend seam, with software x264 as the reference;
@@ -257,20 +258,24 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - Burn-in via `burnSubtitle`: image subtitles (PGS/VobSub/DVB) are overlaid, and text ones (embedded or external, keeping ASS styling and the file's embedded fonts) are rendered with libass. Subtitles are drawn after tone-mapping and before scaling.
     - External files that aren't UTF-8 are read as Windows-1252.
     - Test media gained `Subtitle Test (2022)`: styled ASS and PGS (from `dev/scripts/make-pgs.py`, since ffmpeg can't encode image subtitles from text), plus an external `.fr.ass`.
-    - ffmpeg 5.1 quirks found: inputs are shifted to start at 0 unless `-copyts` (moved the generated subtitles 1 s early); in a job that starts with an input seek, a stream-copied audio track delays image subtitles by seconds, so image burn-in always re-encodes audio; an image caption already on screen where a job starts isn't drawn.
+    - ffmpeg quirks (re-checked on 7.1): a `.sup` input is shifted to start at 0 unless `-copyts` (gen-media checks the first caption is at 1 s); an image caption already on screen where a job starts isn't drawn. On 5.1, a stream-copied audio track also delayed image subtitles after a seek, so image burn-in re-encoded audio; that's gone on 7.1 and audio is copied again.
   - **2c. GPU.** VAAPI done 2026-11-30 (AMD tested); NVENC and Intel still to do.
     - Probe at startup: `vainfo` for decode/encode profiles, then a one-frame `h264_vaapi` encode and a `tonemap_vaapi` test through ffmpeg. Settings: `transcoding.hardware_acceleration` (`auto`/`none`/`vaapi`) and `vaapi_device`. `GET /system/transcoding` reports the encoder, device and capabilities.
     - Pipeline: GPU decode when the driver decodes the codec/bit depth (else CPU decode and upload), GPU scaling, H.264 VBR with forced keyframes on segment boundaries. Tone-mapping on the GPU where the driver has a filter (Intel), else scale on the GPU first, then tone-map on the CPU at the output size (4K HDR: ~3x faster than tone-mapping at 4K). Subtitles are burned in on the CPU at the output size.
     - A session whose GPU job fails before its first segment continues in software. Init segments are byte-identical across restarted VAAPI jobs.
     - `dev/hwtest vaapi [node]` runs the GPU tests (`MF_VAAPI=1` passes only the render node into the dev container).
-    - Tested on a Radeon 860M (RDNA 3.5, gfx1152), Mesa 25.0.7 from bookworm-backports: H.264 decode, HEVC 10-bit HDR (CPU tone-map), MPEG-4 (CPU decode), PGS and ASS burn-in, from the start and after a seek. 4K HDR → 1080p: ~3x realtime; 1080p H.264: ~10x.
-    - Findings: bookworm's Mesa 22.3 can't drive current AMD GPUs (`vaInitialize` fails), so the images take Mesa from backports. Mesa has no VAAPI tone-mapping. On RDNA 3.5 Mesa logs `SIVPE ERROR ... si_vpe_construct_blt` for some scale_vaapi conversions, but the output is correct. The GPU also encodes HEVC and AV1, but ffmpeg 5.1 has no `av1_vaapi`; output codecs beyond H.264 come with ABR (Phase 3) and a newer ffmpeg. The release image is 839 MB (ffmpeg, Mesa and LLVM).
-  - **2d. UI.** An hls.js player with audio/subtitle/quality menus, and a minimal settings page rendered from the registry schema, showing the transcoding section and GPU picker.
-  - Findings from the ffmpeg 5.1 spike, 2026-11-30:
+    - Tested on a Radeon 860M (RDNA 3.5, gfx1152), Mesa 25.0.7 (trixie), ffmpeg 7.1: H.264 decode, HEVC 10-bit HDR (CPU tone-map), MPEG-4 (CPU decode), PGS and ASS burn-in, from the start and after a seek. 4K HDR → 1080p: ~3x realtime; 1080p H.264: ~10x.
+    - Findings: bookworm's Mesa 22.3 couldn't drive current AMD GPUs (`vaInitialize` fails); one reason for moving to trixie. Mesa has no VAAPI tone-mapping. On RDNA 3.5 Mesa logs `SIVPE ERROR ... si_vpe_construct_blt` for some scale_vaapi conversions, but the output is correct. The GPU also encodes HEVC and AV1 (ffmpeg 7.1 has `av1_vaapi`); output codecs beyond H.264 come with ABR (Phase 3). The release image is large (~840 MB: ffmpeg, Mesa and LLVM).
+  - **2d. UI.** Done 2026-11-30.
+    - Player: asks `POST /items/{id}/playback` with what the browser can decode (MSE probes) and the screen's height, plays direct files natively and HLS through hls.js (light build, loaded only when needed; native HLS only without MSE). Menu for audio track, subtitles (text as WebVTT `<track>`s, image ones and "original styling" ASS burned in) and a quality cap. Changes that alter the stream restart the session at the current position; a file the browser fails on is retried once as a transcode. Sessions end on leaving the player or the page.
+    - Settings: `GET /settings` (schema, values with secrets masked, env-set keys, restart-required flag) and `PUT /settings/{section}` (validated before writing; keeps comments and other sections of `nitrate.toml`; `null` resets to the default; masked secrets keep their value). Admin → Settings renders a form per section from the schema, with a transcoding-hardware panel and a GPU picker.
+    - Budget: hls.js counts against its own 130 KB budget (112 KB), so it can't hide app growth.
+  - Findings from the ffmpeg spike, 2026-11-30 (found on 5.1, still true on 7.1 unless noted):
     - The hls muxer rebases every job to t=0. `-output_ts_offset T` plus `-hls_segment_options movflags=+frag_discont` keeps restarted jobs on the source timeline.
     - `-fflags +bitexact` (plus the per-stream flags) makes `init.mp4` byte-identical across restarts.
     - Matroska input seeks land one GOP early in copy mode, so ffmpeg's segment numbers can't be trusted. The server reads each finished segment's `tfdt` and files it under the matching playlist index.
     - Transcode segments are fixed at 6 s, with forced keyframes and scene-cut off. Remux segments are one per source GOP, from the keyframe index; with no index, fall back to a transcode.
+    - A transcode job started with an input seek must also cut at the output (`-ss 0` after `-i`): the seek lands on the keyframe before the start, decoded video is trimmed, but stream-copied audio keeps the packets in between. They reached segments seconds early, and hls.js then reported the wrong duration (26 s for a 20 s clip). Tests check every track of a seeked segment starts on its boundary.
 - **Phase 3: ABR.**
   - Ladder generation, lazy per-rendition jobs, aligned segments.
   - Automated switching tests (md5/PTS checks per rung).

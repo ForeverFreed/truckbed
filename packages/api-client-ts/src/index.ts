@@ -30,6 +30,14 @@ export type SortOrder = Schemas["SortOrder"];
 export type DirectoryListing = Schemas["DirectoryListing"];
 export type CreateUserRequest = Schemas["CreateUserRequest"];
 export type UpdateUserRequest = Schemas["UpdateUserRequest"];
+export type ClientCapabilities = Schemas["ClientCapabilities"];
+export type PlaybackRequest = Schemas["PlaybackRequest"];
+export type PlaybackInfo = Schemas["PlaybackInfo"];
+export type PlayMode = Schemas["PlayMode"];
+export type PlaybackReason = Schemas["Reason"];
+export type SubtitleTrack = Schemas["SubtitleTrack"];
+export type HardwareInfo = Schemas["HardwareInfo"];
+export type SettingsView = Schemas["SettingsView"];
 
 /** Create a client. `baseUrl` is the server origin, e.g. `https://media.example.com`; omit it in the browser to talk to the origin that served the UI. */
 export function createClient(options: ClientOptions = {}) {

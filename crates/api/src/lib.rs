@@ -27,7 +27,7 @@ pub mod state;
 pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig};
 
-use routes::{auth, items, libraries, playback, users};
+use routes::{auth, items, libraries, playback, settings, users};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -43,6 +43,7 @@ use routes::{auth, items, libraries, playback, users};
         (name = "libraries", description = "Libraries and scanning"),
         (name = "items", description = "Browsing movies and shows"),
         (name = "playback", description = "Streaming and watch state"),
+        (name = "settings", description = "Server settings (admins)"),
     ),
     // Types only referenced from parameters must be listed, or their $refs dangle.
     components(schemas(
@@ -113,7 +114,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::rendition_file))
         .routes(routes!(playback::stop_playback))
         .routes(routes!(playback::subtitle))
-        .routes(routes!(playback::hardware));
+        .routes(routes!(playback::hardware))
+        .routes(routes!(settings::get_settings))
+        .routes(routes!(settings::put_section));
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .nest("/api/v1", v1)

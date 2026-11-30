@@ -197,3 +197,27 @@
   border-radius: 2px 2px 0 0;
   background: #8b6fd6;
 }
+.settings-section .field small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  white-space: pre-line;
+}
+.settings-section .field small .pill {
+  margin: 0;
+}
+.hw-caps {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 12px 0 0;
+}
+.hw-caps dt {
+  color: var(--text-muted);
+}
+.hw-caps dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

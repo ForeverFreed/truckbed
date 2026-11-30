@@ -35,6 +35,9 @@ pub struct PlaybackRequest {
     /// Where to start, in ms.
     #[serde(default)]
     pub start_ms: i64,
+    /// If the video has to be re-encoded anyway, make it no taller than this (e.g. the
+    /// screen's height). Unlike `capabilities.maxHeight`, this never causes a transcode.
+    pub preferred_max_height: Option<u32>,
     /// Re-encode even if the file could be played or remuxed.
     #[serde(default)]
     pub force_transcode: bool,
@@ -134,7 +137,10 @@ pub async fn start_playback(
             burn_subtitle: burn,
             force_transcode: req.force_transcode,
             has_keyframes: keyframes.as_ref().is_some_and(|k| !k.is_empty()),
-            max_transcode_height: state.max_transcode_height,
+            max_transcode_height: match (state.max_transcode_height, req.preferred_max_height) {
+                (Some(a), Some(b)) => Some(a.min(b.max(144))),
+                (a, b) => a.or(b.map(|h| h.max(144))),
+            },
         },
     )?;
 

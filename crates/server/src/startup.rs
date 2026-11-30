@@ -169,6 +169,12 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
         subtitle_cache: dirs.cache.join("subtitles"),
         transcoder,
         hardware,
+        settings: Some(nitrate_api::state::SettingsAdmin {
+            registry: Arc::new(crate::config::registry()),
+            config_file: dirs.config_file(),
+            running: settings.to_json(),
+            write_lock: tokio::sync::Mutex::new(()),
+        }),
         max_transcode_height: transcoding.max_height,
     }));
     state.sync_watcher().await;

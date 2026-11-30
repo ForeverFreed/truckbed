@@ -45,8 +45,21 @@ pub struct AppStateInner {
     pub transcoder: nitrate_transcode::TranscodeManager,
     /// The transcoding hardware found at startup.
     pub hardware: nitrate_transcode::vaapi::HardwareInfo,
+    /// Settings management; `None` where there's no config file (tests).
+    pub settings: Option<SettingsAdmin>,
     /// Server-wide cap on transcode height (`None`: source height).
     pub max_transcode_height: Option<u32>,
+}
+
+/// What the settings endpoints need.
+pub struct SettingsAdmin {
+    pub registry: Arc<nitrate_settings::SettingsRegistry>,
+    /// `nitrate.toml`.
+    pub config_file: PathBuf,
+    /// The settings the server started with.
+    pub running: serde_json::Value,
+    /// One writer of the config file at a time.
+    pub write_lock: tokio::sync::Mutex<()>,
 }
 
 /// Shared state handed to every handler. Cheap to clone.

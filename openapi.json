@@ -1294,6 +1294,104 @@
         }
       }
     },
+    "/api/v1/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Every setting: schema, saved values and what's set by environment variables.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/{section}": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Changes settings of one section and saves them to the config file. Fields set to `null`\ngo back to their defaults; fields not sent are unchanged. Values are validated first.\nSettings marked `x-restart` apply after a restart.",
+        "operationId": "put_section",
+        "parameters": [
+          {
+            "name": "section",
+            "in": "path",
+            "description": "Section key, e.g. `transcoding`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Fields to set",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/setup": {
       "get": {
         "tags": [
@@ -2953,6 +3051,15 @@
             "type": "boolean",
             "description": "Re-encode even if the file could be played or remuxed."
           },
+          "preferredMaxHeight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "If the video has to be re-encoded anyway, make it no taller than this (e.g. the\nscreen's height). Unlike `capabilities.maxHeight`, this never causes a transcode.",
+            "minimum": 0
+          },
           "startMs": {
             "type": "integer",
             "format": "int64",
@@ -3100,6 +3207,36 @@
           "userId": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "SettingsView": {
+        "type": "object",
+        "required": [
+          "schema",
+          "values",
+          "envOverrides",
+          "restartRequired"
+        ],
+        "properties": {
+          "envOverrides": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`section.key` of settings set by environment variables: they can't be changed here."
+          },
+          "restartRequired": {
+            "type": "boolean",
+            "description": "Saved values differ from the ones the server is running with."
+          },
+          "schema": {
+            "type": "object",
+            "description": "JSON Schema of every section: titles, help text (`description`), defaults, types,\nand the extensions `x-restart`, `x-secret` and `x-env`."
+          },
+          "values": {
+            "type": "object",
+            "description": "Saved values (config file and environment), by section. Secrets read `\"********\"`."
           }
         }
       },
@@ -3662,6 +3799,10 @@
     {
       "name": "playback",
       "description": "Streaming and watch state"
+    },
+    {
+      "name": "settings",
+      "description": "Server settings (admins)"
     }
   ]
 }

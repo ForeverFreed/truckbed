@@ -1488,7 +1488,9 @@ dependencies = [
  "nitrate-db",
  "nitrate-events",
  "nitrate-library",
+ "nitrate-settings",
  "nitrate-transcode",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -1621,7 +1623,9 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
+ "toml_edit",
 ]
 
 [[package]]
