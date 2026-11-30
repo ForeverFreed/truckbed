@@ -14,8 +14,29 @@ publish = false
 myflix-core = { path = "crates/core" }
 myflix-settings = { path = "crates/settings" }
 myflix-api = { path = "crates/api" }
+myflix-auth = { path = "crates/auth" }
+myflix-db = { path = "crates/db" }
+myflix-events = { path = "crates/events" }
+myflix-library = { path = "crates/library" }
+myflix-metadata = { path = "crates/metadata" }
 
 anyhow = "1"
+argon2 = { version = "0.5", features = ["std"] }
+async-trait = "0.1"
+base64 = "0.22"
+futures = "0.3"
+http-body-util = "0.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+notify = "8"
+quick-xml = { version = "0.38", features = ["serialize"] }
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "derive", "macros"] }
+tempfile = "3"
+tokio-util = { version = "0.7", features = ["io"] }
+walkdir = "2"
+wiremock = "0.6"
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 directories = "6"
@@ -26,7 +47,7 @@ schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time", "sync", "fs", "process"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "compression-gzip", "compression-br", "fs", "set-header"] }
 tracing = "0.1"

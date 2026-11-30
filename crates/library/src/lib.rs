@@ -1,0 +1,11 @@
+//! Library management: interpreting folders, scanning, probing and watching.
+
+pub mod manager;
+pub mod naming;
+pub mod probe;
+pub mod scan;
+pub mod watch;
+
+pub use manager::{LibraryManager, MetadataRefresher, NoMetadata, Phase, ScanOptions, TaskStatus};
+pub use probe::Prober;
+pub use watch::LibraryWatcher;

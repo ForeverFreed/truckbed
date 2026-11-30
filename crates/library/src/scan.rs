@@ -1,0 +1,682 @@
+//! Walking library folders and syncing what's on disk into the database.
+//!
+//! Split in two so the interesting part is testable without a database:
+//! [`plan`] turns a list of files into movies / series / seasons / episodes, and
+//! [`apply`] writes a plan to the database and removes what disappeared.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use myflix_core::events::Event;
+use myflix_core::model::{ItemKind, LibraryKind};
+use myflix_db::items::{self, FileChange, NewExternalSubtitle, ScannedItem};
+use myflix_db::{Db, DbError};
+use myflix_events::EventBus;
+
+use crate::naming::{self, NameIds};
+
+/// A video file found on disk.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoundFile {
+    pub path: PathBuf,
+    pub size: u64,
+    pub mtime_ms: i64,
+    /// Sidecar subtitles next to the video.
+    pub subtitles: Vec<NewExternalSubtitle>,
+}
+
+/// Result of walking one library root.
+#[derive(Debug, Default)]
+pub struct Walk {
+    pub files: Vec<FoundFile>,
+    pub errors: Vec<String>,
+}
+
+/// Walks `root` (following symlinks; loops are detected) and collects video files with their
+/// sidecar subtitles. Blocking: call from `spawn_blocking`.
+pub fn walk(root: &Path) -> Walk {
+    let mut walk = Walk::default();
+    let mut videos = Vec::new();
+    let mut subtitles: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+
+    let entries = walkdir::WalkDir::new(root)
+        .follow_links(true)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !naming::is_ignored(e.path()));
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                walk.errors.push(e.to_string());
+                continue;
+            }
+        };
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if naming::has_extension(path, naming::VIDEO_EXTENSIONS) {
+            match entry.metadata() {
+                Ok(meta) => {
+                    let mtime_ms = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
+                    videos.push((path.to_path_buf(), meta.len(), mtime_ms));
+                }
+                Err(e) => walk.errors.push(format!("{}: {e}", path.display())),
+            }
+        } else if naming::has_extension(path, naming::SUBTITLE_EXTENSIONS)
+            && let Some(dir) = path.parent()
+        {
+            subtitles
+                .entry(dir.to_path_buf())
+                .or_default()
+                .push(path.to_path_buf());
+        }
+    }
+
+    for (path, size, mtime_ms) in videos {
+        let stem = file_stem(&path);
+        let sidecars = path
+            .parent()
+            .and_then(|dir| subtitles.get(dir))
+            .map(|subs| {
+                subs.iter()
+                    .filter_map(|sub| {
+                        let tags = naming::parse_subtitle_tags(&stem, &file_stem(sub))?;
+                        Some(NewExternalSubtitle {
+                            path: sub.to_string_lossy().into_owned(),
+                            codec: extension(sub),
+                            language: tags.language,
+                            is_forced: tags.forced,
+                            is_hearing_impaired: tags.hearing_impaired,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        walk.files.push(FoundFile {
+            path,
+            size,
+            mtime_ms,
+            subtitles: sidecars,
+        });
+    }
+    walk.files.sort_by(|a, b| a.path.cmp(&b.path));
+    walk
+}
+
+fn file_stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn extension(path: &Path) -> String {
+    path.extension()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+fn path_string(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+// ---- planning -----------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedMovie {
+    pub identity: String,
+    pub title: String,
+    pub year: Option<i32>,
+    pub ids: NameIds,
+    pub path: String,
+    pub files: Vec<FoundFile>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedSeries {
+    pub identity: String,
+    pub title: String,
+    pub year: Option<i32>,
+    pub ids: NameIds,
+    pub path: Option<String>,
+    pub seasons: BTreeMap<i32, PlannedSeason>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedSeason {
+    pub number: i32,
+    pub path: Option<String>,
+    pub episodes: Vec<PlannedEpisode>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedEpisode {
+    pub title: String,
+    pub number: Option<i32>,
+    pub number_end: Option<i32>,
+    pub file: FoundFile,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Plan {
+    pub movies: Vec<PlannedMovie>,
+    pub series: Vec<PlannedSeries>,
+}
+
+/// Organizes the files found under `root` according to the library kind.
+pub fn plan(kind: LibraryKind, root: &Path, files: Vec<FoundFile>) -> Plan {
+    match kind {
+        LibraryKind::Movies => Plan {
+            movies: plan_movies(root, files),
+            series: vec![],
+        },
+        LibraryKind::Shows => Plan {
+            movies: vec![],
+            series: plan_shows(root, files),
+        },
+    }
+}
+
+fn plan_movies(root: &Path, files: Vec<FoundFile>) -> Vec<PlannedMovie> {
+    let mut by_dir: BTreeMap<PathBuf, Vec<FoundFile>> = BTreeMap::new();
+    for file in files {
+        let dir = file.path.parent().unwrap_or(root).to_path_buf();
+        by_dir.entry(dir).or_default().push(file);
+    }
+
+    let mut movies = Vec::new();
+    for (dir, files) in by_dir {
+        let bases: HashSet<String> = files
+            .iter()
+            .map(|f| naming::split_part(&file_stem(&f.path)).0.to_lowercase())
+            .collect();
+        let folder_movie = dir != root && bases.len() == 1;
+        if folder_movie {
+            let folder = naming::parse_title(&file_name(&dir));
+            let from_file = naming::parse_title(&naming::split_part(&file_stem(&files[0].path)).0);
+            let use_folder =
+                !folder.title.is_empty() && (folder.year.is_some() || from_file.year.is_none());
+            let chosen = if use_folder { &folder } else { &from_file };
+            movies.push(PlannedMovie {
+                identity: format!("movie:{}", path_string(&dir)),
+                title: chosen.title.clone(),
+                year: chosen.year.or(from_file.year),
+                ids: merge_ids(&folder.ids, &from_file.ids),
+                path: path_string(&dir),
+                files,
+            });
+        } else {
+            // Loose files, or a folder of unrelated movies: one movie per file (parts of
+            // the same movie still group by their shared base name).
+            let mut groups: BTreeMap<String, Vec<FoundFile>> = BTreeMap::new();
+            for file in files {
+                let base = naming::split_part(&file_stem(&file.path)).0;
+                groups.entry(base).or_default().push(file);
+            }
+            for (base, files) in groups {
+                let parsed = naming::parse_title(&base);
+                let title = if parsed.title.is_empty() {
+                    base.clone()
+                } else {
+                    parsed.title
+                };
+                movies.push(PlannedMovie {
+                    identity: format!("movie:{}", path_string(&dir.join(&base))),
+                    title,
+                    year: parsed.year,
+                    ids: parsed.ids,
+                    path: path_string(&dir),
+                    files,
+                });
+            }
+        }
+    }
+    movies
+}
+
+fn merge_ids(a: &NameIds, b: &NameIds) -> NameIds {
+    NameIds {
+        tmdb: a.tmdb.clone().or_else(|| b.tmdb.clone()),
+        imdb: a.imdb.clone().or_else(|| b.imdb.clone()),
+        tvdb: a.tvdb.clone().or_else(|| b.tvdb.clone()),
+    }
+}
+
+fn plan_shows(root: &Path, files: Vec<FoundFile>) -> Vec<PlannedSeries> {
+    let mut series: BTreeMap<String, PlannedSeries> = BTreeMap::new();
+    for file in files {
+        let relative = file
+            .path
+            .strip_prefix(root)
+            .unwrap_or(&file.path)
+            .to_path_buf();
+        let components: Vec<String> = relative
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        let parsed = naming::parse_episode(&file_stem(&file.path));
+
+        // Series folder = first folder below the root. Files directly in the root name
+        // their series in the file name ("Show - S01E01.mkv").
+        let (identity, title, year, ids, series_path) = if components.len() >= 2 {
+            let dir = root.join(&components[0]);
+            let p = naming::parse_title(&components[0]);
+            (
+                format!("series:{}", path_string(&dir)),
+                p.title,
+                p.year,
+                p.ids,
+                Some(path_string(&dir)),
+            )
+        } else {
+            let name = parsed
+                .series
+                .clone()
+                .unwrap_or_else(|| naming::parse_title(&file_stem(&file.path)).title);
+            let p = naming::parse_title(&name);
+            (
+                format!("series:{}#{}", path_string(root), p.title.to_lowercase()),
+                p.title,
+                p.year,
+                p.ids,
+                None,
+            )
+        };
+
+        // Season: from the numbering, else from the nearest season-like folder, else 1.
+        let middle = if components.len() > 2 {
+            &components[1..components.len() - 1]
+        } else {
+            &[][..]
+        };
+        let season_dir = middle
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, name)| naming::parse_season_dir(name).map(|n| (i, n)));
+        let season_number = parsed.season.or(season_dir.map(|(_, n)| n)).unwrap_or(1);
+        let season_path = match season_dir {
+            Some((i, _)) => Some(path_string(
+                &root.join(components[..=i + 1].iter().collect::<PathBuf>()),
+            )),
+            None => series_path.clone(),
+        };
+
+        let entry = series
+            .entry(identity.clone())
+            .or_insert_with(|| PlannedSeries {
+                identity,
+                title,
+                year,
+                ids,
+                path: series_path,
+                seasons: BTreeMap::new(),
+            });
+        let season = entry
+            .seasons
+            .entry(season_number)
+            .or_insert_with(|| PlannedSeason {
+                number: season_number,
+                path: season_path,
+                episodes: vec![],
+            });
+        let title = parsed
+            .title
+            .clone()
+            .unwrap_or_else(|| match parsed.episode {
+                Some(n) => format!("Episode {n}"),
+                None => file_stem(&file.path),
+            });
+        season.episodes.push(PlannedEpisode {
+            title,
+            number: parsed.episode,
+            number_end: parsed.episode_end,
+            file,
+        });
+    }
+    series.into_values().collect()
+}
+
+// ---- applying -----------------------------------------------------------------------------
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ScanReport {
+    pub added: u64,
+    pub updated: u64,
+    pub removed: u64,
+    pub failed: u64,
+    /// Ids of items created by this scan (for metadata lookup).
+    pub new_items: Vec<i64>,
+    /// Files new or changed since the last scan (to probe).
+    pub changed_files: Vec<i64>,
+}
+
+/// Writes a plan for library `library_id`. `seen` collects the paths of every file in the
+/// plan, for [`remove_missing`].
+pub async fn apply(
+    db: &Db,
+    bus: &EventBus,
+    library_id: i64,
+    plan: &Plan,
+    seen: &mut HashSet<String>,
+    report: &mut ScanReport,
+) -> Result<(), DbError> {
+    for movie in &plan.movies {
+        let id = upsert(
+            db,
+            bus,
+            report,
+            ScannedItem {
+                library_id,
+                parent_id: None,
+                kind: ItemKind::Movie,
+                identity: &movie.identity,
+                title: &movie.title,
+                year: movie.year,
+                index_number: None,
+                index_number_end: None,
+                path: Some(&movie.path),
+            },
+        )
+        .await?;
+        store_ids(db, id, &movie.ids).await?;
+        for file in &movie.files {
+            store_file(db, id, file, seen, report).await?;
+        }
+    }
+
+    for series in &plan.series {
+        let series_id = upsert(
+            db,
+            bus,
+            report,
+            ScannedItem {
+                library_id,
+                parent_id: None,
+                kind: ItemKind::Series,
+                identity: &series.identity,
+                title: &series.title,
+                year: series.year,
+                index_number: None,
+                index_number_end: None,
+                path: series.path.as_deref(),
+            },
+        )
+        .await?;
+        store_ids(db, series_id, &series.ids).await?;
+        for season in series.seasons.values() {
+            let identity = format!("season:{}:{}", series.identity, season.number);
+            let title = if season.number == 0 {
+                "Specials".to_owned()
+            } else {
+                format!("Season {}", season.number)
+            };
+            let season_id = upsert(
+                db,
+                bus,
+                report,
+                ScannedItem {
+                    library_id,
+                    parent_id: Some(series_id),
+                    kind: ItemKind::Season,
+                    identity: &identity,
+                    title: &title,
+                    year: None,
+                    index_number: Some(season.number),
+                    index_number_end: None,
+                    path: season.path.as_deref(),
+                },
+            )
+            .await?;
+            for episode in &season.episodes {
+                let identity = format!("episode:{}", path_string(&episode.file.path));
+                let dir = episode.file.path.parent().map(path_string);
+                let episode_id = upsert(
+                    db,
+                    bus,
+                    report,
+                    ScannedItem {
+                        library_id,
+                        parent_id: Some(season_id),
+                        kind: ItemKind::Episode,
+                        identity: &identity,
+                        title: &episode.title,
+                        year: None,
+                        index_number: episode.number,
+                        index_number_end: episode.number_end,
+                        path: dir.as_deref(),
+                    },
+                )
+                .await?;
+                store_file(db, episode_id, &episode.file, seen, report).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn upsert(
+    db: &Db,
+    bus: &EventBus,
+    report: &mut ScanReport,
+    item: ScannedItem<'_>,
+) -> Result<i64, DbError> {
+    let (id, created) = items::upsert_scanned(db, &item).await?;
+    if created {
+        report.added += 1;
+        report.new_items.push(id);
+        bus.publish(Event::ItemAdded {
+            item_id: id,
+            library_id: item.library_id,
+            kind: item.kind,
+        });
+    }
+    Ok(id)
+}
+
+async fn store_ids(db: &Db, item_id: i64, ids: &NameIds) -> Result<(), DbError> {
+    for (provider, value) in [
+        ("tmdb", &ids.tmdb),
+        ("imdb", &ids.imdb),
+        ("tvdb", &ids.tvdb),
+    ] {
+        if let Some(value) = value {
+            items::set_external_id(db, item_id, provider, value).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn store_file(
+    db: &Db,
+    item_id: i64,
+    file: &FoundFile,
+    seen: &mut HashSet<String>,
+    report: &mut ScanReport,
+) -> Result<(), DbError> {
+    let path = path_string(&file.path);
+    let size = i64::try_from(file.size).unwrap_or(i64::MAX);
+    let (file_id, change) = items::upsert_file(db, item_id, &path, size, file.mtime_ms).await?;
+    match change {
+        FileChange::Added => report.changed_files.push(file_id),
+        FileChange::Modified => {
+            report.updated += 1;
+            report.changed_files.push(file_id);
+        }
+        FileChange::Unchanged => {}
+    }
+    items::set_external_subtitles(db, file_id, &file.subtitles).await?;
+    seen.insert(path);
+    Ok(())
+}
+
+/// Deletes files that are gone from disk, then items left without files.
+///
+/// Only files under `available_roots` are considered: if a root is unreachable (NFS share
+/// down, USB disk unplugged) its items are kept rather than wiped from the library.
+pub async fn remove_missing(
+    db: &Db,
+    bus: &EventBus,
+    library_id: i64,
+    available_roots: &[PathBuf],
+    seen: &HashSet<String>,
+    report: &mut ScanReport,
+) -> Result<(), DbError> {
+    for (file_id, path) in items::library_file_paths(db, library_id).await? {
+        let under_available_root = available_roots
+            .iter()
+            .any(|r| Path::new(&path).starts_with(r));
+        if under_available_root && !seen.contains(&path) {
+            items::delete_file(db, file_id).await?;
+        }
+    }
+    for item_id in items::delete_empty(db, library_id).await? {
+        report.removed += 1;
+        bus.publish(Event::ItemRemoved {
+            item_id,
+            library_id,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str) -> FoundFile {
+        FoundFile {
+            path: PathBuf::from(path),
+            size: 1,
+            mtime_ms: 1,
+            subtitles: vec![],
+        }
+    }
+
+    #[test]
+    fn movies_from_folders_loose_files_and_parts() {
+        let root = Path::new("/m");
+        let movies = plan_movies(
+            root,
+            vec![
+                file("/m/Alien (1979)/Alien.1979.1080p.mkv"),
+                file("/m/Heat.1995.mkv"),
+                file("/m/Kill Bill (2003)/Kill Bill cd1.mkv"),
+                file("/m/Kill Bill (2003)/Kill Bill cd2.mkv"),
+                file("/m/Collection/Rocky (1976).mkv"),
+                file("/m/Collection/Rocky II (1979).mkv"),
+                file("/m/Movie Without Year/movie.mkv"),
+            ],
+        );
+        let summary: Vec<_> = movies
+            .iter()
+            .map(|m| (m.title.as_str(), m.year, m.files.len()))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("Heat", Some(1995), 1),
+                ("Alien", Some(1979), 1),
+                ("Rocky", Some(1976), 1),
+                ("Rocky II", Some(1979), 1),
+                ("Kill Bill", Some(2003), 2),
+                ("Movie Without Year", None, 1),
+            ]
+        );
+        assert_eq!(movies[1].identity, "movie:/m/Alien (1979)");
+        assert_eq!(movies[2].identity, "movie:/m/Collection/Rocky (1976)");
+    }
+
+    #[test]
+    fn shows_with_and_without_season_folders() {
+        let root = Path::new("/tv");
+        let series = plan_shows(
+            root,
+            vec![
+                file("/tv/The Expanse (2015)/Season 01/The Expanse - S01E02 - The Big Empty.mkv"),
+                file("/tv/The Expanse (2015)/Season 01/The Expanse - S01E01.mkv"),
+                file("/tv/The Expanse (2015)/Specials/The Expanse - S00E01.mkv"),
+                file("/tv/The Expanse (2015)/Season 2/Episode 3.mkv"),
+                file("/tv/Flat Show/S03E04.mkv"),
+                file("/tv/Loose Show - S01E05.mkv"),
+            ],
+        );
+        let names: Vec<_> = series.iter().map(|s| (s.title.as_str(), s.year)).collect();
+        assert_eq!(
+            names,
+            vec![
+                ("Loose Show", None),
+                ("Flat Show", None),
+                ("The Expanse", Some(2015))
+            ]
+        );
+
+        let expanse = &series[2];
+        assert_eq!(
+            expanse.seasons.keys().copied().collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        let s1 = &expanse.seasons[&1];
+        assert_eq!(s1.path.as_deref(), Some("/tv/The Expanse (2015)/Season 01"));
+        let titles: Vec<_> = s1
+            .episodes
+            .iter()
+            .map(|e| (e.number, e.title.as_str()))
+            .collect();
+        assert!(titles.contains(&(Some(2), "The Big Empty")));
+        assert!(titles.contains(&(Some(1), "Episode 1")));
+        assert_eq!(
+            expanse.seasons[&2].episodes[0].number,
+            Some(3),
+            "season from folder"
+        );
+
+        assert_eq!(
+            series[1].seasons.keys().copied().collect::<Vec<_>>(),
+            vec![3]
+        );
+        assert_eq!(series[0].path, None, "series named by file in root");
+    }
+
+    #[test]
+    fn walk_finds_videos_and_sidecars_and_skips_extras() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let movie = root.join("Alien (1979)");
+        std::fs::create_dir_all(movie.join("Featurettes")).unwrap();
+        for name in [
+            "Alien (1979).mkv",
+            "Alien (1979).en.srt",
+            "Alien (1979).de.forced.srt",
+            "Alien (1979)-sample.mkv",
+            "notes.txt",
+        ] {
+            std::fs::write(movie.join(name), b"x").unwrap();
+        }
+        std::fs::write(movie.join("Featurettes/Making Of.mkv"), b"x").unwrap();
+        std::fs::write(root.join(".hidden.mkv"), b"x").unwrap();
+
+        let walk = walk(root);
+        assert!(walk.errors.is_empty());
+        assert_eq!(walk.files.len(), 1, "{:?}", walk.files);
+        let subs = &walk.files[0].subtitles;
+        assert_eq!(subs.len(), 2);
+        let forced: Vec<_> = subs
+            .iter()
+            .filter(|s| s.is_forced)
+            .map(|s| s.language.as_deref())
+            .collect();
+        assert_eq!(forced, vec![Some("ger")]);
+    }
+}

@@ -1,0 +1,140 @@
+//! `sessions`: one row per logged-in device. Only the SHA-256 of a token is stored.
+
+use sqlx::FromRow;
+
+use crate::{Db, Result, now_ms};
+
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct Session {
+    pub id: i64,
+    pub user_id: i64,
+    pub device_name: String,
+    pub client: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    pub expires_at: i64,
+}
+
+pub struct NewSession<'a> {
+    pub user_id: i64,
+    pub token_hash: &'a [u8],
+    pub device_name: &'a str,
+    pub client: &'a str,
+    pub expires_at: i64,
+}
+
+const COLUMNS: &str = "id, user_id, device_name, client, created_at, last_seen_at, expires_at";
+
+pub async fn create(db: &Db, new: &NewSession<'_>) -> Result<i64> {
+    let now = now_ms();
+    Ok(sqlx::query_scalar(
+        "INSERT INTO sessions (user_id, token_hash, device_name, client, created_at, last_seen_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(new.user_id)
+    .bind(new.token_hash)
+    .bind(new.device_name)
+    .bind(new.client)
+    .bind(now)
+    .bind(now)
+    .bind(new.expires_at)
+    .fetch_one(db.pool())
+    .await?)
+}
+
+/// The unexpired session for a token hash.
+pub async fn find_valid(db: &Db, token_hash: &[u8]) -> Result<Option<Session>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM sessions WHERE token_hash = ? AND expires_at > ?"
+    ))
+    .bind(token_hash)
+    .bind(now_ms())
+    .fetch_optional(db.pool())
+    .await?)
+}
+
+/// Records activity and slides the expiry forward.
+pub async fn touch(db: &Db, id: i64, expires_at: i64) -> Result<()> {
+    sqlx::query(
+        "UPDATE sessions SET last_seen_at = ?, expires_at = MAX(expires_at, ?) WHERE id = ?",
+    )
+    .bind(now_ms())
+    .bind(expires_at)
+    .bind(id)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+pub async fn delete(db: &Db, id: i64) -> Result<()> {
+    sqlx::query("DELETE FROM sessions WHERE id = ?")
+        .bind(id)
+        .execute(db.pool())
+        .await?;
+    Ok(())
+}
+
+/// Logs a user out everywhere, optionally keeping one session (e.g. the current one).
+pub async fn delete_for_user(db: &Db, user_id: i64, keep: Option<i64>) -> Result<u64> {
+    let result = sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id IS NOT ?")
+        .bind(user_id)
+        .bind(keep)
+        .execute(db.pool())
+        .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn delete_expired(db: &Db) -> Result<u64> {
+    let result = sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+        .bind(now_ms())
+        .execute(db.pool())
+        .await?;
+    Ok(result.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support;
+    use myflix_core::model::Role;
+
+    #[tokio::test]
+    async fn lifecycle() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "bob", Role::User).await;
+        let far = now_ms() + 60_000;
+        let id = create(
+            &db,
+            &NewSession {
+                user_id: user,
+                token_hash: b"hash-a",
+                device_name: "Firefox",
+                client: "web",
+                expires_at: far,
+            },
+        )
+        .await
+        .unwrap();
+        create(
+            &db,
+            &NewSession {
+                user_id: user,
+                token_hash: b"hash-expired",
+                device_name: "Old",
+                client: "web",
+                expires_at: now_ms() - 1,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(find_valid(&db, b"hash-a").await.unwrap().unwrap().id, id);
+        assert!(find_valid(&db, b"hash-expired").await.unwrap().is_none());
+        assert!(find_valid(&db, b"nope").await.unwrap().is_none());
+
+        assert_eq!(delete_expired(&db).await.unwrap(), 1);
+        assert_eq!(delete_for_user(&db, user, Some(id)).await.unwrap(), 0);
+        assert_eq!(delete_for_user(&db, user, None).await.unwrap(), 1);
+        assert!(find_valid(&db, b"hash-a").await.unwrap().is_none());
+    }
+}

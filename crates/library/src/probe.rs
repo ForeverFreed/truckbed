@@ -1,0 +1,373 @@
+//! Reading stream information and keyframe indexes with `ffprobe`.
+
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+use myflix_core::model::StreamKind;
+use myflix_db::items::{MediaStream, ProbeResult};
+use serde::Deserialize;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProbeError {
+    #[error("cannot run ffprobe `{path}`: {source}")]
+    Spawn {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("ffprobe timed out after {0:?}")]
+    Timeout(Duration),
+    #[error("ffprobe failed: {0}")]
+    Failed(String),
+    #[error("unreadable ffprobe output: {0}")]
+    Parse(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct Prober {
+    ffprobe: String,
+    timeout: Duration,
+}
+
+impl Prober {
+    pub fn new(ffprobe: impl Into<String>) -> Self {
+        Self {
+            ffprobe: ffprobe.into(),
+            timeout: Duration::from_secs(120),
+        }
+    }
+
+    /// `ffprobe -version`, to check the binary exists at startup.
+    pub async fn version(&self) -> Result<String, ProbeError> {
+        let output = Command::new(&self.ffprobe)
+            .arg("-version")
+            .kill_on_drop(true)
+            .output()
+            .await
+            .map_err(|source| ProbeError::Spawn {
+                path: self.ffprobe.clone(),
+                source,
+            })?;
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned())
+    }
+
+    pub async fn probe(&self, path: &Path) -> Result<ProbeResult, ProbeError> {
+        let child = Command::new(&self.ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-print_format",
+                "json",
+                "-show_format",
+                "-show_streams",
+            ])
+            .arg(path)
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output();
+        let output = tokio::time::timeout(self.timeout, child)
+            .await
+            .map_err(|_| ProbeError::Timeout(self.timeout))?
+            .map_err(|source| ProbeError::Spawn {
+                path: self.ffprobe.clone(),
+                source,
+            })?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(ProbeError::Failed(
+                stderr.trim().chars().take(500).collect(),
+            ));
+        }
+        parse_probe(&output.stdout)
+    }
+
+    /// Presentation times (ms) of every keyframe of the first video stream. Reads packet
+    /// headers only (no decoding), but it does read the whole file once.
+    pub async fn keyframes(&self, path: &Path, timeout: Duration) -> Result<Vec<i64>, ProbeError> {
+        let mut child = Command::new(&self.ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "packet=pts_time,flags",
+                "-of",
+                "csv=print_section=0",
+            ])
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|source| ProbeError::Spawn {
+                path: self.ffprobe.clone(),
+                source,
+            })?;
+        let stdout = child.stdout.take().expect("piped stdout");
+        let read = async {
+            let mut lines = BufReader::new(stdout).lines();
+            let mut keyframes = Vec::new();
+            while let Some(line) = lines
+                .next_line()
+                .await
+                .map_err(|e| ProbeError::Parse(e.to_string()))?
+            {
+                let mut parts = line.split(',');
+                let (Some(pts), Some(flags)) = (parts.next(), parts.next()) else {
+                    continue;
+                };
+                if flags.contains('K')
+                    && let Ok(seconds) = pts.parse::<f64>()
+                {
+                    keyframes.push((seconds * 1000.0).round() as i64);
+                }
+            }
+            let status = child
+                .wait()
+                .await
+                .map_err(|e| ProbeError::Failed(e.to_string()))?;
+            if !status.success() {
+                return Err(ProbeError::Failed(format!("ffprobe exited with {status}")));
+            }
+            keyframes.sort_unstable();
+            keyframes.dedup();
+            Ok(keyframes)
+        };
+        tokio::time::timeout(timeout, read)
+            .await
+            .map_err(|_| ProbeError::Timeout(timeout))?
+    }
+}
+
+#[derive(Deserialize)]
+struct FfprobeOutput {
+    #[serde(default)]
+    streams: Vec<FfStream>,
+    format: Option<FfFormat>,
+}
+
+#[derive(Deserialize)]
+struct FfFormat {
+    format_name: Option<String>,
+    duration: Option<String>,
+    bit_rate: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct FfStream {
+    index: i32,
+    codec_type: Option<String>,
+    codec_name: Option<String>,
+    profile: Option<String>,
+    width: Option<i32>,
+    height: Option<i32>,
+    avg_frame_rate: Option<String>,
+    r_frame_rate: Option<String>,
+    pix_fmt: Option<String>,
+    bits_per_raw_sample: Option<String>,
+    color_primaries: Option<String>,
+    color_transfer: Option<String>,
+    channels: Option<i32>,
+    channel_layout: Option<String>,
+    sample_rate: Option<String>,
+    bit_rate: Option<String>,
+    #[serde(default)]
+    disposition: Disposition,
+    #[serde(default)]
+    tags: Tags,
+    #[serde(default)]
+    side_data_list: Vec<serde_json::Value>,
+}
+
+#[derive(Deserialize, Default)]
+struct Disposition {
+    #[serde(default)]
+    default: i32,
+    #[serde(default)]
+    forced: i32,
+    #[serde(default)]
+    hearing_impaired: i32,
+}
+
+#[derive(Deserialize, Default)]
+struct Tags {
+    language: Option<String>,
+    title: Option<String>,
+}
+
+fn parse_rate(rate: &str) -> Option<f64> {
+    let (num, den) = rate.split_once('/')?;
+    let (num, den): (f64, f64) = (num.parse().ok()?, den.parse().ok()?);
+    (num > 0.0 && den > 0.0).then(|| (num / den * 1000.0).round() / 1000.0)
+}
+
+fn bit_depth(stream: &FfStream) -> Option<i32> {
+    if let Some(bits) = stream
+        .bits_per_raw_sample
+        .as_deref()
+        .and_then(|b| b.parse().ok())
+    {
+        return Some(bits);
+    }
+    let fmt = stream.pix_fmt.as_deref()?;
+    Some(if fmt.contains("12") {
+        12
+    } else if fmt.contains("10") {
+        10
+    } else {
+        8
+    })
+}
+
+fn hdr_format(stream: &FfStream) -> Option<String> {
+    let dovi = stream.side_data_list.iter().any(|s| {
+        s.get("side_data_type")
+            .and_then(|t| t.as_str())
+            .is_some_and(|t| t.contains("DOVI"))
+    });
+    if dovi {
+        return Some("dolby_vision".into());
+    }
+    match stream.color_transfer.as_deref() {
+        Some("smpte2084") => Some("hdr10".into()),
+        Some("arib-std-b67") => Some("hlg".into()),
+        _ => None,
+    }
+}
+
+fn parse_probe(json: &[u8]) -> Result<ProbeResult, ProbeError> {
+    let out: FfprobeOutput =
+        serde_json::from_slice(json).map_err(|e| ProbeError::Parse(e.to_string()))?;
+    let streams = out
+        .streams
+        .iter()
+        .map(|s| {
+            let kind = match s.codec_type.as_deref() {
+                Some("video") => StreamKind::Video,
+                Some("audio") => StreamKind::Audio,
+                Some("subtitle") => StreamKind::Subtitle,
+                Some("attachment") => StreamKind::Attachment,
+                _ => StreamKind::Data,
+            };
+            // Cover art is stored as a "video" stream with the attached_pic disposition;
+            // ffprobe reports it with a tiny frame count. Treat mjpeg/png "video" as attachment.
+            let kind = match (kind, s.codec_name.as_deref()) {
+                (StreamKind::Video, Some("mjpeg" | "png" | "bmp")) => StreamKind::Attachment,
+                (k, _) => k,
+            };
+            let is_video = kind == StreamKind::Video;
+            MediaStream {
+                index: s.index,
+                kind: Some(kind),
+                codec: s.codec_name.clone(),
+                profile: s.profile.clone().filter(|p| p != "unknown"),
+                language: s
+                    .tags
+                    .language
+                    .clone()
+                    .filter(|l| !l.is_empty() && l != "und"),
+                title: s.tags.title.clone(),
+                is_default: s.disposition.default == 1,
+                is_forced: s.disposition.forced == 1,
+                is_hearing_impaired: s.disposition.hearing_impaired == 1,
+                width: s.width,
+                height: s.height,
+                frame_rate: is_video
+                    .then(|| {
+                        s.avg_frame_rate
+                            .as_deref()
+                            .and_then(parse_rate)
+                            .or_else(|| s.r_frame_rate.as_deref().and_then(parse_rate))
+                    })
+                    .flatten(),
+                pix_fmt: s.pix_fmt.clone(),
+                bit_depth: is_video.then(|| bit_depth(s)).flatten(),
+                color_primaries: s.color_primaries.clone(),
+                color_transfer: s.color_transfer.clone(),
+                hdr: is_video.then(|| hdr_format(s)).flatten(),
+                channels: s.channels,
+                channel_layout: s.channel_layout.clone(),
+                sample_rate: s.sample_rate.as_deref().and_then(|r| r.parse().ok()),
+                bitrate: s.bit_rate.as_deref().and_then(|b| b.parse().ok()),
+            }
+        })
+        .collect();
+    let format = out.format;
+    Ok(ProbeResult {
+        container: format.as_ref().and_then(|f| f.format_name.clone()),
+        duration_ms: format
+            .as_ref()
+            .and_then(|f| f.duration.as_deref())
+            .and_then(|d| d.parse::<f64>().ok())
+            .map(|d| (d * 1000.0).round() as i64),
+        bitrate: format
+            .as_ref()
+            .and_then(|f| f.bit_rate.as_deref())
+            .and_then(|b| b.parse().ok()),
+        streams,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"{
+      "streams": [
+        {"index": 0, "codec_name": "hevc", "profile": "Main 10", "codec_type": "video",
+         "width": 3840, "height": 2160, "pix_fmt": "yuv420p10le", "color_transfer": "smpte2084",
+         "color_primaries": "bt2020", "avg_frame_rate": "24000/1001", "r_frame_rate": "24000/1001",
+         "disposition": {"default": 1, "forced": 0, "hearing_impaired": 0}},
+        {"index": 1, "codec_name": "eac3", "codec_type": "audio", "channels": 6,
+         "channel_layout": "5.1(side)", "sample_rate": "48000", "bit_rate": "640000",
+         "disposition": {"default": 1}, "tags": {"language": "eng", "title": "Surround"}},
+        {"index": 2, "codec_name": "subrip", "codec_type": "subtitle",
+         "disposition": {"default": 0, "forced": 1}, "tags": {"language": "und"}},
+        {"index": 3, "codec_name": "mjpeg", "codec_type": "video", "width": 600, "height": 900}
+      ],
+      "format": {"format_name": "matroska,webm", "duration": "20.020000", "bit_rate": "4000000"}
+    }"#;
+
+    #[test]
+    fn parses_ffprobe_json() {
+        let probe = parse_probe(SAMPLE.as_bytes()).unwrap();
+        assert_eq!(probe.container.as_deref(), Some("matroska,webm"));
+        assert_eq!(probe.duration_ms, Some(20_020));
+        assert_eq!(probe.bitrate, Some(4_000_000));
+
+        let video = &probe.streams[0];
+        assert_eq!(video.kind, Some(StreamKind::Video));
+        assert_eq!(video.frame_rate, Some(23.976));
+        assert_eq!(video.bit_depth, Some(10));
+        assert_eq!(video.hdr.as_deref(), Some("hdr10"));
+        assert!(video.is_default);
+
+        let audio = &probe.streams[1];
+        assert_eq!((audio.channels, audio.sample_rate), (Some(6), Some(48_000)));
+        assert_eq!(audio.language.as_deref(), Some("eng"));
+        assert_eq!(audio.frame_rate, None);
+
+        let sub = &probe.streams[2];
+        assert!(sub.is_forced);
+        assert_eq!(sub.language, None, "'und' means unknown");
+
+        assert_eq!(
+            probe.streams[3].kind,
+            Some(StreamKind::Attachment),
+            "cover art"
+        );
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(parse_probe(b"not json").is_err());
+    }
+}

@@ -6,6 +6,9 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+pub mod events;
+pub mod model;
+
 /// Version of the MyFlix server crate set (workspace version).
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 

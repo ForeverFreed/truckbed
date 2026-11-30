@@ -1,0 +1,17 @@
+[package]
+name = "myflix-events"
+description = "MyFlix in-process event bus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+myflix-core.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
