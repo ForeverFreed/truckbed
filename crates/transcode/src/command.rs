@@ -238,6 +238,12 @@ impl JobSpec<'_> {
             }
         }
         a.extend(["-i".into(), self.input.to_string_lossy().into_owned()]);
+        if self.start_ms > 0 && !copy_video {
+            // The input seek lands on the keyframe before the start; decoded video is trimmed
+            // to the start, but stream-copied audio would keep the packets in between (seconds
+            // early, out of sync). Dropping everything before the start fixes that.
+            a.extend(["-ss".into(), "0".into()]);
+        }
         a.extend(strings(&["-map_metadata", "-1", "-map_chapters", "-1"]));
 
         match &target {
@@ -396,7 +402,7 @@ mod tests {
             out_dir: Path::new("/t/s/r"),
         };
         let s = joined(&spec);
-        assert!(s.contains("-ss 12.000 -i /m/a.mkv"), "{s}");
+        assert!(s.contains("-ss 12.000 -i /m/a.mkv -ss 0 "), "{s}");
         assert!(!s.contains("noaccurate"));
         assert!(s.contains(&format!(
             "[0:0]{SOFTWARE_TONEMAP},format=yuv420p,scale=1280:720:flags=bicubic,format=yuv420p[vout]"
@@ -434,6 +440,7 @@ mod tests {
         };
         let s = joined(&spec);
         assert!(s.contains("-ss 20.876 -noaccurate_seek -i"), "{s}");
+        assert!(!s.contains("-ss 0 "), "{s}");
         assert!(s.contains("-map 0:0 -c:v copy"));
         assert!(s.contains("-c:a copy"));
         assert!(s.contains("-hls_time 0.1 "));

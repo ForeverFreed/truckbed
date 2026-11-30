@@ -102,6 +102,25 @@ fn start_of(init: &Path, segment: &Path) -> i64 {
     mp4::segment_start_ms(&tracks, &std::fs::read(segment).unwrap()).unwrap()
 }
 
+/// Every track of `segment` starts within 200 ms of `expect_ms`.
+fn assert_tracks_aligned(init: &Path, segment: &Path, expect_ms: i64) {
+    let tracks = mp4::parse_init(&std::fs::read(init).unwrap());
+    let times = mp4::decode_times(&std::fs::read(segment).unwrap());
+    for track in &tracks {
+        // A segment can hold several fragments: the track's first one is its start.
+        let (_, time) = times
+            .iter()
+            .find(|(id, _)| *id == track.id)
+            .unwrap_or_else(|| panic!("no fragment of track {} in {times:?}", track.id));
+        let ms = (time * 1000 / u64::from(track.timescale)) as i64;
+        let id = track.id;
+        assert!(
+            (ms - expect_ms).abs() < 200,
+            "track {id} starts at {ms} ms, expected {expect_ms}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn transcode_seek_and_restart() {
     let Some(path) = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv") else {
@@ -144,6 +163,9 @@ async fn transcode_seek_and_restart() {
     );
     let end = s.segment(last).await.unwrap();
     assert!((start_of(&init, &end) - s.plan.start_ms(last)).abs() < 200);
+    // Every track of a segment from a job started mid-file starts at that point: copied
+    // audio must not carry the packets between the keyframe before and the start.
+    assert_tracks_aligned(&init, &far, expect);
 
     let info = m.list().await;
     assert_eq!(info.len(), 1);
@@ -272,6 +294,7 @@ async fn burn_in_image_and_text_subtitles() {
             let s = m.create(sp).await.unwrap();
             let init = s.init_segment().await.unwrap();
             let seg = s.segment(index).await.unwrap();
+            assert_tracks_aligned(&init, &seg, s.plan.start_ms(index));
             let share = bright_share(&init, &seg);
             if burn.is_some() {
                 assert!(share > 0.02, "{name}, segment {index}: {share}");

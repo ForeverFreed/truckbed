@@ -87,7 +87,7 @@ for ((s = 1; s + 2 <= DUR; s += 2)); do
         $((s / 60)) $((s % 60)) $(((s + 1) / 60)) $(((s + 1) % 60)) >> "$OUT/subs.ass"
 done
 python3 "$(dirname "$0")/make-pgs.py" "$OUT/subs.sup" 1280 720 "$DUR"
-# -copyts: subtitle inputs would otherwise be shifted to start at 0 like every other input.
+# -copyts: ffmpeg otherwise shifts the .sup input to start at 0 (its first caption is at 1 s).
 ff -copyts -f lavfi -i "color=c=0x203040:size=1280x720:rate=25:duration=$DUR" \
    -f lavfi -i "sine=frequency=770:sample_rate=48000:duration=$DUR" \
    -i "$OUT/subs.ass" -i "$OUT/subs.sup" \
@@ -98,6 +98,11 @@ ff -copyts -f lavfi -i "color=c=0x203040:size=1280x720:rate=25:duration=$DUR" \
    -metadata:s:s:0 language=eng -metadata:s:s:0 title="Styled" \
    -metadata:s:s:1 language=eng -metadata:s:s:1 title="PGS" \
    "$m.mkv"
+first_pgs="$(ffprobe -v error -select_streams s:1 -show_entries packet=pts_time -read_intervals '%+#1' -of csv=p=0 "$m.mkv")"
+if [[ "${first_pgs%%.*}" != "1" ]]; then
+    echo "gen-media: PGS track starts at $first_pgs s, expected 1 s" >&2
+    exit 1
+fi
 sed 's/STYLED ASS SUBTITLE/SOUS-TITRE EXTERNE/' "$OUT/subs.ass" > "$m.fr.ass"
 rm "$OUT/subs.ass" "$OUT/subs.sup"
 

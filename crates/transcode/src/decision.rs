@@ -341,12 +341,7 @@ pub fn decide(
     let container_ok = caps.containers.iter().any(|c| c == container);
 
     // Into HLS segments only some codecs can be copied, whatever the client plays.
-    // ffmpeg 5.1 quirk: in a job that starts with an input seek, a stream-copied audio track
-    // delays image subtitles by seconds (the first captions are missing). Re-encoded audio
-    // doesn't, so image burn-in always converts the audio.
-    let image_burn = matches!(burn, Some(Burn::Image { .. }));
-    let audio_copyable =
-        !image_burn && audio.is_some_and(|a| copyable_audio(a.codec.as_deref().unwrap_or("")));
+    let audio_copyable = audio.is_some_and(|a| copyable_audio(a.codec.as_deref().unwrap_or("")));
     let video_copyable = copyable_video(vcodec);
     let audio_plan = |reasons: &[Reason]| {
         audio.map(|a| {
@@ -619,8 +614,7 @@ mod tests {
             (d.mode, d.burn),
             (PlayMode::Transcode, Some(Burn::Image { index: 2 }))
         );
-        // See `image_burn` in `decide`.
-        assert!(matches!(d.audio, Some(AudioPlan::Encode { .. })));
+        assert_eq!(d.audio, Some(AudioPlan::Copy));
         let not_a_sub = Request {
             burn_subtitle: Some(BurnSource::Stream(1)),
             ..keyed()
