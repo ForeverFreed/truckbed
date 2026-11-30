@@ -1,0 +1,577 @@
+# DESIGN.md — Nitrate UI Source of Truth
+
+> **Status:** Living document. Version 0.1.
+> **Audience:** Human contributors *and* AI agents.
+> **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
+
+### Locked decisions (v1)
+
+| Area | Decision |
+|---|---|
+| Project name | Nitrate |
+| Frontend stack | React 19 + Vite + TypeScript (strict), built as a static SPA served by the Rust server. Styling with **CSS Modules** + CSS custom properties. |
+| Component base | **Radix Primitives** (headless, unstyled) for menus, dialogs, popovers, tooltips, selects, tabs, toggles, sliders. All styling comes from this document. |
+| Core libraries | React Router (routing, URL state), TanStack Query (data fetching, caching, stale-while-revalidate), TanStack Virtual (long lists/grids), react-i18next (strings) |
+| Theme | **Dark only for v1.** Light theme planned post-v1 (Section 4.2). |
+| Accent | Warm amber `#E8A23A` |
+| UI font | Atkinson Hyperlegible Next, self-hosted |
+| Mono font | JetBrains Mono, self-hosted |
+| Icons | Lucide (`lucide-react`), bundled |
+| Supported clients (all **MUST** at v1) | Desktop browser, tablet, phone browser, TV / 10-foot (remote / D-pad) |
+| Technical badges on cards | **Off** by default; per-user toggle to enable |
+
+---
+
+## 0. How to use this document (read first, agents)
+
+1. **Read Sections 1–3 before any UI work.** They are short and they decide most questions.
+2. **Keywords:** **MUST** / **MUST NOT** are hard rules; violating one is a bug. **SHOULD** is the default; deviate only with a written reason in the PR. **MAY** is optional.
+3. **Never invent values.** Every color, size, space, radius, shadow, duration and z-index comes from the tokens in Section 4. If a token is missing, stop and propose one in this file. Do not hard-code a one-off.
+4. **Reuse before you create.** Before writing a new component, search the codebase for an existing one (Section 6). Two components that do the same thing is a bug.
+5. **Every view ships with every state.** Loading, empty, error, partial, and offline (Section 9). A view with only a happy path is unfinished.
+6. **Finish with the review checklist** (Section 19). Take a screenshot at each breakpoint and check it against this document before you call work done.
+7. **When unsure, pick the quieter option.** Less color, less motion, fewer words, fewer borders.
+
+---
+
+## 1. Product principles (in priority order)
+
+When principles conflict, the higher one wins.
+
+1. **The media is the interface.** Posters, backdrops and stills carry the color and personality. The UI chrome is neutral and steps back. If a screenshot's most eye-catching thing is a button, gradient or badge rather than artwork, it's wrong.
+2. **Fast beats fancy.** Perceived speed is a feature. Instant feedback, optimistic updates, no blocking spinners where a skeleton or cached data will do.
+3. **Simple by default, powerful on demand.** The everyday user never *has* to see an advanced option. The power user can always *reach* one in at most two actions or one keystroke.
+4. **Consistency over cleverness.** The same action looks and behaves the same everywhere. A pattern learned once works on every screen.
+5. **Respect the user's machine and attention.** No external requests for fonts, icons or analytics. No nagging, no unsolicited popups, no autoplaying audio, no dark patterns.
+6. **Every input method is first-class.** Desktop, tablet, phone and TV are all v1 targets. Mouse, touch, keyboard, and remote/D-pad all work fully (Section 12). No client is "later".
+
+---
+
+## 2. Two users, one interface
+
+### 2.1 The everyday user ("Sam")
+Wants to find something and press play. Doesn't know what a codec or a transcode is, and shouldn't need to.
+
+### 2.2 The power user ("Riley")
+Runs the server. Manages libraries, fixes metadata, reads logs, cares about bitrates, and lives on the keyboard.
+
+### 2.3 Progressive disclosure rules
+- **MUST:** Primary flows (browse → details → play → resume) contain zero technical jargon and zero advanced controls.
+- **MUST:** Advanced information lives one layer down, in a consistent place:
+  - **"More info" / ⓘ panels** for technical media details (codec, bitrate, container, file path, streams).
+  - **"Advanced" disclosure sections** at the bottom of settings pages, collapsed by default.
+  - **Context menus** (right-click, long-press, `.` key, or the ⋯ button) for secondary actions.
+  - **Command palette** (`Ctrl/⌘+K`) that can reach *every* action and setting.
+- **MUST NOT:** Hide a feature *only* behind a keyboard shortcut or right-click. Every action has a visible path somewhere.
+- **MUST NOT:** Use a global "Simple mode / Expert mode" switch. Disclosure is per-feature, not a mode.
+- **SHOULD:** Remember disclosure state per user (an expanded "Advanced" section stays expanded next time).
+- **MUST:** Offer a per-user **"Show technical badges on cards"** toggle (4K, HDR, Dolby Vision, Atmos, etc.). **Default: off.** Technical details are always available on the details page regardless.
+- **MAY:** Offer a per-user **Density** setting (Comfortable / Compact). Default: Comfortable.
+
+### 2.4 Roles
+- Admin-only UI (server settings, user management, logs, library scans) **MUST NOT** be shown to non-admins at all. Don't show it greyed out; just leave it out.
+- Server-wide problems (failed scan, disk full) are shown to admins only, in the admin area and as a single unobtrusive indicator. Regular users never see server errors they can't act on.
+
+---
+
+## 3. Visual character
+
+**Quiet, dark, cinematic, precise.** Think a well-lit screening room, not a marketing site.
+
+- Dark theme only for v1. Build everything on tokens so a light theme can be added later without touching components.
+- Neutral grey surfaces with a very slight cool tint. **One** accent color, used sparingly.
+- Flat surfaces separated by **tone**, not borders and shadows. Borders are rare and hairline.
+- Generous space around artwork; compact, aligned, tabular layout in admin and data views.
+- Motion is short and functional: it explains where something came from or went. It never decorates.
+
+### 3.1 Banned "vibe-coded" tells (MUST NOT)
+- Purple/blue/pink gradients, gradient text, glows, neon, glassmorphism on everything.
+- Emoji used as icons or in UI labels.
+- Multiple accent colors competing on one screen.
+- Card-inside-card-inside-card nesting, or a border *and* a shadow *and* a background on the same element.
+- Giant hero sections with marketing copy inside the app.
+- Default component-library styling left unmodified (stock shadcn/Bootstrap/Material look).
+- Centered layouts with max-width 600px for data-heavy pages.
+- Uniform `rounded-2xl` on everything; pill buttons everywhere.
+- Spinners for anything that has a known layout (use skeletons).
+- Toasts for things that didn't happen because of a user action.
+- Placeholder copy ("Lorem ipsum", "Welcome to your dashboard!", "Something went wrong").
+- Bouncy/springy animations, parallax, auto-rotating carousels.
+- Icons from more than one icon set.
+
+---
+
+## 4. Design tokens
+
+All tokens are CSS custom properties defined in **one** file (`/web/src/styles/tokens.css`), imported once in `main.tsx`. Components reference tokens only. Values below are the starting proposal; change them **here first**.
+
+### 4.1 Color — dark theme (default)
+
+| Token | Value | Use |
+|---|---|---|
+| `--bg` | `#0E0F11` | App background |
+| `--surface-1` | `#16181B` | Sidebar, cards, panels |
+| `--surface-2` | `#1E2024` | Hover, raised panels, inputs |
+| `--surface-3` | `#272A2F` | Menus, dialogs, popovers |
+| `--border` | `#2E3137` | Hairline dividers (use rarely) |
+| `--text-1` | `#ECEDEE` | Primary text |
+| `--text-2` | `#A1A4AA` | Secondary text, metadata |
+| `--text-3` | `#6B6F76` | Disabled, placeholder, *decorative only* |
+| `--accent` | `#E8A23A` | Primary action, focus, progress, selection |
+| `--accent-hover` | `#F0B358` | Hover on accent |
+| `--on-accent` | `#141414` | Text/icons on accent |
+| `--success` | `#4CAF7A` | Completed, healthy |
+| `--warning` | `#D9A441` | Degraded, needs attention |
+| `--danger` | `#E05A4F` | Destructive, failed |
+| `--info` | `#5B9BD5` | Neutral notices |
+| `--scrim` | `rgba(0,0,0,0.6)` | Behind dialogs, over artwork for text |
+
+Rules:
+- **MUST:** `--accent` appears on at most **one** primary action per view, plus focus rings, progress bars and selection state. It is not decoration.
+- **MUST:** Status colors (`--success`, etc.) are only for status. Never decorative.
+- **MUST:** Status is never conveyed by color alone. Always pair with an icon or text.
+- **MUST:** `--text-3` is never used for information the user needs to read.
+- **MUST:** Text over artwork sits on a `--scrim` gradient or solid scrim to keep contrast ≥ 4.5:1 regardless of the image.
+- **MAY:** Derive a subtle ambient tint from a title's backdrop on the details page (low opacity, behind content only). It must never reduce text contrast and must fall back cleanly when there's no artwork.
+
+### 4.2 Color — light theme (post-v1)
+**Not in v1.** Do not build a theme switcher or light styles yet. Set `color-scheme: dark` on `:root`.
+
+To keep the door open:
+- **MUST:** Components use only semantic tokens (`--surface-1`, `--text-2`), never raw values, so a light theme is just a second token block.
+- **MUST NOT:** Bake dark assumptions into images or SVGs (e.g. white-filled icons as image files). Icons use `currentColor`.
+
+When light theme is added later: mirror every token, pass the same contrast rules, follow the OS by default with a per-user **System / Dark / Light** override. Propose values here first.
+
+### 4.3 Typography
+
+- **UI font:** Atkinson Hyperlegible Next. **Self-hosted** in `/web/public/fonts/`, `woff2`, subset. No Google Fonts or CDN requests.
+- **Mono font:** JetBrains Mono. Only for technical values: file paths, codecs, bitrates, logs, IDs, keyboard shortcut hints.
+- **Numbers** in tables, durations and timers use `font-variant-numeric: tabular-nums`.
+
+| Token | Size / Line height | Weight | Use |
+|---|---|---|---|
+| `--text-display` | 40 / 48 | 700 | Title on details page only |
+| `--text-h1` | 28 / 36 | 700 | Page titles |
+| `--text-h2` | 20 / 28 | 600 | Section headings, row titles |
+| `--text-h3` | 16 / 24 | 600 | Card titles, dialog titles |
+| `--text-body` | 15 / 22 | 400 | Default text |
+| `--text-small` | 13 / 18 | 400 | Metadata, captions, table cells (compact) |
+| `--text-micro` | 11 / 14 | 600 | Badges, overline labels (uppercase, +4% tracking) |
+
+Rules:
+- **MUST:** Maximum 3 type sizes visible in any single component.
+- **MUST:** Body text never below 13px. TV/10-foot mode scales all text by 1.5×.
+- **MUST NOT:** Use font-weight to create more than two levels of hierarchy in one block; use size or color.
+- **SHOULD:** Overviews/synopses cap at ~70ch line length.
+
+### 4.4 Spacing
+4px base. Only these values: `--space-0` 0, `--space-1` 4, `--space-2` 8, `--space-3` 12, `--space-4` 16, `--space-5` 24, `--space-6` 32, `--space-7` 48, `--space-8` 64, `--space-9` 96.
+
+- Inside a component: 4–16. Between components: 16–32. Between page sections: 32–64.
+- **Compact density** steps internal padding down one level. It never changes section spacing.
+
+### 4.5 Radius
+`--radius-sm` 4 (badges, inputs, small buttons), `--radius-md` 8 (buttons, cards, artwork), `--radius-lg` 12 (dialogs, sheets), `--radius-full` (avatars, toggles only).
+- **MUST:** Artwork uses `--radius-md` everywhere, consistently.
+
+### 4.6 Elevation
+Dark UIs show elevation through **lighter surfaces**, not shadows.
+- Level 0: `--bg`. Level 1: `--surface-1`. Level 2: `--surface-2`. Level 3 (floating): `--surface-3` + `--shadow-float` (`0 8px 24px rgba(0,0,0,0.45)`).
+- **MUST:** Shadows only on floating layers (menus, popovers, dialogs, toasts).
+
+### 4.7 Motion
+| Token | Value | Use |
+|---|---|---|
+| `--dur-instant` | 80ms | Hover, press |
+| `--dur-fast` | 150ms | Menus, tooltips, toggles |
+| `--dur-base` | 220ms | Dialogs, panels, page transitions |
+| `--dur-slow` | 320ms | Player controls fade, large layout shifts |
+| `--ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | Things entering |
+| `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | Things leaving |
+
+- **MUST:** Respect `prefers-reduced-motion`: replace movement with opacity fades, or nothing.
+- **MUST:** Only animate `opacity` and `transform`.
+- **MUST NOT:** Animate anything over 320ms, use springs/bounce, or animate on page load for decoration.
+
+### 4.8 Z-index
+`--z-base` 0, `--z-sticky` 100, `--z-sidebar` 200, `--z-dropdown` 300, `--z-overlay` 400, `--z-dialog` 500, `--z-toast` 600, `--z-player` 700, `--z-tooltip` 800. No other values.
+
+### 4.9 Breakpoints
+| Name | Min width | Layout |
+|---|---|---|
+| `xs` | 0 | Phone: bottom tab bar, single column |
+| `sm` | 600 | Large phone / small tablet |
+| `md` | 900 | Tablet: collapsible sidebar |
+| `lg` | 1200 | Desktop: persistent sidebar |
+| `xl` | 1600 | Wide: more grid columns, never wider content blocks |
+| `tv` | via mode, not width | 10-foot UI (Section 12.4) |
+
+Grids are fluid: posters have a **min width** (e.g. 140px phone, 160px desktop) and fill columns; never fixed column counts.
+
+### 4.10 Iconography
+- **One** icon set: Lucide via `lucide-react`, imported per icon (tree-shaken), bundled locally.
+- Sizes: 16 (inline/dense), 20 (default), 24 (primary nav, player).
+- Stroke width consistent across the app (1.75).
+- **MUST:** Icon-only buttons have an `aria-label` and a tooltip.
+- **MUST NOT:** Use emoji, mixed icon sets, or filled + outlined variants of the same set side by side.
+
+---
+
+## 5. Layout & navigation
+
+### 5.1 App shell
+- **Desktop (`lg`+):** Left sidebar (Home, each library, Search, then a divider, then admin items for admins) + content area. Sidebar collapsible to icons; state remembered.
+- **Tablet (`md`):** Sidebar collapsed to icons by default.
+- **Phone (`xs`/`sm`):** Bottom tab bar with max 5 items (Home, Search, Libraries, Downloads/Queue, Profile). Overflow goes in Profile.
+- **Top bar:** page title / breadcrumb, search trigger, active-sessions indicator (admins), profile menu. Nothing else.
+
+### 5.2 URLs & state
+- **MUST:** Every view, filter, sort, tab and opened item has a URL. Reload, share and back/forward all restore exact state.
+- **MUST:** Browser back closes the topmost overlay (dialog, panel, player) before navigating pages.
+- **MUST:** Scroll position is restored when returning to a list.
+- **SHOULD:** Filter/sort selections persist per library per user.
+
+### 5.3 Page anatomy
+Header (title + primary action + view controls) → optional toolbar (filters/sort/density) → content → nothing else. No footers inside the app.
+
+---
+
+## 6. Components
+
+**Single source:** all shared components live in `/web/src/components/` and are imported via the `@/components` alias. Each has a short doc comment linking to its section here. Before building UI, check this list.
+
+**Headless base:** Interactive primitives (menu, context menu, dialog, popover, tooltip, select, tabs, toggle, slider) wrap **Radix Primitives**. Radix supplies keyboard handling, focus management and ARIA; our wrapper supplies all visuals from tokens via CSS Modules.
+- **MUST:** Never import `@radix-ui/*` directly in a route or feature component. Always go through our wrapper in `@/components` so styling stays in one place.
+- **MUST NOT:** Add a second component or UI-kit library (no shadcn/ui styles, MUI, Chakra, Mantine, Ant Design, DaisyUI, Tailwind UI kits).
+- **MUST NOT:** Re-implement focus trapping, roving focus or menu keyboard logic by hand when Radix provides it.
+
+### 6.1 Buttons
+| Variant | Look | Use |
+|---|---|---|
+| Primary | `--accent` fill, `--on-accent` text | The single most important action (Play, Save). Max one per view. |
+| Secondary | `--surface-2` fill, `--text-1` | Other actions |
+| Ghost | No fill, `--text-2`, fills `--surface-2` on hover | Toolbars, low-emphasis actions |
+| Danger | `--danger` text on `--surface-2`; `--danger` fill only inside confirm dialogs | Destructive |
+
+- Heights: 32 (compact), 40 (default), 48 (TV / large touch).
+- **MUST:** Hit area ≥ 44×44 on touch, even if the visual is smaller.
+- **MUST:** Labels are verbs: "Play", "Add library", "Delete user". Never "OK", "Submit", "Yes".
+- **MUST:** Show a loading state *inside* the button for async actions; disable double-submit; keep button width stable.
+
+### 6.2 Media cards
+| Type | Aspect | Use |
+|---|---|---|
+| Poster | 2:3 | Movies, shows, collections |
+| Landscape | 16:9 | Episodes, continue watching, chapters |
+| Square | 1:1 | Music albums, artists, podcasts |
+
+- Title below artwork (1 line, truncated with ellipsis, full title in tooltip and `title` attr). Secondary line: year or "S2 · E5". Nothing else by default.
+- **Overlays on artwork** (only these): watched check (top-right), progress bar (bottom edge, 3px, `--accent`), unplayed-count badge for series (top-right, replaces check). Optional technical badges (4K/HDR) only when the user enables them.
+- **Hover/focus:** slight scale (1.03) + play button appears center + ⋯ menu appears top-right. On touch, no hover affordances. Tap opens details; long-press opens the menu.
+- **MUST:** All cards in a row share one aspect ratio. Never mix poster and landscape in one row.
+- **MUST:** Reserve the artwork box before the image loads (no layout shift).
+
+### 6.3 Rows (horizontal shelves)
+- Header: title (`--text-h2`) + "See all →" link. Arrows on hover (desktop), swipe (touch), D-pad (TV).
+- **MUST:** Hide a row entirely if it's empty. Never render an empty shelf.
+- **MUST NOT:** Auto-scroll or auto-rotate.
+
+### 6.4 Lists & tables (power-user views)
+- Used for: admin pages, file/metadata views, and an optional **List view** for any library.
+- Sticky header, sortable columns (click header; arrow shows direction), resizable and toggleable columns (remembered), row hover `--surface-2`.
+- Numbers right-aligned, tabular. Paths and codecs in mono, middle-truncated (`/media/mov…/file.mkv`) with full value on hover and click-to-copy.
+- Virtualize anything that can exceed ~200 rows.
+
+### 6.5 Inputs & forms
+- Label above field, always visible. No placeholder-as-label.
+- Helper text below in `--text-2`; error text replaces it in `--danger` with an icon.
+- Validate on blur and on submit, not on every keystroke (except for format hints).
+- **MUST:** Preserve user input on any error. Never clear a form on failure.
+- **MUST:** Settings save explicitly ("Save changes" sticky bar appears when dirty) **or** auto-save with a visible "Saved" confirmation. Choose one per page type and be consistent: *user preferences auto-save; server settings use explicit save.*
+- Unsaved changes + navigation away → confirm dialog.
+
+### 6.6 Menus, popovers, tooltips
+- Context menus: max ~8 items, grouped with dividers, destructive items last and in `--danger`. Each item shows its keyboard shortcut right-aligned in mono `--text-3`. Shortcut hints are the one allowed use of `--text-3` for text, because the action is also reachable without them.
+- Tooltips: appear after 500ms hover or immediately on focus; plain text; never contain interactive content.
+
+### 6.7 Dialogs & sheets
+- Use dialogs only for: confirming destructive actions, short focused forms, and blocking decisions. Everything else is a page or a side panel.
+- Phone: dialogs become bottom sheets.
+- **MUST:** Trap focus, close on `Esc`, return focus to the trigger on close, title + description announced to screen readers.
+- **Destructive confirmations** name the thing and the consequence: "Delete library "Movies"? Files on disk won't be touched; watch history for this library will be lost." Typed confirmation only for irreversible server-wide actions.
+- Prefer **undo** over confirm for per-item, reversible actions (remove from list, mark watched).
+
+### 6.8 Toasts / notifications
+- Bottom-left (desktop), bottom-center above tab bar (phone). Max 3 stacked.
+- Only for results of a user's own action, or events they explicitly subscribed to.
+- Auto-dismiss after 5s unless it has an action (Undo) or is an error, then 8s or manual. Pause timer on hover/focus.
+- **MUST NOT:** Toast for things already visible on screen.
+
+### 6.9 Badges, chips, tags
+- Badges: `--text-micro`, `--surface-3` background, `--radius-sm`. Neutral unless they show status.
+- Filter chips: toggleable, show count when relevant, "Clear all" when ≥ 2 active.
+
+### 6.10 Progress & loading
+- Determinate progress whenever the total is known (scans, downloads, transcodes).
+- Skeletons match the real layout's shapes exactly.
+- Show nothing for the first 300ms of a load; then the skeleton. Avoids flicker on fast responses.
+
+---
+
+## 7. Media presentation rules
+
+### 7.1 Artwork
+- Fallback when artwork is missing: `--surface-2` box with the title set in `--text-h3`, `--text-2`, centered, plus a small type icon. **Never** a broken-image icon or blank box.
+- Artwork that fails to load mid-session falls back the same way. No retry loops.
+- Use the server's resized/thumbnailed images sized to the rendered box ×DPR. Never load full-size originals into grids.
+- Lazy-load offscreen images; blur-up from a tiny placeholder or dominant-color fill.
+- Logos (clear-art title logos) replace the text title on details pages only if present and legible; otherwise text.
+
+### 7.2 Titles & metadata
+- Original title shown under the localized title only when they differ, in `--text-2`.
+- Year, runtime, rating, genres on one metadata line separated by " · ". Omit missing fields; never show "N/A", "Unknown", "0 min" or empty separators.
+- Runtime formats: `1h 52m`, `48m`, `2h`. Time remaining: `32m left`.
+- Long synopses clamp to 3 lines with "More" to expand in place.
+- Episode naming: "S1 · E4 · Title". Specials: "Special · Title". Absolute/anime numbering supported as a per-series option; display follows it.
+- Multi-version items (e.g. 1080p + 4K): one card. Version picker on details page and in "Play ▾" split button. Default to the best playable version for the current client.
+
+### 7.3 Watch state
+- Unwatched: no overlay. In progress: progress bar. Watched: check icon.
+- Series: unplayed count badge; check when all watched.
+- "Mark watched/unwatched" always available from ⋯ menu and with the `W` key.
+- Progress ≥ 90% (or into credits marker if known) counts as watched. < 2 min counts as not started.
+
+### 7.4 Details page
+Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resume** (primary) + secondary actions (Trailer, Watched, ⋯) → synopsis → (series: season selector + episodes) → cast row → similar row → **ⓘ Technical details** (collapsed: file, size, container, video/audio/subtitle streams, bitrate, path; admins also see "Refresh metadata", "Identify", "Open file location").
+
+---
+
+## 8. Player
+
+- Controls overlay fades in on mouse move / tap / any key; fades out after 3s of inactivity while playing; always visible when paused.
+- **Top:** back, title (+ "S1 · E4"), cast/output. **Bottom:** scrub bar with chapter ticks and thumbnail preview, play/pause, ±10s, time `12:04 / 48:31` (tabular), volume, subtitles, audio, quality, fullscreen.
+- **Simple by default:** Subtitle and audio menus list human names ("English", "English (SDH)", "Commentary"). Quality menu offers "Auto" + resolutions.
+- **Power user layer:** a "Playback info" overlay (`I` key or in ⋯ menu) shows direct play vs transcode and why, codecs, bitrate, buffer, dropped frames. A subtitle-offset control lives inside the subtitle menu under "Advanced".
+- Skip intro / skip credits / next episode: a single button bottom-right, appears only when markers exist, auto-dismisses. "Next episode" countdown is cancelable and respects a per-user autoplay setting.
+- Errors during playback: keep the last frame, show a plain message ("This video can't play on this device.") with one action ("Try a lower quality") and a "Details" link for the technical reason.
+- **MUST:** Remember position, subtitle and audio choice per series (and per user).
+
+### 8.1 Keyboard (player)
+`Space`/`K` play-pause · `←/→` ±10s · `Shift+←/→` ±60s (or chapter) · `↑/↓` volume · `M` mute · `F` fullscreen · `C` subtitles cycle · `A` audio cycle · `N` next · `I` playback info · `0–9` jump to 0–90% · `Esc` exit fullscreen, then exit player.
+
+---
+
+## 9. States (every view MUST handle all of these)
+
+| State | Rule |
+|---|---|
+| **Loading** | Skeleton after 300ms. Keep previous data visible while refetching (stale-while-revalidate); show a subtle top progress line. |
+| **Empty – first run** | Explain and guide: "No libraries yet. Add a folder of movies or shows to get started." + **Add library** button (admins). Non-admins: "Ask your server admin to add a library." |
+| **Empty – no results** | Name the query and offer a way out: "No results for "dune 1984"." + "Clear filters" if filters are active. |
+| **Empty – nothing left** | Positive and brief: "You're all caught up." |
+| **Error – recoverable** | Inline, where the content would be: what happened in plain words + Retry. Technical detail behind "Details". |
+| **Error – page-level** | Same, full content area. Never a blank screen; the shell (nav) stays usable. |
+| **Partial** | Show what loaded; mark what failed inline. One failing row never breaks the page. |
+| **Offline / server unreachable** | Persistent slim banner: "Can't reach the server. Retrying…" Cached content stays browsable; play actions disabled with a reason. Auto-recover silently. |
+| **Permission denied** | "You don't have access to this." + link home. Never a raw 403. |
+| **Long-running work** | Scans, imports, transcodes: progress somewhere persistent (admin activity panel), not a blocking modal. User can navigate away. |
+| **Not found** | "This item no longer exists. It may have been removed from the library." + back/home. |
+
+---
+
+## 10. Power-user features
+
+- **Command palette (`Ctrl/⌘+K`):** search titles, people, settings, and actions ("Scan Movies library", "Toggle theme", "Go to Logs"). Shows shortcuts beside results. Recent commands first.
+- **Global shortcuts:** `/` focus search · `G then H` Home · `G then L` libraries · `G then S` settings · `?` shortcut cheat-sheet overlay · `.` open context menu on focused item · `W` toggle watched · `X` select (enter multi-select).
+- **Multi-select:** `X` or long-press or checkbox-on-hover enters selection mode. `Shift+click` ranges, `Ctrl/⌘+A` all. A bottom action bar shows count + bulk actions (Mark watched, Add to collection, Refresh metadata, Delete). `Esc` exits.
+- **Filters & sort:** filters as chips; advanced filter builder (AND/OR, fields like resolution, codec, added date, file size, missing metadata) behind "More filters". Saveable as **Smart views** that appear in the sidebar.
+- **View modes:** Grid / List per library, remembered. List view exposes sortable technical columns.
+- **Copyable everything:** IDs, paths, stream info, and log lines click-to-copy with brief "Copied" feedback.
+- **Logs & activity (admin):** live tail, level filter, search, pause, download. Mono, virtualized.
+- **Shortcuts MUST NOT fire** while typing in an input, and single-letter shortcuts must be disable-able (accessibility).
+
+---
+
+## 11. Settings architecture
+
+- Two clearly separate areas: **My settings** (any user: profile, playback, subtitles, display, devices) and **Server** (admins only: libraries, users, transcoding, networking, logs, plugins/integrations, about).
+- Left sub-nav, one page per category. Search field at the top of settings that filters to matching options.
+- Each page: common options first; an **Advanced** collapsible section at the bottom.
+- Every option has a one-line plain-language description. Technical options add a "Learn more" link to docs.
+- Show the effective default ("Default: Auto") and a per-field "Reset to default".
+- Changes that require restart/rescan say so before saving, and offer to do it.
+
+---
+
+## 12. Input methods
+
+### 12.1 Mouse
+Hover reveals secondary affordances, but nothing is *only* reachable by hover.
+
+### 12.2 Touch
+44×44 minimum targets. Swipe for rows, pull-to-refresh on lists, long-press for context menu. No hover-dependent UI.
+
+### 12.3 Keyboard
+- **MUST:** Everything reachable and operable by keyboard in a logical order.
+- **MUST:** Visible focus ring on every focusable element: 2px `--accent` outline, 2px offset. Never `outline: none` without a replacement.
+- Skip-to-content link. Roving tabindex inside grids/rows (arrow keys move within, Tab moves between sections).
+
+### 12.4 TV / D-pad / gamepad (10-foot mode)
+- Auto-enabled for TV clients or by setting. Scales type ×1.5, larger cards, larger focus state (scale 1.08 + ring).
+- Spatial navigation with arrow keys; focus never lost or trapped; Back always goes back.
+- No text-heavy UIs; no hover; no tiny targets; no right-click-only actions (menu button opens context menu).
+- Overscan-safe margins (5%).
+
+---
+
+## 13. Accessibility (WCAG 2.2 AA minimum)
+
+- Contrast: text ≥ 4.5:1, large text and UI components ≥ 3:1 (and in any future theme).
+- Semantic HTML first (`button`, `nav`, `main`, `dialog`, lists, headings in order); ARIA only to fill gaps.
+- All images: meaningful `alt` (title name for posters) or `alt=""` if decorative.
+- Live regions for toasts, async results, and player state changes.
+- Respect `prefers-reduced-motion`, `prefers-contrast`, OS font scaling. Layout survives 200% zoom without horizontal scrolling (except tables).
+- Captions/subtitles styling user-adjustable (size, color, background, edge).
+- Every interactive custom control has the right role, name, and state.
+
+---
+
+## 14. Writing & voice
+
+- **Plain, calm, short.** Sentence case everywhere ("Add library", not "Add Library").
+- Talk to the user as "you". The app doesn't say "I" or "we" except in error messages if needed ("We couldn't reach the server" → prefer "Can't reach the server").
+- Error messages: what happened + what to do. No blame, no jokes, no "Oops!", no exclamation marks.
+- No jargon in everyday flows. Use "Quality", not "Bitrate"; "Couldn't play this video", not "Transcode failed (ffmpeg exit 1)". The jargon goes in "Details".
+- Numbers: use digits. Units with a space: `4.2 GB`, `12 Mbps`. Relative dates for recent (`2 hours ago`, `Yesterday`), absolute after 7 days (`Mar 3`, add year if not current).
+- Pluralize correctly ("1 episode", "2 episodes"). Never "1 episode(s)".
+
+---
+
+## 15. Internationalization
+
+- **MUST:** No hard-coded strings in components; all copy in locale files.
+- Layouts tolerate +40% string length (German, Finnish). Buttons and tabs grow; they never truncate their label.
+- Dates, times, numbers, file sizes via `Intl` formatting with user locale.
+- RTL supported via logical CSS properties (`margin-inline-start`, not `margin-left`). Icons with direction (back arrows, progress) mirror; media controls and timelines do **not**.
+- Sorting uses locale-aware collation; ignore leading articles ("The", "A") by user setting.
+- CJK, Arabic, Cyrillic and emoji in *titles* (user data) render correctly with font fallbacks.
+
+---
+
+## 16. Performance budgets
+
+- Initial JS (gzipped) for the shell: ≤ 200 KB. Route-level code splitting.
+- Largest Contentful Paint on home (LAN, mid-range laptop): ≤ 1.5s. Interaction to Next Paint: ≤ 200ms.
+- No layout shift from images, fonts or late-loading rows (CLS ≈ 0).
+- Moving focus or hovering one card MUST NOT re-render the whole grid or row (matters on weak TV hardware). Keep focus/hover state local to the card; use `React.memo` on cards and rows where profiling shows a need. Check with the React DevTools profiler in TV mode.
+- Grids/lists virtualized past ~200 items. Libraries of 50,000+ items must stay smooth.
+- Fonts: `font-display: swap`, preloaded, subset.
+- No external network requests from the client except to the user's own server.
+
+---
+
+## 17. Edge-case catalog
+
+Agents: when building or reviewing a view, walk this list.
+
+**Content**
+- Title is 1 character / 200 characters / all caps / RTL / contains emoji or symbols.
+- No artwork; artwork fails mid-session; extreme aspect ratio artwork; very bright artwork behind white text.
+- Missing year, runtime, rating, synopsis, cast — any combination.
+- Series with 0 seasons, 1 episode, 1,000+ episodes, missing episodes, specials, season 0, multi-episode files (E01-E02).
+- Movie with multiple versions/editions; item with dozens of audio/subtitle tracks; tracks with no language tag.
+- Library with 0 items / 1 item / 100,000 items.
+- Duplicate titles (two "Dune"s); collections containing one item.
+- Music: compilations, various artists, missing track numbers, multi-disc.
+- Very long cast lists; person with no photo.
+
+**Users & state**
+- New user with no history (no Continue Watching: hide the row, don't show it empty).
+- Item finished on another device while this page is open (update state on focus/reconnect).
+- Item deleted while user is on its details page or playing it.
+- Two admins editing the same setting simultaneously (last-write warning).
+- Non-admin who deep-links to an admin URL.
+- Session expires mid-action (preserve the action, re-auth, resume).
+- Parental controls hide an item that appears in a "Similar" row (filter server-side; never show then hide).
+
+**Environment**
+- Phone portrait/landscape, foldables, 4K monitor at 100% scaling, ultra-wide, TV.
+- 200% zoom, large OS font, high contrast mode, reduced motion.
+- Slow server (2s+ responses), server unreachable, flapping connection.
+- Browser without the needed codec (show a clear message, offer transcode).
+- Keyboard-only, screen reader, remote-only.
+
+**Actions**
+- Double-click / double-submit any button.
+- Destructive action on 1 item vs 500 items (bulk progress + partial failure report: "Deleted 497 of 500. 3 failed. View details").
+- Undo after navigating away (undo still works from the toast for its lifetime).
+- Search with no query, whitespace only, special characters, very long query.
+
+---
+
+## 18. Implementation conventions
+
+- **Stack:** React 19 + Vite, TypeScript strict mode, function components and hooks only (no class components). Static SPA build (`vite build`) served by the Rust server; no Node at runtime.
+- **Styling:** one `Component.module.css` next to each component, using tokens only. **MUST NOT:** Tailwind or other utility-CSS, CSS-in-JS (styled-components, Emotion), or inline `style={{}}` except for truly dynamic values (e.g. progress width, artwork aspect).
+- **Data:** all server calls go through TanStack Query hooks in `/web/src/api/`. No `fetch` inside components. This gives the cached, stale-while-revalidate behavior Section 9 requires.
+- **Routing:** React Router. Filters, sort, tabs and open panels live in the URL (search params), per Section 5.2.
+- **Structure:**
+  - `/web/src/styles/tokens.css` — all tokens (Section 4)
+  - `/web/src/styles/base.css` — resets, font-face, focus ring, reduced-motion rules
+  - `/web/src/components/` — shared components (Section 6), Radix wrappers included
+  - `/web/src/api/` — API client and TanStack Query hooks
+  - `/web/src/i18n/` — locale files (Section 15)
+  - `/web/src/routes/` — pages only; no one-off styled components here
+- **State:** server state in TanStack Query, URL state in the router, small UI state in component state or context. No global state library unless this document is updated first.
+- Styling via tokens only. Lint rules: stylelint (no raw hex/rgb, px font sizes, or magic z-index outside `tokens.css`), ESLint with `jsx-a11y` and `react-hooks`.
+- One component per concern; variants via props, not copy-paste.
+- Visual regression screenshots (Playwright) for each shared component in every state at `xs`, `md`, `lg`, and TV mode.
+- Storybook (React) page per component showing all variants and states. This is the living gallery agents compare against.
+- Accessibility checks (axe via Playwright) run in CI on every route.
+
+---
+
+## 19. Review checklist (run before marking any UI work done)
+
+**Tokens & consistency**
+- [ ] No hard-coded colors, sizes, spacing, radii, shadows, durations or z-indexes.
+- [ ] Reused existing components; no near-duplicates created.
+- [ ] Only one primary (accent) action on the screen.
+- [ ] One icon set, consistent sizes and strokes; no emoji in UI.
+
+**States**
+- [ ] Loading (skeleton), empty (every variant), error, partial, offline, permission handled.
+- [ ] Missing artwork and missing metadata render cleanly.
+- [ ] Long and short strings tested; nothing overflows or overlaps.
+
+**Interaction**
+- [ ] Works with mouse, touch, keyboard, and D-pad. Visible focus everywhere.
+- [ ] URL reflects state; back/forward and reload work; scroll restored.
+- [ ] Async buttons show loading and block double-submit.
+- [ ] Destructive actions: undo or specific confirmation.
+
+**Disclosure**
+- [ ] Everyday flow has no jargon or advanced controls.
+- [ ] Advanced options reachable via ⓘ / Advanced section / context menu / command palette.
+- [ ] Admin-only UI absent for non-admins.
+
+**Quality**
+- [ ] Contrast passes; reduced motion respected.
+- [ ] Interactive primitives go through `@/components` Radix wrappers; no second UI library, no Tailwind or CSS-in-JS.
+- [ ] Copy follows Section 14 (sentence case, verbs, no "Oops").
+- [ ] Strings externalized for i18n; logical CSS properties.
+- [ ] No banned patterns from Section 3.1.
+- [ ] Screenshots taken at `xs`, `md`, `lg`, and TV mode, and compared against this document.
+
+---
+
+## 20. Decision log
+
+Record every change to this document: date, what changed, why. Agents read this to understand intent behind rules.
+
+| Date | Change | Reason |
+|---|---|---|
+| 2026-11-30 | Initial version | — |
+| 2026-11-30 | Locked v1 decisions: SvelteKit + Bits UI, dark only, amber accent, Atkinson Hyperlegible Next, Lucide, all four client types required, technical badges off by default | Owner decisions before frontend rework |
+| 2026-11-30 | Switched frontend from SvelteKit + Bits UI to React + Vite + Radix Primitives, CSS Modules | Larger contributor pool and better AI-agent familiarity; TV performance protected by the Section 16 budgets |
