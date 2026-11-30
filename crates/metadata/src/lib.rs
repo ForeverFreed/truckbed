@@ -25,7 +25,11 @@ use tmdb::{SeasonDetails, TmdbClient, TmdbError};
 
 /// A TMDB key baked in at build time (`MYFLIX_TMDB_API_KEY`), so metadata works out of the
 /// box. Owners can always set their own key in the settings.
-pub const BUILT_IN_TMDB_KEY: Option<&str> = option_env!("MYFLIX_TMDB_API_KEY");
+pub fn built_in_tmdb_key() -> Option<&'static str> {
+    option_env!("MYFLIX_TMDB_API_KEY")
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum MetadataError {

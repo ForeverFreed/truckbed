@@ -370,4 +370,49 @@ mod tests {
     fn rejects_garbage() {
         assert!(parse_probe(b"not json").is_err());
     }
+
+    /// Runs real ffprobe against `dev/mf gen-media` output when `MYFLIX_SAMPLE_MEDIA` points at
+    /// it (CI sets it; locally: `MYFLIX_SAMPLE_MEDIA=/state/media dev/mf cargo test`).
+    #[tokio::test]
+    async fn real_ffprobe_on_sample_media() {
+        let Ok(root) = std::env::var("MYFLIX_SAMPLE_MEDIA") else {
+            eprintln!("MYFLIX_SAMPLE_MEDIA not set; skipping");
+            return;
+        };
+        let root = std::path::PathBuf::from(root);
+        let prober = Prober::new("ffprobe");
+
+        let one = root.join("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv");
+        let probe = prober.probe(&one).await.unwrap();
+        let kinds: Vec<_> = probe.streams.iter().map(|s| s.kind.unwrap()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                StreamKind::Video,
+                StreamKind::Audio,
+                StreamKind::Audio,
+                StreamKind::Subtitle
+            ]
+        );
+        assert_eq!(probe.streams[0].frame_rate, Some(23.976));
+        assert_eq!(probe.streams[2].language.as_deref(), Some("ger"));
+        assert_eq!(probe.streams[2].channels, Some(6));
+        let duration = probe.duration_ms.unwrap();
+        assert!(duration > 1_000, "{duration}");
+
+        let hdr = root.join("movies/HDR Test Pattern (2023)/HDR Test Pattern (2023).mkv");
+        let probe = prober.probe(&hdr).await.unwrap();
+        assert_eq!(probe.streams[0].hdr.as_deref(), Some("hdr10"));
+        assert_eq!(probe.streams[0].bit_depth, Some(10));
+
+        let keyframes = prober
+            .keyframes(&one, Duration::from_secs(60))
+            .await
+            .unwrap();
+        // Keyframe times are raw PTS: x264 with B-frames in MKV starts at ~21 ms, not 0.
+        // Phase 3 segment alignment must use them relative to the stream's start time.
+        assert!(keyframes[0] < 100, "{keyframes:?}");
+        assert!(keyframes.len() >= 2, "{keyframes:?}");
+        assert!(keyframes.windows(2).all(|w| w[0] < w[1]));
+    }
 }

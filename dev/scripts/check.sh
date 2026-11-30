@@ -12,7 +12,11 @@ step "clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 
 step "tests"
-cargo test --workspace --locked
+# Synthetic sample media enables the tests that run the real ffprobe.
+if [ ! -d /state/media/movies ]; then
+    dev/scripts/gen-media.sh /state/media
+fi
+MYFLIX_SAMPLE_MEDIA=/state/media cargo test --workspace --locked
 
 step "codegen drift"
 dev/scripts/codegen.sh

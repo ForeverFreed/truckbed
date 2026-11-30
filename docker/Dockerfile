@@ -18,6 +18,8 @@ RUN pnpm --filter @myflix/ui build
 # ---- server -------------------------------------------------------------------------------
 FROM rust:1.100-bookworm AS server
 WORKDIR /src
+# Optional project TMDB key baked into the binary (--build-arg MYFLIX_TMDB_API_KEY=...).
+ARG MYFLIX_TMDB_API_KEY=
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY --from=ui /src/apps/ui/dist apps/ui/dist
@@ -26,10 +28,11 @@ RUN cargo build --release --locked -p myflix-server --features embed-ui \
 
 # ---- runtime ------------------------------------------------------------------------------
 FROM debian:bookworm-slim
-# ffmpeg (pinned, with all HW backends) is added in Phase 2. tini reaps child processes and
-# forwards signals; setpriv (util-linux) drops root to PUID/PGID in the entrypoint.
+# ffprobe/ffmpeg: Debian's build for now (stream analysis in Phase 1); Phase 2 replaces it with
+# a pinned build with every HW backend. tini reaps child processes and forwards signals;
+# setpriv (util-linux) drops root to PUID/PGID in the entrypoint.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tini \
+    && apt-get install -y --no-install-recommends ca-certificates tini ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 myflix \
     && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin myflix \

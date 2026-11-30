@@ -11,7 +11,7 @@ use myflix_db::Db;
 use myflix_events::EventBus;
 use myflix_library::{LibraryManager, LibraryWatcher, ScanOptions};
 use myflix_metadata::tmdb::TmdbClient;
-use myflix_metadata::{BUILT_IN_TMDB_KEY, MetadataOptions, MetadataService};
+use myflix_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
 use myflix_settings::Settings;
 
 use crate::config::{AuthSettings, Dirs, LibrarySettings, MetadataSettings, ServerSettings};
@@ -41,7 +41,7 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
             .tmdb_api_key
             .clone()
             .filter(|k| !k.trim().is_empty())
-            .or_else(|| BUILT_IN_TMDB_KEY.map(str::to_owned));
+            .or_else(|| built_in_tmdb_key().map(str::to_owned));
         match key {
             Some(key) => Some(TmdbClient::new(key.trim(), &metadata.language)),
             None => {

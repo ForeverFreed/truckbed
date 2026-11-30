@@ -1,0 +1,96 @@
+/* Player screen (lazy chunk). */
+
+.player {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  background: #000;
+  color: #fff;
+}
+.player-video {
+  width: 100%;
+  height: 100%;
+  background: #000;
+  display: block;
+}
+.player-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px clamp(16px, 3vw, 40px) 40px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), transparent);
+  transition: opacity 0.3s;
+}
+.player.idle .player-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+.player.idle {
+  cursor: none;
+}
+.player-bar:focus-within {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+.player-titles {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.player-title {
+  font-weight: 700;
+  font-size: 1.15rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-sub {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.92rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player .btn-ghost {
+  background: rgba(20, 16, 28, 0.6);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.player-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 96px 24px 24px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(109, 40, 217, 0.25), transparent 60%), #08060c;
+}
+.player-message .player-bar {
+  background: none;
+}
+.player-message .state {
+  max-width: 640px;
+}
+.player-message .actions {
+  justify-content: center;
+}
+.up-next {
+  position: absolute;
+  right: clamp(16px, 3vw, 40px);
+  bottom: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+  padding: 16px 20px;
+  background: rgba(23, 18, 31, 0.92);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}

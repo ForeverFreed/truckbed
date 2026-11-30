@@ -4,8 +4,32 @@ import createFetchClient, { type ClientOptions } from "openapi-fetch";
 import type { components, paths } from "./schema";
 
 export type { components, paths };
-export type ServerInfo = components["schemas"]["ServerInfo"];
-export type ApiErrorBody = components["schemas"]["ApiErrorBody"];
+type Schemas = components["schemas"];
+
+export type ServerInfo = Schemas["ServerInfo"];
+export type ApiErrorBody = Schemas["ApiErrorBody"];
+export type User = Schemas["UserDto"];
+export type Role = Schemas["Role"];
+export type Library = Schemas["LibraryDto"];
+export type LibraryKind = Schemas["LibraryKind"];
+export type LibraryActivity = Schemas["LibraryActivity"];
+export type Task = Schemas["TaskDto"];
+export type TaskPhase = Schemas["TaskPhase"];
+export type ItemSummary = Schemas["ItemSummaryDto"];
+export type ItemDetail = Schemas["ItemDetailDto"];
+export type ItemKind = Schemas["ItemKind"];
+export type ItemPage = Schemas["ItemPage"];
+export type ImageKind = Schemas["ImageKind"];
+export type ImageRef = Schemas["ImageRef"];
+export type MediaFile = Schemas["MediaFileDto"];
+export type MediaStream = Schemas["StreamDto"];
+export type ExternalSubtitle = Schemas["ExternalSubtitleDto"];
+export type ParentRef = Schemas["ParentRef"];
+export type SortField = Schemas["SortField"];
+export type SortOrder = Schemas["SortOrder"];
+export type DirectoryListing = Schemas["DirectoryListing"];
+export type CreateUserRequest = Schemas["CreateUserRequest"];
+export type UpdateUserRequest = Schemas["UpdateUserRequest"];
 
 /** Create a client. `baseUrl` is the server origin, e.g. `https://media.example.com`; omit it in the browser to talk to the origin that served the UI. */
 export function createClient(options: ClientOptions = {}) {
@@ -13,3 +37,24 @@ export function createClient(options: ClientOptions = {}) {
 }
 
 export type MyFlixClient = ReturnType<typeof createClient>;
+
+/**
+ * URL of an item's artwork, or `null` when the item has no image of that kind.
+ * Always sized (`maxWidth`) and tagged, so the response can be cached immutably.
+ */
+export function itemImageUrl(
+  item: { id: number; images: ImageRef[] },
+  kind: ImageKind,
+  maxWidth: number,
+  baseUrl = "",
+): string | null {
+  const ref = item.images.find((i) => i.kind === kind);
+  if (!ref) return null;
+  return `${baseUrl}/api/v1/items/${item.id}/images/${kind}?maxWidth=${maxWidth}&tag=${ref.tag}`;
+}
+
+/** Direct-play URL of an item's media file (HTTP Range supported). Usable as a `<video src>`. */
+export function itemStreamUrl(itemId: number, fileId?: number, baseUrl = ""): string {
+  const query = fileId === undefined ? "" : `?fileId=${fileId}`;
+  return `${baseUrl}/api/v1/items/${itemId}/stream${query}`;
+}

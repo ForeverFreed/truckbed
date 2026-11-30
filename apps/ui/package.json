@@ -13,8 +13,10 @@
   },
   "dependencies": {
     "@myflix/api-client": "workspace:*",
+    "@tanstack/react-virtual": "^3.14.29",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "wouter": "^3.13.0"
   },
   "devDependencies": {
     "@babel/core": "^8.1.4",

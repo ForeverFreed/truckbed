@@ -37,8 +37,11 @@ dev/mf cargo test -p myflix-settings   # any command
 
 ```sh
 docker build --network host -f docker/Dockerfile -t ghcr.io/foreverfreed/myflix:dev .
-docker run --rm -p 8420:8420 -v ./config:/config -v ./data:/data ghcr.io/foreverfreed/myflix:dev
+docker run --rm -p 8420:8420 -v ./config:/config -v ./data:/data \
+    -v /path/to/media:/media:ro ghcr.io/foreverfreed/myflix:dev
 ```
+
+**First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec <container> cat /config/setup-token`). Then add libraries using the paths *inside the container* (e.g. `/media/movies`).
 
 See `docker/compose.yaml` (plus `compose.nvidia.yaml` for NVIDIA). The container drops to `PUID`/`PGID` (default 1000), keeps state in `/config`, `/data` and `/cache`, and has a built-in `HEALTHCHECK`.
 
@@ -54,7 +57,17 @@ bind = "0.0.0.0:8420"
 [logging]
 level = "info"
 format = "json"
+
+[library]
+scan_interval_minutes = 360   # periodic rescan; NFS/SMB shares don't report changes
+probe_concurrency = 2
+
+[metadata]
+tmdb_api_key = "..."          # your TMDB key (v3 key or v4 token); empty = local NFO/art only
+language = "en-US"
 ```
+
+**Metadata:** local `.nfo` files and artwork (`poster.jpg`, `fanart.jpg`, `<name>-poster.jpg`, ...) always win. TMDB fills in the rest when a key is available: set your own as above, or build with `MYFLIX_TMDB_API_KEY=<key>` to bake in a project key. A key is free from themoviedb.org → Settings → API.
 
 `settings.schema.json` documents every setting. `myflix-server settings` prints the effective values. Unknown keys are errors, so typos don't fail silently.
 

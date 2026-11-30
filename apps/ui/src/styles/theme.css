@@ -1,0 +1,32 @@
+/*
+ * "Midnight", the default theme: near-black surfaces, deep purple accent.
+ * Phase 7 replaces this hand-written block with tokens generated from packages/themes.
+ * Plain CSS on purpose: no runtime CSS-in-JS (TV performance budget, PLAN.md §0).
+ */
+:root,
+[data-theme="midnight"] {
+  --surface-0: #0e0b14;
+  --surface-1: #17121f;
+  --surface-2: #211a2d;
+  --surface-3: #2b2239;
+  --border: #2e2540;
+  --border-strong: #463a5e;
+  --text: #ede9f6;
+  --text-muted: #a49cb8;
+  --accent: #6d28d9;
+  --accent-hover: #7c3aed;
+  --accent-soft: rgba(124, 58, 237, 0.18);
+  --accent-contrast: #f5f3ff;
+  --focus: #a78bfa;
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --success: #4ade80;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --topbar-h: 64px;
+  --page-pad: clamp(16px, 4vw, 56px);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: dark;
+}

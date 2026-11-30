@@ -18,6 +18,9 @@ export default defineConfig({
     target: TV_FLOOR,
     cssTarget: TV_FLOOR,
     sourcemap: true,
+    // dist/.vite/manifest.json: scripts/check-budget.mjs uses it to tell the initial
+    // (entry + static imports) JS apart from lazily loaded chunks.
+    manifest: true,
   },
   server: {
     proxy: {
