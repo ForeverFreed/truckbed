@@ -52,8 +52,16 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
   - **Look:** dark only for v1 with a **warm amber accent** (`#E8A23A`), replacing "Midnight" (deep purple) and the Light/OLED/High-contrast themes. A light theme comes after v1. Atkinson Hyperlegible Next and JetBrains Mono, self-hosted. Lucide icons.
   - **Stack additions:** React Router (replaces wouter), TanStack Query (replaces the hand-rolled fetching), react-i18next, Radix Primitives behind our own wrappers, and CSS Modules over one global token file (replaces the four global stylesheets).
   - **Scope:** desktop, tablet, phone and TV/10-foot are all **v1 requirements**. The 10-foot layout and spatial navigation move out of Phase 7 into Track D. Phase 7 keeps only packaging and testing on real TVs.
-  - **Constraints that stay:** the Chromium 85 floor and the CI JS budget (initial JS 100 KB). Both are stricter than DESIGN.md's 200 KB. DESIGN.md's CSS must be compiled down for Chromium 85; see D0.
+  - **Constraints that stay:** the Chromium 85 floor, and a CI-enforced JS budget (re-set by D0, below). DESIGN.md's CSS must be compiled down for Chromium 85; see D0.
   - The existing UI is rewritten to match, in **Track D** (§5). Server work it needs is listed there.
+- **2026-11-30: UI budgets raised for the DESIGN.md stack** (D0 measured it). The locked libraries alone are ~146 KB gzip, against the old 100 KB initial-JS budget. New CI budgets:
+  - initial JS: **180 KB**, under DESIGN.md's 200 KB ceiling;
+  - total JS: **300 KB**;
+  - HLS engine: 130 KB, unchanged;
+  - CSS: **30 KB**;
+  - fonts: **80 KB**.
+
+  TV smoothness is protected by lazy routes, virtualization, the React Compiler, and the Chromium 85 smoke test plus real-TV profiling (D7, Phase 7), not by a tighter byte cap.
 - **2026-11-29: Default port is 8420** (Jellyfin uses 8096, so both can run side by side during testing).
 
 ## 1. Goals, restated as requirements
@@ -288,7 +296,7 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - `AdminSettings`, plus the routing and data layers.
 
     Things that stay: the playback/hls.js session logic, browser capability probing, the generated API client, and all server code apart from the additions below.
-  - **D0. Spike** (throwaway, `spike` skill). This checks that the stack `DESIGN.md` locks in can run on Chromium 85 within budget:
+  - **D0. Spike.** Done 2026-11-30; see `spikes/d0-stack/README.md`. The whole stack runs on a real Chromium 85 (85.0.4183) with no polyfills. Lightning CSS lowers logical shorthands, `inset` and nesting. Avoid logical border radii (they become a bulky `:lang()` fallback). The libraries cost ~146 KB gzip before app code, so the budget changes (see §0). Chromium 85 runs in the dev container (`dev/scripts/chromium85.sh`, driven by puppeteer-core 5.2). Original brief: (throwaway, `spike` skill). This checks that the stack `DESIGN.md` locks in can run on Chromium 85 within budget:
     - Build a minimal app with React Router, TanStack Query, react-i18next, Radix (menu, dialog, slider, tooltip), lucide-react, and CSS Modules through Lightning CSS targeting `chrome85`. Run it in a real Chromium 85 build (webOS 22 is Chromium 87; Tizen 6.5 is M85).
     - Find out:
       - which libraries use APIs newer than Chromium 85 (`Array.prototype.at`, `Object.hasOwn`, `structuredClone`…), and whether a small targeted polyfill set covers them;

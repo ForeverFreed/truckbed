@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.1.
+> **Status:** Living document. Version 0.2.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -18,6 +18,7 @@
 | Mono font | JetBrains Mono, self-hosted |
 | Icons | Lucide (`lucide-react`), bundled |
 | Supported clients (all **MUST** at v1) | Desktop browser, tablet, phone browser, TV / 10-foot (remote / D-pad) |
+| Oldest engine | **Chromium 85** (Samsung Tizen 6.5, 2022 TVs; LG webOS 22 is Chromium 87). Everything below MUST work there; see Section 18.1. |
 | Technical badges on cards | **Off** by default; per-user toggle to enable |
 
 ---
@@ -103,7 +104,7 @@ Runs the server. Manages libraries, fixes metadata, reads logs, cares about bitr
 
 ## 4. Design tokens
 
-All tokens are CSS custom properties defined in **one** file (`/web/src/styles/tokens.css`), imported once in `main.tsx`. Components reference tokens only. Values below are the starting proposal; change them **here first**.
+All tokens are CSS custom properties defined in **one** file (`apps/ui/src/styles/tokens.css`), imported once in `main.tsx`. Components reference tokens only. Values below are the starting proposal; change them **here first**.
 
 ### 4.1 Color — dark theme (default)
 
@@ -145,7 +146,7 @@ When light theme is added later: mirror every token, pass the same contrast rule
 
 ### 4.3 Typography
 
-- **UI font:** Atkinson Hyperlegible Next. **Self-hosted** in `/web/public/fonts/`, `woff2`, subset. No Google Fonts or CDN requests.
+- **UI font:** Atkinson Hyperlegible Next. **Self-hosted** in `apps/ui/public/fonts/`, `woff2`, subset. No Google Fonts or CDN requests.
 - **Mono font:** JetBrains Mono. Only for technical values: file paths, codecs, bitrates, logs, IDs, keyboard shortcut hints.
 - **Numbers** in tables, durations and timers use `font-variant-numeric: tabular-nums`.
 
@@ -239,7 +240,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 
 ## 6. Components
 
-**Single source:** all shared components live in `/web/src/components/` and are imported via the `@/components` alias. Each has a short doc comment linking to its section here. Before building UI, check this list.
+**Single source:** all shared components live in `apps/ui/src/components/` and are imported via the `@/components` alias. Each has a short doc comment linking to its section here. Before building UI, check this list.
 
 **Headless base:** Interactive primitives (menu, context menu, dialog, popover, tooltip, select, tabs, toggle, slider) wrap **Radix Primitives**. Radix supplies keyboard handling, focus management and ARIA; our wrapper supplies all visuals from tokens via CSS Modules.
 - **MUST:** Never import `@radix-ui/*` directly in a route or feature component. Always go through our wrapper in `@/components` so styling stays in one place.
@@ -461,7 +462,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 
 ## 16. Performance budgets
 
-- Initial JS (gzipped) for the shell: ≤ 200 KB. Route-level code splitting.
+- Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling; the CI budget (`apps/ui/scripts/check-budget.mjs`) is stricter and is what's enforced. Route-level code splitting. The HLS engine is lazy and budgeted separately.
 - Largest Contentful Paint on home (LAN, mid-range laptop): ≤ 1.5s. Interaction to Next Paint: ≤ 200ms.
 - No layout shift from images, fonts or late-loading rows (CLS ≈ 0).
 - Moving focus or hovering one card MUST NOT re-render the whole grid or row (matters on weak TV hardware). Keep focus/hover state local to the card; use `React.memo` on cards and rows where profiling shows a need. Check with the React DevTools profiler in TV mode.
@@ -514,21 +515,28 @@ Agents: when building or reviewing a view, walk this list.
 
 - **Stack:** React 19 + Vite, TypeScript strict mode, function components and hooks only (no class components). Static SPA build (`vite build`) served by the Rust server; no Node at runtime.
 - **Styling:** one `Component.module.css` next to each component, using tokens only. **MUST NOT:** Tailwind or other utility-CSS, CSS-in-JS (styled-components, Emotion), or inline `style={{}}` except for truly dynamic values (e.g. progress width, artwork aspect).
-- **Data:** all server calls go through TanStack Query hooks in `/web/src/api/`. No `fetch` inside components. This gives the cached, stale-while-revalidate behavior Section 9 requires.
+- **Data:** all server calls go through TanStack Query hooks in `apps/ui/src/api/`, which wrap the generated client `@nitrate/api-client`. No `fetch` inside components. This gives the cached, stale-while-revalidate behavior Section 9 requires.
 - **Routing:** React Router. Filters, sort, tabs and open panels live in the URL (search params), per Section 5.2.
 - **Structure:**
-  - `/web/src/styles/tokens.css` — all tokens (Section 4)
-  - `/web/src/styles/base.css` — resets, font-face, focus ring, reduced-motion rules
-  - `/web/src/components/` — shared components (Section 6), Radix wrappers included
-  - `/web/src/api/` — API client and TanStack Query hooks
-  - `/web/src/i18n/` — locale files (Section 15)
-  - `/web/src/routes/` — pages only; no one-off styled components here
+  - `apps/ui/src/styles/tokens.css` — all tokens (Section 4)
+  - `apps/ui/src/styles/base.css` — resets, font-face, focus ring, reduced-motion rules
+  - `apps/ui/src/components/` — shared components (Section 6), Radix wrappers included
+  - `apps/ui/src/api/` — TanStack Query hooks over `@nitrate/api-client`
+  - `apps/ui/src/i18n/` — locale files (Section 15)
+  - `apps/ui/src/routes/` — pages only; no one-off styled components here
 - **State:** server state in TanStack Query, URL state in the router, small UI state in component state or context. No global state library unless this document is updated first.
 - Styling via tokens only. Lint rules: stylelint (no raw hex/rgb, px font sizes, or magic z-index outside `tokens.css`), ESLint with `jsx-a11y` and `react-hooks`.
 - One component per concern; variants via props, not copy-paste.
 - Visual regression screenshots (Playwright) for each shared component in every state at `xs`, `md`, `lg`, and TV mode.
 - Storybook (React) page per component showing all variants and states. This is the living gallery agents compare against.
 - Accessibility checks (axe via Playwright) run in CI on every route.
+
+### 18.1 The Chromium 85 floor
+Smart TVs don't update their browser engine, so the oldest supported TV sets the CSS and JS floor. JS is compiled down to `chrome85` by Vite; CSS goes through Lightning CSS with the same target. In practice:
+- **Write** logical properties (`margin-inline-start`, `inset-inline`), `inset`, and nesting freely: the build compiles them to what Chromium 85 understands.
+- **MUST NOT** use `aspect-ratio` (Chromium 88; use the padding-box technique for reserved artwork boxes), `:is()`/`:where()`/`:has()`, container queries, or `:focus-visible` on its own. Focus styles go on `:focus`, and `:focus:not(:focus-visible)` removes them for mouse users on newer engines (on Chromium 85 that rule is dropped, so every focus shows, which is right for a remote).
+- **MUST NOT** rely on JS APIs newer than Chromium 85 without a polyfill in `apps/ui/src/polyfills.ts` (e.g. `Array.prototype.at`, `Object.hasOwn`, `structuredClone`).
+- Stylelint enforces the CSS bans; a Chromium 85 smoke test in CI catches the rest.
 
 ---
 
@@ -563,6 +571,7 @@ Agents: when building or reviewing a view, walk this list.
 - [ ] Strings externalized for i18n; logical CSS properties.
 - [ ] No banned patterns from Section 3.1.
 - [ ] Screenshots taken at `xs`, `md`, `lg`, and TV mode, and compared against this document.
+- [ ] Works on Chromium 85 (Section 18.1).
 
 ---
 
@@ -575,3 +584,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-11-30 | Initial version | — |
 | 2026-11-30 | Locked v1 decisions: SvelteKit + Bits UI, dark only, amber accent, Atkinson Hyperlegible Next, Lucide, all four client types required, technical badges off by default | Owner decisions before frontend rework |
 | 2026-11-30 | Switched frontend from SvelteKit + Bits UI to React + Vite + Radix Primitives, CSS Modules | Larger contributor pool and better AI-agent familiarity; TV performance protected by the Section 16 budgets |
+| 2026-11-30 | v0.2: paths point at the real repo layout (`apps/ui/src`); added the Chromium 85 floor (locked decisions, Section 18.1, checklist); Section 16 defers to the stricter CI budget | Aligning with PLAN.md §0 (2022 TVs are the minimum) before the Track D rework |

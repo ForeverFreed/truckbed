@@ -1,0 +1,31 @@
+/* Modern CSS that DESIGN.md wants to write; Lightning CSS must lower it for Chromium 85. */
+.page {
+  padding-inline: 24px;
+  margin-block-start: 16px;
+  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  background: #0e0f11;
+  color: #ecedee;
+  & .title {
+    margin-inline-end: 8px;
+    font-size: 28px;
+  }
+}
+.btn {
+  display: inline-flex;
+  gap: 8px;
+  padding-inline: 12px;
+  border-start-start-radius: 8px;
+  &:hover { background: #1e2024; }
+}
+.float {
+  background: #272a2f;
+  padding: 8px;
+  border-radius: 8px;
+}
+.item { padding-inline-start: 12px; }
+.scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); }
+.dialog { position: fixed; inset-block-start: 20%; inset-inline: 30%; background: #272a2f; padding: 24px; }
+.slider { position: relative; display: flex; align-items: center; inline-size: 200px; block-size: 20px; }
+.track { position: relative; flex-grow: 1; block-size: 4px; background: #444; }
+.range { position: absolute; block-size: 100%; background: #e8a23a; }
+.thumb { display: block; inline-size: 14px; block-size: 14px; border-radius: 50%; background: #fff; }
