@@ -14,6 +14,6 @@ Notes for AI agents (and humans) working in this repo. Read `PLAN.md` first. §0
 
 - **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files. The only exceptions are the bootstrap paths `NITRATE_{CONFIG,DATA,CACHE}_DIR`.
 - **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Every handler carries a `#[utoipa::path]`, so it appears in the contract.
-- **UI:** must run on Chromium 85 (2022 TVs). No runtime CSS-in-JS, virtualize long lists, keep the JS budget (`apps/ui/scripts/check-budget.mjs`) green. Talk to the server only through `@nitrate/api-client`.
+- **UI:** `DESIGN.md` is the source of truth for all UI work (read §0–3 first, finish with the §19 checklist). The existing UI predates it and is being rewritten in PLAN.md Track D: don't extend old patterns (global stylesheets, purple theme, inline SVG icons, wouter, hand-rolled fetching) in new code. Must run on Chromium 85 (2022 TVs). No runtime CSS-in-JS, virtualize long lists, keep the JS budget (`apps/ui/scripts/check-budget.mjs`) green. Talk to the server only through `@nitrate/api-client`.
 - **Platforms:** Linux first (x86_64 + aarch64), Windows must build and pass its tests. Wrap Unix-only code in `#[cfg(unix)]` with a Windows fallback.
 - **Media in tests:** synthetic only (`dev/mf gen-media`). Never commit real media.

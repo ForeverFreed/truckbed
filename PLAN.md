@@ -48,6 +48,12 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
   So it was renamed (see below). Rename before any public release, app-store listing or announcement. Code identifiers (`myflix-*` crates, `@myflix/*` packages, `MYFLIX__` env vars) are confined so a rename is one mechanical pass.
 - **2026-11-30: Working name is now "Nitrate"** (after nitrate film stock). Every identifier was renamed: `nitrate-*` crates, `@nitrate/*` packages, `NITRATE__` env vars, the `nitrate_session` cookie, image `ghcr.io/foreverfreed/nitrate`. A quick search found no media server by that name; there is an older open-source test-case manager called Nitrate (Python) and the FilmConvert Nitrate colour plugin, both in other niches. Still a working name: do a proper trademark check before any public release.
 - **2026-11-30: Base OS is Debian 13 "trixie"** (current stable) for the dev, build and release images. Phase 0 had defaulted to bookworm (now oldstable) without a decision. Trixie gives ffmpeg 7.1 (vs 5.1) and Mesa 25 in the main archive, so current AMD/Intel GPUs work without backports. A pinned ffmpeg build with every HW backend is still the long-term plan.
+- **2026-11-30: `DESIGN.md` is the source of truth for the UI.** Where it disagrees with older entries here, it wins:
+  - **Look:** dark only for v1 with a **warm amber accent** (`#E8A23A`), replacing "Midnight" (deep purple) and the Light/OLED/High-contrast themes. A light theme comes after v1. Atkinson Hyperlegible Next and JetBrains Mono, self-hosted. Lucide icons.
+  - **Stack additions:** React Router (replaces wouter), TanStack Query (replaces the hand-rolled fetching), react-i18next, Radix Primitives behind our own wrappers, and CSS Modules over one global token file (replaces the four global stylesheets).
+  - **Scope:** desktop, tablet, phone and TV/10-foot are all **v1 requirements**. The 10-foot layout and spatial navigation move out of Phase 7 into Track D. Phase 7 keeps only packaging and testing on real TVs.
+  - **Constraints that stay:** the Chromium 85 floor and the CI JS budget (initial JS 100 KB). Both are stricter than DESIGN.md's 200 KB. DESIGN.md's CSS must be compiled down for Chromium 85; see D0.
+  - The existing UI is rewritten to match, in **Track D** (§5). Server work it needs is listed there.
 - **2026-11-29: Default port is 8420** (Jellyfin uses 8096, so both can run side by side during testing).
 
 ## 1. Goals, restated as requirements
@@ -62,7 +68,7 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 | R6 | One unified dashboard for every setting | A single typed settings registry. The dashboard is *generated* from it, so nothing can be left out |
 | R7 | Strong plugin API, no reinstall needed | Sandboxed, hot-loadable plugins with stable interfaces |
 | R8 | Optional email signup, password reset, MFA | Each one toggled by the owner; SMTP config in the dashboard |
-| R9 | Multiple themes, default dark with a deep purple accent | Design tokens; themes are data, not code |
+| R9 | Multiple themes, default dark with a deep purple accent | Superseded by `DESIGN.md` (see §0): dark only for v1, amber accent, all colours from semantic tokens so a light theme is just a second token block after v1 |
 | R10 | One repo for server, web, desktop, mobile and TV | Monorepo with a single API contract, generated clients, and CI that fails if anything drifts |
 
 ## 2. Architecture overview
@@ -185,8 +191,8 @@ Alternatives considered:
 The web-first approach covers the most platforms with one UI codebase.
 
 ### Theming
-- Design tokens (colors, radii, spacing, typography) are stored as JSON in `packages/themes` and compiled to CSS variables (and to Swift/Kotlin constants for native shells).
-- **Default theme "Midnight":** near-black surfaces (`#0E0B14` / `#17121F`) with a deep purple accent (`#6D28D9`, hover `#7C3AED`). Also ships Light, OLED black and High-contrast themes. Themes are selectable per user, and plugins can add more.
+- Defined by `DESIGN.md` §3–4. All tokens (colour, type, space, radius, elevation, motion, z-index) live in one CSS file (`apps/ui/src/styles/tokens.css`). Components use semantic tokens only, enforced by stylelint.
+- v1 is dark only. A light theme comes later as a second token block, with System/Dark/Light per user. For native shells, constants are generated from `tokens.css` when those shells exist; `packages/themes` is dropped until then.
 
 ## 4. Repository layout *(proposed)*
 
@@ -210,14 +216,13 @@ nitrate/
 │   ├── wit/                   # versioned plugin interfaces
 │   └── sdk-rust/              # plugin SDK + example plugins
 ├── apps/
-│   ├── ui/                    # TS UI shared by web, desktop, mobile, TV
+│   ├── ui/                    # TS UI shared by web, desktop, mobile, TV (layout: DESIGN.md §18)
 │   ├── tauri/                 # desktop + Android/iOS shell
 │   ├── webos/  tizen/         # packaging only
 │   ├── android-tv/            # WebView shell + Media3 bridge
 │   └── tvos/                  # later
 ├── packages/
-│   ├── api-client-ts/         # GENERATED from openapi.json
-│   └── themes/                # design tokens
+│   └── api-client-ts/         # GENERATED from openapi.json
 ├── openapi.json               # GENERATED, committed, CI-checked
 ├── docker/                    # Dockerfile, compose examples (VAAPI, NVIDIA)
 ├── packaging/                 # systemd unit, PKGBUILD, Windows
@@ -276,24 +281,100 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - Matroska input seeks land one GOP early in copy mode, so ffmpeg's segment numbers can't be trusted. The server reads each finished segment's `tfdt` and files it under the matching playlist index.
     - Transcode segments are fixed at 6 s, with forced keyframes and scene-cut off. Remux segments are one per source GOP, from the keyframe index; with no index, fall back to a transcode.
     - A transcode job started with an input seek must also cut at the output (`-ss 0` after `-i`): the seek lands on the keyframe before the start, decoded video is trimmed, but stream-copied audio keeps the packets in between. They reached segments seconds early, and hls.js then reported the wrong duration (26 s for a 20 s clip). Tests check every track of a seeked segment starts on its boundary.
+- **Track D: Design system and UI rework (`DESIGN.md`).** Runs alongside the numbered phases. D0–D2 go before Phase 3 because every screen built on the old base is rework later. D3–D4 follow. D5 merges with Phase 5, D6 comes after it, and D7 must land before v1. Every stage passes the `DESIGN.md` §19 checklist, with screenshots at `xs`/`md`/`lg`/TV. Each stage also walks the §17 edge-case catalog for the screens it touches.
+  - **What gets rewritten:** all UI styling (`theme.css`, `app.css`, `admin.css` and `player.css` become `tokens.css`, `base.css` and per-component CSS Modules). The rewrite also covers:
+    - `Shell` (top bar → sidebar; this replaces the top-right Admin button from `626fc80`), `Cards`, `States`, `Dialog` (→ Radix) and `TechDetails` (→ ⓘ panel);
+    - the player chrome and menus;
+    - `AdminSettings`, plus the routing and data layers.
+
+    Things that stay: the playback/hls.js session logic, browser capability probing, the generated API client, and all server code apart from the additions below.
+  - **D0. Spike** (throwaway, `spike` skill). This checks that the stack `DESIGN.md` locks in can run on Chromium 85 within budget:
+    - Build a minimal app with React Router, TanStack Query, react-i18next, Radix (menu, dialog, slider, tooltip), lucide-react, and CSS Modules through Lightning CSS targeting `chrome85`. Run it in a real Chromium 85 build (webOS 22 is Chromium 87; Tizen 6.5 is M85).
+    - Find out:
+      - which libraries use APIs newer than Chromium 85 (`Array.prototype.at`, `Object.hasOwn`, `structuredClone`…), and whether a small targeted polyfill set covers them;
+      - whether Lightning CSS compiles logical properties and `inset` down, since Chromium 85 has neither and §15 requires logical properties (`aspect-ratio` and bare `:focus-visible` have no fallback, so lint bans them);
+      - the gzip cost of each library against the 100 KB initial budget. If the locked stack can't fit, raise the budget with a logged decision, never above `DESIGN.md`'s 200 KB;
+      - the subset font sizes, which set a fonts budget;
+      - how to run Chromium 85 under Playwright in the dev container.
+  - **D1. Foundations.** Nothing user-visible beyond the new look:
+    - **Tokens and styles:** `tokens.css` exactly as in §4. `base.css` holds the reset, `@font-face` (self-hosted, subset woff2, OFL licence files in the repo), the 2px accent focus ring and reduced-motion rules, with `color-scheme: dark`.
+    - **Lint:** stylelint (no raw colours, px font sizes or z-index outside `tokens.css`; logical properties; the Chromium 85 bans), ESLint with `jsx-a11y` and `react-hooks`. Both run in `dev/mf check`.
+    - **Structure and libraries:** an `@/` alias and the `DESIGN.md` §18 folder layout (`components/`, `api/`, `i18n/`, `routes/`). wouter → React Router. Data → TanStack Query hooks in `src/api/`; they wrap `@nitrate/api-client`, so the AGENTS.md rule holds.
+    - **Strings and formats:** every string moves to `i18n/en`. `Intl` formatters cover dates, sizes and numbers, plus the §7.2/§14 formats (`1h 52m`, `32m left`, relative dates, plurals). Server-supplied reasons are shown as codes mapped to localized text, never server English.
+    - **Components:** `@/components` Radix wrappers (button and icon button with tooltip, menu and context menu, dialog/bottom sheet, popover, select, tabs, switch, slider, toast), plus skeleton (300 ms delay), badge, chip and disclosure.
+    - **State views:** the full §9 set (empty variants, inline and page errors with Details, offline banner, permission denied, not found, top progress line).
+    - **Tooling and docs:**
+      - Storybook in the dev container, with every component in every state;
+      - Playwright visual regression and axe at `xs`/`md`/`lg`/TV, plus the Chromium 85 run, all added to `dev/mf check`/CI;
+      - AGENTS.md points UI work at `DESIGN.md`.
+  - **D2. App shell and navigation (§5).**
+    - **Layouts:** a sidebar at `lg` (Home, libraries, Search, then admin items under a divider; collapsible, remembered). Icons only at `md`. On phones, a bottom tab bar: Home, Search, Libraries, Profile, with Downloads added when offline downloads exist. The top bar holds the title/breadcrumb, a search trigger, the admins' active-sessions indicator and the profile menu.
+    - **URLs and navigation:** every view, filter, sort, tab and open panel lives in the URL. Back closes overlays first, and scroll position is restored.
+    - **Search:**
+      - a page for titles and people;
+      - server: a search endpoint (none exists yet).
+  - **D3. Browse and details (§6.2–6.4, §7).**
+    - **Cards:** poster, landscape and square; artwork box reserved, fallbacks, blur-up/dominant colour; watched, progress and unplayed overlays; technical badges behind the user toggle. Hover/focus shows play and ⋯; long-press opens the menu.
+    - **Rows and library views:** rows hide when empty and scroll by arrows, swipe or D-pad. The library grid is fluid and virtualized. A list view uses a shared table component (sticky header, sortable/resizable/toggleable columns, mono middle-truncated paths, click-to-copy). Filter chips and sort are URL-backed and remembered per library.
+    - **Details page:** in the §7.4 order, with a collapsed ⓘ Technical details panel and admin actions. Multi-version items get a version picker and a "Play ▾" split button. Mark watched (`W` and the ⋯ menu) offers undo.
+    - **Server:**
+      - a per-user preferences store and API (badges, density, autoplay, subtitle styling, disclosure state, per-library view/sort/filters/columns, shortcut toggle);
+      - a dominant colour or tiny placeholder per image;
+      - "not started" goes from 30 s to 2 min (`MIN_RESUME_MS`), per §7.3;
+      - article-insensitive sort keys and locale-aware collation;
+      - filter fields: resolution, codec, added date, size, missing metadata.
+  - **D4. Player (§8).**
+    - **Controls:** the top bar holds back, title with "S1 · E4", and a cast/output slot. The bottom bar gets separate subtitle, audio and quality menus; "Auto" quality arrives with Phase 3. Track names are human ("English (SDH)", "Commentary"). The 3 s controls fade uses `--dur-slow`.
+    - **Advanced layer:**
+      - Playback info overlay (`I`): direct play vs transcode and why, codecs, bitrate, buffer, dropped frames.
+      - A subtitle offset under Advanced: shifting cues on the client for WebVTT, plus a server offset for burn-in.
+    - **Shortcuts:** the full §8.1 set (`Shift+←/→`, `A`, `N`, `I`, `0–9`, `C` cycles).
+    - **Errors:** keep the last frame, with "Try a lower quality" and a Details link.
+    - **Next episode:** a cancelable countdown that respects the autoplay setting.
+    - **Server:**
+      - audio and subtitle choices remembered per series per user;
+      - commentary/SDH/forced flags in the playback info (forced and hearing-impaired are already probed; commentary isn't);
+      - chapters from ffprobe, for scrub-bar ticks.
+
+      Intro/credit markers and thumbnail previews stay under Later.
+  - **D5. Settings and admin (§11, §6.4–6.8). Merged with Phase 5.**
+    - **Layout:** "My settings" and "Server" are separate areas, each with a left sub-nav and a search field. Each page shows common options first, with a collapsed Advanced section. Every field shows its effective default and a reset button.
+    - **Saving:** server settings use an explicit save with a sticky bar and an unsaved-changes guard; user preferences save automatically with a "Saved" confirmation.
+    - **Restart:** changes that need a restart say so before saving and offer "Restart now".
+    - **Admin screens:** tables, destructive confirmations that name the consequence, a live log tail (virtualized, mono), an activity panel with determinate progress for scans and jobs, an active-sessions view, and a single server-problem indicator for admins.
+    - **Server:**
+      - `x-category`, `x-advanced` and `x-docs` schema extensions, with every description in plain language;
+      - an ETag/`If-Match` check on `PUT /settings/{section}` for the last-write warning;
+      - a restart action;
+      - an SSE event stream from the event bus (scan/job progress, logs, sessions, and watch-state changes from other devices);
+      - bulk endpoints that report partial failures.
+  - **D6. Power-user layer (§10).**
+    - A command palette (`Ctrl/⌘+K`: titles, people, settings, actions, recents).
+    - Global shortcuts with a `?` cheat sheet; single-letter shortcuts can be turned off.
+    - Multi-select with a bulk action bar.
+    - The "More filters" builder (AND/OR) and Smart views in the sidebar. Server: a filter query model and stored views.
+  - **D7. TV and touch (§12).** Must land before v1.
+    - **10-foot mode:** auto-detected for webOS, Tizen and Android TV, or set by the user. Text scales 1.5×, cards are bigger, focus scales to 1.08 with a ring, and margins stay overscan-safe.
+    - **Spatial navigation:** roving focus within rows and grids; focus is never lost; Back always works.
+    - **Touch:** swipe rows, pull-to-refresh, long-press menus, and bottom sheets on phones.
+    - **Performance:** profile the React DevTools in TV mode (hovering or focusing a card doesn't re-render its row). Tests on real webOS 22/Tizen 6.5 stay in Phase 7.
 - **Phase 3: ABR.**
   - Ladder generation, lazy per-rendition jobs, aligned segments.
   - Automated switching tests (md5/PTS checks per rung).
   - Encoder-speed feedback.
   - A per-backend alignment matrix (software, VAAPI, NVENC).
 - **Phase 4: Account extras.** Signup/invite toggles, SMTP + password reset, TOTP, then passkeys, quick-connect device pairing, device/session management.
-- **Phase 5: Full dashboard.** Every setting gets a schema-driven form (nothing to migrate, because the registry has existed since Phase 0), plus jobs/logs/sessions/devices/GPU views and settings audit log and export.
+- **Phase 5: Full dashboard.** Every setting gets a schema-driven form (nothing to migrate, because the registry has existed since Phase 0), plus jobs/logs/sessions/devices/GPU views and settings audit log and export. Built as Track D5, following `DESIGN.md` §11.
 - **Phase 6: Plugin host v1.**
   - WIT interfaces for event hooks (on the existing bus), metadata providers, settings and scheduled tasks.
   - Example plugins: Wikidata and TVDB providers, and a webhook notifier.
   - Install/enable/disable plugins from the dashboard.
   - Plugin-exception licence text finalised before this ships.
-- **Phase 7: Themes and TV/mobile UI.**
-  - Token pipeline and theme switcher.
-  - 10-foot layout + spatial nav, perf-tested on webOS 22 / Tizen 6.5.
+- **Phase 7: Client packaging.** Theming and the 10-foot layout moved to Track D (see §0).
+  - Performance tests of the 10-foot UI (D7) on real webOS 22 / Tizen 6.5 TVs.
   - Tauri desktop builds; webOS/Tizen packaging; Android TV shell with Media3.
   - **Spike first**: a native player embedded in a Tauri mobile app, before committing to mobile.
-- **Later:** HDR tone mapping, trickplay thumbnails, offline downloads, SyncPlay/watch-together, live TV/DVR, tvOS, Postgres backend, music, books, optional Jellyfin compat layer.
+- **Later:** light theme (`DESIGN.md` §4.2), intro/credit markers, music cards and views, HDR tone mapping, trickplay thumbnails, offline downloads, SyncPlay/watch-together, live TV/DVR, tvOS, Postgres backend, music, books, optional Jellyfin compat layer.
 
 ## 6. Open questions (need your input)
 
@@ -302,3 +383,8 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
 7. *Resolved: Phase 0 built; Phase 1 next once reviewed.*
 8–9. *Resolved: see §0.*
 10. **Final project name.** Needed before anything public; see the conflict findings in §0. Candidates should be checked against USPTO/EUIPO, GitHub, Flathub, the Play Store and domain availability.
+11. **When Track D starts.** Recommended: D0–D2 now, before Phase 3 (ABR), so no more screens are built on the old base. NVENC (2c) is waiting for test hardware anyway.
+12. **`DESIGN.md` amendments to approve** (per its rule zero, the document changes first):
+    - Paths: `/web/src/...` becomes `apps/ui/src/...`, the existing layout; same for `/web/public/fonts`.
+    - Add a note that Chromium 85 is the floor: logical properties and `inset` are compiled down; `aspect-ratio` and bare `:focus-visible` are banned.
+    - §16: CI keeps the stricter 100 KB initial-JS budget.
