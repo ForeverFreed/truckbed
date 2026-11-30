@@ -19,6 +19,23 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
   - NVIDIA (NVENC), AMD Radeon (VAAPI on Linux) and Intel (VAAPI/QSV).
   - Backend order: software (libx264) as the reference → **VAAPI** (one backend covers both AMD and Intel on Linux) → **NVENC** → QSV as an Intel-specific optimisation. AMF and VideoToolbox are untested and community-supported until we have hardware for them.
   - CI uses software encoding only, so every HW backend needs a scripted manual test (`dev/hwtest`) that you can run on each machine.
+  - **The NVENC test card is Pascal-class, 4 GB** (GP107, 6th-gen NVENC). That gives it:
+    - H.264 and HEVC 8/10-bit encode, but **no HEVC B-frames and no AV1 encode or decode**;
+    - NVDEC for H.264, HEVC and VP9;
+    - no consumer session cap (it's a workstation card);
+    - 4 GB of VRAM, which limits concurrent 4K transcodes.
+  - This is the oldest and weakest NVENC we'll support, so it becomes the floor for NVENC: ladders target H.264 or HEVC, and AV1 sources fall back to CPU decode. It is also where segment-alignment quirks get tested (fixed GOP, `-forced-idr`).
+- **2026-11-29: The UI framework is React** (React 19 + React Compiler, Vite). It runs fine on 2022-era TVs if we stay disciplined:
+  - virtualized rows and grids;
+  - no runtime CSS-in-JS;
+  - CSS transforms for focus animation;
+  - lazily loaded routes;
+  - a JS budget enforced in CI;
+  - performance tests on real low-end TVs.
+
+  It also keeps React Native (incl. `react-native-tvos`) open as a route to tvOS/Roku-class targets that have no WebView. Escape hatch if a TV profile misses its budget: alias `react` → `preact/compat` for that build only.
+- **2026-11-29: Minimum smart TVs are 2022 models.** That means LG webOS 22 (Chromium 87) and Samsung Tizen 6.5 (Chromium M85). M85 is the floor, so the JS build target is `chrome85`. Every modern feature we rely on exists there: ES2020, MSE, fMP4 HLS through hls.js, IntersectionObserver. The CI test matrix includes a Chromium 85 profile.
+- **2026-11-29: Linux and Docker are the primary targets.** Windows is secondary but supported. See §2 "Deployment".
 
 ## 1. Goals, restated as requirements
 
@@ -42,18 +59,38 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
  clients ──HTTP─►  api (axum)  ── auth ── settings registry ── plugin host (wasmtime) │
   (web/TV/      │      │                                                             │
    mobile/      │      ├── library (scanner, watcher, db)                            │
-   desktop)     │      ├── metadata (provider trait: local, TMDB, Wikidata, plugins) │
+   desktop)     │      ├── metadata (provider trait: local, TMDB, plugins)           │
                 │      └── stream (direct play │ remux │ HLS ABR transcode)          │
                 │                                   └── transcoder (ffmpeg, HW accel)│
-                └───────────────────────────────── SQLite / Postgres ────────────────┘
+                └───────────────────────────────────── SQLite ───────────────────────┘
 ```
 
 ### Server stack *(proposed)*
 - **Runtime/web:** tokio + axum + tower. OpenAPI generated from code with `utoipa`. That spec is the contract every client is generated from (see §4).
-- **DB:** `sqlx`. SQLite by default (zero setup), Postgres optional for large installs. Same migrations, CI tests both.
+- **DB:** `sqlx` with **SQLite only for v1** (WAL mode, zero setup). All queries go through a repository layer in `crates/db` and avoid SQLite-only SQL, so Postgres can be added later without touching call sites.
 - **Media probing and transcoding:** an **ffmpeg subprocess** behind a `Transcoder` trait. Rust ffmpeg bindings and GStreamer are both possible, but the subprocess model is what keeps HW-accel coverage broad and crash isolation free (a bad file kills a child process, not the server). Ship or point at a pinned ffmpeg build (like jellyfin-ffmpeg).
 - **Background jobs:** in-process job queue (scan, metadata refresh, trickplay/thumbnail generation), visible and controllable from the dashboard.
-- **Single binary.** The web UI is embedded with `rust-embed`, so `myflix-server` alone gives a working server and UI. Docker image as well.
+- **Single binary.** The web UI is embedded with `rust-embed`, so `myflix-server` alone gives a working server and UI.
+- **Internal event bus** from Phase 1 (`ItemAdded`, `PlaybackStarted`, `UserCreated`…), built on tokio broadcast. Server features and, later, plugins subscribe to the same bus, so plugin hooks don't need retrofitting.
+
+### Deployment: Linux first, Docker native
+- **Tier 1, built and tested in CI for every change:**
+  - Linux x86_64 and aarch64;
+  - an official multi-arch **OCI image** (`ghcr.io/<org>/myflix`).
+- **Tier 2: Windows x86_64.** It is built and its unit tests run in CI. HW accel uses NVENC/QSV/AMF via D3D11. No Windows-only features.
+- **Container conventions:**
+  - Separate volumes for `/config`, `/data` (DB, metadata) and `/cache` (transcodes, which can live on tmpfs), plus read-only media mounts.
+  - `PUID`/`PGID` support, and runs as non-root by default.
+  - `HEALTHCHECK` against `/health`.
+  - Clean SIGTERM shutdown: active encodes are stopped and the DB is checkpointed.
+  - Logs go to stdout as structured JSON or pretty text.
+  - Every setting can also be overridden by an environment variable (`MYFLIX__SECTION__KEY`).
+- **GPU in containers:**
+  - VAAPI/QSV: pass `/dev/dri`, with group mapping for `render`/`video`.
+  - NVIDIA: NVIDIA Container Toolkit (`--gpus`, `NVIDIA_DRIVER_CAPABILITIES=video,compute,utility`).
+  - The image bundles a pinned ffmpeg with all the HW backends. The dashboard GPU probe explains what's missing, e.g. "no /dev/dri in the container".
+- **Bare metal:** a systemd unit with hardening (`ProtectSystem=strict`, `DynamicUser` optional), plus a tarball and an Arch PKGBUILD. Deb/RPM packages come later.
+- **Paths and FS:** UTF-8 and non-UTF-8 filenames, case-sensitive file systems, network file systems (NFS/SMB, no inotify) and slow disks are all first-class. Windows path handling stays behind the same abstraction.
 
 ### Streaming and ABR (R2, R3)
 Lessons carried over from the Jellyfin ABR work:
@@ -68,7 +105,7 @@ Lessons carried over from the Jellyfin ABR work:
 
 ### Library and metadata (R1, R4, R5)
 - Scanner plus filesystem watcher (`notify` crate). Fallback to periodic rescans for NFS/SMB, where inotify doesn't work. This matters for NFS-mounted libraries.
-- `MetadataProvider` trait with a priority order per library. Built-in providers: **local** (NFO, sidecar images, embedded tags), **TMDB** (the de facto source, using MyFlix's bundled project key; see §0), **Wikidata** (genuinely open, thinner coverage), **OpenSubtitles** for subtitles. Everything else, e.g. TVDB or AniDB, comes as plugins.
+- `MetadataProvider` trait with a priority order per library. Built-in providers: **local** (NFO, sidecar images, embedded tags), **TMDB** (the de facto source, using MyFlix's bundled project key; see §0), and **OpenSubtitles** for subtitles. Everything else comes as plugins: Wikidata, TVDB, AniDB, and so on.
 - Tracks: probe all audio/subtitle streams at scan time. External `.srt/.ass/.vtt` are picked up by filename convention. Text subs are converted to WebVTT for HLS. Image subs (PGS/VobSub) are burned in only when the client can't render them. Per-user language preferences decide the defaults.
 
 ### Auth and accounts (R8)
@@ -122,11 +159,11 @@ The hard constraint: smart TV platforms run very different stacks.
 | Roku | BrightScript | no. Out of scope / a separate future target |
 
 **Proposal:**
-- **One TypeScript UI** (SolidJS or React + Vite) in `apps/ui`, with a responsive layout plus a "10-foot" TV layout and a spatial-navigation focus system.
+- **One TypeScript UI** (React + Vite; see §0) in `apps/ui`, with a responsive layout plus a "10-foot" TV layout and a spatial-navigation focus system.
 - **One shared Rust core** in `crates/client-core` with the API client, models, sync/offline logic and download manager. It is compiled to native for Tauri and to WASM where useful.
 - **The API client is generated** from the server's OpenAPI spec into both Rust and TS. CI regenerates it and fails on any diff, so clients and server can't fall out of sync. This is the whole point of the monorepo.
 - **The player is the one piece that goes native per platform**, behind a single `Player` interface: hls.js on web/TV-web, Media3/ExoPlayer on Android, AVPlayer on Apple. The UI code doesn't change.
-- tvOS gets a thin native SwiftUI app later, reusing `client-core` through UniFFI-generated Swift bindings.
+- tvOS comes later. It gets either a thin native SwiftUI app reusing `client-core` through UniFFI-generated Swift bindings, or `react-native-tvos` reusing UI logic. Decide when we get there.
 
 Alternatives considered:
 - **Flutter + flutter_rust_bridge:** good on mobile and Android TV, no webOS/Tizen.
@@ -147,7 +184,7 @@ myflix/
 │   ├── server/                # binary: myflix-server
 │   ├── api/                   # axum routes + OpenAPI (utoipa)
 │   ├── core/                  # domain types shared by server + clients
-│   ├── db/                    # sqlx, migrations (sqlite + postgres)
+│   ├── db/                    # sqlx, migrations (SQLite; Postgres-ready)
 │   ├── library/               # scanner, watcher, probing
 │   ├── metadata/              # provider trait + built-ins
 │   ├── stream/                # HLS packaging, ABR ladder, sessions
@@ -169,7 +206,9 @@ myflix/
 │   ├── api-client-ts/         # GENERATED from openapi.json
 │   └── themes/                # design tokens
 ├── openapi.json               # GENERATED, committed, CI-checked
-├── dev/                       # Docker-based toolchain, sample media generator
+├── docker/                    # Dockerfile, compose examples (VAAPI, NVIDIA)
+├── packaging/                 # systemd unit, PKGBUILD, Windows
+├── dev/                       # Docker-based toolchain, sample media generator, hwtest
 └── docs/
 ```
 
@@ -177,20 +216,51 @@ Tooling: `cargo` workspace and `pnpm` workspace, with a `just`/`xtask` entry poi
 
 ## 5. Phases
 
-Each phase ends with something runnable. The first goal is a **walking skeleton**: a thin path through the whole stack before any single part gets deep.
+Each phase ends with something runnable. The first goal is a **walking skeleton**: a thin path through the whole stack before any single part gets deep. Foundations that everything else depends on (settings registry, auth, event bus) are built first, so later phases never have to retrofit them.
 
-- **Phase 0: Skeleton.** Workspace, CI (fmt, clippy, tests, codegen-drift check), Docker dev env, sample-media generator (H.264/HEVC/HDR/multi-audio/subbed clips), `/health`, OpenAPI export, empty UI that calls the server through the generated client.
-- **Phase 1: Library and direct play.** Admin bootstrap user, one movie library, scan + ffprobe, local/NFO metadata, browse grid, direct-play a file in the browser (HTTP range).
-- **Phase 2: Transcoding.** `Transcoder` trait, software x264, HLS single rendition, VAAPI/NVENC detection, GPU picker in a stub dashboard. Audio track selection, WebVTT subtitles.
-- **Phase 3: ABR.** Ladder generation, lazy per-rendition jobs, aligned segments, switching tests (automated: md5/PTS checks per rung, as in the Jellyfin fixtures), encoder-speed feedback, TV shows (series/season/episode).
-- **Phase 4: Accounts.** Users/roles, sessions, signup/invite toggles, SMTP + password reset, TOTP, then passkeys, quick-connect.
-- **Phase 5: Settings registry and full dashboard.** Schema-driven forms, migrate every ad-hoc config into the registry, jobs/logs/sessions/devices views.
-- **Phase 6: Plugin host v1.** WIT interfaces for hooks, metadata provider, settings and scheduled tasks. Example plugins: a TVDB provider and a webhook notifier. Install/enable/disable from the dashboard.
-- **Phase 7: Themes and TV/mobile UI.** Token pipeline, theme switcher, 10-foot layout + spatial nav, Tauri desktop/mobile builds, webOS/Tizen packaging, Android TV shell with Media3.
-- **Later:** HDR tone mapping, trickplay thumbnails, offline downloads, SyncPlay/watch-together, live TV/DVR, tvOS, music, books, optional Jellyfin compat layer.
+- **Phase 0: Skeleton.**
+  - Cargo + pnpm workspaces and a Docker dev toolchain.
+  - CI: fmt, clippy, tests, codegen-drift check, Linux x86_64/aarch64 + Windows builds, and the OCI image.
+  - **Settings registry core**: typed declarations, file + env-var layering, JSON Schema export.
+  - Sample-media generator (H.264/HEVC/HDR/multi-audio/subbed clips).
+  - `/health`, OpenAPI export.
+  - An empty React UI that calls the server through the generated client.
+  - Runs in Docker from day one.
+- **Phase 1: Library, accounts and direct play.**
+  - **Basic auth**: first-run admin setup, users, roles, per-library access, login/logout, hashed session tokens.
+  - **Event bus**.
+  - Generic `items` schema; **movie and TV libraries** (series/season/episode).
+  - Scanner + watcher with NFS fallback, ffprobe and keyframe extraction.
+  - Local/NFO + TMDB metadata, browse grids, direct play in the browser (HTTP range), watch state/resume.
+- **Phase 2: Transcoding.**
+  - `Transcoder` trait; software x264 as the reference.
+  - HLS (fMP4) single rendition.
+  - GPU probe for VAAPI (AMD/Intel) and NVENC (Pascal floor), plus a GPU picker (a setting from the registry, rendered by a minimal dashboard).
+  - Audio track selection, WebVTT subtitles, PGS burn-in.
+  - `dev/hwtest` script for each backend.
+- **Phase 3: ABR.**
+  - Ladder generation, lazy per-rendition jobs, aligned segments.
+  - Automated switching tests (md5/PTS checks per rung).
+  - Encoder-speed feedback.
+  - A per-backend alignment matrix (software, VAAPI, NVENC).
+- **Phase 4: Account extras.** Signup/invite toggles, SMTP + password reset, TOTP, then passkeys, quick-connect device pairing, device/session management.
+- **Phase 5: Full dashboard.** Every setting gets a schema-driven form (nothing to migrate, because the registry has existed since Phase 0), plus jobs/logs/sessions/devices/GPU views and settings audit log and export.
+- **Phase 6: Plugin host v1.**
+  - WIT interfaces for event hooks (on the existing bus), metadata providers, settings and scheduled tasks.
+  - Example plugins: Wikidata and TVDB providers, and a webhook notifier.
+  - Install/enable/disable plugins from the dashboard.
+  - Plugin-exception licence text finalised before this ships.
+- **Phase 7: Themes and TV/mobile UI.**
+  - Token pipeline and theme switcher.
+  - 10-foot layout + spatial nav, perf-tested on webOS 22 / Tizen 6.5.
+  - Tauri desktop builds; webOS/Tizen packaging; Android TV shell with Media3.
+  - **Spike first**: a native player embedded in a Tauri mobile app, before committing to mobile.
+- **Later:** HDR tone mapping, trickplay thumbnails, offline downloads, SyncPlay/watch-together, live TV/DVR, tvOS, Postgres backend, music, books, optional Jellyfin compat layer.
 
 ## 6. Open questions (need your input)
 
 1–4. *Resolved: see §0.*
 5–6. *Resolved: see §0.*
 7. **Sketch depth:** stop at this plan + a Phase 0 skeleton for now, or keep going into Phase 1? *(Pending: plan review first.)*
+8. **Where the production server runs:** the hypervisor host, a Docker VM, or another box? Which GPU will it have (passed through?). This affects the compose examples and the GPU-in-container docs we test first.
+9. **Project/org name on GitHub and the image registry:** is `ForeverFreed/myflix` fine for now? Has "MyFlix" been checked for conflicts?
