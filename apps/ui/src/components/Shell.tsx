@@ -14,6 +14,24 @@ function NavLink({ href, match, children }: { href: string; match?: string; chil
   );
 }
 
+/** Server administration: kept apart from the library tabs, next to the account menu. */
+function AdminLink() {
+  const [active] = useRoute("/admin/*?");
+  return (
+    <Link
+      href="/admin/libraries"
+      className={active ? "admin-link active" : "admin-link"}
+      aria-current={active ? "page" : undefined}
+      title="Administration"
+    >
+      <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M19.14 12.94a7.3 7.3 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7 7 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54a7 7 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.65 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.3 7.3 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.38 1.05.7 1.63.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54a7 7 0 0 0 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
+      </svg>
+      <span className="admin-link-label">Admin</span>
+    </Link>
+  );
+}
+
 export function Brand() {
   return (
     <span className="brand">
@@ -46,13 +64,11 @@ export function Shell({ children }: { children: ReactNode }) {
               {lib.name}
             </NavLink>
           ))}
-          {user.role === "admin" && (
-            <NavLink href="/admin/libraries" match="/admin/*?">
-              Admin
-            </NavLink>
-          )}
         </nav>
-        <UserMenu />
+        <div className="topbar-end">
+          {user.role === "admin" && <AdminLink />}
+          <UserMenu />
+        </div>
       </header>
       <main id="main" className="main" tabIndex={-1}>
         {children}

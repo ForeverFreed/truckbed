@@ -1,6 +1,7 @@
 import type { ItemDetail, ItemSummary, MediaStream, PlaybackInfo, PlaybackRequest, SubtitleTrack } from "@nitrate/api-client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
+import { handlePlayerKey, PlayerControls, toggleFullscreen, type MenuSection } from "../components/PlayerControls";
 import { ErrorState, Loading } from "../components/States";
 import { api, call, errorMessage, useApi } from "../lib/api";
 import { detectCapabilities, screenHeight, prefersNativeHls } from "../lib/capabilities";
@@ -120,6 +121,7 @@ function modeText(info: PlaybackInfo): string {
 
 function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<HlsInstance | null>(null);
   const sessionRef = useRef<string | null>(null);
   const lastSent = useRef(-1);
@@ -150,7 +152,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   const [failure, setFailure] = useState<{ kind: "unsupported" | "network" | "server"; detail?: string } | null>(null);
   const [ended, setEnded] = useState(false);
   const [idle, setIdle] = useState(false);
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<MenuSection | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const subtitleTrack = info?.subtitles.find((s) => s.key === choice.subtitle) ?? null;
@@ -277,12 +279,19 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     };
   }, []);
 
-  // Esc closes the menu, then goes back (in fullscreen the browser leaves fullscreen first).
+  // Esc (or a TV remote's Back) closes the menu, then goes back; in full screen the browser
+  // leaves full screen first. Other keys: see `handlePlayerKey`.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.fullscreenElement) return;
-      if (menu) setMenu(false);
-      else onBack();
+      setIdle(false);
+      if (e.key === "Escape" || e.key === "GoBack" || e.key === "BrowserBack") {
+        if (document.fullscreenElement) return;
+        e.preventDefault();
+        if (menu) setMenu(null);
+        else onBack();
+        return;
+      }
+      if (handlePlayerKey(e, videoRef.current, rootRef.current, () => setMenu("subtitles"))) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -345,22 +354,6 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
         <span className="player-title">{heading}</span>
         {subheading && <span className="player-sub">{subheading}</span>}
       </div>
-      {next && (
-        <button type="button" className={ended ? "btn btn-primary" : "btn btn-ghost"} onClick={goNext}>
-          Next episode ›<span className="sr-only"> {next.title}</span>
-        </button>
-      )}
-      {file && info && !failure && (
-        <button
-          type="button"
-          className="btn btn-ghost"
-          aria-expanded={menu}
-          aria-controls="player-menu"
-          onClick={() => setMenu((m) => !m)}
-        >
-          Audio &amp; subtitles
-        </button>
-      )}
     </div>
   );
 
@@ -374,10 +367,10 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
 
   return (
     <div
+      ref={rootRef}
       className={idle ? "player idle" : "player"}
       onMouseMove={() => setIdle(false)}
       onTouchStart={() => setIdle(false)}
-      onKeyDown={() => setIdle(false)}
     >
       <video
         ref={(el) => {
@@ -385,7 +378,6 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
           if (el) videoRef.current = el;
         }}
         className="player-video"
-        controls
         autoPlay
         playsInline
         preload="auto"
@@ -400,6 +392,13 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
           if (!hlsRef.current && pendingSeek.current > 0) v.currentTime = pendingSeek.current / 1000;
           lastSent.current = pendingSeek.current;
         }}
+        onClick={(e) => {
+          const v = e.currentTarget;
+          if (menu) setMenu(null);
+          else if (v.paused) void v.play().catch(() => {});
+          else v.pause();
+        }}
+        onDoubleClick={() => toggleFullscreen(rootRef.current)}
         onPause={() => {
           setIdle(false);
           report();
@@ -433,6 +432,26 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
           ))}
       </video>
       {overlay}
+      {!failure && (
+        <PlayerControls
+          videoRef={videoRef}
+          rootRef={rootRef}
+          durationMs={durationMs}
+          subtitlesOn={Boolean(choice.subtitle)}
+          menu={menu}
+          onMenu={setMenu}
+          hasMenus={Boolean(info)}
+          next={
+            next
+              ? {
+                  label: `${episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd)} · ${next.title}`,
+                  onPlay: goNext,
+                  highlight: ended,
+                }
+              : null
+          }
+        />
+      )}
       {failure && (
         <div className="player-message player-failure">
           <div className="state" role="alert">
@@ -484,10 +503,11 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
       )}
       {menu && info && !failure && (
         <PlayerMenu
+          section={menu}
           info={info}
           audios={audios}
           choice={choice}
-          onClose={() => setMenu(false)}
+          onClose={() => setMenu(null)}
           onAudio={(audio) => restart({ audio })}
           onQuality={(quality) => restart({ quality })}
           onSubtitle={(subtitle, burn) => {
@@ -539,6 +559,7 @@ function MenuOption({ checked, onSelect, children }: { checked: boolean; onSelec
 }
 
 function PlayerMenu(props: {
+  section: MenuSection;
   info: PlaybackInfo;
   audios: MediaStream[];
   choice: Choice;
@@ -547,25 +568,21 @@ function PlayerMenu(props: {
   onQuality: (id: QualityId) => void;
   onSubtitle: (key: string | null, burn: boolean) => void;
 }) {
-  const { info, audios, choice } = props;
+  const { info, audios, choice, section } = props;
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    root.current?.querySelector<HTMLButtonElement>("button.checked, button")?.focus();
-  }, []);
+    const menu = root.current;
+    (menu?.querySelector<HTMLButtonElement>("button.checked") ?? menu?.querySelector<HTMLButtonElement>("button"))?.focus();
+  }, [section]);
   return (
-    <div className="player-menu" id="player-menu" role="dialog" aria-label="Playback options" ref={root}>
-      <div className="player-menu-cols">
-        <section>
-          <h3>Audio</h3>
-          <ul role="menu" aria-label="Audio">
-            {audios.map((a) => (
-              <MenuOption key={a.index} checked={choice.audio === a.index} onSelect={() => props.onAudio(a.index)}>
-                {audioLabel(a)}
-              </MenuOption>
-            ))}
-            {audios.length === 0 && <li className="muted small">No audio</li>}
-          </ul>
-        </section>
+    <div
+      className="player-menu"
+      id="player-menu"
+      role="dialog"
+      aria-label={section === "subtitles" ? "Subtitles" : "Audio and quality"}
+      ref={root}
+    >
+      {section === "subtitles" ? (
         <section>
           <h3>Subtitles</h3>
           <ul role="menu" aria-label="Subtitles">
@@ -594,21 +611,37 @@ function PlayerMenu(props: {
               ))}
           </ul>
         </section>
-        <section>
-          <h3>Quality</h3>
-          <ul role="menu" aria-label="Quality">
-            {QUALITIES.map((q) => (
-              <MenuOption key={q.id} checked={choice.quality === q.id} onSelect={() => props.onQuality(q.id)}>
-                {q.label}
-              </MenuOption>
-            ))}
-          </ul>
-        </section>
+      ) : (
+        <div className="player-menu-cols">
+          <section>
+            <h3>Audio</h3>
+            <ul role="menu" aria-label="Audio">
+              {audios.map((a) => (
+                <MenuOption key={a.index} checked={choice.audio === a.index} onSelect={() => props.onAudio(a.index)}>
+                  {audioLabel(a)}
+                </MenuOption>
+              ))}
+              {audios.length === 0 && <li className="muted small">No audio</li>}
+            </ul>
+          </section>
+          <section>
+            <h3>Quality</h3>
+            <ul role="menu" aria-label="Quality">
+              {QUALITIES.map((q) => (
+                <MenuOption key={q.id} checked={choice.quality === q.id} onSelect={() => props.onQuality(q.id)}>
+                  {q.label}
+                </MenuOption>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
+      <div className="player-menu-foot">
+        <p className="muted small">{modeText(info)}</p>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={props.onClose}>
+          Close
+        </button>
       </div>
-      <p className="muted small player-menu-info">{modeText(info)}</p>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={props.onClose}>
-        Close
-      </button>
     </div>
   );
 }
