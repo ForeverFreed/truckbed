@@ -748,6 +748,16 @@ pub struct Session {
 }
 
 impl Session {
+    /// The rendition whose init segment the master playlist reads: the top when it's a
+    /// copy, else the cheapest (last) one.
+    fn probe_rendition(&self) -> &Arc<Rendition> {
+        if self.top().decision.video == VideoPlan::Copy {
+            self.top()
+        } else {
+            self.renditions.last().expect("a session has renditions")
+        }
+    }
+
     /// The best rendition (what the client asked for).
     pub fn top(&self) -> &Arc<Rendition> {
         &self.renditions[0]
@@ -785,7 +795,11 @@ impl Session {
     /// codec their encoder will produce, with the same audio.
     pub async fn master_playlist(self: &Arc<Self>) -> Result<String, SessionError> {
         let top = self.top();
-        let tracks = top.tracks().await?;
+        // A copied top needs its own codec string (cheap: no encoding). Re-encoded video's is
+        // predictable, so only the audio's is needed, and every rendition has the same audio:
+        // read it from the cheapest one rather than wait for a (maybe slow) 4K encode.
+        let probe = self.probe_rendition();
+        let tracks = probe.tracks().await?;
         let audio: Vec<String> = tracks
             .iter()
             .filter(|t| !t.is_video())
@@ -796,7 +810,7 @@ impl Session {
             .iter()
             .map(|r| {
                 let (width, height) = r.size();
-                let codecs = if Arc::ptr_eq(r, top) {
+                let codecs = if Arc::ptr_eq(r, top) && top.decision.video == VideoPlan::Copy {
                     mp4::codecs_attribute(&tracks)
                 } else {
                     let mut c = vec![ladder::h264_codec(width, height, self.frame_rate)];
@@ -1135,10 +1149,11 @@ impl TranscodeManager {
             frame_rate: spec.frame_rate,
         });
         {
-            let top = session.top();
-            let mut st = top.state.lock().await;
+            // Start what the master playlist waits for (and what players start on).
+            let first = session.probe_rendition();
+            let mut st = first.state.lock().await;
             let at = st.requested;
-            top.start_job(&mut st, at)?;
+            first.start_job(&mut st, at)?;
         }
         self.0
             .sessions

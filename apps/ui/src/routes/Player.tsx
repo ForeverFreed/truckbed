@@ -192,7 +192,10 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
       try {
         const { default: Hls } = await import("hls.js/light");
         if (cancelled) return;
-        const hls = new Hls({ startPosition: startAt / 1000, maxBufferLength: 30, backBufferLength: 30 });
+        // startLevel -1: start on the rendition the bandwidth estimate allows, not the first
+        // listed (the best, which may be a 4K transcode the server can't encode in realtime;
+        // the encoder feedback below then keeps Auto off it).
+        const hls = new Hls({ startPosition: startAt / 1000, startLevel: -1, maxBufferLength: 30, backBufferLength: 30 });
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (!data.fatal) return;
           setFailure({ kind: data.type === Hls.ErrorTypes.NETWORK_ERROR ? "network" : "unsupported", detail: data.details });
