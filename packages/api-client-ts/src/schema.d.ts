@@ -713,8 +713,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The saved settings as a `nitrate.toml` file, for backups. Secrets (API keys, passwords)
-         *     are left out.
+         * The config file's settings as a `nitrate.toml`, for backups: only settings changed from
+         *     their defaults. Secrets (API keys, passwords) and settings from environment variables are
+         *     left out.
          */
         get: operations["export"];
         put?: never;

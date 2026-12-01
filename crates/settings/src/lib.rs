@@ -388,40 +388,57 @@ impl SettingsRegistry {
         changes
     }
 
-    /// The settings as a `nitrate.toml` document, for backups. Unset values are left out;
-    /// secrets are left out too, so an export is safe to share.
-    pub fn export_toml(&self, settings: &Settings) -> String {
+    /// The config file's settings as a `nitrate.toml` document, for backups: what an admin
+    /// set, not the effective values. Defaults stay out (so a later version's better defaults
+    /// still apply after an import), and so do settings that come from environment variables
+    /// (they belong to the deployment) and secrets (so an export is safe to share).
+    pub fn export_toml(&self, config_file: &Path) -> Result<String, SettingsError> {
+        let text = match std::fs::read_to_string(config_file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e.into()),
+        };
+        let file: Value = Figment::from(Toml::string(&text))
+            .extract()
+            .map_err(|e| SettingsError::File(e.to_string()))?;
+        let env = self.env_overrides();
         let mut doc = toml_edit::DocumentMut::new();
         for (key, entry) in &self.sections {
-            let Some(Value::Object(values)) = settings.values.get(key) else {
+            let Some(Value::Object(values)) = file.get(key) else {
                 continue;
             };
             let mut table = toml_edit::Table::new();
             for (field, value) in values {
-                if is_secret(&entry.schema, field) {
+                if is_secret(&entry.schema, field) || env.contains(&format!("{key}.{field}")) {
                     continue;
                 }
                 if let Some(item) = toml_item(value) {
                     table.insert(field, item);
                 }
             }
-            doc.insert(key, toml_edit::Item::Table(table));
+            if !table.is_empty() {
+                doc.insert(key, toml_edit::Item::Table(table));
+            }
         }
-        doc.to_string()
+        Ok(doc.to_string())
     }
 
     /// Applies an exported `nitrate.toml` (see [`export_toml`](Self::export_toml)): every
     /// value in it is saved, the rest of the config file is kept. Validated as a whole first.
+    /// Settings that environment variables set here are skipped: the file would never apply
+    /// them, and they may describe another machine (its listen address, its folders).
     pub fn import_toml(&self, config_file: &Path, text: &str) -> Result<Loaded, SettingsError> {
         let parsed: Value = Figment::from(Toml::string(text))
             .extract()
             .map_err(|e| SettingsError::File(e.to_string()))?;
+        let env = self.env_overrides();
         let mut sections = BTreeMap::new();
         if let Value::Object(all) = parsed {
             for (key, values) in all {
-                let Value::Object(values) = values else {
+                let Value::Object(mut values) = values else {
                     return Err(SettingsError::File(format!("[{key}] is not a table")));
                 };
+                values.retain(|field, _| !env.contains(&format!("{key}.{field}")));
                 sections.insert(key, values);
             }
         }
@@ -838,7 +855,7 @@ mod tests {
 
     #[test]
     fn versions_diff_export_and_import() {
-        Jail::expect_with(|_| {
+        Jail::expect_with(|jail| {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("nitrate.toml");
             let reg = both();
@@ -887,11 +904,15 @@ mod tests {
             assert_eq!(diff[1].to, MASK, "secrets are masked");
             assert_eq!(diff[1].from, Value::Null);
 
-            let exported = reg.export_toml(&after);
+            let exported = reg.export_toml(&path).unwrap();
             assert!(exported.contains("port = 9000"), "{exported}");
             assert!(
                 !exported.contains("s3cret") && !exported.contains("key ="),
                 "{exported}"
+            );
+            assert!(
+                !exported.contains("name ="),
+                "defaults stay out: {exported}"
             );
 
             // Import into a fresh file: same values, minus the secret.
@@ -902,6 +923,19 @@ mod tests {
             assert_eq!(imported.get::<Extras>().key, None);
             assert!(reg.import_toml(&other, "[nope]\nx = 1\n").is_err());
             assert!(reg.import_toml(&other, "not toml [").is_err());
+
+            // Settings from environment variables neither leave nor enter the file.
+            jail.set_env("NITRATE__DEMO__PORT", "7000");
+            let exported = reg.export_toml(&path).unwrap();
+            assert!(!exported.contains("port"), "{exported}");
+            let third = dir.path().join("third.toml");
+            reg.import_toml(&third, "[demo]\nport = 9100\nname = \"x\"\n")
+                .unwrap();
+            let written = std::fs::read_to_string(&third).unwrap();
+            assert!(
+                !written.contains("port") && written.contains("name"),
+                "{written}"
+            );
             Ok(())
         });
     }

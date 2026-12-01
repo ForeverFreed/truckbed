@@ -19,6 +19,20 @@
   font: var(--text-cue);
 }
 
+/* The viewer's caption size and background (My settings → Subtitles, DESIGN.md §13). */
+.video[data-cue-size="small"]::cue {
+  font: var(--text-cue-small);
+}
+
+.video[data-cue-size="large"]::cue {
+  font: var(--text-cue-large);
+}
+
+.video[data-cue-box="off"]::cue {
+  background: none;
+  text-shadow: var(--cue-outline);
+}
+
 .top {
   position: absolute;
   z-index: var(--z-sticky);

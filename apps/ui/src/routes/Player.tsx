@@ -688,6 +688,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
             if (el) videoRef.current = el;
           }}
           className={s.video}
+          data-cue-size={userPreferences.data?.subtitleSize ?? "medium"}
+          data-cue-box={userPreferences.data?.subtitleBackground === false ? "off" : "on"}
           autoPlay
           playsInline
           preload="auto"

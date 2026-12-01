@@ -10,13 +10,26 @@ export type Crumb = { label: string; to: string };
 let current: { title: string; crumbs: Crumb[] } = { title: "", crumbs: [] };
 const listeners = new Set<() => void>();
 
-export function usePageTitle(title: string, crumbs: Crumb[] = []) {
+function set(next: typeof current) {
+  current = next;
+  document.title = next.title ? `${next.title} · ${i18n.t("app.name")}` : i18n.t("app.name");
+  listeners.forEach((l) => l());
+}
+
+/**
+ * `restore`: put the previous title back on unmount, for a view shown over a page that stays
+ * mounted (settings search results over the hidden settings page).
+ */
+export function usePageTitle(title: string, crumbs: Crumb[] = [], { restore = false }: { restore?: boolean } = {}) {
   const key = JSON.stringify(crumbs);
   useEffect(() => {
-    current = { title, crumbs: JSON.parse(key) as Crumb[] };
-    document.title = title ? `${title} · ${i18n.t("app.name")}` : i18n.t("app.name");
-    listeners.forEach((l) => l());
-  }, [title, key]);
+    const prev = current;
+    const mine = { title, crumbs: JSON.parse(key) as Crumb[] };
+    set(mine);
+    return () => {
+      if (restore && current === mine) set(prev);
+    };
+  }, [title, key, restore]);
 }
 
 export function useCurrentPage() {

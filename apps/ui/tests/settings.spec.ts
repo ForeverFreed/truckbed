@@ -1,0 +1,150 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * Settings areas and admin operations (DESIGN.md §11, §6.5, PLAN.md Track D5): the explicit
+ * save flow with its sticky bar, the unsaved-changes guard, settings search, the live log and
+ * activity pages, and that non-admins never see the Server area. Runs at every tier; the one
+ * test that saves a server setting runs on one tier only (the tiers share a server).
+ */
+
+async function signIn(page: Page, username = process.env.E2E_USER) {
+  const res = await page.request.post("/api/v1/auth/login", {
+    data: { username, password: process.env.E2E_PASSWORD, client: "playwright" },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+const isPhone = (page: Page) => page.viewportSize()!.width < 900;
+const saveBar = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
+
+async function scanInterval(page: Page): Promise<number> {
+  const view = (await (await page.request.get("/api/v1/settings")).json()) as { values: { library: { scan_interval_minutes: number } } };
+  return view.values.library.scan_interval_minutes;
+}
+
+test("an edit shows the save bar; Discard puts the value back", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/general");
+  const name = page.getByLabel("Server name");
+  await expect(name).toBeVisible();
+  const before = await name.inputValue();
+  await expect(saveBar(page)).toHaveCount(0);
+  await name.fill(`${before} (edited)`);
+  await expect(saveBar(page)).toContainText("1 unsaved change");
+  await expect(saveBar(page)).toContainText("Some of these apply after a restart.");
+  await saveBar(page).getByRole("button", { name: "Discard" }).click();
+  await expect(saveBar(page)).toHaveCount(0);
+  await expect(name).toHaveValue(before);
+});
+
+test("numbers are checked on blur and on save", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/transcoding");
+  const conversions = page.getByLabel("Conversions at once");
+  await conversions.fill("0");
+  await conversions.blur();
+  await expect(page.getByText("Enter 1 or more.")).toBeVisible();
+  // Saving with an invalid value doesn't send anything and keeps the input.
+  await saveBar(page).getByRole("button", { name: "Save changes" }).click();
+  await expect(conversions).toHaveValue("0");
+  await expect(saveBar(page)).toBeVisible();
+  await saveBar(page).getByRole("button", { name: "Discard" }).click();
+});
+
+test("save round trip on a harmless setting, then back to the default", async ({ page }, info) => {
+  test.skip(info.project.name !== "lg", "the tiers share one server: one tier saves");
+  await signIn(page);
+  await page.goto("/admin/libraries");
+  const field = page.getByLabel("Scan every");
+  await expect(field).toHaveValue(String(await scanInterval(page)));
+  await field.fill("361");
+  await saveBar(page).getByRole("button", { name: "Save changes" }).click();
+  await expect(saveBar(page)).toHaveCount(0);
+  await expect.poll(() => scanInterval(page)).toBe(361);
+  // Restart needed: the notice offers it (not clicked here).
+  await expect(page.getByRole("button", { name: "Restart now" })).toBeVisible();
+  await page.locator("#setting-library\\.scan_interval_minutes").getByRole("button", { name: /Reset to default/ }).click();
+  await expect(field).toHaveValue("360");
+  await saveBar(page).getByRole("button", { name: "Save changes" }).click();
+  await expect(saveBar(page)).toHaveCount(0);
+  await expect.poll(() => scanInterval(page)).toBe(360);
+  // The change is in the settings history.
+  await page.goto("/admin/about");
+  await expect(page.getByRole("table", { name: "Settings history" }).getByText("Libraries · Scan every").first()).toBeVisible();
+});
+
+test("leaving with unsaved changes asks first", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/general");
+  await page.getByLabel("Server name").fill("Guard test");
+  const leave = page.getByRole("dialog", { name: "Leave without saving?" });
+  const go = () =>
+    isPhone(page) ? page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click() : page.getByRole("link", { name: "Activity" }).first().click();
+  await go();
+  await expect(leave).toBeVisible();
+  await leave.getByRole("button", { name: "Keep editing" }).click();
+  await expect(leave).toBeHidden();
+  await expect(page).toHaveURL(/\/admin\/general$/);
+  await expect(page.getByLabel("Server name")).toHaveValue("Guard test");
+  // Browser Back asks too.
+  await page.goBack();
+  await expect(leave).toBeVisible();
+  await leave.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page).toHaveURL(/\/admin\/general$/);
+  await go();
+  await leave.getByRole("button", { name: "Leave page" }).click();
+  await expect(page).not.toHaveURL(/\/admin\/general/);
+});
+
+test("search finds a setting and focuses it", async ({ page }) => {
+  await signIn(page);
+  // Phones search from the area's page list; wider screens from the sub-nav.
+  await page.goto(isPhone(page) ? "/admin" : "/admin/general");
+  await page.getByRole("searchbox", { name: "Search Server" }).fill("segment");
+  await expect(page).toHaveURL(/q=segment/);
+  await page.getByRole("link", { name: /Segment length/ }).click();
+  await expect(page).toHaveURL(/\/admin\/transcoding\?field=transcoding\.segment_seconds/);
+  // An advanced setting: the Advanced section opened for it.
+  await expect(page.getByLabel("Segment length")).toBeFocused();
+  await page.goto("/admin/general?q=zzzz-nothing");
+  await expect(page.getByText("No settings match “zzzz-nothing”")).toBeVisible();
+});
+
+test("logs page shows lines and filters by level", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/logs");
+  const log = page.getByRole("region", { name: "Server log" });
+  await expect(log.getByRole("button").first()).toBeVisible();
+  await expect(page.getByText(/lines?, live/)).toBeVisible();
+  await page.goto("/admin/logs?level=error&text=zzzz-nothing");
+  await expect(page.getByText("No log lines match these filters")).toBeVisible();
+});
+
+test("activity page renders scans and playback", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/activity");
+  await expect(page.getByRole("heading", { name: "Library scans" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Playing now" })).toBeVisible();
+});
+
+test("non-admins have no Server area", async ({ page }, info) => {
+  await signIn(page, `viewer-${info.project.name}`);
+  await page.goto("/settings/display");
+  await expect(page.getByText("Show 4K and HDR badges")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Server settings/ })).toHaveCount(0);
+  await page.goto("/admin/general");
+  await expect(page.getByRole("heading", { name: "You don't have access to this" })).toBeVisible();
+  await expect(page.getByLabel("Server name")).toHaveCount(0);
+});
+
+test("a user's menu offers Sign out everywhere, behind a confirmation", async ({ page }, info) => {
+  await signIn(page);
+  await page.goto("/admin/users");
+  await page.getByRole("button", { name: `More actions for viewer-${info.project.name}` }).click();
+  await page.getByRole("menuitem", { name: "Sign out everywhere" }).click();
+  const dialog = page.getByRole("dialog", { name: `Sign viewer-${info.project.name} out everywhere?` });
+  await expect(dialog).toBeVisible();
+  // Not confirmed here: the viewer accounts are in use by other tests.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+});

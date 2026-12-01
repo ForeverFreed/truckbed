@@ -2064,7 +2064,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "The saved settings as a `nitrate.toml` file, for backups. Secrets (API keys, passwords)\nare left out.",
+        "summary": "The config file's settings as a `nitrate.toml`, for backups: only settings changed from\ntheir defaults. Secrets (API keys, passwords) and settings from environment variables are\nleft out.",
         "operationId": "export",
         "responses": {
           "200": {

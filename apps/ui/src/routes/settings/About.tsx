@@ -1,0 +1,219 @@
+import type { SettingsAuditEntry, SettingsView } from "@nitrate/api-client";
+import { Download, Upload } from "lucide-react";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useImportSettings, useSettings, useSettingsAudit, useSystemInfo } from "@/api/queries";
+import { Button } from "@/components/Button";
+import { DataTable, type Column } from "@/components/DataTable";
+import { ConfirmDialog } from "@/components/Dialog";
+import { FormError } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { Section } from "@/components/Page";
+import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { EmptyState, ErrorState } from "@/components/States";
+import { toast } from "@/components/Toast";
+import { isApiError } from "@/api/client";
+import { errorText } from "@/lib/errors";
+import { formatDate } from "@/lib/format";
+import { MASK, settingFields } from "@/lib/settingsSchema";
+import { RestartButton } from "./Restart";
+import { ServerPage } from "./ServerPage";
+import s from "./Ops.module.css";
+
+/**
+ * Server → About: what's running, Restart, settings Export/Import, and who changed which
+ * setting when (the settings audit log).
+ */
+
+const EXPORT_URL = "/api/v1/settings/export";
+
+type Row = { key: string; entry: SettingsAuditEntry; section: string; field: string; from: unknown; to: unknown };
+
+export default function About() {
+  const { t } = useTranslation();
+  const info = useSystemInfo();
+  const settings = useSettings();
+  return (
+    <ServerPage title={t("server.about")}>
+      <section className={s.panel} aria-labelledby="about-server">
+        <h2 id="about-server" className={s.panelTitle}>
+          {info.data?.name ?? t("app.name")}
+        </h2>
+        {info.error && !info.data ? (
+          <ErrorState error={info.error} onRetry={() => void info.refetch()} />
+        ) : (
+          info.data && (
+            <dl className={s.facts}>
+              <dt>{t("about.version")}</dt>
+              <dd>{info.data.version}</dd>
+              <dt>{t("about.platform")}</dt>
+              <dd>{`${info.data.os} · ${info.data.arch}`}</dd>
+              <dt>{t("about.api")}</dt>
+              <dd>{`v${info.data.apiVersion}`}</dd>
+            </dl>
+          )
+        )}
+        <div className={s.panelActions} id="setting-restart">
+          {settings.data?.canRestart ? <RestartButton /> : settings.data && <p className={s.muted}>{t("restart.manual")}</p>}
+        </div>
+      </section>
+      <Section title={t("about.backupTitle")} id="about-backup">
+        <p className={s.muted}>{t("about.backupHelp")}</p>
+        <div className={s.panelActions}>
+          <span id="setting-export">
+            <Button asChild>
+              <a href={EXPORT_URL} download="nitrate.toml">
+                <Icon icon={Download} size="md" />
+                {t("about.export")}
+              </a>
+            </Button>
+          </span>
+          <ImportButton />
+        </div>
+      </Section>
+      <History view={settings.data} />
+    </ServerPage>
+  );
+}
+
+function ImportButton() {
+  const { t } = useTranslation();
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const imp = useImportSettings();
+  return (
+    <span id="setting-import">
+      <Button icon={Upload} onClick={() => input.current?.click()}>
+        {t("about.import")}
+      </Button>
+      <input
+        ref={input}
+        type="file"
+        accept=".toml,text/plain,application/toml"
+        className="visually-hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          void f.text().then((text) => setFile({ name: f.name, text }));
+        }}
+      />
+      <ConfirmDialog
+        open={file !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setFile(null);
+            imp.reset();
+          }
+        }}
+        title={t("about.importTitle", { file: file?.name ?? "" })}
+        consequence={t("about.importConsequence")}
+        confirmLabel={t("about.importConfirm")}
+        confirmVariant="primary"
+        busy={imp.isPending}
+        error={
+          imp.error ? (
+            <FormError>{isApiError(imp.error, 400) ? `${t("about.importInvalid")} ${imp.error.message}` : errorText(imp.error)}</FormError>
+          ) : null
+        }
+        onConfirm={() =>
+          file &&
+          imp.mutate(file.text, {
+            onSuccess: (view) => {
+              setFile(null);
+              toast({ title: view.restartRequired ? t("about.importedRestart") : t("about.imported") });
+            },
+          })
+        }
+      />
+    </span>
+  );
+}
+
+function History({ view }: { view: SettingsView | undefined }) {
+  const { t } = useTranslation();
+  const audit = useSettingsAudit();
+  const [visible, setVisible] = useState(["what", "change", "who", "when"]);
+  const fields = view ? settingFields(view) : [];
+  const fieldOf = (section: string, key: string) => fields.find((f) => f.section === section && f.key === key);
+  const rows: Row[] = (audit.data?.pages ?? []).flat().flatMap((entry) =>
+    entry.changes.map((c, i) => ({ key: `${entry.id}-${i}`, entry, section: c.section, field: c.key, from: c.from, to: c.to })),
+  );
+  const show = (row: Row, v: unknown) => {
+    const f = fieldOf(row.section, row.field);
+    if (v === MASK || f?.secret) return t("about.changedSecret");
+    if (v === null || v === undefined) return t("about.defaultValue");
+    if (typeof v === "boolean") return v ? t("settings.on") : t("settings.off");
+    return typeof v === "object" ? JSON.stringify(v) : String(v);
+  };
+  const what = (row: Row) => {
+    const f = fieldOf(row.section, row.field);
+    return `${f?.sectionTitle ?? row.section} · ${f?.title ?? row.field}`;
+  };
+  const columns: Column<Row>[] = [
+    { id: "what", label: t("about.colWhat"), width: 240, required: true, render: (r) => <span title={`${r.section}.${r.field}`}>{what(r)}</span> },
+    {
+      id: "change",
+      label: t("about.colChange"),
+      width: 260,
+      render: (r) => {
+        const secret = r.from === MASK || r.to === MASK || fieldOf(r.section, r.field)?.secret;
+        const text = secret ? t("about.changedSecret") : t("about.change", { from: show(r, r.from), to: show(r, r.to) });
+        return (
+          <span className={s.truncate} title={text}>
+            {text}
+          </span>
+        );
+      },
+    },
+    {
+      id: "who",
+      label: t("about.colWho"),
+      width: 150,
+      render: (r) => (r.entry.action === "import" ? t("about.whoImported", { name: r.entry.username }) : r.entry.username),
+    },
+    {
+      id: "when",
+      label: t("about.colWhen"),
+      width: 140,
+      align: "end",
+      render: (r) => <span title={new Date(r.entry.at).toLocaleString()}>{formatDate(r.entry.at)}</span>,
+    },
+  ];
+  return (
+    <Section title={t("about.historyTitle")} id="setting-history">
+      {audit.error && !audit.data ? (
+        <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
+      ) : !audit.data ? (
+        <Delayed>
+          <SkeletonText lines={4} />
+        </Delayed>
+      ) : rows.length === 0 ? (
+        <EmptyState title={t("about.historyEmpty")}>{t("about.historyEmptyHelp")}</EmptyState>
+      ) : (
+        <>
+          <DataTable
+            label={t("about.historyTitle")}
+            columns={columns}
+            visible={visible}
+            onVisibleChange={setVisible}
+            count={rows.length}
+            rowAt={(i) => rows[i]}
+            rowKey={(r) => r.key}
+            onRowOpen={() => {}}
+            storageKey="settings-history"
+          />
+          {audit.hasNextPage && (
+            <div>
+              <Button onClick={() => void audit.fetchNextPage()} loading={audit.isFetchingNextPage}>
+                {t("about.older")}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}

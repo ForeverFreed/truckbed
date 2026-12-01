@@ -2,7 +2,11 @@
 // Measured gzip-compressed, which is what clients download. See PLAN.md §0.
 //   initial JS: the entry chunk plus everything it imports statically (what the first
 //               paint waits for; lazy routes are excluded). Read from the Vite manifest.
-//   total JS:   every chunk, including lazily loaded routes, except the HLS engine.
+//   total JS:   every chunk, including lazily loaded routes, except the HLS engine and the
+//               admin-only screens.
+//   admin JS:   chunks only admins ever load (the Server area and the problems indicator).
+//               Everyday clients, TVs included, never fetch them, so they're budgeted apart
+//               and can't hide growth in what everyone downloads (DESIGN.md §16).
 //   HLS engine: hls.js, fetched only to play a transcoded/remuxed stream in a browser without
 //               native HLS. Kept separate so it can't hide growth in the app itself.
 //   CSS:        every stylesheet.
@@ -14,7 +18,9 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 // PLAN.md §0 (2026-11-30): re-set for the DESIGN.md stack; DESIGN.md §16 caps initial JS at 200.
-const BUDGET_KB = { initialJs: 180, totalJs: 300, hlsEngine: 130, css: 30, fonts: 80 };
+const BUDGET_KB = { initialJs: 180, totalJs: 300, adminJs: 60, hlsEngine: 130, css: 30, fonts: 80 };
+// Lazy roots that only admins reach (see `admin JS` above).
+const ADMIN_ROOTS = ["src/routes/settings/ServerSettings.tsx", "src/components/ProblemsIndicator.tsx"];
 const dist = new URL("../dist/", import.meta.url).pathname;
 const manifestPath = join(dist, ".vite/manifest.json");
 
@@ -43,7 +49,25 @@ const hlsFiles = new Set(
     .map(([, chunk]) => chunk.file.split("/").pop()),
 );
 
-const totals = { initialJs: 0, totalJs: 0, hlsEngine: 0, css: 0, fonts: 0 };
+// Everything an everyday client can load (static and lazy imports, not entering admin roots),
+// then whatever the admin roots add on top.
+const reach = (roots, stop) => {
+  const seen = new Set();
+  const walk = (key) => {
+    const chunk = manifest[key];
+    if (!chunk || seen.has(key) || stop.has(key)) return;
+    seen.add(key);
+    for (const dep of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) walk(dep);
+  };
+  roots.forEach(walk);
+  return new Set([...seen].map((k) => manifest[k].file.split("/").pop()));
+};
+const entries = Object.keys(manifest).filter((k) => manifest[k].isEntry);
+const everyday = reach(entries, new Set(ADMIN_ROOTS));
+const adminFiles = new Set([...reach(ADMIN_ROOTS, new Set())].filter((f) => !everyday.has(f)));
+if (ADMIN_ROOTS.some((r) => !manifest[r])) console.log(`note an admin root is missing from the manifest: ${ADMIN_ROOTS.join(", ")}`);
+
+const totals = { initialJs: 0, totalJs: 0, adminJs: 0, hlsEngine: 0, css: 0, fonts: 0 };
 for (const file of initial) if (file.endsWith(".js")) totals.initialJs += gz(join(dist, file));
 
 const assets = join(dist, "assets");
@@ -51,13 +75,14 @@ for (const name of readdirSync(assets)) {
   const path = join(assets, name);
   if (!statSync(path).isFile()) continue;
   if (name.endsWith(".js") && hlsFiles.has(name)) totals.hlsEngine += gz(path);
+  else if (name.endsWith(".js") && adminFiles.has(name)) totals.adminJs += gz(path);
   else if (name.endsWith(".js")) totals.totalJs += gz(path);
   else if (name.endsWith(".css")) totals.css += gz(path);
   else if (name.endsWith(".woff2") && /-latin-\d+-/.test(name)) totals.fonts += statSync(path).size;
 }
 
 if (hlsFiles.size === 0) console.log("note no hls.js chunk found");
-const labels = { initialJs: "initial JS", totalJs: "total JS", hlsEngine: "HLS engine", css: "CSS", fonts: "fonts (latin)" };
+const labels = { initialJs: "initial JS", totalJs: "total JS", adminJs: "admin JS", hlsEngine: "HLS engine", css: "CSS", fonts: "fonts (latin)" };
 let failed = false;
 for (const [kind, bytes] of Object.entries(totals)) {
   const kb = bytes / 1024;

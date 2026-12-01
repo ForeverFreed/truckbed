@@ -146,7 +146,8 @@ export function DataTable<T>({
                 onResize={(w) => setWidth(c.id, w)}
               />
             ))}
-            <div className={s.columnsMenu}>
+            {/* A header cell of its own: a row may only hold cells (ARIA). */}
+            <div className={s.columnsMenu} role="columnheader">
               <Menu label={t("table.columns")} trigger={<IconButton icon={Columns3} label={t("table.columns")} size="sm" variant="ghost" />}>
                 <MenuLabel>{t("table.columns")}</MenuLabel>
                 {columns.map((c) => (
@@ -202,6 +203,8 @@ export function DataTable<T>({
                     {c.render(row)}
                   </div>
                 ))}
+                {/* Under the header's columns menu. */}
+                <div role="cell" />
               </div>
             );
           })}

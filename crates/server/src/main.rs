@@ -111,12 +111,13 @@ async fn serve(
         .with_context(|| format!("cannot listen on {bind}"))?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
     let app = nitrate_server::app(started.state.clone(), &server);
-    let lifecycle = started.state.clone();
+    let (lifecycle, draining) = (started.state.clone(), started.state.clone());
     let result = nitrate_server::serve(
         listener,
         app,
         Duration::from_secs(server.shutdown_grace_secs),
         async move { lifecycle.lifecycle.requested().await },
+        move || draining.lifecycle.begin_shutdown(),
     )
     .await;
     started.state.transcoder.stop_all().await;

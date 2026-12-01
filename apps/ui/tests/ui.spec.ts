@@ -26,9 +26,10 @@ function trackErrors(page: Page) {
 }
 
 async function audit(page: Page, name: string, project: string) {
-  // Let skeletons resolve and the 300 ms progress line settle.
-  await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(400);
+  // Let skeletons resolve and the 300 ms progress line settle. (Not "networkidle": the live
+  // event stream keeps a request open for as long as the page is.)
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(700);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, `${name}: page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
@@ -55,10 +56,24 @@ const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void
   { name: "library", path: "/library/1", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
   { name: "item", path: "/item/1", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
   { name: "search", path: "/search?q=test", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
-  { name: "profile", path: "/profile", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
+  // My settings (any user) and the Server area (admins), every page.
+  { name: "settings", path: "/settings", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
+  { name: "settings-profile", path: "/settings/profile", ready: (p) => expect(p.getByRole("button", { name: "Change password" })).toBeVisible() },
+  { name: "settings-playback", path: "/settings/playback", ready: (p) => expect(p.getByText("Play the next episode automatically")).toBeVisible() },
+  { name: "settings-subtitles", path: "/settings/subtitles", ready: (p) => expect(p.getByText("Subtitle size")).toBeVisible() },
+  { name: "settings-display", path: "/settings/display", ready: (p) => expect(p.getByText("Show 4K and HDR badges")).toBeVisible() },
+  { name: "settings-devices", path: "/settings/devices", ready: (p) => expect(p.getByText("This device")).toBeVisible() },
+  { name: "settings-search", path: "/settings?q=subtitle", ready: (p) => expect(p.getByRole("link", { name: /Subtitle size/ })).toBeVisible() },
+  { name: "admin", path: "/admin", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
+  { name: "admin-general", path: "/admin/general", ready: (p) => expect(p.getByLabel("Server name")).toBeVisible() },
   { name: "admin-libraries", path: "/admin/libraries", ready: (p) => expect(p.getByRole("heading", { name: "Movies" })).toBeVisible() },
   { name: "admin-users", path: "/admin/users", ready: (p) => expect(p.getByText("@admin")).toBeVisible() },
-  { name: "admin-settings", path: "/admin/settings", ready: (p) => expect(p.getByRole("heading", { name: "Transcoding hardware" })).toBeVisible() },
+  { name: "admin-transcoding", path: "/admin/transcoding", ready: (p) => expect(p.getByRole("heading", { name: "Transcoding hardware" })).toBeVisible() },
+  { name: "admin-networking", path: "/admin/networking", ready: (p) => expect(p.getByLabel("Listen address")).toBeVisible() },
+  { name: "admin-activity", path: "/admin/activity", ready: (p) => expect(p.getByRole("heading", { name: "Playing now" })).toBeVisible() },
+  { name: "admin-logs", path: "/admin/logs", ready: (p) => expect(p.getByRole("region", { name: "Server log" }).getByRole("button").first()).toBeVisible() },
+  { name: "admin-about", path: "/admin/about", ready: (p) => expect(p.getByRole("heading", { name: "Settings history" })).toBeVisible() },
+  { name: "admin-search", path: "/admin/general?q=scan", ready: (p) => expect(p.getByRole("link", { name: /Scan every/ })).toBeVisible() },
   { name: "not-found", path: "/no-such-page", ready: (p) => expect(p.getByRole("heading", { name: "There's nothing here" })).toBeVisible() },
 ];
 

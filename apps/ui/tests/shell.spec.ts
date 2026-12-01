@@ -26,20 +26,20 @@ const isPhone = (page: Page) => page.viewportSize()!.width < 900;
 test("Back closes a dialog before leaving the page", async ({ page }) => {
   await signIn(page);
   await page.goto("/");
-  await page.goto("/profile");
+  await page.goto("/settings/profile");
   await page.getByRole("button", { name: "Change password" }).click();
   const dialog = page.getByRole("dialog", { name: "Change password" });
   await expect(dialog).toBeVisible();
   await page.goBack();
   await expect(dialog).toBeHidden();
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/settings\/profile$/);
   // Closing with Esc leaves no stray history entry: one Back now leaves the page.
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.goBack();
-  await expect(page).not.toHaveURL(/\/profile$/);
+  await expect(page).not.toHaveURL(/\/settings\/profile$/);
 });
 
 test("Back restores the library scroll position", async ({ page }) => {

@@ -1,9 +1,9 @@
-import type { Library, LibraryActivity, LibraryKind } from "@nitrate/api-client";
+import type { Library, LibraryKind } from "@nitrate/api-client";
 import { Ellipsis, Film, Plus, Tv, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import { isBusy, useActivity, useLibraries, useLibraryMutations } from "@/api/queries";
+import { useActivity, useLibraries, useLibraryMutations } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Button, IconButton } from "@/components/Button";
 import { CopyValue } from "@/components/CopyValue";
@@ -17,14 +17,16 @@ import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { RadioGroup } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import s from "./Admin.module.css";
 import { FolderPicker } from "./FolderPicker";
+import { ScanProgress } from "./ScanProgress";
 
 /** A path, not prose: the same in every language. */
 const EXAMPLE_PATH = "/media/movies";
 
-export default function AdminLibraries() {
+/** Server → Libraries: the libraries, their scans, and (as `children`) the library settings. */
+export default function AdminLibraries({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const welcome = params.get("welcome") === "1";
@@ -52,6 +54,7 @@ export default function AdminLibraries() {
   return (
     <Page
       title={t("nav.adminLibraries")}
+      crumbs={[{ label: t("nav.server"), to: "/admin" }]}
       actions={
         <>
           {list.length > 0 && (
@@ -59,14 +62,17 @@ export default function AdminLibraries() {
               {t("admin.libraries.scanAll")}
             </Button>
           )}
-          <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
-            {t("admin.libraries.add")}
-          </Button>
+          {/* Primary only on an empty server; otherwise the settings' Save is the page's one primary action. */}
+          <span id="setting-add-library">
+            <Button variant={libs.data?.length === 0 ? "primary" : "secondary"} icon={Plus} onClick={() => setAdding(true)}>
+              {t("admin.libraries.add")}
+            </Button>
+          </span>
         </>
       }
     >
       {welcome && list.length === 0 && <p className={s.notice}>{t("admin.libraries.welcome")}</p>}
-      <ActivityPanel activity={activity.data} nameOf={nameOf} />
+      <ScanProgress activity={activity.data} nameOf={nameOf} />
 
       {libs.error && !libs.data ? (
         <ErrorState error={libs.error} onRetry={() => void libs.refetch()} />
@@ -129,6 +135,7 @@ export default function AdminLibraries() {
         </ul>
       )}
 
+      {children}
       <LibraryDialog open={adding} onOpenChange={setAdding} />
       <LibraryDialog key={editing?.id ?? "none"} open={editing !== null} onOpenChange={(o) => !o && setEditing(null)} library={editing ?? undefined} />
       <ConfirmDialog
@@ -155,42 +162,6 @@ export default function AdminLibraries() {
         }
       />
     </Page>
-  );
-}
-
-/** Scan progress: determinate whenever the total is known (DESIGN.md §6.10). */
-function ActivityPanel({ activity, nameOf }: { activity: LibraryActivity | undefined; nameOf: (id: number) => string }) {
-  const { t } = useTranslation();
-  if (!isBusy(activity)) return null;
-  const running = activity?.running;
-  const phases: Record<string, string> = {
-    scanning: t("admin.libraries.phaseScanning"),
-    probing: t("admin.libraries.phaseProbing"),
-    metadata: t("admin.libraries.phaseMetadata"),
-    keyframes: t("admin.libraries.phaseKeyframes"),
-  };
-  const pct = running && running.total > 0 ? running.done / running.total : null;
-  return (
-    <div className={s.activity} role="status" aria-live="polite">
-      <p>
-        {running ? (
-          <>
-            <strong>{nameOf(running.libraryId)}</strong> · {phases[running.phase] ?? running.phase}
-            {running.total > 0 && (
-              <span className={s.muted}> · {t("admin.libraries.progress", { done: formatNumber(running.done), total: formatNumber(running.total) })}</span>
-            )}
-          </>
-        ) : (
-          t("admin.libraries.waiting")
-        )}
-        {activity && activity.queued.length > 0 && <span className={s.muted}> · {t("admin.libraries.queuedCount", { count: activity.queued.length })}</span>}
-      </p>
-      {pct !== null && (
-        <span className={s.bar} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)} aria-label={t("admin.libraries.scanProgress")}>
-          <span className={s.barFill} style={{ transform: `scaleX(${pct})` }} />
-        </span>
-      )}
-    </div>
   );
 }
 

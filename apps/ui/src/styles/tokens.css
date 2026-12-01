@@ -49,6 +49,11 @@
   --text-mono: 400 0.8125rem/1.125rem var(--font-mono);
   /* Subtitles over video: scales with the viewport so they read the same on any screen. */
   --text-cue: 400 clamp(1rem, 2.6vw, 2.75rem) / 1.3 var(--font-ui);
+  /* The per-user subtitle sizes (DESIGN.md §13): small and large around the medium default. */
+  --text-cue-small: 400 clamp(0.875rem, 2vw, 2.125rem) / 1.3 var(--font-ui);
+  --text-cue-large: 400 clamp(1.25rem, 3.4vw, 3.5rem) / 1.3 var(--font-ui);
+  /* Subtitles without the background box keep contrast with a dark outline. */
+  --cue-outline: 0 0 3px rgb(0 0 0 / 90%), 0 0 1px rgb(0 0 0 / 100%), 1px 1px 2px rgb(0 0 0 / 90%);
   --tracking-micro: 0.04em;
   --measure: 70ch;
 

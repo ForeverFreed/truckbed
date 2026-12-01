@@ -22,11 +22,9 @@ const Search = lazy(() => import("./routes/Search"));
 const Libraries = lazy(() => import("./routes/Libraries"));
 const Library = lazy(() => import("./routes/Library"));
 const Item = lazy(() => import("./routes/Item"));
-const Profile = lazy(() => import("./routes/Profile"));
 const Player = lazy(() => import("./routes/Player"));
-const AdminLibraries = lazy(() => import("./routes/admin/AdminLibraries"));
-const AdminUsers = lazy(() => import("./routes/admin/AdminUsers"));
-const AdminSettings = lazy(() => import("./routes/admin/AdminSettings"));
+const MySettings = lazy(() => import("./routes/settings/MySettings"));
+const ServerSettings = lazy(() => import("./routes/settings/ServerSettings"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -114,12 +112,12 @@ function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]
           <Route path="libraries" element={<Libraries />} />
           <Route path="library/:id" element={<Keyed>{(id) => <Library key={id} id={id} />}</Keyed>} />
           <Route path="item/:id" element={<Keyed>{(id) => <Item key={id} id={id} />}</Keyed>} />
-          <Route path="profile" element={<Profile />} />
+          {/* My settings and Server (DESIGN.md §11); each picks its page from `:page`. */}
+          <Route path="settings/:page?" element={<MySettings />} />
+          <Route path="profile" element={<Navigate to="/settings" replace />} />
           <Route path="admin" element={<AdminOnly />}>
-            <Route index element={<Navigate to="libraries" replace />} />
-            <Route path="libraries" element={<AdminLibraries />} />
-            <Route path="users" element={<AdminUsers />} />
-            <Route path="settings" element={<AdminSettings />} />
+            <Route path="settings" element={<Navigate to="/admin/general" replace />} />
+            <Route path=":page?" element={<ServerSettings />} />
           </Route>
           <Route path="*" element={<PageNotFound />} />
         </Route>

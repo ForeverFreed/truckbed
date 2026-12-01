@@ -1,0 +1,196 @@
+/* Server operations pages: activity, logs, about (DESIGN.md §6.4, §10). */
+
+.muted {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.truncate {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.speed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- about ---- */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  max-inline-size: 760px;
+}
+
+.panelTitle {
+  font: var(--text-h2);
+  overflow-wrap: anywhere;
+}
+
+.panelActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+}
+
+.facts dt {
+  color: var(--text-2);
+}
+
+.facts dd {
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}
+
+/* ---- logs ---- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.levelPicker {
+  flex: 0 1 220px;
+  min-inline-size: 0;
+}
+
+.find {
+  position: relative;
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  max-inline-size: 480px;
+}
+
+.findIcon {
+  position: absolute;
+  left: var(--space-3);
+  color: var(--text-2);
+  pointer-events: none;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--space-3);
+  }
+}
+
+.findInput {
+  padding-inline-start: var(--space-7);
+}
+
+.logs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.logBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.logActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.scroller {
+  block-size: 60vh;
+  min-block-size: 320px;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.lines {
+  position: relative;
+  min-inline-size: 100%;
+  inline-size: max-content;
+}
+
+.line {
+  position: absolute;
+  inset-block-start: 0;
+  left: 0;
+  display: flex;
+  gap: var(--space-3);
+  min-inline-size: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: var(--text-mono);
+  text-align: start;
+  white-space: pre;
+  cursor: copy;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: 0;
+  }
+}
+
+.line:hover {
+  background: var(--surface-2);
+}
+
+.line:focus {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: calc(var(--focus-ring) * -1);
+}
+
+.line:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.time {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.level {
+  flex: none;
+  inline-size: 5ch;
+  color: var(--text-2);
+}
+
+/* Error lines: the word in bold plus a --danger edge (as text, --danger is under 4.5:1 here). */
+.error {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.lineError {
+  box-shadow: inset var(--focus-ring) 0 0 var(--danger);
+}
+
+.warn {
+  color: var(--warning);
+}
+
+.target {
+  color: var(--text-2);
+}
+
+.message {
+  color: var(--text-1);
+}

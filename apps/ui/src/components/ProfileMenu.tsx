@@ -1,10 +1,11 @@
-import { KeyRound, LogOut } from "lucide-react";
+import { KeyRound, LogOut, Server, Settings } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { useLogout } from "@/api/queries";
 import { useUser } from "@/lib/session";
 import { Icon } from "./Icon";
-import { Menu, MenuItem, MenuLabel, MenuSeparator } from "./Menu";
+import { Menu, MenuItem, MenuLabel, MenuLinkItem, MenuSeparator } from "./Menu";
 import s from "./ProfileMenu.module.css";
 
 // Loaded on first use: keeps Radix Dialog out of the initial bundle (DESIGN.md §16).
@@ -37,6 +38,24 @@ export function ProfileMenu() {
         }
       >
         <MenuLabel>{name}</MenuLabel>
+        <MenuLinkItem>
+          <Link to="/settings">
+            <span className={s.item}>
+              <Icon icon={Settings} size="sm" />
+              {t("nav.mySettings")}
+            </span>
+          </Link>
+        </MenuLinkItem>
+        {user.role === "admin" && (
+          <MenuLinkItem>
+            <Link to="/admin">
+              <span className={s.item}>
+                <Icon icon={Server} size="sm" />
+                {t("nav.serverSettings")}
+              </span>
+            </Link>
+          </MenuLinkItem>
+        )}
         <MenuItem onSelect={() => setChanging(true)}>
           <span className={s.item}>
             <Icon icon={KeyRound} size="sm" />

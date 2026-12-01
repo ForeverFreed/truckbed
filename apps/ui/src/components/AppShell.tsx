@@ -1,16 +1,15 @@
 import {
+  Activity,
   ChevronRight,
   Film,
-  FolderCog,
   House,
   Library as LibraryIcon,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Settings,
+  Server,
   Tv,
   User as UserIcon,
-  Users,
   type LucideIcon,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
@@ -30,6 +29,15 @@ import { Tooltip } from "./Tooltip";
 // Menus (Radix + floating-ui) load after first paint; the account menu is the shell's
 // only one. Its trigger appears as soon as this small chunk arrives.
 const ProfileMenu = lazy(() => import("./ProfileMenu").then((m) => ({ default: m.ProfileMenu })));
+// Admin-only and secondary to first paint: the problems indicator (Radix popover) and the
+// live event stream load after the shell.
+const ProblemsIndicator = lazy(() => import("./ProblemsIndicator").then((m) => ({ default: m.ProblemsIndicator })));
+const LiveEvents = lazy(() => import("./LiveEvents"));
+
+/** The Server area minus Activity, which has its own sidebar entry. */
+const inServerArea = (path: string) => path.startsWith("/admin") && !path.startsWith("/admin/activity");
+/** The phone Profile tab covers both settings areas (DESIGN.md §5.1: overflow goes in Profile). */
+const inSettings = (path: string) => path.startsWith("/settings") || path.startsWith("/admin");
 
 /**
  * The app shell (DESIGN.md §5.1). `lg`+: persistent sidebar, collapsible to icons
@@ -67,6 +75,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
       {phone && <TabBar />}
+      <Suspense fallback={null}>
+        <LiveEvents />
+      </Suspense>
     </div>
   );
 }
@@ -83,13 +94,38 @@ function Brand({ collapsed }: { collapsed?: boolean }) {
   );
 }
 
-function SideLink({ to, icon, label, collapsed, end }: { to: string; icon: LucideIcon; label: string; collapsed: boolean; end?: boolean }) {
-  const link = (
+function SideLink({
+  to,
+  icon,
+  label,
+  collapsed,
+  end,
+  match,
+}: {
+  to: string;
+  icon: LucideIcon;
+  label: string;
+  collapsed: boolean;
+  end?: boolean;
+  /** Custom “this is the current page” test, when the URL prefix isn't enough. */
+  match?: (path: string) => boolean;
+}) {
+  const { pathname } = useLocation();
+  const inner = (
+    <>
+      <Icon icon={icon} size="lg" />
+      {!collapsed && <span className={s.sideLabel}>{label}</span>}
+    </>
+  );
+  const link = match ? (
+    <Link to={to} className={s.sideLink} aria-label={collapsed ? label : undefined} aria-current={match(pathname) ? "page" : undefined}>
+      {inner}
+    </Link>
+  ) : (
     // A plain string className (active state styled off aria-current): the collapsed link
     // sits in a Radix Slot (tooltip trigger), which can't merge NavLink's function form.
     <NavLink to={to} end={end} className={s.sideLink} aria-label={collapsed ? label : undefined}>
-      <Icon icon={icon} size="lg" />
-      {!collapsed && <span className={s.sideLabel}>{label}</span>}
+      {inner}
     </NavLink>
   );
   return <li>{collapsed ? <Tooltip content={label} side="right">{link}</Tooltip> : link}</li>;
@@ -119,9 +155,10 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
             <hr className={s.divider} />
             {!collapsed && <p className={s.groupLabel}>{t("nav.server")}</p>}
             <ul className={s.sideList} aria-label={t("nav.server")}>
-              <SideLink to="/admin/libraries" icon={FolderCog} label={t("nav.adminLibraries")} collapsed={collapsed} />
-              <SideLink to="/admin/users" icon={Users} label={t("nav.adminUsers")} collapsed={collapsed} />
-              <SideLink to="/admin/settings" icon={Settings} label={t("nav.adminSettings")} collapsed={collapsed} />
+              {/* The whole Server area is one entry (its pages have their own sub-nav); Activity is
+                  the one admins check often, so it gets a direct link (DESIGN.md §5.1). */}
+              <SideLink to="/admin" icon={Server} label={t("nav.serverSettings")} collapsed={collapsed} match={inServerArea} />
+              <SideLink to="/admin/activity" icon={Activity} label={t("nav.activity")} collapsed={collapsed} />
             </ul>
           </>
         )}
@@ -158,6 +195,11 @@ function TopBar({ phone }: { phone: boolean }) {
         )}
       </nav>
       <div className={s.topActions}>
+        {admin && (
+          <Suspense fallback={null}>
+            <ProblemsIndicator />
+          </Suspense>
+        )}
         {admin && <SessionsIndicator />}
         {!phone && (
           <IconButton icon={Search} label={t("nav.search")} onClick={() => void navigate("/search")} />
@@ -179,31 +221,39 @@ function SessionsIndicator() {
   if (sessions.length === 0) return null;
   const label = t("nav.watchingNow", { count: sessions.length });
   return (
-    <span className={s.sessions} role="status" title={label}>
+    <Link to="/admin/activity" className={s.sessions} title={label}>
       <span className={s.liveDot} aria-hidden="true" />
       <span aria-hidden="true">{sessions.length}</span>
       <span className="visually-hidden">{label}</span>
-    </span>
+    </Link>
   );
 }
 
 function TabBar() {
   const { t } = useTranslation();
-  const tabs: { to: string; icon: LucideIcon; label: string; end?: boolean }[] = [
+  const { pathname } = useLocation();
+  const tabs: { to: string; icon: LucideIcon; label: string; end?: boolean; match?: (path: string) => boolean }[] = [
     { to: "/", icon: House, label: t("nav.home"), end: true },
     { to: "/search", icon: Search, label: t("nav.search") },
     { to: "/libraries", icon: LibraryIcon, label: t("nav.libraries") },
-    { to: "/profile", icon: UserIcon, label: t("nav.profile") },
+    { to: "/settings", icon: UserIcon, label: t("nav.profile"), match: inSettings },
   ];
   return (
     <nav className={s.tabbar} aria-label={t("nav.main")}>
       <ul className={s.tabList}>
         {tabs.map((tab) => (
           <li key={tab.to}>
-            <NavLink to={tab.to} end={tab.end} className={s.tab}>
-              <Icon icon={tab.icon} size="lg" />
-              <span className={s.tabLabel}>{tab.label}</span>
-            </NavLink>
+            {tab.match ? (
+              <Link to={tab.to} className={s.tab} aria-current={tab.match(pathname) ? "page" : undefined}>
+                <Icon icon={tab.icon} size="lg" />
+                <span className={s.tabLabel}>{tab.label}</span>
+              </Link>
+            ) : (
+              <NavLink to={tab.to} end={tab.end} className={s.tab}>
+                <Icon icon={tab.icon} size="lg" />
+                <span className={s.tabLabel}>{tab.label}</span>
+              </NavLink>
+            )}
           </li>
         ))}
       </ul>

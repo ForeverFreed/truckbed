@@ -246,8 +246,9 @@ pub async fn audit_log(
     ))
 }
 
-/// The saved settings as a `nitrate.toml` file, for backups. Secrets (API keys, passwords)
-/// are left out.
+/// The config file's settings as a `nitrate.toml`, for backups: only settings changed from
+/// their defaults. Secrets (API keys, passwords) and settings from environment variables are
+/// left out.
 #[utoipa::path(get, path = "/settings/export", tag = "settings",
     responses(
         (status = 200, description = "nitrate.toml", content_type = "application/toml"),
@@ -255,13 +256,19 @@ pub async fn audit_log(
     ))]
 pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<Response> {
     let s = admin(&state)?;
-    let saved = load_saved(s).await?;
     let header_text = format!(
-        "# Nitrate settings, exported from \"{}\" ({}).\n# Secrets are not included.\n\n",
+        "# Nitrate settings, exported from \"{}\" ({}).\n# Only settings changed from their \
+         defaults. Secrets and settings from environment variables are not included.\n\n",
         state.server_name,
         nitrate_core::SERVER_VERSION
     );
-    let body = header_text + &s.registry.export_toml(&saved);
+    let registry = s.registry.clone();
+    let path = s.config_file.clone();
+    let text = tokio::task::spawn_blocking(move || registry.export_toml(&path))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let body = header_text + &text;
     Ok((
         [
             (header::CONTENT_TYPE, "application/toml; charset=utf-8"),

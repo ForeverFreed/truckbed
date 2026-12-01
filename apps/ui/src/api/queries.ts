@@ -1,7 +1,8 @@
-import type { ItemSummary, Library, LibraryActivity, User, UserPreferences } from "@nitrate/api-client";
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import type { ItemSummary, Library, LibraryActivity, LogLevel, User, UserPreferences } from "@nitrate/api-client";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call } from "./client";
+import { isLive, setStreamsPaused, waitForRestart } from "./live";
 
 /**
  * TanStack Query hooks for every server read and write (DESIGN.md §18). Components never
@@ -26,6 +27,11 @@ export const keys = {
   settings: ["settings"] as const,
   hardware: ["system", "transcoding"] as const,
   sessions: ["playback", "sessions"] as const,
+  problems: ["system", "problems"] as const,
+  info: ["system", "info"] as const,
+  logs: (level: string, q: string) => ["system", "logs", level, q] as const,
+  audit: ["settings", "audit"] as const,
+  devices: ["devices"] as const,
   directories: (path: string) => ["system", "directories", path] as const,
 };
 
@@ -270,7 +276,8 @@ export function useActivity() {
   return useQuery({
     queryKey: keys.activity,
     queryFn: ({ signal }) => call(api.GET("/api/v1/libraries/activity", { signal })),
-    refetchInterval: (q) => (isBusy(q.state.data) ? 2000 : 15000),
+    // Live events push changes while connected (api/events.ts); polling is the fallback.
+    refetchInterval: (q) => (isLive() ? 60_000 : isBusy(q.state.data) ? 2000 : 15000),
   });
 }
 
@@ -357,15 +364,125 @@ export function useSettings() {
   return useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => call(api.GET("/api/v1/settings", { signal })) });
 }
 
+/**
+ * Save one settings section. `version` is the section's version from `GET /settings`
+ * (`If-Match`): the server answers 412 when someone else saved in between; `"*"` overwrites.
+ */
 export function useSaveSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ section, values }: { section: string; values: Record<string, unknown> }) =>
-      call(api.PUT("/api/v1/settings/{section}", { params: { path: { section } }, body: values })),
+    mutationFn: ({ section, values, version }: { section: string; values: Record<string, unknown>; version: string }) =>
+      call(api.PUT("/api/v1/settings/{section}", { params: { path: { section }, header: { "If-Match": version } }, body: values })),
     onSuccess: (view) => {
       qc.setQueryData(keys.settings, view);
       void qc.invalidateQueries({ queryKey: keys.hardware });
+      void qc.invalidateQueries({ queryKey: keys.audit });
+      void qc.invalidateQueries({ queryKey: keys.problems });
     },
+  });
+}
+
+/** Apply a `nitrate.toml` (as from the export). The whole file is validated first. */
+export function useImportSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (toml: string) => call(api.POST("/api/v1/settings/import", { body: { toml } })),
+    onSuccess: (view) => {
+      qc.setQueryData(keys.settings, view);
+      void qc.invalidateQueries({ queryKey: keys.audit });
+      void qc.invalidateQueries({ queryKey: keys.problems });
+    },
+  });
+}
+
+/** Who changed which settings, newest first; pages back by entry id. */
+export function useSettingsAudit() {
+  return useInfiniteQuery({
+    queryKey: keys.audit,
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      call(api.GET("/api/v1/settings/audit", { params: { query: { limit: AUDIT_PAGE, before: pageParam } }, signal })),
+    getNextPageParam: (last) => (last.length < AUDIT_PAGE ? undefined : last[last.length - 1]?.id),
+  });
+}
+const AUDIT_PAGE = 100;
+
+/** Restart the server, then wait until it answers again and refetch everything. */
+export function useRestartServer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      setStreamsPaused(true);
+      try {
+        await call(api.POST("/api/v1/system/restart"));
+        await waitForRestart();
+      } finally {
+        setStreamsPaused(false);
+      }
+    },
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+export function useSystemInfo() {
+  return useQuery({ queryKey: keys.info, queryFn: ({ signal }) => call(api.GET("/api/v1/system/info", { signal })) });
+}
+
+/** Server-wide problems (admins): refreshed every minute and when live events reconnect. */
+export function useProblems() {
+  return useQuery({
+    queryKey: keys.problems,
+    queryFn: ({ signal }) => call(api.GET("/api/v1/system/problems", { signal })),
+    refetchInterval: 60_000,
+  });
+}
+
+/** The newest server log lines (oldest first), filtered on the server. */
+export function useLogs(level: LogLevel | undefined, q: string) {
+  return useQuery({
+    queryKey: keys.logs(level ?? "", q),
+    queryFn: ({ signal }) =>
+      call(api.GET("/api/v1/system/logs", { params: { query: { limit: 1000, level, q: q || undefined } }, signal })),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Stop someone's playback (admins). */
+export function useStopSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (session: string) => call(api.DELETE("/api/v1/playback/{session}", { params: { path: { session } } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.sessions }),
+  });
+}
+
+// ---- devices ---------------------------------------------------------------------------
+
+export function useDevices() {
+  return useQuery({ queryKey: keys.devices, queryFn: ({ signal }) => call(api.GET("/api/v1/me/sessions", { signal })) });
+}
+
+export function useDeviceMutations() {
+  const qc = useQueryClient();
+  const changed = () => qc.invalidateQueries({ queryKey: keys.devices });
+  return {
+    signOut: useMutation({
+      mutationFn: (id: number) => call(api.DELETE("/api/v1/me/sessions/{id}", { params: { path: { id } } })),
+      onSuccess: changed,
+    }),
+    signOutOthers: useMutation({
+      mutationFn: () => call(api.DELETE("/api/v1/me/sessions")),
+      onSuccess: changed,
+    }),
+  };
+}
+
+/** Admins: sign a user out on every device. */
+export function useSignOutEverywhere() {
+  return useMutation({
+    mutationFn: (id: number) => call(api.DELETE("/api/v1/users/{id}/sessions", { params: { path: { id } } })),
   });
 }
 
@@ -382,7 +499,8 @@ export function usePlaybackSessions(enabled: boolean) {
     queryKey: keys.sessions,
     queryFn: ({ signal }) => call(api.GET("/api/v1/playback", { signal })),
     enabled,
-    refetchInterval: 30_000,
+    // Pushed by live events while connected (api/events.ts).
+    refetchInterval: () => (isLive() ? 120_000 : 30_000),
   });
 }
 

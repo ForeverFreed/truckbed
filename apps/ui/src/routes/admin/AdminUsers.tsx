@@ -1,9 +1,9 @@
 import type { Role, User } from "@nitrate/api-client";
 import { Ellipsis, Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "@/api/client";
-import { useLibraries, useUserMutations, useUsers } from "@/api/queries";
+import { useLibraries, useSignOutEverywhere, useUserMutations, useUsers } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Button, IconButton } from "@/components/Button";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
@@ -20,22 +20,30 @@ import { formatDate, joinMeta } from "@/lib/format";
 import { useUser } from "@/lib/session";
 import s from "./Admin.module.css";
 
-export default function AdminUsers() {
+/** Server → Users: accounts, and (as `children`) the account settings. */
+export default function AdminUsers({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const me = useUser();
   const users = useUsers();
   const m = useUserMutations();
+  const signOutAll = useSignOutEverywhere();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [deleting, setDeleting] = useState<User | null>(null);
+  const [signingOut, setSigningOut] = useState<User | null>(null);
+  const nameOf = (u: User | null) => u?.displayName || u?.username || "";
 
   return (
     <Page
       title={t("nav.adminUsers")}
+      crumbs={[{ label: t("nav.server"), to: "/admin" }]}
       actions={
-        <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>
-          {t("admin.users.add")}
-        </Button>
+        // Secondary: the settings' Save is the page's one primary action (DESIGN.md §6.1).
+        <span id="setting-add-user">
+          <Button icon={Plus} onClick={() => setCreating(true)}>
+            {t("admin.users.add")}
+          </Button>
+        </span>
       }
     >
       {users.error && !users.data ? (
@@ -73,6 +81,7 @@ export default function AdminUsers() {
                   {u.id !== me.id && (
                     <Menu trigger={<IconButton icon={Ellipsis} label={t("admin.users.moreFor", { name })} size="sm" />}>
                       <MenuItem onSelect={() => setEditing(u)}>{t("admin.users.edit")}</MenuItem>
+                      <MenuItem onSelect={() => setSigningOut(u)}>{t("admin.users.signOutEverywhere")}</MenuItem>
                       <MenuSeparator />
                       <MenuItem danger onSelect={() => setDeleting(u)}>
                         {t("admin.users.delete")}
@@ -85,6 +94,30 @@ export default function AdminUsers() {
           })}
         </ul>
       )}
+      {children}
+      <ConfirmDialog
+        open={signingOut !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setSigningOut(null);
+            signOutAll.reset();
+          }
+        }}
+        title={t("admin.users.signOutTitle", { name: nameOf(signingOut) })}
+        consequence={t("admin.users.signOutConsequence")}
+        confirmLabel={t("admin.users.signOutEverywhere")}
+        busy={signOutAll.isPending}
+        error={signOutAll.error ? <FormError>{errorText(signOutAll.error)}</FormError> : null}
+        onConfirm={() =>
+          signingOut &&
+          signOutAll.mutate(signingOut.id, {
+            onSuccess: () => {
+              toast({ title: t("admin.users.signedOut", { name: nameOf(signingOut) }) });
+              setSigningOut(null);
+            },
+          })
+        }
+      />
       <UserDialog open={creating} onOpenChange={setCreating} />
       <UserDialog key={editing?.id ?? "none"} open={editing !== null} onOpenChange={(o) => !o && setEditing(null)} user={editing ?? undefined} isSelf={editing?.id === me.id} />
       <ConfirmDialog

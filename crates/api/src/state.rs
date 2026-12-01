@@ -65,6 +65,9 @@ pub struct Lifecycle {
     pub can_restart: bool,
     restart: std::sync::atomic::AtomicBool,
     notify: tokio::sync::Notify,
+    /// Flips to `true` when the server starts shutting down, so endless responses (live
+    /// event streams) end instead of holding the shutdown up for the whole grace period.
+    stopping: tokio::sync::watch::Sender<bool>,
 }
 
 impl Lifecycle {
@@ -90,6 +93,17 @@ impl Lifecycle {
     /// Whether a restart was asked for.
     pub fn restart_requested(&self) -> bool {
         self.restart.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Tells long-lived responses to finish: the server is shutting down.
+    pub fn begin_shutdown(&self) {
+        self.stopping.send_replace(true);
+    }
+
+    /// Resolves once [`begin_shutdown`](Self::begin_shutdown) was called.
+    pub async fn shutting_down(&self) {
+        let mut rx = self.stopping.subscribe();
+        let _ = rx.wait_for(|stopping| *stopping).await;
     }
 
     /// Resolves when a restart is asked for.

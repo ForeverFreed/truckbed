@@ -1,0 +1,116 @@
+import type { Problem } from "@nitrate/api-client";
+import type { TFunction } from "i18next";
+import { CircleAlert, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { useProblems } from "@/api/queries";
+import { cx } from "@/lib/cx";
+import { Disclosure } from "./Disclosure";
+import { Icon } from "./Icon";
+import { Popover } from "./Popover";
+import s from "./ProblemsIndicator.module.css";
+
+/**
+ * Server-wide problems, for admins only (DESIGN.md §2.4): one unobtrusive top-bar control,
+ * shown only while there are problems, with the count and a severity icon (not colour alone).
+ * It opens a list in plain words, each with the technical reason under "Details" and a link to
+ * where it's fixed.
+ */
+
+const KNOWN = ["gpu_unavailable", "ffmpeg_missing", "ffprobe_missing", "library_folder_missing", "errors_logged", "restart_required"] as const;
+type Known = (typeof KNOWN)[number];
+
+const FIX: Record<Known, string> = {
+  gpu_unavailable: "/admin/transcoding",
+  ffmpeg_missing: "/admin/transcoding",
+  ffprobe_missing: "/admin/libraries",
+  library_folder_missing: "/admin/libraries",
+  errors_logged: "/admin/logs?level=error",
+  restart_required: "/admin/about",
+};
+
+const isKnown = (code: string): code is Known => (KNOWN as readonly string[]).includes(code);
+
+/** Plain words for a problem, with its params filled in; unknown codes get a generic line. */
+function problemText(p: Problem, t: TFunction): string {
+  const v = p.params;
+  switch (p.code) {
+    case "gpu_unavailable":
+      return t("problems.gpu_unavailable");
+    case "ffmpeg_missing":
+      return t("problems.ffmpeg_missing", { path: v.path ?? "" });
+    case "ffprobe_missing":
+      return t("problems.ffprobe_missing", { path: v.path ?? "" });
+    case "library_folder_missing":
+      return t("problems.library_folder_missing", { library: v.library ?? "", path: v.path ?? "" });
+    case "errors_logged":
+      return t("problems.errors_logged", { count: Number(v.count ?? 0) });
+    case "restart_required":
+      return t("problems.restart_required");
+    default:
+      return t("problems.unknown", { code: p.code });
+  }
+}
+
+export function ProblemsIndicator() {
+  const { t } = useTranslation();
+  const problems = useProblems().data ?? [];
+  const [open, setOpen] = useState(false);
+  if (problems.length === 0) return null;
+  const severe = problems.some((p) => p.severity === "error");
+  const label = t("problems.label", { count: problems.length });
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      label={t("problems.title")}
+      trigger={
+        <button type="button" className={cx(s.trigger, severe ? s.error : s.warning)} aria-label={label} title={label}>
+          <Icon icon={severe ? CircleAlert : TriangleAlert} size="sm" />
+          <span aria-hidden="true">{problems.length}</span>
+        </button>
+      }
+    >
+      <div className={s.panel}>
+        <h2 className={s.title}>{t("problems.title")}</h2>
+        <ul className={s.list}>
+          {problems.map((p, i) => (
+            <ProblemItem key={`${p.code}-${i}`} problem={p} onNavigate={() => setOpen(false)} />
+          ))}
+        </ul>
+      </div>
+    </Popover>
+  );
+}
+
+function ProblemItem({ problem: p, onNavigate }: { problem: Problem; onNavigate: () => void }) {
+  const { t } = useTranslation();
+  const known = isKnown(p.code) ? p.code : null;
+  const text = problemText(p, t);
+  return (
+    <li className={s.item}>
+      <Icon
+        icon={p.severity === "error" ? CircleAlert : TriangleAlert}
+        size="sm"
+        className={p.severity === "error" ? s.iconError : s.iconWarning}
+      />
+      <div className={s.body}>
+        <p>
+          <span className="visually-hidden">{p.severity === "error" ? t("problems.error") : t("problems.warning")}</span>
+          {text}
+        </p>
+        {known && (
+          <Link to={FIX[known]} className={s.fix} onClick={onNavigate}>
+            {t(`problems.fix.${known}`)}
+          </Link>
+        )}
+        {p.detail && (
+          <Disclosure summary={t("common.details")} size="sm">
+            <p className={s.detail}>{p.detail}</p>
+          </Disclosure>
+        )}
+      </div>
+    </li>
+  );
+}

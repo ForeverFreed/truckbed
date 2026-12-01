@@ -51,12 +51,14 @@ fn embedded_ui() -> Router {
 }
 
 /// Serves `app` until SIGINT/SIGTERM or `stop` resolves (a restart from the dashboard), then
-/// gives open connections `grace` to finish.
+/// calls `draining` (so endless responses like event streams can end) and gives open
+/// connections `grace` to finish.
 pub async fn serve(
     listener: TcpListener,
     app: Router,
     grace: Duration,
     stop: impl std::future::Future<Output = ()> + Send + 'static,
+    draining: impl FnOnce() + Send + 'static,
 ) -> anyhow::Result<()> {
     let (signalled_tx, signalled_rx) = tokio::sync::oneshot::channel::<()>();
     let make_service = app.into_make_service_with_connect_info::<SocketAddr>();
@@ -66,6 +68,7 @@ pub async fn serve(
             () = stop => {},
         }
         tracing::info!("shutdown requested, draining connections");
+        draining();
         let _ = signalled_tx.send(());
     });
 

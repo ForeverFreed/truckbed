@@ -1,0 +1,193 @@
+import type { ActiveSession } from "@nitrate/api-client";
+import { Square } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
+import { useActivity, useLibraries, useLibraryMutations, usePlaybackSessions, useStopSession } from "@/api/queries";
+import { Badge } from "@/components/Badge";
+import { Button } from "@/components/Button";
+import { DataTable, type Column } from "@/components/DataTable";
+import { ConfirmDialog } from "@/components/Dialog";
+import { FormError } from "@/components/Field";
+import { Section } from "@/components/Page";
+import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { EmptyState, ErrorState } from "@/components/States";
+import { toast } from "@/components/Toast";
+import { errorText } from "@/lib/errors";
+import { episodeLabel, formatClock, formatDate, joinMeta } from "@/lib/format";
+import { ScanProgress } from "@/routes/admin/ScanProgress";
+import { ServerPage } from "./ServerPage";
+import s from "./Ops.module.css";
+
+/**
+ * Server → Activity (DESIGN.md §9 "long-running work", §10): library scans with determinate
+ * progress, and what's playing right now, with a way to stop a stream. Updates live (events),
+ * polling as a fallback.
+ */
+
+const GPU = /vaapi|nvenc|qsv|amf|videotoolbox|v4l2|cuda/i;
+
+export function titleOf(x: ActiveSession): string {
+  return x.seriesTitle ? joinMeta([x.seriesTitle, episodeLabel(x.seasonNumber, x.episodeNumber), x.itemTitle]) : (x.itemTitle ?? "");
+}
+
+export default function Activity() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const activity = useActivity();
+  const libraries = useLibraries();
+  const lm = useLibraryMutations();
+  const sessions = usePlaybackSessions(true);
+  const stop = useStopSession();
+  const [stopping, setStopping] = useState<ActiveSession | null>(null);
+  const [visible, setVisible] = useState(["what", "who", "how", "quality", "speed", "progress", "stop"]);
+  const list = libraries.data ?? [];
+  const nameOf = (id: number) => list.find((l) => l.id === id)?.name ?? "";
+  const busy = Boolean(activity.data?.running || activity.data?.queued.length);
+  const lastScan = Math.max(0, ...list.map((l) => l.lastScanAt ?? 0));
+
+  const columns: Column<ActiveSession>[] = [
+    { id: "what", label: t("activity.colWhat"), width: 260, required: true, render: (x) => <span className={s.truncate} title={titleOf(x)}>{titleOf(x)}</span> },
+    { id: "who", label: t("activity.colWho"), width: 130, render: (x) => x.username ?? "" },
+    {
+      id: "how",
+      label: t("activity.colHow"),
+      width: 170,
+      render: (x) =>
+        x.mode === "direct"
+          ? t("activity.direct")
+          : x.mode === "remux"
+            ? t("activity.remux")
+            : t("activity.transcode", { device: GPU.test(x.encoder) ? t("activity.gpu") : t("activity.cpu") }),
+    },
+    {
+      id: "quality",
+      label: t("activity.colQuality"),
+      width: 90,
+      align: "end",
+      render: (x) => {
+        const r = x.renditions.find((r) => r.id === x.rendition);
+        return r?.height ? `${r.height}p` : "";
+      },
+    },
+    {
+      id: "speed",
+      label: t("activity.colSpeed"),
+      width: 130,
+      align: "end",
+      render: (x) => {
+        if (x.mode === "direct" || x.speed === null || x.speed === undefined) return "";
+        const slow = x.renditions.find((r) => r.id === x.rendition)?.slow || (x.speed < 1 && !x.throttled);
+        return (
+          <span className={s.speed}>
+            {slow && <Badge tone="warning">{t("activity.slow")}</Badge>}
+            {t("activity.speed", { speed: x.speed.toFixed(1) })}
+          </span>
+        );
+      },
+    },
+    {
+      id: "progress",
+      label: t("activity.colProgress"),
+      width: 160,
+      align: "end",
+      render: (x) =>
+        x.positionMs !== null && x.positionMs !== undefined
+          ? x.runtimeMs
+            ? t("activity.position", { at: formatClock(x.positionMs), total: formatClock(x.runtimeMs) })
+            : formatClock(x.positionMs)
+          : "",
+    },
+    {
+      id: "stop",
+      label: t("activity.colStop"),
+      width: 100,
+      required: true,
+      render: (x) => (
+        <Button
+          size="sm"
+          icon={Square}
+          onClick={(e) => {
+            e.stopPropagation();
+            setStopping(x);
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          {t("activity.stop")}
+          <span className="visually-hidden">{t("activity.stopFor", { title: titleOf(x), user: x.username ?? "" })}</span>
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <ServerPage
+      title={t("server.activity")}
+      actions={
+        list.length > 0 && (
+          <span id="setting-scan-all">
+            <Button onClick={() => lm.scanAll.mutate(undefined, { onError: (e) => toast({ title: errorText(e), tone: "error" }) })} loading={lm.scanAll.isPending}>
+              {t("admin.libraries.scanAll")}
+            </Button>
+          </span>
+        )
+      }
+    >
+      <Section title={t("activity.scans")} id="activity-scans">
+        {activity.error && !activity.data ? (
+          <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />
+        ) : busy ? (
+          <ScanProgress activity={activity.data} nameOf={nameOf} />
+        ) : (
+          <p className={s.muted}>{lastScan ? t("activity.idleSince", { when: formatDate(lastScan) }) : t("activity.idle")}</p>
+        )}
+      </Section>
+      <Section title={t("activity.playbackTitle")} id="setting-playback">
+        {sessions.error && !sessions.data ? (
+          <ErrorState error={sessions.error} onRetry={() => void sessions.refetch()} />
+        ) : !sessions.data ? (
+          <Delayed>
+            <SkeletonText lines={3} />
+          </Delayed>
+        ) : sessions.data.length === 0 ? (
+          <EmptyState title={t("activity.nothingPlaying")}>{t("activity.nothingPlayingHelp")}</EmptyState>
+        ) : (
+          <DataTable
+            label={t("activity.playbackTitle")}
+            columns={columns}
+            visible={visible}
+            onVisibleChange={setVisible}
+            count={sessions.data.length}
+            rowAt={(i) => sessions.data[i]}
+            rowKey={(x) => x.id}
+            onRowOpen={(x) => void navigate(`/item/${x.itemId}`)}
+            storageKey="activity-sessions"
+          />
+        )}
+      </Section>
+      <ConfirmDialog
+        open={stopping !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setStopping(null);
+            stop.reset();
+          }
+        }}
+        title={t("activity.stopTitle", { title: stopping ? titleOf(stopping) : "", user: stopping?.username ?? "" })}
+        consequence={t("activity.stopConsequence")}
+        confirmLabel={t("activity.stop")}
+        busy={stop.isPending}
+        error={stop.error ? <FormError>{errorText(stop.error)}</FormError> : null}
+        onConfirm={() =>
+          stopping &&
+          stop.mutate(stopping.id, {
+            onSuccess: () => {
+              toast({ title: t("activity.stopped", { title: titleOf(stopping) }) });
+              setStopping(null);
+            },
+          })
+        }
+      />
+    </ServerPage>
+  );
+}

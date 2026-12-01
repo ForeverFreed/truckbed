@@ -1,0 +1,508 @@
+import type { SettingsView } from "@nitrate/api-client";
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
+import { isApiError } from "@/api/client";
+import { usePreferences, useSaveSettings, useSettings, useUpdatePreferences } from "@/api/queries";
+import { Badge } from "@/components/Badge";
+import { Button } from "@/components/Button";
+import { ConfirmDialog, Dialog } from "@/components/Dialog";
+import { Disclosure } from "@/components/Disclosure";
+import { Field, FormError, TextInput } from "@/components/Field";
+import { Section } from "@/components/Page";
+import { Select } from "@/components/Select";
+import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { ErrorState } from "@/components/States";
+import { toast } from "@/components/Toast";
+import { Switch } from "@/components/Toggle";
+import { i18n } from "@/i18n";
+import { errorDetail, errorText } from "@/lib/errors";
+import { useLeaveGuard } from "@/lib/useBackToClose";
+import {
+  choicesOf,
+  isNullable,
+  isNumeric,
+  MASK,
+  sameValue,
+  settingFields,
+  typesOf,
+  type SettingField,
+} from "@/lib/settingsSchema";
+import s from "./Settings.module.css";
+
+/**
+ * Server settings for one page, generated from the schema (DESIGN.md §11, §6.5): every field
+ * of every section in the page's category. Common options first, the rest in a collapsed
+ * Advanced section (remembered per page). Explicit save from a sticky bar; leaving with
+ * unsaved changes asks first.
+ */
+
+type Draft = Record<string, unknown>;
+/** Radix Select can't use "" as a value. */
+const UNSET = "__unset__";
+
+export function SettingsForm({
+  category,
+  page,
+  title,
+  renderNodes = [],
+}: {
+  category: string;
+  /** Page id, for the remembered Advanced state. */
+  page: string;
+  /** Section heading when the form shares its page with other content. */
+  title?: string;
+  /** GPU device nodes the server sees (the Graphics card device picker). */
+  renderNodes?: string[];
+}) {
+  const settings = useSettings();
+  if (settings.error && !settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
+  if (!settings.data)
+    return (
+      <Delayed>
+        <SkeletonText lines={6} />
+      </Delayed>
+    );
+  const fields = settingFields(settings.data).filter((f) => f.category === category);
+  if (fields.length === 0) return null;
+  const form = <FormBody view={settings.data} fields={fields} page={page} renderNodes={renderNodes} onReload={() => void settings.refetch()} />;
+  return title ? (
+    <Section title={title} id={`settings-${page}`}>
+      {form}
+    </Section>
+  ) : (
+    form
+  );
+}
+
+/** The value to save for what's in the draft: numbers parsed, empty optional values `null`. */
+function toValue(f: SettingField, v: unknown): unknown {
+  if (v === null) return null;
+  if (isNumeric(f.schema) && typeof v === "string") {
+    const raw = v.trim();
+    if (raw === "") return isNullable(f.schema) ? null : v;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : v;
+  }
+  if (typeof v === "string" && v === "" && isNullable(f.schema)) return null;
+  return v;
+}
+
+function FormBody({
+  view,
+  fields,
+  page,
+  renderNodes,
+  onReload,
+}: {
+  view: SettingsView;
+  fields: SettingField[];
+  page: string;
+  renderNodes: string[];
+  onReload: () => void;
+}) {
+  const { t } = useTranslation();
+  const values = view.values as Record<string, Record<string, unknown>>;
+  const savedOf = (f: SettingField) => values[f.section]?.[f.key] ?? null;
+  const [draft, setDraft] = useState<Draft>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState<unknown>(null);
+  const [conflict, setConflict] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const save = useSaveSettings();
+  const [params] = useSearchParams();
+  const focused = fields.find((f) => f.id === params.get("field"));
+
+  // Advanced: collapsed by default, remembered per page (DESIGN.md §2.3); a search hit inside opens it.
+  const prefs = usePreferences().data;
+  const { update } = useUpdatePreferences();
+  const advKey = `settings.${page}.advanced`;
+  const [localOpen, setLocalOpen] = useState<boolean | null>(null);
+  const advancedOpen = localOpen ?? (Boolean(prefs?.disclosure[advKey]) || Boolean(focused?.advanced));
+
+  const dirtyIds = Object.keys(draft);
+  const dirty = dirtyIds.length > 0;
+  const byId = new Map(fields.map((f) => [f.id, f]));
+  const restartNote = dirtyIds.some((id) => byId.get(id)?.restart);
+
+  // Leaving with unsaved changes asks first (§6.5): links, Back, and closing the tab.
+  const guard = useLeaveGuard(dirty);
+
+  const valueOf = (f: SettingField) => {
+    if (f.id in draft) {
+      const v = draft[f.id];
+      return v === null ? (f.secret ? null : (f.schema.default ?? null)) : v;
+    }
+    const saved = savedOf(f);
+    return f.secret ? null : saved;
+  };
+
+  const set = (f: SettingField, v: unknown) => {
+    setFailure(null);
+    setErrors((e) => {
+      if (!(f.id in e)) return e;
+      const next = { ...e };
+      delete next[f.id];
+      return next;
+    });
+    setDraft((d) => {
+      const next = { ...d };
+      const saved = savedOf(f);
+      let unchanged: boolean;
+      if (f.secret) unchanged = v === "" || (v === null && saved === null);
+      else {
+        const value = toValue(f, v);
+        unchanged = sameValue(value === null ? (f.schema.default ?? null) : value, saved);
+      }
+      if (unchanged) delete next[f.id];
+      else next[f.id] = v;
+      return next;
+    });
+  };
+
+  const validate = (f: SettingField, v: unknown): string | null => {
+    if (!isNumeric(f.schema)) return null;
+    const value = toValue(f, v);
+    if (value === null) return null;
+    if (typeof value !== "number") return t("settings.enterNumber");
+    if (typesOf(f.schema).includes("integer") && !Number.isInteger(value)) return t("settings.wholeNumber");
+    const { minimum: min, maximum: max } = f.schema;
+    if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
+      if (min !== undefined && max !== undefined) return t("settings.between", { min, max });
+      return min !== undefined ? t("settings.atLeast", { min }) : t("settings.atMost", { max: max ?? 0 });
+    }
+    return null;
+  };
+
+  const blur = (f: SettingField) => {
+    if (!(f.id in draft)) return;
+    const err = validate(f, draft[f.id]);
+    if (err) setErrors((e) => ({ ...e, [f.id]: err }));
+  };
+
+  const discard = () => {
+    setDraft({});
+    setErrors({});
+    setFailure(null);
+  };
+
+  const submit = async (force: string[] = []) => {
+    const found: Record<string, string> = {};
+    for (const id of dirtyIds) {
+      const f = byId.get(id);
+      const err = f && validate(f, draft[id]);
+      if (err) found[id] = err;
+    }
+    setErrors(found);
+    if (Object.keys(found).length) {
+      document.getElementById(`setting-${Object.keys(found)[0]}`)?.querySelector("input")?.focus();
+      return;
+    }
+    const sections = new Map<string, Record<string, unknown>>();
+    for (const id of dirtyIds) {
+      const f = byId.get(id)!;
+      const body = sections.get(f.section) ?? {};
+      body[f.key] = toValue(f, draft[id]);
+      sections.set(f.section, body);
+    }
+    setSaving(true);
+    setFailure(null);
+    const conflicts: string[] = [];
+    let latest: SettingsView | null = null;
+    let versions = view.versions;
+    try {
+      for (const [section, body] of sections) {
+        try {
+          latest = await save.mutateAsync({ section, values: body, version: force.includes(section) ? "*" : (versions[section] ?? "*") });
+          versions = latest.versions;
+          // Saved: these fields aren't unsaved any more (input elsewhere stays).
+          setDraft((d) => Object.fromEntries(Object.entries(d).filter(([id]) => byId.get(id)?.section !== section)));
+        } catch (e) {
+          if (isApiError(e, 412)) conflicts.push(section);
+          else throw e;
+        }
+      }
+    } catch (e) {
+      setFailure(e);
+    } finally {
+      setSaving(false);
+    }
+    if (conflicts.length) setConflict(conflicts);
+    else if (latest) toast({ title: latest.restartRequired ? t("settings.savedRestart") : t("settings.saved") });
+  };
+
+  const common = fields.filter((f) => !f.advanced);
+  const advanced = fields.filter((f) => f.advanced);
+  const row = (f: SettingField) => (
+    <SettingRow
+      key={f.id}
+      field={f}
+      value={valueOf(f)}
+      draftValue={draft[f.id]}
+      inDraft={f.id in draft}
+      saved={savedOf(f)}
+      error={errors[f.id]}
+      renderNodes={renderNodes}
+      onChange={(v) => set(f, v)}
+      onBlur={() => blur(f)}
+    />
+  );
+  const sectionTitleOf = (section: string) => fields.find((f) => f.section === section)?.sectionTitle ?? section;
+  const grouped = (list: SettingField[]) => {
+    const sections = [...new Set(list.map((f) => f.section))];
+    if (new Set(fields.map((f) => f.section)).size <= 1) return <div className={s.fields}>{list.map(row)}</div>;
+    return sections.map((sec) => (
+      <div key={sec} className={s.fields}>
+        <h3 className={s.sectionTitle}>{sectionTitleOf(sec)}</h3>
+        {list.filter((f) => f.section === sec).map(row)}
+      </div>
+    ));
+  };
+  const conflictNames = conflict.map(sectionTitleOf).join(", ");
+
+  return (
+    <form
+      className={s.form}
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      {common.length > 0 && grouped(common)}
+      {advanced.length > 0 && (
+        <Disclosure
+          summary={t("settings.advanced")}
+          open={advancedOpen}
+          onOpenChange={(open) => {
+            setLocalOpen(open);
+            update((p) => ({ ...p, disclosure: { ...p.disclosure, [advKey]: open } }));
+          }}
+        >
+          <div className={s.advancedBody}>{grouped(advanced)}</div>
+        </Disclosure>
+      )}
+      {dirty && (
+        <div className={s.saveBar} role="region" aria-label={t("settings.unsavedRegion")}>
+          <div className={s.saveText}>
+            <span className={s.saveCount} role="status">
+              {t("settings.unsaved", { count: dirtyIds.length })}
+            </span>
+            {restartNote && <span className={s.saveNote}>{t("settings.someNeedRestart")}</span>}
+            {failure !== null && <FormError>{failureText(failure)}</FormError>}
+          </div>
+          <div className={s.saveActions}>
+            <Button variant="ghost" onClick={discard} disabled={saving}>
+              {t("settings.discard")}
+            </Button>
+            <Button type="submit" variant="primary" loading={saving}>
+              {t("common.save")}
+            </Button>
+          </div>
+        </div>
+      )}
+      <Dialog
+        open={conflict.length > 0}
+        onOpenChange={(o) => !o && setConflict([])}
+        title={t("settings.conflictTitle")}
+        description={t("settings.conflictBody", { sections: conflictNames })}
+        footer={
+          <>
+            <Button
+              onClick={() => {
+                setConflict([]);
+                discard();
+                onReload();
+              }}
+            >
+              {t("settings.loadTheirs")}
+            </Button>
+            <Button
+              variant="primary"
+              loading={saving}
+              onClick={() => {
+                const force = conflict;
+                setConflict([]);
+                void submit(force);
+              }}
+            >
+              {t("settings.saveMine")}
+            </Button>
+          </>
+        }
+      />
+      <ConfirmDialog
+        open={guard.pending}
+        onOpenChange={(o) => !o && guard.stay()}
+        history={false}
+        title={t("settings.leaveTitle")}
+        consequence={t("settings.leaveBody", { count: dirtyIds.length })}
+        cancelLabel={t("settings.keepEditing")}
+        confirmLabel={t("settings.leave")}
+        onConfirm={guard.proceed}
+      />
+    </form>
+  );
+}
+
+/** Plain words for a failed save; for 400s the server's message, which names the problem. */
+function failureText(e: unknown): ReactNode {
+  if (isApiError(e, 400)) return `${i18n.t("settings.notSaved")} ${e.message}`;
+  return `${errorText(e)} ${errorDetail(e) ?? ""}`.trim();
+}
+
+function formatValue(v: unknown, t: (k: "settings.on" | "settings.off" | "settings.notSet") => string): string {
+  if (v === null || v === undefined || v === "") return t("settings.notSet");
+  if (typeof v === "boolean") return v ? t("settings.on") : t("settings.off");
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+function SettingRow({
+  field: f,
+  value,
+  draftValue,
+  inDraft,
+  saved,
+  error,
+  renderNodes,
+  onChange,
+  onBlur,
+}: {
+  field: SettingField;
+  value: unknown;
+  draftValue: unknown;
+  inDraft: boolean;
+  saved: unknown;
+  error?: string;
+  renderNodes: string[];
+  onChange: (v: unknown) => void;
+  onBlur: () => void;
+}) {
+  const { t } = useTranslation();
+  const schema = f.schema;
+  const types = typesOf(schema);
+  const choices = choicesOf(schema);
+  const disabled = f.fromEnv;
+  const def = schema.default ?? null;
+  const secretSaved = f.secret && (inDraft ? draftValue !== null && draftValue !== "" : saved === MASK);
+  const atDefault = f.secret ? !secretSaved : sameValue(toValue(f, value), def);
+  const description = schema.description;
+
+  let control: ReactNode;
+  if (types.includes("boolean")) {
+    control = <Switch label={f.title} description={description} checked={value === true} disabled={disabled} onCheckedChange={onChange} />;
+  } else {
+    control = (
+      <Field
+        label={f.title}
+        helper={
+          f.secret && saved === MASK && !inDraft ? (
+            <>
+              {description} {t("settings.secretSaved")}
+            </>
+          ) : (
+            description
+          )
+        }
+        error={error}
+      >
+        {(p) => {
+          if (f.key === "vaapi_device") {
+            const nodes = [...new Set([...renderNodes, ...(typeof value === "string" && value ? [value] : [])])];
+            return (
+              <div className={s.input}>
+                <Select
+                  id={p.id}
+                  aria-describedby={p["aria-describedby"]}
+                  disabled={disabled}
+                  value={typeof value === "string" && value ? value : UNSET}
+                  onValueChange={(v) => onChange(v === UNSET ? null : v)}
+                  options={[{ value: UNSET, label: t("settings.firstGpu") }, ...nodes.map((n) => ({ value: n, label: n }))]}
+                />
+              </div>
+            );
+          }
+          if (choices) {
+            const options = choices.map((c) => ({ value: c.value, label: c.value, description: c.description }));
+            if (isNullable(schema)) options.unshift({ value: UNSET, label: t("settings.notSet"), description: undefined });
+            return (
+              <div className={s.input}>
+                <Select
+                  id={p.id}
+                  aria-describedby={p["aria-describedby"]}
+                  disabled={disabled}
+                  value={typeof value === "string" ? value : UNSET}
+                  onValueChange={(v) => onChange(v === UNSET ? null : v)}
+                  options={options}
+                />
+              </div>
+            );
+          }
+          if (isNumeric(schema))
+            return (
+              <TextInput
+                {...p}
+                className={s.input}
+                type="number"
+                inputMode={types.includes("integer") ? "numeric" : "decimal"}
+                min={schema.minimum}
+                max={schema.maximum}
+                step={types.includes("integer") ? 1 : "any"}
+                value={value === null || value === undefined ? "" : String(value)}
+                placeholder={isNullable(schema) ? t("settings.notSet") : undefined}
+                disabled={disabled}
+                onChange={(e) => onChange(e.target.value)}
+                onBlur={onBlur}
+              />
+            );
+          if (types.includes("string"))
+            return (
+              <TextInput
+                {...p}
+                className={s.input}
+                type={f.secret ? "password" : "text"}
+                autoComplete={f.secret ? "new-password" : "off"}
+                spellCheck={false}
+                value={typeof value === "string" ? value : ""}
+                placeholder={f.secret && secretSaved ? t("settings.secretPlaceholder") : isNullable(schema) ? t("settings.notSet") : undefined}
+                disabled={disabled}
+                onChange={(e) => onChange(e.target.value)}
+              />
+            );
+          return (
+            <code id={p.id} className={s.muted}>
+              {JSON.stringify(value)}
+            </code>
+          );
+        }}
+      </Field>
+    );
+  }
+
+  return (
+    <div id={`setting-${f.id}`} className={s.setting}>
+      {control}
+      <div className={s.meta}>
+        {f.fromEnv ? (
+          <Badge tone="info">{t("settings.setBy", { env: schema["x-env"] ?? "" })}</Badge>
+        ) : (
+          <span>{t("settings.default", { value: f.secret ? t("settings.notSet") : formatValue(def, t) })}</span>
+        )}
+        {f.restart && <span>{t("settings.appliesAfterRestart")}</span>}
+        {schema["x-docs"] && (
+          <a className={s.metaLink} href={schema["x-docs"]} target="_blank" rel="noreferrer">
+            {t("settings.learnMore")}
+            <span className="visually-hidden">{t("settings.learnMoreAbout", { title: f.title })}</span>
+          </a>
+        )}
+        {!disabled && !atDefault && (
+          <button type="button" className={s.metaButton} onClick={() => onChange(null)}>
+            {t("settings.reset")}
+            <span className="visually-hidden">{t("settings.resetField", { title: f.title })}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

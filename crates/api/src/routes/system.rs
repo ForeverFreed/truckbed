@@ -147,6 +147,7 @@ async fn pump(state: AppState, user: User, logs: bool, tx: mpsc::Sender<SseEvent
     loop {
         let out = tokio::select! {
             () = tx.closed() => return,
+            () = state.lifecycle.shutting_down() => return,
             event = bus.recv() => match event {
                 Ok(event) if visible(&user, &event) => message("server", &*event),
                 Ok(_) => None,

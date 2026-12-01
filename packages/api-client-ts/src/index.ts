@@ -46,6 +46,13 @@ export type LibraryView = Schemas["LibraryView"];
 export type LibraryFilterOptions = Schemas["LibraryFilterOptions"];
 export type Resolution = Schemas["Resolution"];
 export type MediaFacts = Schemas["MediaFacts"];
+export type ActiveSession = Schemas["ActiveSession"];
+export type Device = Schemas["DeviceDto"];
+export type LogLine = Schemas["LogLine"];
+export type LogLevel = Schemas["LogLevel"];
+export type Problem = Schemas["Problem"];
+export type SettingsAuditEntry = Schemas["SettingsAuditEntry"];
+export type ServerEvent = Schemas["Event"];
 
 /** Create a client. `baseUrl` is the server origin, e.g. `https://media.example.com`; omit it in the browser to talk to the origin that served the UI. */
 export function createClient(options: ClientOptions = {}) {

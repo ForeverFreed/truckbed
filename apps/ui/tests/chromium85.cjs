@@ -34,8 +34,9 @@ async function main() {
     await page.setViewport({ width: 1920, height: 1080 });
     checks.browser = await browser.version();
 
-    // Sign in through the real form.
-    await page.goto(`${BASE}/`, { waitUntil: "networkidle0" });
+    // Sign in through the real form. (Pages load with "load", not "networkidle0": the live
+    // event stream keeps a request open while the app runs.)
+    await page.goto(`${BASE}/`, { waitUntil: "load" });
     await page.waitForSelector("input[autocomplete=username]", { timeout: 10000 });
     await page.type("input[autocomplete=username]", process.env.E2E_USER);
     await page.type("input[type=password]", process.env.E2E_PASSWORD);
@@ -76,6 +77,7 @@ async function main() {
     await page.screenshot({ path: `${SHOTS}/c85-tv-library.png` });
 
     // Radix menu: opens from the keyboard, Esc closes it, focus goes back to the trigger.
+    await page.waitForSelector("button[aria-label^='Account']", { timeout: 10000 });
     await page.focus("button[aria-label^='Account']");
     await page.keyboard.press("Enter");
     await page.waitForSelector("[role=menu]", { timeout: 3000 }).catch(() => {});
@@ -101,18 +103,44 @@ async function main() {
     check("Back returns to library", /\/library\//.test(page.url()), page.url());
 
     // Search (URL-backed).
-    await page.goto(`${BASE}/search?q=test`, { waitUntil: "networkidle0" });
+    await page.goto(`${BASE}/search?q=test`, { waitUntil: "load" });
+    await page.waitForSelector("main a[href^='/item/']", { timeout: 10000 }).catch(() => {});
     const results = await page.$$eval("a[href^='/item/']", (a) => a.length);
     check("search finds sample titles", results > 0, String(results));
 
-    // Admin: settings are generated from the schema.
-    await page.goto(`${BASE}/admin/settings`, { waitUntil: "networkidle0" });
+    // Admin: settings are generated from the schema (the old /admin/settings URL redirects).
+    await page.goto(`${BASE}/admin/settings`, { waitUntil: "load" });
+    await page.waitForFunction(() => location.pathname === "/admin/general", { timeout: 10000 }).catch(() => {});
+    check("old settings URL redirects", page.url().endsWith("/admin/general"), page.url());
+    await page.goto(`${BASE}/admin/transcoding`, { waitUntil: "load" });
+    await page.waitForSelector("form input", { timeout: 10000 }).catch(() => {});
+    // Common options only: the rest wait in the collapsed Advanced section.
     const fields = await page.$$eval("form input, form button[role=combobox], form button[role=switch]", (e) => e.length);
-    check("admin settings form renders", fields > 5, String(fields));
+    check("admin settings form renders", fields >= 3, String(fields));
+    await page.evaluate(() => [...document.querySelectorAll("form button")].find((b) => b.textContent.trim() === "Advanced").click());
+    await sleep(300);
+    const all = await page.$$eval("form input, form button[role=combobox], form button[role=switch]", (e) => e.length);
+    check("Advanced opens", all > fields, `${fields} → ${all}`);
+    // An edit shows the sticky save bar; Discard puts it away.
+    await page.focus("form input[type=number]");
+    await page.keyboard.type("7");
+    await page.waitForSelector("[aria-label='Unsaved changes']", { timeout: 3000 }).catch(() => {});
+    check("save bar on edit", Boolean(await page.$("[aria-label='Unsaved changes']")));
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Discard").click());
+    await sleep(300);
+    check("discard clears the bar", !(await page.$("[aria-label='Unsaved changes']")));
+    await page.screenshot({ path: `${SHOTS}/c85-tv-admin-transcoding.png` });
+    // Live log (virtualized) and the settings sub-nav.
+    await page.goto(`${BASE}/admin/logs`, { waitUntil: "load" });
+    await page.waitForSelector("[aria-label='Server log'] button", { timeout: 10000 }).catch(() => {});
+    check("log lines render", Boolean(await page.$("[aria-label='Server log'] button")));
+    const subnav = await page.$$eval("aside nav a", (a) => a.map((x) => x.textContent.trim()));
+    check("server sub-nav", subnav.includes("Logs") && subnav.includes("About"), JSON.stringify(subnav));
 
     // Phone layout: bottom tab bar instead of the sidebar.
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-    await page.goto(`${BASE}/`, { waitUntil: "networkidle0" });
+    await page.goto(`${BASE}/`, { waitUntil: "load" });
+    await page.waitForSelector("nav a[href='/settings']", { timeout: 10000 }).catch(() => {});
     const tabbar = await page.$$eval("nav a", (a) => a.filter((x) => x.getBoundingClientRect().bottom > 780).length);
     check("phone tab bar", tabbar >= 4, String(tabbar));
     await page.screenshot({ path: `${SHOTS}/c85-xs-home.png` });

@@ -1,0 +1,70 @@
+import { RotateCw, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useRestartServer, useSettings } from "@/api/queries";
+import { Button } from "@/components/Button";
+import { ConfirmDialog } from "@/components/Dialog";
+import { FormError } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { toast } from "@/components/Toast";
+import { errorText } from "@/lib/errors";
+import s from "./Settings.module.css";
+
+/**
+ * Restarting the server (DESIGN.md §11: changes that need a restart say so and offer it).
+ * The confirmation names the consequence; while the server is away the button says so, and
+ * once `/health` answers again everything is refetched.
+ */
+export function RestartButton({ variant = "secondary" }: { variant?: "primary" | "secondary" }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const restart = useRestartServer();
+  return (
+    <>
+      <Button variant={variant} icon={RotateCw} onClick={() => setOpen(true)} loading={restart.isPending}>
+        {restart.isPending ? t("restart.restarting") : t("restart.now")}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={(o) => {
+          if (restart.isPending) return;
+          setOpen(o);
+          if (!o) restart.reset();
+        }}
+        title={t("restart.title")}
+        consequence={restart.isPending ? t("restart.waiting") : t("restart.consequence")}
+        confirmLabel={restart.isPending ? t("restart.restarting") : t("restart.now")}
+        confirmVariant="primary"
+        busy={restart.isPending}
+        error={restart.error ? <FormError>{errorText(restart.error)}</FormError> : null}
+        onConfirm={() =>
+          // A promise, not mutate callbacks: the notice holding this button goes away once the
+          // refetch shows no restart pending, and the confirmation toast must still show.
+          void restart
+            .mutateAsync()
+            .then(() => {
+              setOpen(false);
+              toast({ title: t("restart.done") });
+            })
+            .catch(() => {})
+        }
+      />
+    </>
+  );
+}
+
+/** Above every Server page while saved changes wait for a restart. */
+export function RestartNotice() {
+  const { t } = useTranslation();
+  const view = useSettings().data;
+  if (!view?.restartRequired) return null;
+  return (
+    <div className={s.notice} role="status">
+      <p className={s.noticeText}>
+        <Icon icon={TriangleAlert} size="md" className={s.noticeIcon} />
+        <span>{view.canRestart ? t("restart.pending") : t("restart.pendingManual")}</span>
+      </p>
+      {view.canRestart && <RestartButton />}
+    </div>
+  );
+}

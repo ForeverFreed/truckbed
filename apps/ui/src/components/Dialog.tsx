@@ -22,6 +22,7 @@ export function Dialog({
   children,
   footer,
   wide,
+  history = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -30,10 +31,15 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /**
+   * Back closes it (default). Off for a dialog that is itself about a pending navigation (the
+   * unsaved-changes guard), where a history entry of its own would cancel that navigation.
+   */
+  history?: boolean;
 }) {
   const { t } = useTranslation();
   const container = usePortalContainer();
-  useBackToClose(open, () => onOpenChange(false));
+  useBackToClose(open && history, () => onOpenChange(false));
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal container={container}>
@@ -71,6 +77,9 @@ export function ConfirmDialog({
   onConfirm,
   busy,
   error,
+  cancelLabel,
+  confirmVariant = "dangerSolid",
+  history,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -80,6 +89,10 @@ export function ConfirmDialog({
   onConfirm: () => void;
   busy?: boolean;
   error?: ReactNode;
+  cancelLabel?: string;
+  /** `primary` for a confirmation that isn't destructive (e.g. restart, import). */
+  confirmVariant?: "dangerSolid" | "primary";
+  history?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -88,12 +101,13 @@ export function ConfirmDialog({
       onOpenChange={onOpenChange}
       title={title}
       description={consequence}
+      history={history}
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            {t("common.cancel")}
+            {cancelLabel ?? t("common.cancel")}
           </Button>
-          <Button variant="dangerSolid" onClick={onConfirm} loading={busy}>
+          <Button variant={confirmVariant} onClick={onConfirm} loading={busy}>
             {confirmLabel}
           </Button>
         </>
