@@ -270,6 +270,69 @@ async fn abr_renditions_align_with_the_remux() {
     m.stop_all().await;
 }
 
+/// Switching stress: walk the whole file taking every segment from a different rendition
+/// (as an ABR player might on a flapping link). Every segment, from every encoder job, must
+/// start on the shared timeline, have all tracks aligned, and decode as a continuation of
+/// the previous one. Runs on VAAPI too when `NITRATE_VAAPI_DEVICE` is set.
+#[tokio::test]
+async fn abr_switching_every_segment_stays_on_the_timeline() {
+    let Some(path) = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv") else {
+        eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
+        return;
+    };
+    let (file, streams, keyframes) = probe(&path).await;
+    let mut encoders: Vec<Arc<dyn VideoEncoder>> = vec![software()];
+    if let Ok(device) = std::env::var("NITRATE_VAAPI_DEVICE") {
+        let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
+        encoders.push(Arc::new(Vaapi { device, caps }));
+    }
+    for encoder in encoders {
+        let name = encoder.name();
+        // A transcoded top (fixed 6 s grid) and a remuxed top (source GOP grid).
+        for (what, caps, has_keyframes) in [
+            (
+                "transcode",
+                ClientCapabilities {
+                    max_height: Some(1080),
+                    video_codecs: vec![],
+                    ..Default::default()
+                },
+                false,
+            ),
+            ("remux", ClientCapabilities::default(), true),
+        ] {
+            let req = Request {
+                has_keyframes,
+                force_transcode: what == "transcode",
+                ..Default::default()
+            };
+            let d = decision::decide(&file, &streams, &caps, &req).unwrap();
+            let work = tempfile::tempdir().unwrap();
+            let m = manager_with(work.path(), encoder.clone(), None);
+            let s = m
+                .create(spec(&file, &streams, keyframes.clone(), d))
+                .await
+                .unwrap();
+            let rs = s.renditions().to_vec();
+            assert!(rs.len() >= 2, "{name}/{what}: a ladder");
+            for i in 0..s.plan.len() {
+                let r = &rs[i % rs.len()];
+                let init = r.init_segment().await.unwrap();
+                let seg = r.segment(i).await.unwrap();
+                assert_tracks_aligned(&init, &seg, s.plan.start_ms(i));
+                let got = start_of(&init, &seg);
+                assert!(
+                    (got - s.plan.start_ms(i)).abs() < 200,
+                    "{name}/{what}: segment {i} from {} starts at {got}, plan {}",
+                    r.id,
+                    s.plan.start_ms(i)
+                );
+            }
+            m.stop_all().await;
+        }
+    }
+}
+
 /// Share of bright pixels (luma > 200) in the lower-middle band of a segment's frame 1.5 s in.
 /// The subtitle test clip is a dark plain colour, so only burned-in subtitles are bright.
 fn bright_share(init: &Path, segment: &Path) -> f64 {
