@@ -10,7 +10,7 @@ import {
   User as UserIcon,
   type LucideIcon,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
 import { useLibraries, usePlaybackSessions, usePreferences } from "@/api/queries";
@@ -247,10 +247,14 @@ function TabBar() {
 /**
  * Scroll restoration (DESIGN.md §5.2): a new page starts at the top; Back/Forward returns to
  * where you were. Content may still be loading, so the restore retries for up to a second.
+ * A page rewriting its own query string in place (search boxes, filters: a REPLACE on the same
+ * path) isn't a new page: scroll and focus stay where they are, or typing in a search field
+ * would lose focus after every keystroke.
  */
 function useScrollRestoration() {
   const location = useLocation();
   const type = useNavigationType();
+  const lastPath = useRef(location.pathname);
 
   useEffect(() => {
     if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -259,7 +263,11 @@ function useScrollRestoration() {
   useEffect(() => {
     const key = `scroll:${location.key}`;
     let frame = 0;
-    if (type === "POP") {
+    const samePage = type === "REPLACE" && location.pathname === lastPath.current;
+    lastPath.current = location.pathname;
+    if (samePage) {
+      // The page updated its own URL state; leave scroll and focus alone.
+    } else if (type === "POP") {
       const target = Number(sessionStorage.getItem(key) ?? 0);
       const started = performance.now();
       const attempt = () => {
@@ -288,5 +296,5 @@ function useScrollRestoration() {
       window.removeEventListener("scroll", save);
       sessionStorage.setItem(key, String(last));
     };
-  }, [location.key, type, location.state]);
+  }, [location.key, location.pathname, type, location.state]);
 }

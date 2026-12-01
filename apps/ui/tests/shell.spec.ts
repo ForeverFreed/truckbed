@@ -118,3 +118,24 @@ test("search query lives in the URL", async ({ page }) => {
   await box.fill("zzzz-nothing");
   await expect(page.getByText(/No results for/)).toBeVisible();
 });
+test("typing in a search box that updates the URL keeps focus", async ({ page }) => {
+  await signIn(page);
+  // Slower than the title search's debounce, so every keystroke rewrites the URL.
+  await page.goto("/search");
+  const titles = page.getByRole("searchbox", { name: "Search titles" });
+  await titles.click();
+  await titles.pressSequentially("wint", { delay: 350 });
+  await expect(page).toHaveURL(/q=wint/);
+  await expect(titles).toBeFocused();
+  await expect(titles).toHaveValue("wint");
+
+  // Settings search rewrites the URL on every keystroke; phones search from the page list.
+  const phone = page.viewportSize()!.width < 900;
+  await page.goto(phone ? "/admin" : "/admin/general");
+  const settings = page.getByRole("searchbox", { name: "Search Server" });
+  await settings.click();
+  await settings.pressSequentially("segm", { delay: 50 });
+  await expect(settings).toBeFocused();
+  await expect(settings).toHaveValue("segm");
+  await expect(page).toHaveURL(/q=segm/);
+});
