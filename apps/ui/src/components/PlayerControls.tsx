@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { formatClock } from "@/lib/format";
 import { Button, IconButton } from "./Button";
 import s from "./PlayerControls.module.css";
+import { Delayed } from "./Skeleton";
 import { Slider } from "./Slider";
 
 /**
@@ -31,15 +32,47 @@ type VideoSnapshot = {
   mediaDuration: number;
   buffered: number;
   paused: boolean;
-  stalled: boolean;
+  /** Waiting for picture: starting up, after a seek, or out of buffer while playing. */
+  loading: boolean;
   muted: boolean;
   volume: number;
 };
 
-const EMPTY: VideoSnapshot = { current: 0, mediaDuration: 0, buffered: 0, paused: true, stalled: false, muted: false, volume: 1 };
-const VIDEO_EVENTS = ["timeupdate", "progress", "play", "pause", "volumechange", "durationchange", "waiting", "playing", "seeking", "seeked", "canplay", "loadedmetadata"];
+const EMPTY: VideoSnapshot = { current: 0, mediaDuration: 0, buffered: 0, paused: true, loading: true, muted: false, volume: 1 };
+const VIDEO_EVENTS = [
+  "timeupdate",
+  "progress",
+  "play",
+  "pause",
+  "volumechange",
+  "durationchange",
+  "waiting",
+  "playing",
+  "seeking",
+  "seeked",
+  "canplay",
+  "loadedmetadata",
+  "loadstart",
+  "emptied",
+  "stalled",
+  "error",
+  "ended",
+];
 
-function snapshot(video: HTMLVideoElement): VideoSnapshot {
+/**
+ * Whether the video is waiting for picture. Before the first frame an autoplaying video is
+ * still `paused` (it flips on start), so "starting" is: autoplay pending and not enough data.
+ * A blocked autoplay (enough data, still paused) isn't loading: the Play button is the cue.
+ */
+function isLoading(video: HTMLVideoElement, started: boolean): boolean {
+  if (video.error || video.ended) return false;
+  if (video.seeking) return true;
+  const short = video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+  if (!video.paused) return short;
+  return !started && video.autoplay && short;
+}
+
+function snapshot(video: HTMLVideoElement, started: boolean): VideoSnapshot {
   let buffered = 0;
   for (let i = 0; i < video.buffered.length; i++) {
     if (video.buffered.start(i) <= video.currentTime + 0.5) buffered = Math.max(buffered, video.buffered.end(i));
@@ -49,7 +82,7 @@ function snapshot(video: HTMLVideoElement): VideoSnapshot {
     mediaDuration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0,
     buffered,
     paused: video.paused,
-    stalled: (!video.paused && video.readyState < 3) || video.seeking,
+    loading: isLoading(video, started),
     muted: video.muted || video.volume === 0,
     volume: video.volume,
   };
@@ -61,7 +94,14 @@ function useVideoState(videoRef: RefObject<HTMLVideoElement | null>, knownDurati
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    const update = () => setState(snapshot(video));
+    // Whether this source has played yet (a new source, e.g. a quality or track change,
+    // starts over).
+    let started = false;
+    const update = (e?: Event) => {
+      if (e?.type === "playing") started = true;
+      else if (e?.type === "loadstart" || e?.type === "emptied") started = false;
+      setState(snapshot(video, started));
+    };
     update();
     for (const e of VIDEO_EVENTS) video.addEventListener(e, update);
     return () => {
@@ -104,6 +144,9 @@ export function toggleFullscreen(root: HTMLElement | null) {
   else void root?.requestFullscreen?.().catch(() => {});
 }
 
+/** Quick starts and short seeks don't flash a spinner (DESIGN.md loading rules). */
+const LOADING_DELAY_MS = 300;
+
 export function PlayerControls(props: {
   /** Faded out (idle while playing); focus inside brings them back. */
   hidden?: boolean;
@@ -131,13 +174,32 @@ export function PlayerControls(props: {
     else video.pause();
   };
 
+  // Busy state for assistive tech, on the player as a whole.
+  useEffect(() => {
+    const root = props.rootRef.current;
+    if (!root) return;
+    if (s0.loading) root.setAttribute("aria-busy", "true");
+    else root.removeAttribute("aria-busy");
+  }, [s0.loading, props.rootRef]);
+
+  // While starting, the play/pause button shows the intent (playing), not `paused`.
+  const showPlay = s0.paused && !s0.loading;
+
   return (
+    <>
+      {/* Outside the controls, so it stays visible while they fade out when idle. The live
+          region is always there; its text appears with the spinner. */}
+      <div className={s.loadingStatus} role="status" aria-live="polite">
+        {s0.loading && (
+          <Delayed ms={LOADING_DELAY_MS}>
+            <div className={s.spinner}>
+              <span className={s.ring} aria-hidden="true" />
+              <span className={s.loadingText}>{t("player.loading")}</span>
+            </div>
+          </Delayed>
+        )}
+      </div>
     <div className={props.hidden ? `${s.controls} ${s.hidden}` : s.controls}>
-      {s0.stalled && (
-        <div className={s.spinner} aria-hidden="true">
-          <span />
-        </div>
-      )}
       <Slider
         className={s.seek}
         size="lg"
@@ -154,7 +216,7 @@ export function PlayerControls(props: {
         }}
       />
       <div className={s.row}>
-        <IconButton icon={s0.paused ? Play : Pause} label={s0.paused ? t("player.play") : t("player.pause")} onClick={toggle} variant="overlay" size="lg" />
+        <IconButton icon={showPlay ? Play : Pause} label={showPlay ? t("player.play") : t("player.pause")} onClick={toggle} variant="overlay" size="lg" />
         <IconButton icon={RotateCcw} label={t("player.back", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current - SKIP_SECONDS)} variant="overlay" size="lg" />
         <IconButton icon={RotateCw} label={t("player.forward", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current + SKIP_SECONDS)} variant="overlay" size="lg" />
         <span className={s.time}>
@@ -198,6 +260,7 @@ export function PlayerControls(props: {
         />
       </div>
     </div>
+    </>
   );
 }
 

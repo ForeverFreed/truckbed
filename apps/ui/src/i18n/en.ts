@@ -254,6 +254,7 @@ export const en = {
     probeFailed: "This file couldn't be analysed. It may be damaged or still being copied.",
   },
   player: {
+    loading: "Loading…",
     play: "Play",
     pause: "Pause",
     back: "Back {{seconds}} seconds",
