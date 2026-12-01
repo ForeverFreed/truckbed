@@ -1,21 +1,27 @@
 //! Viewing and changing server settings (admins). The dashboard renders its forms from the
-//! JSON Schema returned here, so new settings need no UI work.
+//! JSON Schema returned here, so new settings need no UI work. Every change is recorded in
+//! the settings audit log; saves carry the section's version so two admins can't silently
+//! overwrite each other.
+
+use std::collections::BTreeMap;
 
 use axum::Json;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use serde::Serialize;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState, SettingsAdmin};
+use crate::state::{AdminUser, AppState, CurrentUser, SettingsAdmin};
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
-    /// JSON Schema of every section: titles, help text (`description`), defaults, types,
-    /// and the extensions `x-restart`, `x-secret` and `x-env`.
+    /// JSON Schema of every section: titles, help text (`title`, `description`), defaults,
+    /// types, and the extensions `x-restart`, `x-secret`, `x-advanced`, `x-category`,
+    /// `x-docs` and `x-env`.
     #[schema(value_type = Object)]
     pub schema: Value,
     /// Saved values (config file and environment), by section. Secrets read `"********"`.
@@ -25,6 +31,52 @@ pub struct SettingsView {
     pub env_overrides: Vec<String>,
     /// Saved values differ from the ones the server is running with.
     pub restart_required: bool,
+    /// Version of each section's saved values. Send it as `If-Match` when saving.
+    pub versions: BTreeMap<String, String>,
+    /// `POST /system/restart` works on this server.
+    pub can_restart: bool,
+}
+
+/// One changed setting in the audit log.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingChangeDto {
+    pub section: String,
+    pub key: String,
+    /// Old value (`null`: the default). Secrets read `"********"`.
+    #[schema(value_type = Object)]
+    pub from: Value,
+    #[schema(value_type = Object)]
+    pub to: Value,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsAuditEntry {
+    pub id: i64,
+    pub at: i64,
+    /// `null` once the account is deleted; `username` still says who it was.
+    pub user_id: Option<i64>,
+    pub username: String,
+    /// `save` or `import`.
+    pub action: String,
+    pub changes: Vec<SettingChangeDto>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AuditParams {
+    /// At most this many entries (default 50, max 200).
+    pub limit: Option<i64>,
+    /// Entries older than this id, for paging.
+    pub before: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSettingsRequest {
+    /// A `nitrate.toml` document, as from `GET /settings/export`.
+    pub toml: String,
 }
 
 fn admin(state: &AppState) -> ApiResult<&SettingsAdmin> {
@@ -37,13 +89,15 @@ fn admin(state: &AppState) -> ApiResult<&SettingsAdmin> {
     })
 }
 
-fn view(s: &SettingsAdmin, saved: &nitrate_settings::Settings) -> SettingsView {
+fn view(state: &AppState, s: &SettingsAdmin, saved: &nitrate_settings::Settings) -> SettingsView {
     let values = saved.to_json();
     SettingsView {
         schema: s.registry.json_schema(),
         restart_required: values != s.running,
         values: s.registry.redact(values),
         env_overrides: s.registry.env_overrides(),
+        versions: s.registry.versions(saved),
+        can_restart: state.lifecycle.can_restart,
     }
 }
 
@@ -56,6 +110,37 @@ fn invalid(e: nitrate_settings::SettingsError) -> ApiError {
     }
 }
 
+async fn load_saved(s: &SettingsAdmin) -> ApiResult<nitrate_settings::Settings> {
+    let registry = s.registry.clone();
+    let path = s.config_file.clone();
+    tokio::task::spawn_blocking(move || registry.load(Some(&path)))
+        .await
+        .map_err(ApiError::internal)?
+        .map(|l| l.settings)
+        .map_err(invalid)
+}
+
+/// Records what changed between `before` and `after`, if anything did.
+async fn audit(
+    state: &AppState,
+    s: &SettingsAdmin,
+    user: &CurrentUser,
+    action: &str,
+    before: &nitrate_settings::Settings,
+    after: &nitrate_settings::Settings,
+) -> ApiResult<()> {
+    let changes = s.registry.diff(before, after);
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let json = serde_json::to_string(&changes).map_err(ApiError::internal)?;
+    nitrate_db::audit::record(&state.db, user.user.id, &user.user.username, action, &json).await?;
+    for c in &changes {
+        tracing::info!(user = %user.user.username, setting = %format!("{}.{}", c.section, c.key), "setting changed");
+    }
+    Ok(())
+}
+
 /// Every setting: schema, saved values and what's set by environment variables.
 #[utoipa::path(get, path = "/settings", tag = "settings",
     responses((status = 200, body = SettingsView), (status = 403, body = nitrate_core::ApiErrorBody)))]
@@ -64,25 +149,33 @@ pub async fn get_settings(
     _admin: AdminUser,
 ) -> ApiResult<Json<SettingsView>> {
     let s = admin(&state)?;
-    let saved = s.registry.load(Some(&s.config_file)).map_err(invalid)?;
-    Ok(Json(view(s, &saved.settings)))
+    let saved = load_saved(s).await?;
+    Ok(Json(view(&state, s, &saved)))
 }
 
 /// Changes settings of one section and saves them to the config file. Fields set to `null`
 /// go back to their defaults; fields not sent are unchanged. Values are validated first.
 /// Settings marked `x-restart` apply after a restart.
+///
+/// Send the section's version from `GET /settings` as `If-Match`: if someone else saved the
+/// section since, nothing is written and the answer is 412 `settings_changed`.
 #[utoipa::path(put, path = "/settings/{section}", tag = "settings",
-    params(("section" = String, Path, description = "Section key, e.g. `transcoding`")),
+    params(
+        ("section" = String, Path, description = "Section key, e.g. `transcoding`"),
+        ("If-Match" = Option<String>, Header, description = "The section's version from `GET /settings`"),
+    ),
     request_body(content = std::collections::HashMap<String, serde_json::Value>, description = "Fields to set"),
     responses(
         (status = 200, body = SettingsView),
         (status = 400, description = "Invalid value", body = nitrate_core::ApiErrorBody),
         (status = 404, body = nitrate_core::ApiErrorBody),
+        (status = 412, description = "Changed by someone else since it was loaded", body = nitrate_core::ApiErrorBody),
     ))]
 pub async fn put_section(
     State(state): State<AppState>,
     AdminUser(user): AdminUser,
     Path(section): Path<String>,
+    headers: HeaderMap,
     Json(values): Json<Map<String, Value>>,
 ) -> ApiResult<Json<SettingsView>> {
     let s = admin(&state)?;
@@ -102,6 +195,21 @@ pub async fn put_section(
         )));
     }
     let _guard = s.write_lock.lock().await;
+    let before = load_saved(s).await?;
+    if let Some(expected) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) {
+        let expected = expected.trim().trim_matches('"');
+        let current = s.registry.versions(&before);
+        let Some(current) = current.get(&section) else {
+            return Err(ApiError::not_found("settings section"));
+        };
+        if expected != "*" && expected != current {
+            return Err(ApiError::new(
+                StatusCode::PRECONDITION_FAILED,
+                "settings_changed",
+                format!("[{section}] was changed by someone else since you loaded it"),
+            ));
+        }
+    }
     let path = s.config_file.clone();
     let registry = s.registry.clone();
     let saved =
@@ -109,6 +217,117 @@ pub async fn put_section(
             .await
             .map_err(ApiError::internal)?
             .map_err(invalid)?;
-    tracing::info!(user = %user.user.username, "settings saved");
-    Ok(Json(view(s, &saved.settings)))
+    audit(&state, s, &user, "save", &before, &saved.settings).await?;
+    Ok(Json(view(&state, s, &saved.settings)))
+}
+
+/// Recent changes to the server settings, newest first: who changed what, and when.
+#[utoipa::path(get, path = "/settings/audit", tag = "settings", params(AuditParams),
+    responses((status = 200, body = [SettingsAuditEntry]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+pub async fn audit_log(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Query(params): Query<AuditParams>,
+) -> ApiResult<Json<Vec<SettingsAuditEntry>>> {
+    let limit = params.limit.unwrap_or(50).clamp(1, 200);
+    let entries = nitrate_db::audit::list(&state.db, limit, params.before).await?;
+    Ok(Json(
+        entries
+            .into_iter()
+            .map(|e| SettingsAuditEntry {
+                id: e.id,
+                at: e.at,
+                user_id: e.user_id,
+                username: e.username,
+                action: e.action,
+                changes: serde_json::from_str(&e.changes).unwrap_or_default(),
+            })
+            .collect(),
+    ))
+}
+
+/// The saved settings as a `nitrate.toml` file, for backups. Secrets (API keys, passwords)
+/// are left out.
+#[utoipa::path(get, path = "/settings/export", tag = "settings",
+    responses(
+        (status = 200, description = "nitrate.toml", content_type = "application/toml"),
+        (status = 403, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<Response> {
+    let s = admin(&state)?;
+    let saved = load_saved(s).await?;
+    let header_text = format!(
+        "# Nitrate settings, exported from \"{}\" ({}).\n# Secrets are not included.\n\n",
+        state.server_name,
+        nitrate_core::SERVER_VERSION
+    );
+    let body = header_text + &s.registry.export_toml(&saved);
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/toml; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"nitrate-settings.toml\"",
+            ),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+/// Applies an exported settings file: every value in it is saved; settings it doesn't
+/// mention are kept. The whole file is validated first, so a bad value changes nothing.
+#[utoipa::path(post, path = "/settings/import", tag = "settings", request_body = ImportSettingsRequest,
+    responses(
+        (status = 200, body = SettingsView),
+        (status = 400, description = "Not a valid settings file", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn import(
+    State(state): State<AppState>,
+    AdminUser(user): AdminUser,
+    Json(req): Json<ImportSettingsRequest>,
+) -> ApiResult<Json<SettingsView>> {
+    let s = admin(&state)?;
+    if req.toml.len() > 1 << 20 {
+        return Err(ApiError::bad_request("settings file is too large"));
+    }
+    let _guard = s.write_lock.lock().await;
+    let before = load_saved(s).await?;
+    let path = s.config_file.clone();
+    let registry = s.registry.clone();
+    let saved = tokio::task::spawn_blocking(move || registry.import_toml(&path, &req.toml))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(invalid)?;
+    audit(&state, s, &user, "import", &before, &saved.settings).await?;
+    Ok(Json(view(&state, s, &saved.settings)))
+}
+
+/// Restarts the server, to apply settings that need it. Open connections get the shutdown
+/// grace period; playback resumes when players reconnect.
+#[utoipa::path(post, path = "/system/restart", tag = "system",
+    responses(
+        (status = 202, description = "Restarting"),
+        (status = 403, body = nitrate_core::ApiErrorBody),
+        (status = 503, description = "This server can't restart itself", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn restart(
+    State(state): State<AppState>,
+    AdminUser(user): AdminUser,
+) -> ApiResult<StatusCode> {
+    if !state.lifecycle.can_restart {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "restart_unavailable",
+            "this server can't restart itself",
+        ));
+    }
+    tracing::warn!(user = %user.user.username, "restart requested from the dashboard");
+    // Answer first; the restart begins once the response is on its way.
+    let state = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        state.lifecycle.request_restart();
+    });
+    Ok(StatusCode::ACCEPTED)
 }

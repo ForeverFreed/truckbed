@@ -460,14 +460,57 @@ pub async fn subtitle(
     Ok(response)
 }
 
-/// Every running playback session (admins).
+/// Every running playback session (admins), with who is watching what. Stop one with
+/// `DELETE /playback/{session}`.
 #[utoipa::path(get, path = "/playback", tag = "playback",
-    responses((status = 200, body = [SessionInfo]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [crate::dto::ActiveSession]), (status = 403, body = nitrate_core::ApiErrorBody)))]
 pub async fn list_sessions(
     State(state): State<AppState>,
     _admin: AdminUser,
-) -> Json<Vec<SessionInfo>> {
-    Json(state.transcoder.list().await)
+) -> Json<Vec<crate::dto::ActiveSession>> {
+    Json(active_sessions(&state).await)
+}
+
+/// Running sessions with their user and title filled in. Lookups that fail leave the field
+/// empty rather than hiding the session.
+pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveSession> {
+    let mut out = Vec::new();
+    for info in state.transcoder.list().await {
+        let username = nitrate_db::users::get(&state.db, info.user_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|u| u.display_name);
+        let item = items::get(&state.db, info.item_id).await.ok().flatten();
+        let (mut series_title, mut season_number) = (None, None);
+        if let Some(item) = &item
+            && item.kind == nitrate_core::model::ItemKind::Episode
+            && let Some(season_id) = item.parent_id
+            && let Ok(Some(season)) = items::get(&state.db, season_id).await
+        {
+            season_number = season.index_number;
+            if let Some(series_id) = season.parent_id
+                && let Ok(Some(series)) = items::get(&state.db, series_id).await
+            {
+                series_title = Some(series.title);
+            }
+        }
+        let position_ms = nitrate_db::user_data::get(&state.db, info.user_id, info.item_id)
+            .await
+            .ok()
+            .map(|d| d.position_ms);
+        out.push(crate::dto::ActiveSession {
+            username,
+            item_title: item.as_ref().map(|i| i.title.clone()),
+            episode_number: item.as_ref().and_then(|i| i.index_number),
+            runtime_ms: item.as_ref().and_then(|i| i.runtime_ms),
+            series_title,
+            season_number,
+            position_ms,
+            info,
+        });
+    }
+    out
 }
 /// The transcoding hardware in use (admins): encoder, GPU and what it can do.
 #[utoipa::path(get, path = "/system/transcoding", tag = "system",

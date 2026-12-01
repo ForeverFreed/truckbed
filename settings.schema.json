@@ -8,296 +8,400 @@
       "properties": {
         "secure_cookies": {
           "default": false,
-          "description": "Mark the session cookie `Secure`. Turn on when Nitrate is served over HTTPS\n(e.g. behind a TLS reverse proxy); browsers then never send it over plain HTTP.",
+          "description": "Turn on when Nitrate is reached over HTTPS, e.g. behind a reverse proxy. Browsers then never send the sign-in cookie over plain HTTP.",
+          "title": "HTTPS-only sign-in cookie",
           "type": "boolean",
-          "x-env": "NITRATE__AUTH__SECURE_COOKIES"
+          "x-advanced": true,
+          "x-category": "networking",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#https-only-sign-in-cookie",
+          "x-env": "NITRATE__AUTH__SECURE_COOKIES",
+          "x-restart": true
         },
         "session_days": {
           "default": 30,
-          "description": "Sign devices out after this many days without activity.",
+          "description": "Days a device stays signed in without being used.",
           "format": "uint32",
-          "minimum": 0,
+          "minimum": 1,
+          "title": "Stay signed in for",
           "type": "integer",
-          "x-env": "NITRATE__AUTH__SESSION_DAYS"
+          "x-category": "users",
+          "x-env": "NITRATE__AUTH__SESSION_DAYS",
+          "x-restart": true
         }
       },
       "title": "Accounts & sign-in",
-      "type": "object"
+      "type": "object",
+      "x-category": "users"
     },
     "library": {
       "additionalProperties": false,
       "properties": {
         "extract_keyframes": {
           "default": true,
-          "description": "Index keyframes of every video in the background (needed for seamless quality\nswitching later). Reads each file once.",
+          "description": "Read every video once in the background, so playback can switch quality and seek without gaps.",
+          "title": "Index for fast seeking",
           "type": "boolean",
+          "x-advanced": true,
+          "x-category": "libraries",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#index-for-fast-seeking",
           "x-env": "NITRATE__LIBRARY__EXTRACT_KEYFRAMES",
           "x-restart": true
         },
         "ffprobe_path": {
           "default": "ffprobe",
-          "description": "The `ffprobe` executable.",
+          "description": "The ffprobe program used to analyse files: a name on the PATH or a full path.",
+          "title": "ffprobe program",
           "type": "string",
+          "x-advanced": true,
+          "x-category": "libraries",
           "x-env": "NITRATE__LIBRARY__FFPROBE_PATH",
           "x-restart": true
         },
         "probe_concurrency": {
           "default": 2,
-          "description": "Files probed in parallel during a scan. Raise for fast local disks, lower for\nslow network shares.",
+          "description": "How many files a scan reads in parallel. Raise it for fast local disks, lower it for slow network shares.",
           "format": "uint32",
-          "minimum": 0,
+          "maximum": 32,
+          "minimum": 1,
+          "title": "Files analysed at once",
           "type": "integer",
+          "x-advanced": true,
+          "x-category": "libraries",
           "x-env": "NITRATE__LIBRARY__PROBE_CONCURRENCY",
           "x-restart": true
         },
         "scan_interval_minutes": {
           "default": 360,
-          "description": "Rescan every library this often, in minutes. 0 turns periodic scans off.",
+          "description": "Minutes between automatic scans of every library. 0 turns them off.",
           "format": "uint64",
           "minimum": 0,
+          "title": "Scan every",
           "type": "integer",
+          "x-category": "libraries",
           "x-env": "NITRATE__LIBRARY__SCAN_INTERVAL_MINUTES",
           "x-restart": true
         },
         "watch_files": {
           "default": true,
-          "description": "Rescan a library shortly after files in it change. Network shares (NFS/SMB)\nusually don't report changes; the periodic scan covers them.",
+          "description": "Scan a library shortly after files in it change. Network shares usually don't report changes, so the regular scan covers them.",
+          "title": "Watch folders for changes",
           "type": "boolean",
+          "x-category": "libraries",
           "x-env": "NITRATE__LIBRARY__WATCH_FILES",
           "x-restart": true
         }
       },
       "title": "Libraries",
-      "type": "object"
+      "type": "object",
+      "x-category": "libraries"
     },
     "logging": {
       "additionalProperties": false,
       "properties": {
         "format": {
           "default": "pretty",
-          "description": "Output format. `json` is one object per line, for log collectors.",
+          "description": "pretty is easy to read; json writes one object per line, for log collectors.",
           "oneOf": [
             {
               "const": "pretty",
-              "description": "Human-readable, colored when writing to a terminal.",
+              "description": "Easy to read; coloured in a terminal.",
               "type": "string"
             },
             {
               "const": "json",
-              "description": "Newline-delimited JSON.",
+              "description": "One JSON object per line.",
               "type": "string"
             }
           ],
-          "x-env": "NITRATE__LOGGING__FORMAT"
+          "title": "Log format",
+          "x-advanced": true,
+          "x-category": "logs",
+          "x-env": "NITRATE__LOGGING__FORMAT",
+          "x-restart": true
         },
         "level": {
           "default": "info",
-          "description": "Log filter, e.g. `info` or `info,nitrate_api=debug`. `RUST_LOG`, if set, wins.",
+          "description": "How much the server writes to its log: error, warn, info, debug or trace. Experts can set it per part, e.g. info,nitrate_api=debug. RUST_LOG, when set, wins.",
+          "title": "Log detail",
           "type": "string",
-          "x-env": "NITRATE__LOGGING__LEVEL"
+          "x-category": "logs",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#log-detail",
+          "x-env": "NITRATE__LOGGING__LEVEL",
+          "x-restart": true
         }
       },
       "title": "Logging",
-      "type": "object"
+      "type": "object",
+      "x-category": "logs"
     },
     "metadata": {
       "additionalProperties": false,
       "properties": {
         "download_images": {
           "default": true,
-          "description": "Download posters and backdrops when there are no local images.",
+          "description": "Download posters and backdrops for titles that have no images next to their files.",
+          "title": "Download artwork",
           "type": "boolean",
+          "x-category": "libraries",
           "x-env": "NITRATE__METADATA__DOWNLOAD_IMAGES",
           "x-restart": true
         },
         "language": {
           "default": "en-US",
-          "description": "Language (and region, for age ratings) of fetched metadata, e.g. `en-US`, `de-DE`.",
+          "description": "Language and region of titles, descriptions and age ratings, e.g. en-US or de-DE.",
+          "title": "Metadata language",
           "type": "string",
+          "x-category": "libraries",
           "x-env": "NITRATE__METADATA__LANGUAGE",
           "x-restart": true
         },
         "tmdb_api_key": {
           "default": null,
-          "description": "Your own TMDB API key (v3 key or v4 read-access token). Leave empty to use the key\nbuilt into this release, if it has one.",
+          "description": "Your own key from themoviedb.org (a v3 key or a v4 read-access token). Leave empty to use the key built into Nitrate.",
+          "title": "Your TMDB API key",
           "type": [
             "string",
             "null"
           ],
+          "x-advanced": true,
+          "x-category": "libraries",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#your-tmdb-api-key",
           "x-env": "NITRATE__METADATA__TMDB_API_KEY",
           "x-restart": true,
           "x-secret": true
         },
         "tmdb_enabled": {
           "default": true,
-          "description": "Use TMDB at all. Off: only local NFO files and artwork are used.",
+          "description": "Get titles, descriptions, cast and artwork from The Movie Database. Off: only the files' own NFO files and images are used.",
+          "title": "Fetch details from TMDB",
           "type": "boolean",
+          "x-category": "libraries",
           "x-env": "NITRATE__METADATA__TMDB_ENABLED",
           "x-restart": true
         }
       },
       "title": "Metadata",
-      "type": "object"
+      "type": "object",
+      "x-category": "libraries"
     },
     "server": {
       "additionalProperties": false,
       "properties": {
         "bind": {
           "default": "0.0.0.0:8420",
-          "description": "Address and port to listen on, e.g. `0.0.0.0:8420` (all IPv4 interfaces) or\n`[::]:8420` (IPv6, and IPv4 too on most Linux systems).",
+          "description": "Address and port the server listens on. 0.0.0.0:8420 is every IPv4 network, [::]:8420 is IPv6 (and usually IPv4 too).",
+          "title": "Listen address",
           "type": "string",
+          "x-category": "networking",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#listen-address",
           "x-env": "NITRATE__SERVER__BIND",
           "x-restart": true
         },
         "name": {
           "default": "Nitrate",
-          "description": "Name shown to users and on client connection screens.",
+          "description": "Shown to users and on the sign-in screens of apps.",
+          "title": "Server name",
           "type": "string",
-          "x-env": "NITRATE__SERVER__NAME"
+          "x-category": "general",
+          "x-env": "NITRATE__SERVER__NAME",
+          "x-restart": true
         },
         "shutdown_grace_secs": {
           "default": 10,
-          "description": "Seconds to wait for open connections to finish on shutdown before closing them.",
+          "description": "Seconds to let open connections finish when the server stops or restarts.",
           "format": "uint64",
           "minimum": 0,
+          "title": "Shutdown grace period",
           "type": "integer",
-          "x-env": "NITRATE__SERVER__SHUTDOWN_GRACE_SECS"
+          "x-advanced": true,
+          "x-category": "general",
+          "x-env": "NITRATE__SERVER__SHUTDOWN_GRACE_SECS",
+          "x-restart": true
         },
         "web_dir": {
           "default": null,
-          "description": "Serve the web UI from this directory instead of the copy built into the server.\nMostly useful for development.",
+          "description": "Serve the web app from this folder instead of the copy built into the server. For development.",
+          "title": "Web app folder",
           "type": [
             "string",
             "null"
           ],
+          "x-advanced": true,
+          "x-category": "networking",
           "x-env": "NITRATE__SERVER__WEB_DIR",
           "x-restart": true
         }
       },
       "title": "Server",
-      "type": "object"
+      "type": "object",
+      "x-category": "general"
     },
     "transcoding": {
       "additionalProperties": false,
       "properties": {
         "abr_renditions": {
           "default": 4,
-          "description": "Qualities offered per playback (adaptive bitrate), the best one included. Players\nstep down to a lower one when the connection or the encoder can't keep up; lower\nqualities are only encoded while a player uses them. 1 turns this off.",
+          "description": "How many qualities a player can switch between, the best one included. Lower ones are only converted while a player uses them. 1 turns switching off.",
           "format": "uint32",
           "maximum": 5,
           "minimum": 1,
+          "title": "Qualities per playback",
           "type": "integer",
+          "x-advanced": true,
+          "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#qualities-per-playback",
           "x-env": "NITRATE__TRANSCODING__ABR_RENDITIONS",
           "x-restart": true
         },
         "ffmpeg_path": {
           "default": "ffmpeg",
-          "description": "The `ffmpeg` executable.",
+          "description": "The ffmpeg program used to convert video: a name on the PATH or a full path.",
+          "title": "ffmpeg program",
           "type": "string",
+          "x-advanced": true,
+          "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__FFMPEG_PATH",
           "x-restart": true
         },
         "hardware_acceleration": {
           "default": "auto",
-          "description": "GPU used for transcoding. `auto` uses VAAPI (AMD/Intel) when a working GPU is found,\nelse the CPU. If the GPU fails on a file, that playback continues on the CPU.",
+          "description": "Convert video on a graphics card when one works; it's much faster than the processor. If the card fails on a file, that playback continues on the processor.",
           "oneOf": [
             {
               "const": "auto",
-              "description": "VAAPI if a working GPU is found, else none.",
+              "description": "Use a graphics card if one works, otherwise the processor.",
               "type": "string"
             },
             {
               "const": "none",
-              "description": "CPU only (libx264).",
+              "description": "Always use the processor.",
               "type": "string"
             },
             {
               "const": "vaapi",
-              "description": "VAAPI (AMD and Intel GPUs on Linux). Falls back to the CPU if no GPU works.",
+              "description": "VAAPI: AMD and Intel graphics cards on Linux. Falls back to the processor.",
               "type": "string"
             }
           ],
+          "title": "Graphics card",
+          "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#graphics-card",
           "x-env": "NITRATE__TRANSCODING__HARDWARE_ACCELERATION",
           "x-restart": true
         },
         "idle_timeout_seconds": {
           "default": 300,
-          "description": "End playback sessions after this many seconds without requests (paused players).",
+          "description": "Seconds without requests (e.g. a paused player) before a playback is ended.",
           "format": "uint32",
-          "minimum": 0,
+          "minimum": 30,
+          "title": "End idle playback after",
           "type": "integer",
+          "x-advanced": true,
+          "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__IDLE_TIMEOUT_SECONDS",
           "x-restart": true
         },
         "max_height": {
           "default": null,
-          "description": "Never transcode above this height (e.g. 1080), whatever the source. Empty: no limit.",
+          "description": "Never convert video above this height in pixels (e.g. 1080), whatever the original is. Empty: no limit.",
           "format": "uint32",
-          "minimum": 0,
+          "minimum": 144,
+          "title": "Highest quality",
           "type": [
             "integer",
             "null"
           ],
+          "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__MAX_HEIGHT",
           "x-restart": true
         },
         "max_transcodes": {
           "default": 4,
-          "description": "Transcodes allowed at once. Remuxing (no re-encode) doesn't count.",
+          "description": "How many videos can be converted at the same time. Playing a file as it is, or repackaging it, doesn't count.",
           "format": "uint32",
-          "minimum": 0,
+          "minimum": 1,
+          "title": "Conversions at once",
           "type": "integer",
+          "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__MAX_TRANSCODES",
           "x-restart": true
         },
         "segment_seconds": {
           "default": 6,
-          "description": "Length of transcoded HLS segments, in seconds.",
+          "description": "Seconds of video per streaming segment.",
           "format": "uint32",
-          "minimum": 0,
+          "maximum": 10,
+          "minimum": 2,
+          "title": "Segment length",
           "type": "integer",
+          "x-advanced": true,
+          "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__SEGMENT_SECONDS",
           "x-restart": true
         },
         "software_preset": {
           "default": "veryfast",
-          "description": "x264 speed/quality trade-off for software encoding: `ultrafast`, `superfast`,\n`veryfast`, `faster`, `fast`, `medium`. Slower is smaller and sharper but needs more CPU.",
+          "description": "Faster presets use less processor time; slower ones give smaller, sharper video.",
+          "enum": [
+            "ultrafast",
+            "superfast",
+            "veryfast",
+            "faster",
+            "fast",
+            "medium",
+            "slow",
+            "slower",
+            "veryslow"
+          ],
+          "title": "Processor encoding speed",
           "type": "string",
+          "x-advanced": true,
+          "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#processor-encoding-speed",
           "x-env": "NITRATE__TRANSCODING__SOFTWARE_PRESET",
           "x-restart": true
         },
         "throttle_seconds": {
           "default": 90,
-          "description": "Pause the encoder when it's this many seconds ahead of the player.",
+          "description": "Pause converting when this many seconds are ready ahead of the player.",
           "format": "uint32",
           "minimum": 0,
+          "title": "Convert ahead by",
           "type": "integer",
+          "x-advanced": true,
+          "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__THROTTLE_SECONDS",
           "x-restart": true
         },
         "transcode_dir": {
           "default": null,
-          "description": "Where transcodes are written. Empty: `<cache dir>/transcodes`. A tmpfs or fast SSD\nis ideal.",
+          "description": "Where converted video is written while it plays. A fast SSD or a RAM disk is ideal. Empty: a folder in the cache directory.",
+          "title": "Conversion folder",
           "type": [
             "string",
             "null"
           ],
+          "x-advanced": true,
+          "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__TRANSCODE_DIR",
           "x-restart": true
         },
         "vaapi_device": {
           "default": null,
-          "description": "VAAPI render node, e.g. `/dev/dri/renderD128`. Empty: the first one found.",
+          "description": "Which card to use when there are several. Empty: the first one found.",
+          "title": "Graphics card device",
           "type": [
             "string",
             "null"
           ],
+          "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__VAAPI_DEVICE",
           "x-restart": true
         }
       },
       "title": "Transcoding",
-      "type": "object"
+      "type": "object",
+      "x-category": "transcoding"
     }
   },
   "title": "Nitrate settings",

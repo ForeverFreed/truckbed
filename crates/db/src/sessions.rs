@@ -66,6 +66,28 @@ pub async fn touch(db: &Db, id: i64, expires_at: i64) -> Result<()> {
     Ok(())
 }
 
+/// A user's unexpired sessions (signed-in devices), most recently used first.
+pub async fn list_for_user(db: &Db, user_id: i64) -> Result<Vec<Session>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM sessions WHERE user_id = ? AND expires_at > ?
+         ORDER BY last_seen_at DESC, id DESC"
+    ))
+    .bind(user_id)
+    .bind(now_ms())
+    .fetch_all(db.pool())
+    .await?)
+}
+
+/// Deletes one of a user's sessions. `false` if it isn't theirs (or doesn't exist).
+pub async fn delete_own(db: &Db, user_id: i64, id: i64) -> Result<bool> {
+    let result = sqlx::query("DELETE FROM sessions WHERE id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user_id)
+        .execute(db.pool())
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
 pub async fn delete(db: &Db, id: i64) -> Result<()> {
     sqlx::query("DELETE FROM sessions WHERE id = ?")
         .bind(id)
@@ -129,6 +151,14 @@ mod tests {
         .unwrap();
 
         assert_eq!(find_valid(&db, b"hash-a").await.unwrap().unwrap().id, id);
+        let listed = list_for_user(&db, user).await.unwrap();
+        assert_eq!(
+            listed.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [id],
+            "expired left out"
+        );
+        let other = test_support::user(&db, "eve", Role::User).await;
+        assert!(!delete_own(&db, other, id).await.unwrap(), "not eve's");
         assert!(find_valid(&db, b"hash-expired").await.unwrap().is_none());
         assert!(find_valid(&db, b"nope").await.unwrap().is_none());
 

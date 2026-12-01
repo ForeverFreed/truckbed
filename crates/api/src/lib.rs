@@ -25,9 +25,9 @@ pub mod routes;
 pub mod state;
 
 pub use error::{ApiError, ApiResult};
-pub use state::{AppState, AppStateInner, AuthConfig};
+pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
-use routes::{auth, items, libraries, playback, series, settings, users};
+use routes::{auth, items, libraries, playback, series, settings, system, users};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -50,6 +50,8 @@ use routes::{auth, items, libraries, playback, series, settings, users};
         ApiErrorBody,
         nitrate_core::events::Event,
         nitrate_core::model::ImageKind,
+        nitrate_core::logs::LogLevel,
+        dto::LibraryActivity,
         dto::SortField,
         dto::SortOrder,
     )),
@@ -86,6 +88,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(users::list_users, users::create_user))
         .routes(routes!(users::update_user, users::delete_user))
         .routes(routes!(users::get_preferences, users::put_preferences))
+        .routes(routes!(users::my_devices, users::sign_out_other_devices))
+        .routes(routes!(users::sign_out_device))
+        .routes(routes!(users::user_devices, users::sign_out_user))
         .routes(routes!(
             libraries::list_libraries,
             libraries::create_library
@@ -117,6 +122,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(items::progress))
         .routes(routes!(items::mark_played, items::mark_unplayed))
         .routes(routes!(items::refresh))
+        .routes(routes!(items::bulk_played))
+        .routes(routes!(items::bulk_refresh))
         .routes(routes!(playback::start_playback))
         .routes(routes!(playback::list_sessions))
         .routes(routes!(playback::master))
@@ -125,7 +132,14 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::subtitle))
         .routes(routes!(playback::hardware))
         .routes(routes!(settings::get_settings))
-        .routes(routes!(settings::put_section));
+        .routes(routes!(settings::put_section))
+        .routes(routes!(settings::audit_log))
+        .routes(routes!(settings::export))
+        .routes(routes!(settings::import))
+        .routes(routes!(settings::restart))
+        .routes(routes!(system::logs))
+        .routes(routes!(system::problems))
+        .routes(routes!(system::events));
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .nest("/api/v1", v1)

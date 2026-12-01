@@ -1,6 +1,7 @@
 //! The Nitrate server: wiring of settings, API, UI and process lifecycle.
 
 pub mod config;
+pub mod logs;
 pub mod startup;
 pub mod ui;
 
@@ -49,12 +50,21 @@ fn embedded_ui() -> Router {
     ui::missing()
 }
 
-/// Serves `app` until SIGINT/SIGTERM, then gives open connections `grace` to finish.
-pub async fn serve(listener: TcpListener, app: Router, grace: Duration) -> anyhow::Result<()> {
+/// Serves `app` until SIGINT/SIGTERM or `stop` resolves (a restart from the dashboard), then
+/// gives open connections `grace` to finish.
+pub async fn serve(
+    listener: TcpListener,
+    app: Router,
+    grace: Duration,
+    stop: impl std::future::Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
     let (signalled_tx, signalled_rx) = tokio::sync::oneshot::channel::<()>();
     let make_service = app.into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, make_service).with_graceful_shutdown(async move {
-        shutdown_signal().await;
+        tokio::select! {
+            () = shutdown_signal() => {},
+            () = stop => {},
+        }
         tracing::info!("shutdown requested, draining connections");
         let _ = signalled_tx.send(());
     });
@@ -102,19 +112,52 @@ async fn shutdown_signal() {
     }
 }
 
-/// Sets up the global tracing subscriber. `RUST_LOG` overrides the configured level.
-pub fn init_logging(logging: &LoggingSettings) -> anyhow::Result<()> {
+/// Replaces this process with a fresh copy of the server, same arguments and environment
+/// (the dashboard's "Restart now"). On Unix the process id stays the same, so containers and
+/// service managers don't notice. Only returns on failure.
+pub fn restart_process() -> anyhow::Error {
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => return anyhow::anyhow!("cannot find the server executable: {e}"),
+    };
+    let mut command = std::process::Command::new(&exe);
+    command.args(std::env::args_os().skip(1));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        anyhow::anyhow!("cannot restart {}: {}", exe.display(), command.exec())
+    }
+    #[cfg(not(unix))]
+    {
+        match command.spawn() {
+            Ok(_) => std::process::exit(0),
+            Err(e) => anyhow::anyhow!("cannot restart {}: {e}", exe.display()),
+        }
+    }
+}
+
+/// Sets up the global tracing subscriber. `RUST_LOG` overrides the configured level. Every
+/// line that passes the filter is also kept in the returned buffer (the dashboard's log view).
+pub fn init_logging(logging: &LoggingSettings) -> anyhow::Result<nitrate_events::LogBuffer> {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
     let filter = match std::env::var("RUST_LOG") {
         Ok(env) if !env.is_empty() => EnvFilter::try_new(env),
         _ => EnvFilter::try_new(&logging.level),
     }
     .context("invalid log filter")?;
-    let builder = tracing_subscriber::fmt().with_env_filter(filter);
+    let buffer = nitrate_events::LogBuffer::default();
+    let registry = tracing_subscriber::registry()
+        .with(filter)
+        .with(logs::BufferLayer::new(buffer.clone()));
     let result = match logging.format {
-        LogFormat::Pretty => builder.try_init(),
-        LogFormat::Json => builder.json().flatten_event(true).try_init(),
+        LogFormat::Pretty => registry.with(tracing_subscriber::fmt::layer()).try_init(),
+        LogFormat::Json => registry
+            .with(tracing_subscriber::fmt::layer().json().flatten_event(true))
+            .try_init(),
     };
-    result.map_err(|e| anyhow::anyhow!("cannot init logging: {e}"))
+    result.map_err(|e| anyhow::anyhow!("cannot init logging: {e}"))?;
+    Ok(buffer)
 }
 
 /// Address to probe for a server bound to `bind`: wildcard binds are reached via loopback.
@@ -181,7 +224,9 @@ mod tests {
         )
         .unwrap();
         let settings = config::registry().load(None).unwrap().settings;
-        let started = startup::start(&dirs, &settings).await.unwrap();
+        let started = startup::start(&dirs, &settings, Default::default())
+            .await
+            .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = app(started.state.clone(), &ServerSettings::default());

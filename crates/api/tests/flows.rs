@@ -77,6 +77,9 @@ async fn harness_full(
         max_transcode_height: None,
         hardware: Default::default(),
         settings,
+        lifecycle: Default::default(),
+        logs: Default::default(),
+        startup_problems: vec![],
     }));
     Harness {
         app: nitrate_api::router(state.clone()),
@@ -1098,6 +1101,102 @@ async fn settings_are_viewed_validated_and_saved() {
         "{file}"
     );
 
+    // Versions: a save based on an old version is refused and changes nothing.
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    let version = view["versions"]["demo"].as_str().unwrap().to_owned();
+    assert_eq!(view["canRestart"], false);
+    let saved = h
+        .send(
+            Method::PUT,
+            "/api/v1/settings/demo",
+            Some(&admin),
+            Some(json!({"count": 7})),
+            &[("if-match", &format!("\"{version}\""))],
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK);
+    assert_ne!(saved.json()["versions"]["demo"], version.as_str());
+    let stale = h
+        .send(
+            Method::PUT,
+            "/api/v1/settings/demo",
+            Some(&admin),
+            Some(json!({"count": 8})),
+            &[("if-match", &version)],
+        )
+        .await;
+    assert_eq!(stale.status, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(stale.json()["code"], "settings_changed");
+    assert!(
+        std::fs::read_to_string(&config_file)
+            .unwrap()
+            .contains("count = 7")
+    );
+
+    // The audit log names who changed what; secrets stay masked.
+    let log = h.get("/api/v1/settings/audit", Some(&admin)).await.json();
+    let log = log.as_array().unwrap();
+    assert_eq!(log.len(), 3, "{log:?}");
+    assert_eq!(log[0]["username"], "admin");
+    assert_eq!(log[0]["changes"][0]["key"], "count");
+    assert_eq!(log[0]["changes"][0]["from"], 6);
+    assert_eq!(log[0]["changes"][0]["to"], 7);
+    let first = &log[2]["changes"];
+    assert!(
+        first
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["key"] == "secret" && c["to"] == "********"),
+        "{first:?}"
+    );
+    assert!(!serde_json::to_string(&log).unwrap().contains("hunter2"));
+
+    // Export leaves secrets out; import applies a file and is audited.
+    let export = h.get("/api/v1/settings/export", Some(&admin)).await;
+    assert_eq!(export.status, StatusCode::OK);
+    let text = String::from_utf8(export.body).unwrap();
+    assert!(
+        text.contains("count = 7") && !text.contains("hunter2"),
+        "{text}"
+    );
+    let bad = h
+        .post(
+            "/api/v1/settings/import",
+            Some(&admin),
+            json!({"toml": "[demo]\ncount = 99\n"}),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let imported = h
+        .post(
+            "/api/v1/settings/import",
+            Some(&admin),
+            json!({"toml": "[demo]\ncount = 2\n"}),
+        )
+        .await;
+    assert_eq!(imported.status, StatusCode::OK, "{:?}", imported.json());
+    assert_eq!(imported.json()["values"]["demo"]["count"], 2);
+    let log = h
+        .get("/api/v1/settings/audit?limit=1", Some(&admin))
+        .await
+        .json();
+    assert_eq!(log[0]["action"], "import");
+    assert!(
+        std::fs::read_to_string(&config_file)
+            .unwrap()
+            .contains("hunter2"),
+        "import keeps secrets it doesn't mention"
+    );
+
+    // This harness can't restart itself.
+    assert_eq!(
+        h.post("/api/v1/system/restart", Some(&admin), json!({}))
+            .await
+            .status,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+
     assert_eq!(
         h.send(
             Method::PUT,
@@ -1284,4 +1383,264 @@ async fn library_filters_similar_and_bad_params() {
     assert_eq!(similar.status, StatusCode::OK);
     assert_eq!(similar.json().as_array().unwrap().len(), 1);
     assert_eq!(similar.json()[0]["title"], "Aliens");
+}
+
+#[tokio::test]
+async fn devices_logs_problems_bulk_and_live_events() {
+    use nitrate_events::logs::LogLevel;
+    let h = harness().await;
+    let admin = h.admin().await;
+    h.post(
+        "/api/v1/users",
+        Some(&admin),
+        json!({"username": "sam", "password": "sam password 1", "allLibraries": true}),
+    )
+    .await;
+    let login = |device: &'static str| {
+        h.post(
+            "/api/v1/auth/login",
+            None,
+            json!({"username": "sam", "password": "sam password 1", "deviceName": device}),
+        )
+    };
+    let phone = login("Phone").await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tv = login("TV").await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Devices: yours, the current one marked; sign out one, then (admin) all.
+    let mine = h.get("/api/v1/me/sessions", Some(&tv)).await.json();
+    let mine = mine.as_array().unwrap();
+    assert_eq!(mine.len(), 2);
+    let current: Vec<_> = mine.iter().filter(|d| d["current"] == true).collect();
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0]["deviceName"], "TV");
+    let phone_id = mine.iter().find(|d| d["deviceName"] == "Phone").unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let r = h
+        .send(
+            Method::DELETE,
+            &format!("/api/v1/me/sessions/{phone_id}"),
+            Some(&tv),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        h.get("/api/v1/me/sessions", Some(&phone)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let admin_sessions = h.get("/api/v1/me/sessions", Some(&admin)).await.json();
+    let admin_session = admin_sessions[0]["id"].as_i64().unwrap();
+    let r = h
+        .send(
+            Method::DELETE,
+            &format!("/api/v1/me/sessions/{admin_session}"),
+            Some(&tv),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "someone else's session");
+    let users = h.get("/api/v1/users", Some(&admin)).await.json();
+    let sam = users
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["username"] == "sam")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let listed = h
+        .get(&format!("/api/v1/users/{sam}/sessions"), Some(&admin))
+        .await
+        .json();
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(
+        h.get(&format!("/api/v1/users/{sam}/sessions"), Some(&tv))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    // Live events: the user sees their own watch state, not other users'.
+    let req = Request::builder()
+        .uri("/api/v1/events")
+        .header(header::AUTHORIZATION, format!("Bearer {tv}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = h.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    let mut body = response.into_body();
+    let mut next = async || -> String {
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+            .await
+            .expect("an event in time")
+            .unwrap()
+            .unwrap();
+        String::from_utf8(frame.into_data().unwrap().to_vec()).unwrap()
+    };
+    assert!(next().await.starts_with("event: ready"));
+    let admin_id = 1;
+    h.state.bus.publish(nitrate_events::Event::ItemPlayed {
+        user_id: admin_id,
+        item_id: 5,
+        played: true,
+    });
+    h.state
+        .bus
+        .publish(nitrate_events::Event::UserCreated { user_id: 9 });
+    h.state.bus.publish(nitrate_events::Event::ItemPlayed {
+        user_id: sam,
+        item_id: 6,
+        played: true,
+    });
+    let frame = next().await;
+    assert!(frame.starts_with("event: server"), "{frame}");
+    assert!(
+        frame.contains("\"item_id\":6"),
+        "only sam's own event: {frame}"
+    );
+    drop(body);
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(sam)
+        .execute(h.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        h.get("/api/v1/events", Some(&tv)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Logs: filtered by level and text; admins only.
+    h.state
+        .logs
+        .push(1, LogLevel::Info, "nitrate_api".into(), "hello".into());
+    h.state.logs.push(
+        2,
+        LogLevel::Warn,
+        "nitrate_transcode".into(),
+        "slow encoder".into(),
+    );
+    let warn = h
+        .get("/api/v1/system/logs?level=warn", Some(&admin))
+        .await
+        .json();
+    assert_eq!(warn.as_array().unwrap().len(), 1);
+    assert_eq!(warn[0]["message"], "slow encoder");
+    assert_eq!(warn[0]["level"], "warn");
+    let found = h
+        .get("/api/v1/system/logs?q=HELLO", Some(&admin))
+        .await
+        .json();
+    assert_eq!(found[0]["message"], "hello");
+    let seq = found[0]["seq"].as_u64().unwrap();
+    let newer = h
+        .get(&format!("/api/v1/system/logs?after={seq}"), Some(&admin))
+        .await
+        .json();
+    assert!(
+        newer
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["seq"].as_u64().unwrap() > seq)
+    );
+
+    // Problems: a library folder that disappeared, and errors in the log.
+    assert_eq!(
+        h.get("/api/v1/system/problems", Some(&admin)).await.json(),
+        json!([])
+    );
+    let gone = tempfile::tempdir().unwrap();
+    let r = h
+        .post(
+            "/api/v1/libraries",
+            Some(&admin),
+            json!({"name": "Films", "kind": "movies", "paths": [gone.path()]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    drop(gone);
+    h.state.logs.push(
+        nitrate_db::now_ms(),
+        LogLevel::Error,
+        "x".into(),
+        "boom".into(),
+    );
+    let problems = h.get("/api/v1/system/problems", Some(&admin)).await.json();
+    assert_eq!(
+        problems[0]["code"], "library_folder_missing",
+        "errors first: {problems}"
+    );
+    assert_eq!(problems[0]["severity"], "error");
+    assert_eq!(problems[0]["params"]["library"], "Films");
+    assert_eq!(problems[1]["code"], "errors_logged");
+    assert_eq!(problems[1]["params"]["count"], "1");
+
+    // Bulk: carries on past failures and reports them.
+    let library: i64 = sqlx::query_scalar("SELECT id FROM libraries WHERE name = 'Films'")
+        .fetch_one(h.state.db.pool())
+        .await
+        .unwrap();
+    let movie: i64 = sqlx::query_scalar("INSERT INTO items (library_id, kind, identity, title, sort_title, created_at, updated_at) VALUES (?, 'movie', 'm', 'Movie', 'movie', 0, 0) RETURNING id")
+        .bind(library)
+        .fetch_one(h.state.db.pool())
+        .await
+        .unwrap();
+    let result = h
+        .post(
+            "/api/v1/items/bulk/played",
+            Some(&admin),
+            json!({"ids": [movie, 999_999], "played": true}),
+        )
+        .await
+        .json();
+    assert_eq!(result["succeeded"], json!([movie]));
+    assert_eq!(result["failed"][0]["id"], 999_999);
+    assert_eq!(result["failed"][0]["code"], "not_found");
+    let item = h
+        .get(&format!("/api/v1/items/{movie}"), Some(&admin))
+        .await
+        .json();
+    assert_eq!(item["userData"]["played"], true);
+    let refreshed = h
+        .post(
+            "/api/v1/items/bulk/refresh",
+            Some(&admin),
+            json!({"ids": [movie]}),
+        )
+        .await
+        .json();
+    assert_eq!(refreshed["succeeded"], json!([movie]));
+    let too_many: Vec<i64> = (0..1001).collect();
+    assert_eq!(
+        h.post(
+            "/api/v1/items/bulk/played",
+            Some(&admin),
+            json!({"ids": too_many, "played": true})
+        )
+        .await
+        .status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Active sessions now name the user and title (none running here).
+    assert_eq!(
+        h.get("/api/v1/playback", Some(&admin)).await.json(),
+        json!([])
+    );
+    h.state.transcoder.stop_all().await;
 }

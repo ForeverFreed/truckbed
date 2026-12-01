@@ -1,0 +1,223 @@
+//! Server operation for admins: the live log, server-wide problems, and the live event
+//! stream every client follows.
+
+use std::convert::Infallible;
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::{Query, State};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use futures::Stream;
+use nitrate_core::events::Event;
+use nitrate_core::logs::{LogLevel, LogLine};
+use nitrate_db::users::User;
+use serde::Deserialize;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::mpsc;
+use utoipa::IntoParams;
+
+use crate::dto::{LogParams, Problem, Severity};
+use crate::error::ApiResult;
+use crate::routes::{libraries, playback};
+use crate::state::{AdminUser, AppState, CurrentUser};
+
+/// Recent server log lines, oldest first (the server keeps the last few thousand in memory).
+#[utoipa::path(get, path = "/system/logs", tag = "system", params(LogParams),
+    responses((status = 200, body = [LogLine]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+pub async fn logs(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Query(params): Query<LogParams>,
+) -> Json<Vec<LogLine>> {
+    Json(state.logs.recent(
+        params.after.unwrap_or(0),
+        params.level.unwrap_or(LogLevel::Trace),
+        params.q.as_deref(),
+        params.limit.unwrap_or(1000).clamp(1, 5000),
+    ))
+}
+
+/// Server-wide problems an admin can act on, worst first. Empty when all is well.
+#[utoipa::path(get, path = "/system/problems", tag = "system",
+    responses((status = 200, body = [Problem]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+pub async fn problems(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<Vec<Problem>>> {
+    let mut out = state.startup_problems.clone();
+
+    // A library folder that's gone (unmounted share, unplugged disk). Network file systems
+    // can hang, so each check gets a short deadline.
+    for lib in nitrate_db::libraries::list(&state.db).await? {
+        for path in lib.paths {
+            let probe = path.clone();
+            let check = tokio::task::spawn_blocking(move || std::path::Path::new(&probe).is_dir());
+            let ok = matches!(
+                tokio::time::timeout(Duration::from_secs(2), check).await,
+                Ok(Ok(true))
+            );
+            if !ok {
+                out.push(
+                    Problem::new("library_folder_missing", Severity::Error)
+                        .param("library", lib.name.clone())
+                        .param("libraryId", lib.id.to_string())
+                        .param("path", path),
+                );
+            }
+        }
+    }
+
+    let day_ago = nitrate_db::now_ms() - 24 * 3600 * 1000;
+    let errors = state.logs.count_since(LogLevel::Error, day_ago);
+    if errors > 0 {
+        out.push(
+            Problem::new("errors_logged", Severity::Warning).param("count", errors.to_string()),
+        );
+    }
+
+    if let Some(s) = &state.settings {
+        let registry = s.registry.clone();
+        let path = s.config_file.clone();
+        let saved = tokio::task::spawn_blocking(move || registry.load(Some(&path))).await;
+        if let Ok(Ok(saved)) = saved
+            && saved.settings.to_json() != s.running
+        {
+            out.push(Problem::new("restart_required", Severity::Warning));
+        }
+    }
+
+    out.sort_by_key(|p| p.severity != Severity::Error);
+    Ok(Json(out))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EventParams {
+    /// Admins: also stream new log lines (`log` events).
+    #[serde(default)]
+    pub logs: bool,
+}
+
+/// Live updates, as Server-Sent Events. Each message's `event` is one of:
+///
+/// * `ready`: the stream is open (`{}`); refetch anything that may have changed while
+///   disconnected;
+/// * `server`: an [`Event`] from the server's event bus. Users get their own watch-state
+///   changes (from any device) and changes to libraries they can see; admins get everything;
+/// * `lagged`: some events were dropped (`{"missed": n}`); refetch;
+/// * `activity` (admins): the library worker's state, as `GET /libraries/activity`, when it
+///   changes;
+/// * `sessions` (admins): active playbacks, as `GET /playback`, when they change;
+/// * `log` (admins, with `?logs=true`): a new [`LogLine`].
+#[utoipa::path(get, path = "/events", tag = "system", params(EventParams),
+    responses(
+        (status = 200, description = "An event stream", content_type = "text/event-stream"),
+        (status = 401, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn events(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(params): Query<EventParams>,
+) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+    let (tx, rx) = mpsc::channel::<SseEvent>(256);
+    tokio::spawn(pump(state, current.user, params.logs, tx));
+    let stream = futures::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|event| (Ok(event), rx))
+    });
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20)))
+}
+
+fn message(name: &str, data: &impl serde::Serialize) -> Option<SseEvent> {
+    SseEvent::default().event(name).json_data(data).ok()
+}
+
+/// Feeds one client's stream until it disconnects.
+async fn pump(state: AppState, user: User, logs: bool, tx: mpsc::Sender<SseEvent>) {
+    let admin = user.is_admin();
+    let mut bus = state.bus.subscribe();
+    let mut log_rx = (admin && logs).then(|| state.logs.subscribe());
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let (mut last_activity, mut last_sessions, mut ticks) = (String::new(), String::new(), 0u64);
+    if let Some(m) = message("ready", &serde_json::json!({}))
+        && tx.send(m).await.is_err()
+    {
+        return;
+    }
+    loop {
+        let out = tokio::select! {
+            () = tx.closed() => return,
+            event = bus.recv() => match event {
+                Ok(event) if visible(&user, &event) => message("server", &*event),
+                Ok(_) => None,
+                Err(RecvError::Lagged(missed)) => message("lagged", &serde_json::json!({ "missed": missed })),
+                Err(RecvError::Closed) => return,
+            },
+            line = next_log(&mut log_rx) => match line {
+                Ok(line) => message("log", &*line),
+                Err(RecvError::Lagged(missed)) => message("lagged", &serde_json::json!({ "missed": missed })),
+                Err(RecvError::Closed) => return,
+            },
+            _ = tick.tick(), if admin => {
+                ticks += 1;
+                let activity = libraries::activity_now(&state);
+                let json = serde_json::to_string(&activity).unwrap_or_default();
+                if json != last_activity {
+                    last_activity = json;
+                    if let Some(m) = message("activity", &activity)
+                        && tx.send(m).await.is_err()
+                    {
+                        return;
+                    }
+                }
+                if ticks % 2 == 0 {
+                    let sessions = playback::active_sessions(&state).await;
+                    let json = serde_json::to_string(&sessions).unwrap_or_default();
+                    if json != last_sessions {
+                        last_sessions = json;
+                        if let Some(m) = message("sessions", &sessions)
+                            && tx.send(m).await.is_err()
+                        {
+                            return;
+                        }
+                    }
+                }
+                None
+            }
+        };
+        if let Some(m) = out
+            && tx.send(m).await.is_err()
+        {
+            return;
+        }
+    }
+}
+
+async fn next_log(
+    rx: &mut Option<tokio::sync::broadcast::Receiver<std::sync::Arc<LogLine>>>,
+) -> Result<std::sync::Arc<LogLine>, RecvError> {
+    match rx {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Which bus events a user may see: their own watch state and account, and changes to the
+/// libraries they can access. Admins see everything.
+pub fn visible(user: &User, event: &Event) -> bool {
+    if user.is_admin() {
+        return true;
+    }
+    match event {
+        Event::PlaybackProgress { user_id, .. }
+        | Event::ItemPlayed { user_id, .. }
+        | Event::UserUpdated { user_id } => *user_id == user.id,
+        Event::LibraryCreated { library_id, .. }
+        | Event::LibraryUpdated { library_id }
+        | Event::LibraryDeleted { library_id }
+        | Event::LibraryScanFinished { library_id, .. }
+        | Event::ItemAdded { library_id, .. }
+        | Event::ItemRemoved { library_id, .. } => user.can_access_library(*library_id),
+        _ => false,
+    }
+}

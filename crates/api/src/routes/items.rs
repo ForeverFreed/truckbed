@@ -15,9 +15,10 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::dto::{
-    ExternalId, HomeParams, ImageParams, ItemDetailDto, ItemPage, ItemSummaryDto,
-    LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressRequest, Resolution,
-    SearchParams, SortField, SortOrder, StreamParams, UserDataDto,
+    BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ExternalId, HomeParams,
+    ImageParams, ItemDetailDto, ItemPage, ItemSummaryDto, LibraryFilterOptions, ListItemsParams,
+    MediaFileDto, ParentRef, ProgressRequest, Resolution, SearchParams, SortField, SortOrder,
+    StreamParams, UserDataDto,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
@@ -535,7 +536,14 @@ pub async fn refresh(
     AdminUser(admin): AdminUser,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    let item = visible_item(&state, &admin, id).await?;
+    let ids = refresh_ids(&state, &admin, id).await?;
+    state.library.queue_refresh(ids);
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// The item and everything below it, marked for a metadata refresh.
+async fn refresh_ids(state: &AppState, admin: &CurrentUser, id: i64) -> ApiResult<Vec<i64>> {
+    let item = visible_item(state, admin, id).await?;
     let mut ids = vec![item.id];
     if matches!(item.kind, ItemKind::Series | ItemKind::Season) {
         let mut frontier = vec![item.id];
@@ -549,8 +557,71 @@ pub async fn refresh(
     for id in &ids {
         items::clear_metadata_refreshed(&state.db, *id).await?;
     }
-    state.library.queue_refresh(ids);
-    Ok(StatusCode::ACCEPTED)
+    Ok(ids)
+}
+
+const BULK_MAX: usize = 1000;
+
+fn bulk_limit(ids: &[i64]) -> ApiResult<()> {
+    if ids.len() > BULK_MAX {
+        return Err(ApiError::bad_request(format!(
+            "at most {BULK_MAX} items at once"
+        )));
+    }
+    Ok(())
+}
+
+fn failure(id: i64, e: &ApiError) -> BulkFailure {
+    BulkFailure {
+        id,
+        code: e.code().to_owned(),
+        message: e.message().to_owned(),
+    }
+}
+
+/// Marks many items watched or unwatched. Carries on past items that fail and lists them.
+#[utoipa::path(post, path = "/items/bulk/played", tag = "playback", request_body = BulkPlayedRequest,
+    responses((status = 200, body = BulkResult), (status = 400, body = nitrate_core::ApiErrorBody)))]
+pub async fn bulk_played(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(req): Json<BulkPlayedRequest>,
+) -> ApiResult<Json<BulkResult>> {
+    bulk_limit(&req.ids)?;
+    let mut result = BulkResult::default();
+    for id in req.ids {
+        match set_played(&state, &current, id, req.played).await {
+            Ok(_) => result.succeeded.push(id),
+            Err(e) => result.failed.push(failure(id, &e)),
+        }
+    }
+    Ok(Json(result))
+}
+
+/// Re-fetches metadata for many items (admins). Carries on past items that fail.
+#[utoipa::path(post, path = "/items/bulk/refresh", tag = "items", request_body = BulkIdsRequest,
+    responses((status = 200, body = BulkResult), (status = 400, body = nitrate_core::ApiErrorBody)))]
+pub async fn bulk_refresh(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Json(req): Json<BulkIdsRequest>,
+) -> ApiResult<Json<BulkResult>> {
+    bulk_limit(&req.ids)?;
+    let mut result = BulkResult::default();
+    let mut queue = Vec::new();
+    for id in req.ids {
+        match refresh_ids(&state, &admin, id).await {
+            Ok(ids) => {
+                queue.extend(ids);
+                result.succeeded.push(id);
+            }
+            Err(e) => result.failed.push(failure(id, &e)),
+        }
+    }
+    if !queue.is_empty() {
+        state.library.queue_refresh(queue);
+    }
+    Ok(Json(result))
 }
 
 #[cfg(test)]

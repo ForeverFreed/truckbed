@@ -23,8 +23,15 @@ pub struct Started {
     pub db: Db,
 }
 
-/// Opens everything and starts the background workers.
-pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> {
+/// Opens everything and starts the background workers. `logs` is the in-memory log the
+/// dashboard reads (from [`crate::init_logging`]).
+pub async fn start(
+    dirs: &Dirs,
+    settings: &Settings,
+    logs: nitrate_events::LogBuffer,
+) -> anyhow::Result<Started> {
+    use nitrate_api::dto::{Problem, Severity};
+    let mut problems = Vec::new();
     dirs.create_all()
         .context("cannot create server directories")?;
     let server: ServerSettings = settings.get();
@@ -95,9 +102,16 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
         LibraryManager::start(db.clone(), bus.clone(), options, Arc::new(metadata_service));
     match manager.prober().version().await {
         Ok(version) => tracing::info!(%version, "ffprobe found"),
-        Err(e) => tracing::error!(
-            "{e}. Media files can't be analysed until ffprobe is installed or library.ffprobe_path is set."
-        ),
+        Err(e) => {
+            tracing::error!(
+                "{e}. Media files can't be analysed until ffprobe is installed or library.ffprobe_path is set."
+            );
+            problems.push(
+                Problem::new("ffprobe_missing", Severity::Error)
+                    .param("path", library.ffprobe_path.clone())
+                    .detail(e.to_string()),
+            );
+        }
     }
 
     let watcher = library
@@ -123,7 +137,7 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
 
     let software: Arc<dyn nitrate_transcode::VideoEncoder> =
         Arc::new(nitrate_transcode::Software {
-            preset: transcoding.software_preset.clone(),
+            preset: transcoding.software_preset.as_str().into(),
         });
     let (gpu, hardware) = pick_gpu(&transcoding).await;
     let (encoder, fallback) = match gpu {
@@ -163,10 +177,19 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
                 "ffmpeg found"
             );
         }
-        _ => tracing::error!(
-            path = %transcoding.ffmpeg_path,
-            "ffmpeg not found: only direct play will work. Install it or set transcoding.ffmpeg_path."
-        ),
+        _ => {
+            tracing::error!(
+                path = %transcoding.ffmpeg_path,
+                "ffmpeg not found: only direct play will work. Install it or set transcoding.ffmpeg_path."
+            );
+            problems.push(
+                Problem::new("ffmpeg_missing", Severity::Error)
+                    .param("path", transcoding.ffmpeg_path.clone()),
+            );
+        }
+    }
+    if let Some(problem) = &hardware.problem {
+        problems.push(Problem::new("gpu_unavailable", Severity::Warning).detail(problem.clone()));
     }
 
     let state = AppState(Arc::new(AppStateInner {
@@ -193,6 +216,9 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
             write_lock: tokio::sync::Mutex::new(()),
         }),
         max_transcode_height: transcoding.max_height,
+        lifecycle: nitrate_api::Lifecycle::restartable(),
+        logs,
+        startup_problems: problems,
     }));
     state.sync_watcher().await;
 

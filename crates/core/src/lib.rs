@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 pub mod events;
+pub mod logs;
 pub mod model;
 
 /// Version of the Nitrate server crate set (workspace version).

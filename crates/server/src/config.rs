@@ -24,10 +24,21 @@ pub fn registry() -> SettingsRegistry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthSettings {
-    /// Sign devices out after this many days without activity.
+    /// Stay signed in for
+    ///
+    /// Days a device stays signed in without being used.
+    #[schemars(extend("x-restart" = true), range(min = 1))]
     pub session_days: u32,
-    /// Mark the session cookie `Secure`. Turn on when Nitrate is served over HTTPS
-    /// (e.g. behind a TLS reverse proxy); browsers then never send it over plain HTTP.
+    /// HTTPS-only sign-in cookie
+    ///
+    /// Turn on when Nitrate is reached over HTTPS, e.g. behind a reverse proxy. Browsers then
+    /// never send the sign-in cookie over plain HTTP.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-category" = "networking",
+        "x-advanced" = true,
+        "x-docs" = "settings.md#https-only-sign-in-cookie"
+    ))]
     pub secure_cookies: bool,
 }
 
@@ -43,6 +54,7 @@ impl Default for AuthSettings {
 impl SettingsSection for AuthSettings {
     const KEY: &'static str = "auth";
     const TITLE: &'static str = "Accounts & sign-in";
+    const CATEGORY: &'static str = "users";
 
     fn validate(&self) -> Result<(), String> {
         if self.session_days == 0 {
@@ -55,23 +67,37 @@ impl SettingsSection for AuthSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct LibrarySettings {
-    /// Rescan a library shortly after files in it change. Network shares (NFS/SMB)
-    /// usually don't report changes; the periodic scan covers them.
+    /// Watch folders for changes
+    ///
+    /// Scan a library shortly after files in it change. Network shares usually don't report
+    /// changes, so the regular scan covers them.
     #[schemars(extend("x-restart" = true))]
     pub watch_files: bool,
-    /// Rescan every library this often, in minutes. 0 turns periodic scans off.
+    /// Scan every
+    ///
+    /// Minutes between automatic scans of every library. 0 turns them off.
     #[schemars(extend("x-restart" = true))]
     pub scan_interval_minutes: u64,
-    /// Files probed in parallel during a scan. Raise for fast local disks, lower for
+    /// Files analysed at once
+    ///
+    /// How many files a scan reads in parallel. Raise it for fast local disks, lower it for
     /// slow network shares.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 1, max = 32))]
     pub probe_concurrency: u32,
-    /// Index keyframes of every video in the background (needed for seamless quality
-    /// switching later). Reads each file once.
-    #[schemars(extend("x-restart" = true))]
+    /// Index for fast seeking
+    ///
+    /// Read every video once in the background, so playback can switch quality and seek
+    /// without gaps.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-advanced" = true,
+        "x-docs" = "settings.md#index-for-fast-seeking"
+    ))]
     pub extract_keyframes: bool,
-    /// The `ffprobe` executable.
-    #[schemars(extend("x-restart" = true))]
+    /// ffprobe program
+    ///
+    /// The ffprobe program used to analyse files: a name on the PATH or a full path.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub ffprobe_path: String,
 }
 
@@ -90,6 +116,7 @@ impl Default for LibrarySettings {
 impl SettingsSection for LibrarySettings {
     const KEY: &'static str = "library";
     const TITLE: &'static str = "Libraries";
+    const CATEGORY: &'static str = "libraries";
 
     fn validate(&self) -> Result<(), String> {
         if !(1..=32).contains(&self.probe_concurrency) {
@@ -102,17 +129,31 @@ impl SettingsSection for LibrarySettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MetadataSettings {
-    /// Your own TMDB API key (v3 key or v4 read-access token). Leave empty to use the key
-    /// built into this release, if it has one.
-    #[schemars(extend("x-secret" = true, "x-restart" = true))]
+    /// Your TMDB API key
+    ///
+    /// Your own key from themoviedb.org (a v3 key or a v4 read-access token). Leave empty to
+    /// use the key built into Nitrate.
+    #[schemars(extend(
+        "x-secret" = true,
+        "x-restart" = true,
+        "x-advanced" = true,
+        "x-docs" = "settings.md#your-tmdb-api-key"
+    ))]
     pub tmdb_api_key: Option<String>,
-    /// Use TMDB at all. Off: only local NFO files and artwork are used.
+    /// Fetch details from TMDB
+    ///
+    /// Get titles, descriptions, cast and artwork from The Movie Database. Off: only the
+    /// files' own NFO files and images are used.
     #[schemars(extend("x-restart" = true))]
     pub tmdb_enabled: bool,
-    /// Language (and region, for age ratings) of fetched metadata, e.g. `en-US`, `de-DE`.
+    /// Metadata language
+    ///
+    /// Language and region of titles, descriptions and age ratings, e.g. en-US or de-DE.
     #[schemars(extend("x-restart" = true))]
     pub language: String,
-    /// Download posters and backdrops when there are no local images.
+    /// Download artwork
+    ///
+    /// Download posters and backdrops for titles that have no images next to their files.
     #[schemars(extend("x-restart" = true))]
     pub download_images: bool,
 }
@@ -131,6 +172,7 @@ impl Default for MetadataSettings {
 impl SettingsSection for MetadataSettings {
     const KEY: &'static str = "metadata";
     const TITLE: &'static str = "Metadata";
+    const CATEGORY: &'static str = "libraries";
 
     fn validate(&self) -> Result<(), String> {
         let ok = self.language.len() == 5
@@ -150,17 +192,31 @@ impl SettingsSection for MetadataSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerSettings {
-    /// Name shown to users and on client connection screens.
+    /// Server name
+    ///
+    /// Shown to users and on the sign-in screens of apps.
+    #[schemars(extend("x-restart" = true))]
     pub name: String,
-    /// Address and port to listen on, e.g. `0.0.0.0:8420` (all IPv4 interfaces) or
-    /// `[::]:8420` (IPv6, and IPv4 too on most Linux systems).
-    #[schemars(extend("x-restart" = true))]
+    /// Listen address
+    ///
+    /// Address and port the server listens on. 0.0.0.0:8420 is every IPv4 network,
+    /// [::]:8420 is IPv6 (and usually IPv4 too).
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-category" = "networking",
+        "x-docs" = "settings.md#listen-address"
+    ))]
     pub bind: String,
-    /// Serve the web UI from this directory instead of the copy built into the server.
-    /// Mostly useful for development.
-    #[schemars(extend("x-restart" = true))]
+    /// Web app folder
+    ///
+    /// Serve the web app from this folder instead of the copy built into the server. For
+    /// development.
+    #[schemars(extend("x-restart" = true, "x-category" = "networking", "x-advanced" = true))]
     pub web_dir: Option<PathBuf>,
-    /// Seconds to wait for open connections to finish on shutdown before closing them.
+    /// Shutdown grace period
+    ///
+    /// Seconds to let open connections finish when the server stops or restarts.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub shutdown_grace_secs: u64,
 }
 
@@ -199,18 +255,25 @@ impl SettingsSection for ServerSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct LoggingSettings {
-    /// Log filter, e.g. `info` or `info,nitrate_api=debug`. `RUST_LOG`, if set, wins.
+    /// Log detail
+    ///
+    /// How much the server writes to its log: error, warn, info, debug or trace. Experts can
+    /// set it per part, e.g. info,nitrate_api=debug. RUST_LOG, when set, wins.
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#log-detail"))]
     pub level: String,
-    /// Output format. `json` is one object per line, for log collectors.
+    /// Log format
+    ///
+    /// pretty is easy to read; json writes one object per line, for log collectors.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub format: LogFormat,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum LogFormat {
-    /// Human-readable, colored when writing to a terminal.
+    /// Easy to read; coloured in a terminal.
     Pretty,
-    /// Newline-delimited JSON.
+    /// One JSON object per line.
     Json,
 }
 
@@ -226,6 +289,7 @@ impl Default for LoggingSettings {
 impl SettingsSection for LoggingSettings {
     const KEY: &'static str = "logging";
     const TITLE: &'static str = "Logging";
+    const CATEGORY: &'static str = "logs";
 }
 
 /// Where the server keeps its files. Set by CLI flags or `NITRATE_{CONFIG,DATA,CACHE}_DIR`;
@@ -302,55 +366,120 @@ mod tests {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct TranscodingSettings {
-    /// The `ffmpeg` executable.
-    #[schemars(extend("x-restart" = true))]
+    /// ffmpeg program
+    ///
+    /// The ffmpeg program used to convert video: a name on the PATH or a full path.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub ffmpeg_path: String,
-    /// GPU used for transcoding. `auto` uses VAAPI (AMD/Intel) when a working GPU is found,
-    /// else the CPU. If the GPU fails on a file, that playback continues on the CPU.
-    #[schemars(extend("x-restart" = true))]
+    /// Graphics card
+    ///
+    /// Convert video on a graphics card when one works; it's much faster than the processor.
+    /// If the card fails on a file, that playback continues on the processor.
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#graphics-card"))]
     pub hardware_acceleration: HardwareAcceleration,
-    /// VAAPI render node, e.g. `/dev/dri/renderD128`. Empty: the first one found.
+    /// Graphics card device
+    ///
+    /// Which card to use when there are several. Empty: the first one found.
     #[schemars(extend("x-restart" = true))]
     pub vaapi_device: Option<String>,
-    /// x264 speed/quality trade-off for software encoding: `ultrafast`, `superfast`,
-    /// `veryfast`, `faster`, `fast`, `medium`. Slower is smaller and sharper but needs more CPU.
-    #[schemars(extend("x-restart" = true))]
-    pub software_preset: String,
-    /// Never transcode above this height (e.g. 1080), whatever the source. Empty: no limit.
-    #[schemars(extend("x-restart" = true))]
+    /// Processor encoding speed
+    ///
+    /// Faster presets use less processor time; slower ones give smaller, sharper video.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-advanced" = true,
+        "x-docs" = "settings.md#processor-encoding-speed"
+    ))]
+    pub software_preset: SoftwarePreset,
+    /// Highest quality
+    ///
+    /// Never convert video above this height in pixels (e.g. 1080), whatever the original
+    /// is. Empty: no limit.
+    #[schemars(extend("x-restart" = true), range(min = 144))]
     pub max_height: Option<u32>,
-    /// Transcodes allowed at once. Remuxing (no re-encode) doesn't count.
-    #[schemars(extend("x-restart" = true))]
+    /// Conversions at once
+    ///
+    /// How many videos can be converted at the same time. Playing a file as it is, or
+    /// repackaging it, doesn't count.
+    #[schemars(extend("x-restart" = true), range(min = 1))]
     pub max_transcodes: u32,
-    /// Length of transcoded HLS segments, in seconds.
-    #[schemars(extend("x-restart" = true))]
+    /// Segment length
+    ///
+    /// Seconds of video per streaming segment.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 2, max = 10))]
     pub segment_seconds: u32,
-    /// Pause the encoder when it's this many seconds ahead of the player.
-    #[schemars(extend("x-restart" = true))]
+    /// Convert ahead by
+    ///
+    /// Pause converting when this many seconds are ready ahead of the player.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub throttle_seconds: u32,
-    /// End playback sessions after this many seconds without requests (paused players).
-    #[schemars(extend("x-restart" = true))]
+    /// End idle playback after
+    ///
+    /// Seconds without requests (e.g. a paused player) before a playback is ended.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 30))]
     pub idle_timeout_seconds: u32,
-    /// Where transcodes are written. Empty: `<cache dir>/transcodes`. A tmpfs or fast SSD
-    /// is ideal.
-    #[schemars(extend("x-restart" = true))]
+    /// Conversion folder
+    ///
+    /// Where converted video is written while it plays. A fast SSD or a RAM disk is ideal.
+    /// Empty: a folder in the cache directory.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub transcode_dir: Option<String>,
-    /// Qualities offered per playback (adaptive bitrate), the best one included. Players
-    /// step down to a lower one when the connection or the encoder can't keep up; lower
-    /// qualities are only encoded while a player uses them. 1 turns this off.
-    #[schemars(extend("x-restart" = true), range(min = 1, max = 5))]
+    /// Qualities per playback
+    ///
+    /// How many qualities a player can switch between, the best one included. Lower ones
+    /// are only converted while a player uses them. 1 turns switching off.
+    #[schemars(
+        extend(
+            "x-restart" = true,
+            "x-advanced" = true,
+            "x-docs" = "settings.md#qualities-per-playback"
+        ),
+        range(min = 1, max = 5)
+    )]
     pub abr_renditions: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum HardwareAcceleration {
-    /// VAAPI if a working GPU is found, else none.
+    /// Use a graphics card if one works, otherwise the processor.
     Auto,
-    /// CPU only (libx264).
+    /// Always use the processor.
     None,
-    /// VAAPI (AMD and Intel GPUs on Linux). Falls back to the CPU if no GPU works.
+    /// VAAPI: AMD and Intel graphics cards on Linux. Falls back to the processor.
     Vaapi,
+}
+
+/// x264 presets, fastest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SoftwarePreset {
+    Ultrafast,
+    Superfast,
+    Veryfast,
+    Faster,
+    Fast,
+    Medium,
+    Slow,
+    Slower,
+    Veryslow,
+}
+
+impl SoftwarePreset {
+    /// The x264 preset name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ultrafast => "ultrafast",
+            Self::Superfast => "superfast",
+            Self::Veryfast => "veryfast",
+            Self::Faster => "faster",
+            Self::Fast => "fast",
+            Self::Medium => "medium",
+            Self::Slow => "slow",
+            Self::Slower => "slower",
+            Self::Veryslow => "veryslow",
+        }
+    }
 }
 
 impl Default for TranscodingSettings {
@@ -359,7 +488,7 @@ impl Default for TranscodingSettings {
             ffmpeg_path: "ffmpeg".into(),
             hardware_acceleration: HardwareAcceleration::Auto,
             vaapi_device: None,
-            software_preset: "veryfast".into(),
+            software_preset: SoftwarePreset::Veryfast,
             max_height: None,
             max_transcodes: 4,
             segment_seconds: 6,
@@ -371,30 +500,12 @@ impl Default for TranscodingSettings {
     }
 }
 
-const PRESETS: &[&str] = &[
-    "ultrafast",
-    "superfast",
-    "veryfast",
-    "faster",
-    "fast",
-    "medium",
-    "slow",
-    "slower",
-    "veryslow",
-];
-
 impl SettingsSection for TranscodingSettings {
     const KEY: &'static str = "transcoding";
     const TITLE: &'static str = "Transcoding";
+    const CATEGORY: &'static str = "transcoding";
 
     fn validate(&self) -> Result<(), String> {
-        if !PRESETS.contains(&self.software_preset.as_str()) {
-            return Err(format!(
-                "software_preset `{}` must be one of {}",
-                self.software_preset,
-                PRESETS.join(", ")
-            ));
-        }
         if !(2..=10).contains(&self.segment_seconds) {
             return Err("segment_seconds must be between 2 and 10".into());
         }

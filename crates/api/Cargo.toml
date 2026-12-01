@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+futures.workspace = true
 image.workspace = true
 nitrate-auth.workspace = true
 nitrate-core.workspace = true

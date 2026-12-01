@@ -26,6 +26,15 @@ impl ApiError {
         }
     }
 
+    /// The machine-readable code, e.g. `not_found`.
+    pub fn code(&self) -> &str {
+        &self.body.code
+    }
+
+    pub fn message(&self) -> &str {
+        &self.body.message
+    }
+
     pub fn not_found(what: &str) -> Self {
         Self::new(
             StatusCode::NOT_FOUND,

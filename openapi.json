@@ -140,6 +140,127 @@
         }
       }
     },
+    "/api/v1/events": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Live updates, as Server-Sent Events. Each message's `event` is one of:",
+        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Users get their own watch-state\n  changes (from any device) and changes to libraries they can see; admins get everything;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (admins): the library worker's state, as `GET /libraries/activity`, when it\n  changes;\n* `sessions` (admins): active playbacks, as `GET /playback`, when they change;\n* `log` (admins, with `?logs=true`): a new [`LogLine`].",
+        "operationId": "events",
+        "parameters": [
+          {
+            "name": "logs",
+            "in": "query",
+            "description": "Admins: also stream new log lines (`log` events).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An event stream",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/bulk/played": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Marks many items watched or unwatched. Carries on past items that fail and lists them.",
+        "operationId": "bulk_played",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkPlayedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/bulk/refresh": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Re-fetches metadata for many items (admins). Carries on past items that fail.",
+        "operationId": "bulk_refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkIdsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/latest": {
       "get": {
         "tags": [
@@ -1496,6 +1617,88 @@
         }
       }
     },
+    "/api/v1/me/sessions": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Devices you're signed in on, most recently used first.",
+        "operationId": "my_devices",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeviceDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Signs out every device but this one.",
+        "operationId": "sign_out_other_devices",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          }
+        }
+      }
+    },
+    "/api/v1/me/sessions/{id}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Signs one of your devices out.",
+        "operationId": "sign_out_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "tags": [
@@ -1519,7 +1722,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Every running playback session (admins).",
+        "summary": "Every running playback session (admins), with who is watching what. Stop one with\n`DELETE /playback/{session}`.",
         "operationId": "list_sessions",
         "responses": {
           "200": {
@@ -1529,7 +1732,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/SessionInfo"
+                    "$ref": "#/components/schemas/ActiveSession"
                   }
                 }
               }
@@ -1800,12 +2003,137 @@
         }
       }
     },
+    "/api/v1/settings/audit": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Recent changes to the server settings, newest first: who changed what, and when.",
+        "operationId": "audit_log",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many entries (default 50, max 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Entries older than this id, for paging.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SettingsAuditEntry"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/export": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "The saved settings as a `nitrate.toml` file, for backups. Secrets (API keys, passwords)\nare left out.",
+        "operationId": "export",
+        "responses": {
+          "200": {
+            "description": "nitrate.toml",
+            "content": {
+              "application/toml": {}
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/import": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Applies an exported settings file: every value in it is saved; settings it doesn't\nmention are kept. The whole file is validated first, so a bad value changes nothing.",
+        "operationId": "import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a valid settings file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/{section}": {
       "put": {
         "tags": [
           "settings"
         ],
         "summary": "Changes settings of one section and saves them to the config file. Fields set to `null`\ngo back to their defaults; fields not sent are unchanged. Values are validated first.\nSettings marked `x-restart` apply after a restart.",
+        "description": "Send the section's version from `GET /settings` as `If-Match`: if someone else saved the\nsection since, nothing is written and the answer is 412 `settings_changed`.",
         "operationId": "put_section",
         "parameters": [
           {
@@ -1815,6 +2143,18 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The section's version from `GET /settings`",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -1856,6 +2196,16 @@
           },
           "404": {
             "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Changed by someone else since it was loaded",
             "content": {
               "application/json": {
                 "schema": {
@@ -1999,6 +2349,149 @@
           }
         },
         "security": []
+      }
+    },
+    "/api/v1/system/logs": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Recent server log lines, oldest first (the server keeps the last few thousand in memory).",
+        "operationId": "logs",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Only lines newer than this `seq` (for polling).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "Least severe level to include (default `trace`: everything kept).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LogLevel"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive text to look for in the message or target.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many of the newest matching lines (default 1000, max 5000).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LogLine"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/problems": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Server-wide problems an admin can act on, worst first. Empty when all is well.",
+        "operationId": "problems",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/restart": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Restarts the server, to apply settings that need it. Open connections get the shutdown\ngrace period; playback resumes when players reconnect.",
+        "operationId": "restart",
+        "responses": {
+          "202": {
+            "description": "Restarting"
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server can't restart itself",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/system/transcoding": {
@@ -2192,6 +2685,86 @@
         }
       }
     },
+    "/api/v1/users/{id}/sessions": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "A user's signed-in devices (admins).",
+        "operationId": "user_devices",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeviceDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Signs a user out on every device (admins). Your own current device stays signed in.",
+        "operationId": "sign_out_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -2217,6 +2790,69 @@
   },
   "components": {
     "schemas": {
+      "ActiveSession": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "episodeNumber": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "itemTitle": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The movie or episode."
+              },
+              "positionMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Where the player last reported it was, in ms."
+              },
+              "runtimeMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "seasonNumber": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "For episodes: season and episode numbers."
+              },
+              "seriesTitle": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For episodes: the series."
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A playback in progress, for the admin sessions view."
+      },
       "ApiErrorBody": {
         "type": "object",
         "description": "Error body returned by every API endpoint on failure.",
@@ -2308,6 +2944,87 @@
           }
         },
         "additionalProperties": false
+      },
+      "BulkFailure": {
+        "type": "object",
+        "description": "One item a bulk action couldn't handle.",
+        "required": [
+          "id",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Same codes as single-item errors, e.g. `not_found`."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "BulkIdsRequest": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "At most 1000."
+          }
+        }
+      },
+      "BulkPlayedRequest": {
+        "type": "object",
+        "required": [
+          "ids",
+          "played"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Items (movies, episodes, seasons or series); at most 1000."
+          },
+          "played": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BulkResult": {
+        "type": "object",
+        "description": "What a bulk action did: it carries on past failures and reports them here.",
+        "required": [
+          "succeeded",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkFailure"
+            }
+          },
+          "succeeded": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
       },
       "ChangePasswordRequest": {
         "type": "object",
@@ -2502,6 +3219,44 @@
           "comfortable",
           "compact"
         ]
+      },
+      "DeviceDto": {
+        "type": "object",
+        "description": "A signed-in device (one session).",
+        "required": [
+          "id",
+          "deviceName",
+          "client",
+          "createdAt",
+          "lastSeenAt",
+          "current"
+        ],
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "The app, e.g. `nitrate-web`."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The device making this request."
+          },
+          "deviceName": {
+            "type": "string",
+            "description": "As the device named itself at sign-in, e.g. \"Firefox on Linux\"."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastSeenAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "DirectoryEntry": {
         "type": "object",
@@ -3016,6 +3771,18 @@
           }
         }
       },
+      "ImportSettingsRequest": {
+        "type": "object",
+        "required": [
+          "toml"
+        ],
+        "properties": {
+          "toml": {
+            "type": "string",
+            "description": "A `nitrate.toml` document, as from `GET /settings/export`."
+          }
+        }
+      },
       "ItemDetailDto": {
         "allOf": [
           {
@@ -3460,6 +4227,51 @@
           }
         }
       },
+      "LogLevel": {
+        "type": "string",
+        "enum": [
+          "trace",
+          "debug",
+          "info",
+          "warn",
+          "error"
+        ]
+      },
+      "LogLine": {
+        "type": "object",
+        "description": "One log line.",
+        "required": [
+          "seq",
+          "at",
+          "level",
+          "target",
+          "message"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds."
+          },
+          "level": {
+            "$ref": "#/components/schemas/LogLevel"
+          },
+          "message": {
+            "type": "string",
+            "description": "The message, followed by its fields as `key=value`."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Increases by one per line since the server started; use it to ask for newer lines.",
+            "minimum": 0
+          },
+          "target": {
+            "type": "string",
+            "description": "The part of the server that wrote it, e.g. `nitrate_transcode::session`."
+          }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "required": [
@@ -3837,6 +4649,40 @@
           }
         }
       },
+      "Problem": {
+        "type": "object",
+        "description": "A server-wide problem an admin can act on. Clients show text for `code` (with `params`\nfilled in); `detail` is the technical reason, for a \"Details\" disclosure.",
+        "required": [
+          "code",
+          "severity",
+          "params"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`errors_logged`, `restart_required`. New codes may be added; show a generic text for\nunknown ones."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "description": "Values for the message, e.g. `library` and `path`.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          }
+        }
+      },
       "ProgressRequest": {
         "type": "object",
         "required": [
@@ -4088,15 +4934,87 @@
           }
         }
       },
+      "SettingChangeDto": {
+        "type": "object",
+        "description": "One changed setting in the audit log.",
+        "required": [
+          "section",
+          "key",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "object",
+            "description": "Old value (`null`: the default). Secrets read `\"********\"`."
+          },
+          "key": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          },
+          "to": {
+            "type": "object"
+          }
+        }
+      },
+      "SettingsAuditEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "username",
+          "action",
+          "changes"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`save` or `import`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingChangeDto"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` once the account is deleted; `username` still says who it was."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "SettingsView": {
         "type": "object",
         "required": [
           "schema",
           "values",
           "envOverrides",
-          "restartRequired"
+          "restartRequired",
+          "versions",
+          "canRestart"
         ],
         "properties": {
+          "canRestart": {
+            "type": "boolean",
+            "description": "`POST /system/restart` works on this server."
+          },
           "envOverrides": {
             "type": "array",
             "items": {
@@ -4110,11 +5028,21 @@
           },
           "schema": {
             "type": "object",
-            "description": "JSON Schema of every section: titles, help text (`description`), defaults, types,\nand the extensions `x-restart`, `x-secret` and `x-env`."
+            "description": "JSON Schema of every section: titles, help text (`title`, `description`), defaults,\ntypes, and the extensions `x-restart`, `x-secret`, `x-advanced`, `x-category`,\n`x-docs` and `x-env`."
           },
           "values": {
             "type": "object",
             "description": "Saved values (config file and environment), by section. Secrets read `\"********\"`."
+          },
+          "versions": {
+            "type": "object",
+            "description": "Version of each section's saved values. Send it as `If-Match` when saving.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -4155,6 +5083,13 @@
             "description": "`true` until the first admin account exists."
           }
         }
+      },
+      "Severity": {
+        "type": "string",
+        "enum": [
+          "error",
+          "warning"
+        ]
       },
       "SortField": {
         "type": "string",

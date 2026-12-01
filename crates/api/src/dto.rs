@@ -787,3 +787,131 @@ pub struct LibraryFilters {
     pub added_within_days: Option<i64>,
     pub missing_metadata: Option<bool>,
 }
+
+// ---- system: problems, devices, live events, bulk actions ----------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    /// Something doesn't work (e.g. a library folder is gone).
+    Error,
+    /// Works, but worse than it could (e.g. converting on the processor, GPU failed).
+    Warning,
+}
+
+/// A server-wide problem an admin can act on. Clients show text for `code` (with `params`
+/// filled in); `detail` is the technical reason, for a "Details" disclosure.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Problem {
+    /// `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
+    /// `errors_logged`, `restart_required`. New codes may be added; show a generic text for
+    /// unknown ones.
+    pub code: String,
+    pub severity: Severity,
+    /// Values for the message, e.g. `library` and `path`.
+    pub params: std::collections::BTreeMap<String, String>,
+    pub detail: Option<String>,
+}
+
+impl Problem {
+    pub fn new(code: &str, severity: Severity) -> Self {
+        Self {
+            code: code.to_owned(),
+            severity,
+            params: Default::default(),
+            detail: None,
+        }
+    }
+
+    pub fn param(mut self, key: &str, value: impl Into<String>) -> Self {
+        self.params.insert(key.to_owned(), value.into());
+        self
+    }
+
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct LogParams {
+    /// Only lines newer than this `seq` (for polling).
+    pub after: Option<u64>,
+    /// Least severe level to include (default `trace`: everything kept).
+    pub level: Option<nitrate_core::logs::LogLevel>,
+    /// Case-insensitive text to look for in the message or target.
+    pub q: Option<String>,
+    /// At most this many of the newest matching lines (default 1000, max 5000).
+    pub limit: Option<usize>,
+}
+
+/// A signed-in device (one session).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceDto {
+    pub id: i64,
+    /// As the device named itself at sign-in, e.g. "Firefox on Linux".
+    pub device_name: String,
+    /// The app, e.g. `nitrate-web`.
+    pub client: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    /// The device making this request.
+    pub current: bool,
+}
+
+/// A playback in progress, for the admin sessions view.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveSession {
+    #[serde(flatten)]
+    pub info: nitrate_transcode::SessionInfo,
+    pub username: Option<String>,
+    /// The movie or episode.
+    pub item_title: Option<String>,
+    /// For episodes: the series.
+    pub series_title: Option<String>,
+    /// For episodes: season and episode numbers.
+    pub season_number: Option<i32>,
+    pub episode_number: Option<i32>,
+    /// Where the player last reported it was, in ms.
+    pub position_ms: Option<i64>,
+    pub runtime_ms: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkPlayedRequest {
+    /// Items (movies, episodes, seasons or series); at most 1000.
+    pub ids: Vec<i64>,
+    pub played: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkIdsRequest {
+    /// At most 1000.
+    pub ids: Vec<i64>,
+}
+
+/// One item a bulk action couldn't handle.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkFailure {
+    pub id: i64,
+    /// Same codes as single-item errors, e.g. `not_found`.
+    pub code: String,
+    pub message: String,
+}
+
+/// What a bulk action did: it carries on past failures and reports them here.
+#[derive(Debug, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkResult {
+    pub succeeded: Vec<i64>,
+    pub failed: Vec<BulkFailure>,
+}

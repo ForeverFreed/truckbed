@@ -9,7 +9,7 @@ use nitrate_core::model::Role;
 use nitrate_db::sessions;
 use nitrate_db::users::{self, NewUser, UserUpdate};
 
-use crate::dto::{CreateUserRequest, UpdateUserRequest, UserDto, UserPreferences};
+use crate::dto::{CreateUserRequest, DeviceDto, UpdateUserRequest, UserDto, UserPreferences};
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
 
@@ -166,4 +166,87 @@ pub async fn put_preferences(
     let data = serde_json::to_string(&prefs).map_err(ApiError::internal)?;
     nitrate_db::user_data::set_preferences(&state.db, current.user.id, &data).await?;
     Ok(Json(prefs))
+}
+
+fn devices(list: Vec<sessions::Session>, current: Option<i64>) -> Vec<DeviceDto> {
+    list.into_iter()
+        .map(|s| DeviceDto {
+            current: Some(s.id) == current,
+            id: s.id,
+            device_name: s.device_name,
+            client: s.client,
+            created_at: s.created_at,
+            last_seen_at: s.last_seen_at,
+        })
+        .collect()
+}
+
+/// Devices you're signed in on, most recently used first.
+#[utoipa::path(get, path = "/me/sessions", tag = "users",
+    responses((status = 200, body = [DeviceDto]), (status = 401, body = nitrate_core::ApiErrorBody)))]
+pub async fn my_devices(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Vec<DeviceDto>>> {
+    let list = sessions::list_for_user(&state.db, current.user.id).await?;
+    Ok(Json(devices(list, Some(current.session_id))))
+}
+
+/// Signs one of your devices out.
+#[utoipa::path(delete, path = "/me/sessions/{id}", tag = "users",
+    params(("id" = i64, Path, description = "Session id")),
+    responses((status = 204, description = "Signed out"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+pub async fn sign_out_device(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    if !sessions::delete_own(&state.db, current.user.id, id).await? {
+        return Err(ApiError::not_found("session"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Signs out every device but this one.
+#[utoipa::path(delete, path = "/me/sessions", tag = "users",
+    responses((status = 204, description = "Signed out")))]
+pub async fn sign_out_other_devices(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<StatusCode> {
+    sessions::delete_for_user(&state.db, current.user.id, Some(current.session_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A user's signed-in devices (admins).
+#[utoipa::path(get, path = "/users/{id}/sessions", tag = "users",
+    params(("id" = i64, Path, description = "User id")),
+    responses((status = 200, body = [DeviceDto]), (status = 404, body = nitrate_core::ApiErrorBody)))]
+pub async fn user_devices(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Vec<DeviceDto>>> {
+    users::get(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user"))?;
+    let list = sessions::list_for_user(&state.db, id).await?;
+    Ok(Json(devices(list, Some(admin.session_id))))
+}
+
+/// Signs a user out on every device (admins). Your own current device stays signed in.
+#[utoipa::path(delete, path = "/users/{id}/sessions", tag = "users",
+    params(("id" = i64, Path, description = "User id")),
+    responses((status = 204, description = "Signed out"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+pub async fn sign_out_user(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    users::get(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user"))?;
+    let keep = (id == admin.user.id).then_some(admin.session_id);
+    sessions::delete_for_user(&state.db, id, keep).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -72,6 +72,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live updates, as Server-Sent Events. Each message's `event` is one of:
+         * @description * `ready`: the stream is open (`{}`); refetch anything that may have changed while
+         *       disconnected;
+         *     * `server`: an [`Event`] from the server's event bus. Users get their own watch-state
+         *       changes (from any device) and changes to libraries they can see; admins get everything;
+         *     * `lagged`: some events were dropped (`{"missed": n}`); refetch;
+         *     * `activity` (admins): the library worker's state, as `GET /libraries/activity`, when it
+         *       changes;
+         *     * `sessions` (admins): active playbacks, as `GET /playback`, when they change;
+         *     * `log` (admins, with `?logs=true`): a new [`LogLine`].
+         */
+        get: operations["events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/bulk/played": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marks many items watched or unwatched. Carries on past items that fail and lists them. */
+        post: operations["bulk_played"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/bulk/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-fetches metadata for many items (admins). Carries on past items that fail. */
+        post: operations["bulk_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/latest": {
         parameters: {
             query?: never;
@@ -459,6 +521,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Devices you're signed in on, most recently used first. */
+        get: operations["my_devices"];
+        put?: never;
+        post?: never;
+        /** Signs out every device but this one. */
+        delete: operations["sign_out_other_devices"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Signs one of your devices out. */
+        delete: operations["sign_out_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/openapi.json": {
         parameters: {
             query?: never;
@@ -483,7 +580,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every running playback session (admins). */
+        /**
+         * Every running playback session (admins), with who is watching what. Stop one with
+         *     `DELETE /playback/{session}`.
+         */
         get: operations["list_sessions"];
         put?: never;
         post?: never;
@@ -588,6 +688,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent changes to the server settings, newest first: who changed what, and when. */
+        get: operations["audit_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The saved settings as a `nitrate.toml` file, for backups. Secrets (API keys, passwords)
+         *     are left out.
+         */
+        get: operations["export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Applies an exported settings file: every value in it is saved; settings it doesn't
+         *     mention are kept. The whole file is validated first, so a bad value changes nothing.
+         */
+        post: operations["import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/{section}": {
         parameters: {
             query?: never;
@@ -600,6 +757,8 @@ export interface paths {
          * Changes settings of one section and saves them to the config file. Fields set to `null`
          *     go back to their defaults; fields not sent are unchanged. Values are validated first.
          *     Settings marked `x-restart` apply after a restart.
+         * @description Send the section's version from `GET /settings` as `If-Match`: if someone else saved the
+         *     section since, nothing is written and the answer is 412 `settings_changed`.
          */
         put: operations["put_section"];
         post?: never;
@@ -667,6 +826,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent server log lines, oldest first (the server keeps the last few thousand in memory). */
+        get: operations["logs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Server-wide problems an admin can act on, worst first. Empty when all is well. */
+        get: operations["problems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restarts the server, to apply settings that need it. Open connections get the shutdown
+         *     grace period; playback resumes when players reconnect.
+         */
+        post: operations["restart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/transcoding": {
         parameters: {
             query?: never;
@@ -720,6 +933,24 @@ export interface paths {
         patch: operations["update_user"];
         trace?: never;
     };
+    "/api/v1/users/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A user's signed-in devices (admins). */
+        get: operations["user_devices"];
+        put?: never;
+        post?: never;
+        /** Signs a user out on every device (admins). Your own current device stays signed in. */
+        delete: operations["sign_out_user"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -744,6 +975,28 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A playback in progress, for the admin sessions view. */
+        ActiveSession: components["schemas"]["SessionInfo"] & {
+            /** Format: int32 */
+            episodeNumber?: number | null;
+            /** @description The movie or episode. */
+            itemTitle?: string | null;
+            /**
+             * Format: int64
+             * @description Where the player last reported it was, in ms.
+             */
+            positionMs?: number | null;
+            /** Format: int64 */
+            runtimeMs?: number | null;
+            /**
+             * Format: int32
+             * @description For episodes: season and episode numbers.
+             */
+            seasonNumber?: number | null;
+            /** @description For episodes: the series. */
+            seriesTitle?: string | null;
+            username?: string | null;
+        };
         /** @description Error body returned by every API endpoint on failure. */
         ApiErrorBody: {
             /** @description Stable, machine-readable error code (e.g. `not_found`). */
@@ -769,6 +1022,28 @@ export interface components {
             channels?: number | null;
             language?: string | null;
             title?: string | null;
+        };
+        /** @description One item a bulk action couldn't handle. */
+        BulkFailure: {
+            /** @description Same codes as single-item errors, e.g. `not_found`. */
+            code: string;
+            /** Format: int64 */
+            id: number;
+            message: string;
+        };
+        BulkIdsRequest: {
+            /** @description At most 1000. */
+            ids: number[];
+        };
+        BulkPlayedRequest: {
+            /** @description Items (movies, episodes, seasons or series); at most 1000. */
+            ids: number[];
+            played: boolean;
+        };
+        /** @description What a bulk action did: it carries on past failures and reports them here. */
+        BulkResult: {
+            failed: components["schemas"]["BulkFailure"][];
+            succeeded: number[];
         };
         ChangePasswordRequest: {
             currentPassword: string;
@@ -853,6 +1128,21 @@ export interface components {
         };
         /** @enum {string} */
         Density: "comfortable" | "compact";
+        /** @description A signed-in device (one session). */
+        DeviceDto: {
+            /** @description The app, e.g. `nitrate-web`. */
+            client: string;
+            /** Format: int64 */
+            createdAt: number;
+            /** @description The device making this request. */
+            current: boolean;
+            /** @description As the device named itself at sign-in, e.g. "Firefox on Linux". */
+            deviceName: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            lastSeenAt: number;
+        };
         DirectoryEntry: {
             name: string;
             path: string;
@@ -1002,6 +1292,10 @@ export interface components {
              */
             tag: number;
         };
+        ImportSettingsRequest: {
+            /** @description A `nitrate.toml` document, as from `GET /settings/export`. */
+            toml: string;
+        };
         ItemDetailDto: components["schemas"]["ItemSummaryDto"] & {
             externalIds: components["schemas"]["ExternalId"][];
             files: components["schemas"]["MediaFileDto"][];
@@ -1145,6 +1439,26 @@ export interface components {
             /** @default grid */
             view: components["schemas"]["LibraryView"];
         };
+        /** @enum {string} */
+        LogLevel: "trace" | "debug" | "info" | "warn" | "error";
+        /** @description One log line. */
+        LogLine: {
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            at: number;
+            level: components["schemas"]["LogLevel"];
+            /** @description The message, followed by its fields as `key=value`. */
+            message: string;
+            /**
+             * Format: int64
+             * @description Increases by one per line since the server started; use it to ask for newer lines.
+             */
+            seq: number;
+            /** @description The part of the server that wrote it, e.g. `nitrate_transcode::session`. */
+            target: string;
+        };
         LoginRequest: {
             /** @description Client app identifier, e.g. "nitrate-web". */
             client?: string | null;
@@ -1275,6 +1589,24 @@ export interface components {
              */
             subtitleOffsetMs?: number;
         };
+        /**
+         * @description A server-wide problem an admin can act on. Clients show text for `code` (with `params`
+         *     filled in); `detail` is the technical reason, for a "Details" disclosure.
+         */
+        Problem: {
+            /**
+             * @description `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
+             *     `errors_logged`, `restart_required`. New codes may be added; show a generic text for
+             *     unknown ones.
+             */
+            code: string;
+            detail?: string | null;
+            /** @description Values for the message, e.g. `library` and `path`. */
+            params: {
+                [key: string]: string;
+            };
+            severity: components["schemas"]["Severity"];
+        };
         ProgressRequest: {
             /**
              * Format: int64
@@ -1373,18 +1705,48 @@ export interface components {
             /** Format: int64 */
             userId: number;
         };
+        /** @description One changed setting in the audit log. */
+        SettingChangeDto: {
+            /** @description Old value (`null`: the default). Secrets read `"********"`. */
+            from: Record<string, never>;
+            key: string;
+            section: string;
+            to: Record<string, never>;
+        };
+        SettingsAuditEntry: {
+            /** @description `save` or `import`. */
+            action: string;
+            /** Format: int64 */
+            at: number;
+            changes: components["schemas"]["SettingChangeDto"][];
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description `null` once the account is deleted; `username` still says who it was.
+             */
+            userId?: number | null;
+            username: string;
+        };
         SettingsView: {
+            /** @description `POST /system/restart` works on this server. */
+            canRestart: boolean;
             /** @description `section.key` of settings set by environment variables: they can't be changed here. */
             envOverrides: string[];
             /** @description Saved values differ from the ones the server is running with. */
             restartRequired: boolean;
             /**
-             * @description JSON Schema of every section: titles, help text (`description`), defaults, types,
-             *     and the extensions `x-restart`, `x-secret` and `x-env`.
+             * @description JSON Schema of every section: titles, help text (`title`, `description`), defaults,
+             *     types, and the extensions `x-restart`, `x-secret`, `x-advanced`, `x-category`,
+             *     `x-docs` and `x-env`.
              */
             schema: Record<string, never>;
             /** @description Saved values (config file and environment), by section. Secrets read `"********"`. */
             values: Record<string, never>;
+            /** @description Version of each section's saved values. Send it as `If-Match` when saving. */
+            versions: {
+                [key: string]: string;
+            };
         };
         SetupRequest: {
             displayName?: string | null;
@@ -1397,6 +1759,8 @@ export interface components {
             /** @description `true` until the first admin account exists. */
             setupRequired: boolean;
         };
+        /** @enum {string} */
+        Severity: "error" | "warning";
         /** @enum {string} */
         SortField: "title" | "date_added" | "year" | "rating" | "runtime" | "size";
         /** @enum {string} */
@@ -1707,6 +2071,99 @@ export interface operations {
                 content?: never;
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    events: {
+        parameters: {
+            query?: {
+                /** @description Admins: also stream new log lines (`log` events). */
+                logs?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    bulk_played: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkPlayedRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    bulk_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkIdsRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
+                };
+            };
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2593,6 +3050,80 @@ export interface operations {
             };
         };
     };
+    my_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceDto"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    sign_out_other_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sign_out_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Session id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     openapi_json: {
         parameters: {
             query?: never;
@@ -2627,7 +3158,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionInfo"][];
+                    "application/json": components["schemas"]["ActiveSession"][];
                 };
             };
             403: {
@@ -2823,10 +3354,105 @@ export interface operations {
             };
         };
     };
-    put_section: {
+    audit_log: {
+        parameters: {
+            query?: {
+                /** @description At most this many entries (default 50, max 200). */
+                limit?: number;
+                /** @description Entries older than this id, for paging. */
+                before?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsAuditEntry"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    export: {
         parameters: {
             query?: never;
             header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description nitrate.toml */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/toml": unknown;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportSettingsRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not a valid settings file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    put_section: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The section's version from `GET /settings` */
+                "If-Match"?: string | null;
+            };
             path: {
                 /** @description Section key, e.g. `transcoding` */
                 section: string;
@@ -2860,6 +3486,15 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Changed by someone else since it was loaded */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2975,6 +3610,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerInfo"];
+                };
+            };
+        };
+    };
+    logs: {
+        parameters: {
+            query?: {
+                /** @description Only lines newer than this `seq` (for polling). */
+                after?: number;
+                /** @description Least severe level to include (default `trace`: everything kept). */
+                level?: components["schemas"]["LogLevel"];
+                /** @description Case-insensitive text to look for in the message or target. */
+                q?: string;
+                /** @description At most this many of the newest matching lines (default 1000, max 5000). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogLine"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    problems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    restart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restarting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This server can't restart itself */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
         };
@@ -3117,6 +3850,65 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserDto"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    user_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceDto"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    sign_out_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {

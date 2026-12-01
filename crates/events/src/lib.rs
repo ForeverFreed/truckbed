@@ -3,6 +3,10 @@
 
 use std::sync::Arc;
 
+pub mod logs;
+
+pub use logs::LogBuffer;
+
 pub use nitrate_core::events::Event;
 use tokio::sync::broadcast;
 

@@ -17,8 +17,18 @@
 //! pub bind: String,
 //! ```
 //!
-//! Known extensions: `x-restart` (change needs a restart), `x-secret` (never echo the value
-//! back; reserved for e.g. SMTP passwords), `x-env` (added automatically: the env var name).
+//! Known extensions:
+//! * `x-restart`: the change applies after a restart;
+//! * `x-secret`: never echo the value back (API keys, passwords);
+//! * `x-advanced`: shown under the collapsed "Advanced" section of its page;
+//! * `x-category`: the dashboard page the setting appears on (`general`, `libraries`, `users`,
+//!   `transcoding`, `networking`, `logs`). Defaults to the section's [`SettingsSection::CATEGORY`];
+//! * `x-docs`: a "Learn more" link. A relative value (`settings.md#anchor`) is resolved
+//!   against [`DOCS_BASE`];
+//! * `x-env` (added automatically): the environment variable that overrides it.
+//!
+//! The first doc paragraph is the description shown under the field, so keep it to one
+//! plain-language sentence; line breaks inside a paragraph are joined.
 //!
 //! Plugins will register sections described by a JSON Schema instead of a Rust type; the
 //! registry stores schemas as JSON values so that can be added without changing callers.
@@ -38,6 +48,10 @@ use serde_json::{Map, Value, json};
 pub const ENV_PREFIX: &str = "NITRATE__";
 /// Separator between section and key in environment variable names.
 pub const ENV_SEPARATOR: &str = "__";
+/// Relative `x-docs` links are resolved against this.
+pub const DOCS_BASE: &str = "https://github.com/ForeverFreed/nitrate/blob/main/docs/";
+/// What secret values are replaced with when shown or exported.
+pub const MASK: &str = "********";
 
 /// A group of related settings, stored under `[KEY]` in `nitrate.toml`.
 ///
@@ -50,6 +64,8 @@ pub trait SettingsSection:
     const KEY: &'static str;
     /// Heading shown in the dashboard.
     const TITLE: &'static str;
+    /// Dashboard page of the section's settings; fields can override it with `x-category`.
+    const CATEGORY: &'static str = "general";
 
     /// Cross-field validation beyond what the types already enforce.
     fn validate(&self) -> Result<(), String> {
@@ -113,6 +129,15 @@ pub struct Loaded {
 #[derive(Debug, Clone)]
 pub struct Settings {
     values: BTreeMap<&'static str, Value>,
+}
+
+/// One setting that changed (see [`SettingsRegistry::diff`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SettingChange {
+    pub section: String,
+    pub key: String,
+    pub from: Value,
+    pub to: Value,
 }
 
 impl SettingsRegistry {
@@ -195,7 +220,7 @@ impl SettingsRegistry {
         })
     }
 
-    /// Replaces values of `x-secret` settings with `"********"` (for display and export).
+    /// Replaces values of `x-secret` settings with [`MASK`] (for display).
     pub fn redact(&self, mut values: Value) -> Value {
         if let Value::Object(sections) = &mut values {
             for (key, entry) in &self.sections {
@@ -207,7 +232,7 @@ impl SettingsRegistry {
                 for (field, schema) in props {
                     let secret = schema.get("x-secret") == Some(&Value::Bool(true));
                     if secret && section.get(field).is_some_and(|v| !v.is_null()) {
-                        section.insert(field.clone(), Value::String("********".into()));
+                        section.insert(field.clone(), Value::String(MASK.into()));
                     }
                 }
             }
@@ -234,7 +259,7 @@ impl SettingsRegistry {
 
     /// Writes section `key` of the config file: each field in `values` is set, and `null`
     /// removes it (back to the default). Other sections, fields and comments in the file are
-    /// kept. A secret sent back as `"********"` keeps its saved value.
+    /// kept. A secret sent back as [`MASK`] keeps its saved value.
     ///
     /// The result (with environment variables on top) is validated before anything is
     /// written, so a bad value never reaches the file. Returns the settings the file now
@@ -245,10 +270,18 @@ impl SettingsRegistry {
         key: &str,
         values: &Map<String, Value>,
     ) -> Result<Loaded, SettingsError> {
-        let entry = self
-            .sections
-            .get(key)
-            .ok_or_else(|| SettingsError::UnknownSection(key.to_owned()))?;
+        let mut changes = BTreeMap::new();
+        changes.insert(key.to_owned(), values.clone());
+        self.save_sections(config_file, &changes)
+    }
+
+    /// [`save_section`](Self::save_section) for several sections at once: all of them are
+    /// validated together and written in one go, or nothing is written.
+    pub fn save_sections(
+        &self,
+        config_file: &Path,
+        sections: &BTreeMap<String, Map<String, Value>>,
+    ) -> Result<Loaded, SettingsError> {
         let text = match std::fs::read_to_string(config_file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -257,31 +290,32 @@ impl SettingsRegistry {
         let mut doc: toml_edit::DocumentMut = text
             .parse()
             .map_err(|e: toml_edit::TomlError| SettingsError::File(e.to_string()))?;
-        if !doc.contains_table(key) {
-            doc.insert(key, toml_edit::Item::Table(toml_edit::Table::new()));
-        }
-        let table = doc[key]
-            .as_table_mut()
-            .ok_or_else(|| SettingsError::File(format!("[{key}] is not a table")))?;
-        let props = entry.schema.get("properties");
-        for (field, value) in values {
-            let secret = props
-                .and_then(|p| p.get(field))
-                .and_then(|p| p.get("x-secret"))
-                == Some(&Value::Bool(true));
-            if secret && value.as_str() == Some("********") {
-                continue;
+        for (key, values) in sections {
+            let entry = self
+                .sections
+                .get(key.as_str())
+                .ok_or_else(|| SettingsError::UnknownSection(key.clone()))?;
+            if !doc.contains_table(key) {
+                doc.insert(key, toml_edit::Item::Table(toml_edit::Table::new()));
             }
-            match value {
-                Value::Null => {
-                    table.remove(field);
+            let table = doc[key.as_str()]
+                .as_table_mut()
+                .ok_or_else(|| SettingsError::File(format!("[{key}] is not a table")))?;
+            for (field, value) in values {
+                if is_secret(&entry.schema, field) && value.as_str() == Some(MASK) {
+                    continue;
                 }
-                v => {
-                    let item = toml_item(v).ok_or_else(|| SettingsError::Unsupported {
-                        key: format!("{key}.{field}"),
-                        message: "only strings, numbers, booleans and lists are stored".into(),
-                    })?;
-                    table.insert(field, item);
+                match value {
+                    Value::Null => {
+                        table.remove(field);
+                    }
+                    v => {
+                        let item = toml_item(v).ok_or_else(|| SettingsError::Unsupported {
+                            key: format!("{key}.{field}"),
+                            message: "only strings, numbers, booleans and lists are stored".into(),
+                        })?;
+                        table.insert(field, item);
+                    }
                 }
             }
         }
@@ -298,6 +332,100 @@ impl SettingsRegistry {
         std::fs::write(&tmp, new_text)?;
         std::fs::rename(&tmp, config_file)?;
         Ok(loaded)
+    }
+
+    /// A version per section, which changes whenever the section's saved values do. Clients
+    /// send it back as `If-Match` so a save never silently overwrites someone else's.
+    pub fn versions(&self, settings: &Settings) -> BTreeMap<String, String> {
+        settings
+            .values
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), fingerprint(value)))
+            .collect()
+    }
+
+    /// What changed between two sets of settings, field by field. Secret values are masked.
+    pub fn diff(&self, before: &Settings, after: &Settings) -> Vec<SettingChange> {
+        let mut changes = Vec::new();
+        for (key, entry) in &self.sections {
+            let empty = Map::new();
+            let old = before
+                .values
+                .get(key)
+                .and_then(Value::as_object)
+                .unwrap_or(&empty);
+            let new = after
+                .values
+                .get(key)
+                .and_then(Value::as_object)
+                .unwrap_or(&empty);
+            let mut fields: Vec<&String> = old.keys().chain(new.keys()).collect();
+            fields.sort();
+            fields.dedup();
+            for field in fields {
+                let (from, to) = (
+                    old.get(field).cloned().unwrap_or(Value::Null),
+                    new.get(field).cloned().unwrap_or(Value::Null),
+                );
+                if from == to {
+                    continue;
+                }
+                let mask = |v: Value| {
+                    if is_secret(&entry.schema, field) && !v.is_null() {
+                        Value::String(MASK.into())
+                    } else {
+                        v
+                    }
+                };
+                changes.push(SettingChange {
+                    section: (*key).to_owned(),
+                    key: field.clone(),
+                    from: mask(from),
+                    to: mask(to),
+                });
+            }
+        }
+        changes
+    }
+
+    /// The settings as a `nitrate.toml` document, for backups. Unset values are left out;
+    /// secrets are left out too, so an export is safe to share.
+    pub fn export_toml(&self, settings: &Settings) -> String {
+        let mut doc = toml_edit::DocumentMut::new();
+        for (key, entry) in &self.sections {
+            let Some(Value::Object(values)) = settings.values.get(key) else {
+                continue;
+            };
+            let mut table = toml_edit::Table::new();
+            for (field, value) in values {
+                if is_secret(&entry.schema, field) {
+                    continue;
+                }
+                if let Some(item) = toml_item(value) {
+                    table.insert(field, item);
+                }
+            }
+            doc.insert(key, toml_edit::Item::Table(table));
+        }
+        doc.to_string()
+    }
+
+    /// Applies an exported `nitrate.toml` (see [`export_toml`](Self::export_toml)): every
+    /// value in it is saved, the rest of the config file is kept. Validated as a whole first.
+    pub fn import_toml(&self, config_file: &Path, text: &str) -> Result<Loaded, SettingsError> {
+        let parsed: Value = Figment::from(Toml::string(text))
+            .extract()
+            .map_err(|e| SettingsError::File(e.to_string()))?;
+        let mut sections = BTreeMap::new();
+        if let Value::Object(all) = parsed {
+            for (key, values) in all {
+                let Value::Object(values) = values else {
+                    return Err(SettingsError::File(format!("[{key}] is not a table")));
+                };
+                sections.insert(key, values);
+            }
+        }
+        self.save_sections(config_file, &sections)
     }
 
     /// JSON Schema (draft 2020-12) describing every registered section.
@@ -335,6 +463,11 @@ impl Settings {
             .get(S::KEY)
             .unwrap_or_else(|| panic!("settings section [{}] is not registered", S::KEY));
         serde_json::from_value(value.clone()).expect("validated settings deserialize")
+    }
+
+    /// One section's values, as JSON.
+    pub fn section(&self, key: &str) -> Option<&Value> {
+        self.values.get(key)
     }
 
     /// The effective settings as one JSON object (for diagnostics and export).
@@ -390,6 +523,7 @@ fn section_schema<S: SettingsSection>() -> Value {
     if let Value::Object(obj) = &mut value {
         obj.remove("$schema");
         obj.remove("title");
+        obj.insert("x-category".into(), Value::String(S::CATEGORY.into()));
         if let Some(Value::Object(props)) = obj.get_mut("properties") {
             for (field, prop) in props.iter_mut() {
                 if let Value::Object(prop) = prop {
@@ -399,11 +533,68 @@ fn section_schema<S: SettingsSection>() -> Value {
                         field.to_uppercase()
                     );
                     prop.insert("x-env".into(), Value::String(env));
+                    prop.entry("x-category")
+                        .or_insert_with(|| Value::String(S::CATEGORY.into()));
+                    if let Some(Value::String(docs)) = prop.get_mut("x-docs")
+                        && !docs.contains("://")
+                    {
+                        *docs = format!("{DOCS_BASE}{docs}");
+                    }
+                    split_title(prop);
+                    for key in ["title", "description"] {
+                        if let Some(Value::String(text)) = prop.get_mut(key) {
+                            *text = join_lines(text);
+                        }
+                    }
                 }
             }
         }
     }
     value
+}
+
+/// A doc comment that starts with a short line, a blank line, then more text: the short
+/// line is the field's title (its label in the dashboard), the rest its description.
+fn split_title(prop: &mut Map<String, Value>) {
+    if prop.contains_key("title") {
+        return;
+    }
+    let Some(Value::String(doc)) = prop.get("description") else {
+        return;
+    };
+    let Some((first, rest)) = doc.split_once("\n\n") else {
+        return;
+    };
+    if first.contains('\n') || first.ends_with('.') || first.len() > 60 {
+        return;
+    }
+    let (title, description) = (first.trim().to_owned(), rest.trim().to_owned());
+    prop.insert("title".into(), Value::String(title));
+    prop.insert("description".into(), Value::String(description));
+}
+
+/// Joins the lines of each paragraph of a doc comment (rustdoc wraps at ~90 columns).
+fn join_lines(text: &str) -> String {
+    text.split("\n\n")
+        .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn is_secret(schema: &Value, field: &str) -> bool {
+    schema
+        .get("properties")
+        .and_then(|p| p.get(field))
+        .and_then(|p| p.get("x-secret"))
+        == Some(&Value::Bool(true))
+}
+
+/// A short, stable fingerprint of a JSON value (for optimistic concurrency checks).
+fn fingerprint(value: &Value) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    value.to_string().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 #[cfg(test)]
@@ -584,6 +775,133 @@ mod tests {
                 .save_section(&path, "demo", &set(json!({"name": null})))
                 .unwrap();
             assert_eq!(loaded.settings.get::<Demo>().name, "demo");
+            Ok(())
+        });
+    }
+
+    #[derive(Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Extras {
+        /// Speed
+        ///
+        /// How fast it goes. Wrapped
+        /// over two lines.
+        #[schemars(extend("x-advanced" = true, "x-docs" = "settings.md#speed"))]
+        speed: u32,
+        /// Where it listens.
+        #[schemars(extend("x-category" = "networking"))]
+        listen: String,
+        /// A key.
+        #[schemars(extend("x-secret" = true))]
+        key: Option<String>,
+    }
+
+    impl Default for Extras {
+        fn default() -> Self {
+            Self {
+                speed: 1,
+                listen: "here".into(),
+                key: None,
+            }
+        }
+    }
+
+    impl SettingsSection for Extras {
+        const KEY: &'static str = "extras";
+        const TITLE: &'static str = "Extras";
+        const CATEGORY: &'static str = "transcoding";
+    }
+
+    fn both() -> SettingsRegistry {
+        let mut registry = registry();
+        registry.register::<Extras>();
+        registry
+    }
+
+    #[test]
+    fn schema_has_categories_docs_links_and_joined_text() {
+        let schema = both().json_schema();
+        let extras = &schema["properties"]["extras"];
+        assert_eq!(extras["x-category"], "transcoding");
+        let speed = &extras["properties"]["speed"];
+        assert_eq!(speed["x-category"], "transcoding", "inherited");
+        assert_eq!(speed["x-advanced"], true);
+        assert_eq!(speed["x-docs"], format!("{DOCS_BASE}settings.md#speed"));
+        assert_eq!(speed["title"], "Speed");
+        assert_eq!(
+            speed["description"],
+            "How fast it goes. Wrapped over two lines."
+        );
+        assert_eq!(extras["properties"]["listen"]["x-category"], "networking");
+        assert_eq!(schema["properties"]["demo"]["x-category"], "general");
+    }
+
+    #[test]
+    fn versions_diff_export_and_import() {
+        Jail::expect_with(|_| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("nitrate.toml");
+            let reg = both();
+            let before = reg.load(Some(&path)).unwrap().settings;
+            let v1 = reg.versions(&before);
+
+            // Two sections in one save; a bad value in either means nothing is written.
+            let mut changes = BTreeMap::new();
+            changes.insert(
+                "demo".to_owned(),
+                json!({"port": 0}).as_object().unwrap().clone(),
+            );
+            changes.insert(
+                "extras".to_owned(),
+                json!({"speed": 5}).as_object().unwrap().clone(),
+            );
+            assert!(reg.save_sections(&path, &changes).is_err());
+            assert!(!path.exists());
+            changes.insert(
+                "demo".to_owned(),
+                json!({"port": 9000}).as_object().unwrap().clone(),
+            );
+            changes.insert(
+                "extras".to_owned(),
+                json!({"speed": 5, "key": "s3cret"})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            );
+            let after = reg.save_sections(&path, &changes).unwrap().settings;
+
+            let v2 = reg.versions(&after);
+            assert_ne!(v1["demo"], v2["demo"]);
+            assert_eq!(
+                reg.versions(&reg.load(Some(&path)).unwrap().settings),
+                v2,
+                "stable"
+            );
+
+            let diff = reg.diff(&before, &after);
+            let keys: Vec<_> = diff
+                .iter()
+                .map(|c| format!("{}.{}", c.section, c.key))
+                .collect();
+            assert_eq!(keys, ["demo.port", "extras.key", "extras.speed"]);
+            assert_eq!(diff[1].to, MASK, "secrets are masked");
+            assert_eq!(diff[1].from, Value::Null);
+
+            let exported = reg.export_toml(&after);
+            assert!(exported.contains("port = 9000"), "{exported}");
+            assert!(
+                !exported.contains("s3cret") && !exported.contains("key ="),
+                "{exported}"
+            );
+
+            // Import into a fresh file: same values, minus the secret.
+            let other = dir.path().join("other.toml");
+            let imported = reg.import_toml(&other, &exported).unwrap().settings;
+            assert_eq!(imported.get::<Demo>().port, 9000);
+            assert_eq!(imported.get::<Extras>().speed, 5);
+            assert_eq!(imported.get::<Extras>().key, None);
+            assert!(reg.import_toml(&other, "[nope]\nx = 1\n").is_err());
+            assert!(reg.import_toml(&other, "not toml [").is_err());
             Ok(())
         });
     }

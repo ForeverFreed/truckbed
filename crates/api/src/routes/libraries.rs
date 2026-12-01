@@ -182,8 +182,12 @@ pub async fn scan_all(
 #[utoipa::path(get, path = "/libraries/activity", tag = "libraries",
     responses((status = 200, body = LibraryActivity)))]
 pub async fn activity(State(state): State<AppState>, _admin: AdminUser) -> Json<LibraryActivity> {
+    Json(activity_now(&state))
+}
+
+pub(crate) fn activity_now(state: &AppState) -> LibraryActivity {
     let (running, queued) = state.library.status();
-    Json(LibraryActivity {
+    LibraryActivity {
         running: running.map(|t| TaskDto {
             library_id: t.library_id,
             phase: match t.phase {
@@ -196,7 +200,7 @@ pub async fn activity(State(state): State<AppState>, _admin: AdminUser) -> Json<
             total: t.total,
         }),
         queued,
-    })
+    }
 }
 
 /// Lists folders on the server, for picking library paths.

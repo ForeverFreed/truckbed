@@ -73,16 +73,29 @@ fn main() -> anyhow::Result<()> {
             )))
         }
         Command::Serve | Command::Openapi | Command::SettingsSchema => {
-            nitrate_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
+            let logs = nitrate_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
             for warning in &loaded.warnings {
                 tracing::warn!("{warning}");
             }
-            runtime.block_on(serve(&dirs, &loaded.settings))
+            let restart = runtime.block_on(serve(&dirs, &loaded.settings, logs))?;
+            // Connections, encoders and the database are closed by now; background workers
+            // (scans) get a moment to notice, then are dropped.
+            runtime.shutdown_timeout(Duration::from_secs(5));
+            if restart {
+                tracing::warn!("restarting");
+                return Err(nitrate_server::restart_process());
+            }
+            Ok(())
         }
     }
 }
 
-async fn serve(dirs: &Dirs, settings: &nitrate_settings::Settings) -> anyhow::Result<()> {
+/// Runs the server until it stops. `true`: it stopped to restart.
+async fn serve(
+    dirs: &Dirs,
+    settings: &nitrate_settings::Settings,
+    logs: nitrate_events::LogBuffer,
+) -> anyhow::Result<bool> {
     let server: ServerSettings = settings.get();
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -92,19 +105,21 @@ async fn serve(dirs: &Dirs, settings: &nitrate_settings::Settings) -> anyhow::Re
         "starting Nitrate"
     );
     let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
-    let started = nitrate_server::startup::start(dirs, settings).await?;
+    let started = nitrate_server::startup::start(dirs, settings, logs).await?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("cannot listen on {bind}"))?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
     let app = nitrate_server::app(started.state.clone(), &server);
+    let lifecycle = started.state.clone();
     let result = nitrate_server::serve(
         listener,
         app,
         Duration::from_secs(server.shutdown_grace_secs),
+        async move { lifecycle.lifecycle.requested().await },
     )
     .await;
     started.state.transcoder.stop_all().await;
     started.db.close().await;
-    result
+    result.map(|()| started.state.lifecycle.restart_requested())
 }

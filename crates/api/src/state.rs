@@ -49,6 +49,56 @@ pub struct AppStateInner {
     pub settings: Option<SettingsAdmin>,
     /// Server-wide cap on transcode height (`None`: source height).
     pub max_transcode_height: Option<u32>,
+    /// Restart requests from the dashboard.
+    pub lifecycle: Lifecycle,
+    /// The recent server log (dashboard live tail).
+    pub logs: nitrate_events::LogBuffer,
+    /// Problems found while starting (missing ffmpeg, a GPU that doesn't work...).
+    pub startup_problems: Vec<crate::dto::Problem>,
+}
+
+/// Lets an admin restart the server from the dashboard. The binary's serve loop waits on
+/// [`requested`](Self::requested), shuts down cleanly, then starts itself again.
+#[derive(Default)]
+pub struct Lifecycle {
+    /// The process can restart itself (false in tests and embedded uses).
+    pub can_restart: bool,
+    restart: std::sync::atomic::AtomicBool,
+    notify: tokio::sync::Notify,
+}
+
+impl Lifecycle {
+    pub fn restartable() -> Self {
+        Self {
+            can_restart: true,
+            ..Self::default()
+        }
+    }
+
+    /// Asks the server to restart. Returns `false` if it can't.
+    pub fn request_restart(&self) -> bool {
+        if !self.can_restart {
+            return false;
+        }
+        self.restart
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.notify.notify_waiters();
+        self.notify.notify_one();
+        true
+    }
+
+    /// Whether a restart was asked for.
+    pub fn restart_requested(&self) -> bool {
+        self.restart.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Resolves when a restart is asked for.
+    pub async fn requested(&self) {
+        if self.restart_requested() {
+            return;
+        }
+        self.notify.notified().await;
+    }
 }
 
 /// What the settings endpoints need.
