@@ -1,98 +1,105 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { Dialog as D } from "radix-ui";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useBackToClose } from "@/lib/useBackToClose";
+import { cx } from "@/lib/cx";
+import { Button } from "./Button";
+import { IconButton } from "./Button";
+import { usePortalContainer } from "./portal";
+import s from "./Dialog.module.css";
 
 /**
- * Modal dialog on the native <dialog> element (focus trap, Esc and inert background for
- * free; Chromium 37+). Render it only while open; closing calls `onClose`.
+ * Dialogs (DESIGN.md §6.7): only for destructive confirmations, short focused forms and
+ * blocking decisions. Radix traps focus, closes on Esc and returns focus to the trigger;
+ * browser Back closes it too (§5.2). On phones it's a bottom sheet.
  */
 export function Dialog({
+  open,
+  onOpenChange,
   title,
-  onClose,
+  description,
   children,
+  footer,
   wide,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   title: string;
-  onClose: () => void;
-  children: ReactNode;
+  description?: ReactNode;
+  children?: ReactNode;
+  footer?: ReactNode;
   wide?: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
-  });
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (!el.open) el.showModal();
-    // showModal() focuses the first focusable element (the close button). React's
-    // autoFocus runs while the dialog is still hidden, so dialogs mark their initial
-    // focus target with data-autofocus instead.
-    el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    const onCancel = (e: Event) => {
-      e.preventDefault();
-      closeRef.current();
-    };
-    el.addEventListener("cancel", onCancel);
-    return () => {
-      el.removeEventListener("cancel", onCancel);
-      if (el.open) el.close();
-    };
-  }, []);
-
+  const { t } = useTranslation();
+  const container = usePortalContainer();
+  useBackToClose(open, () => onOpenChange(false));
   return (
-    <dialog ref={ref} className={wide ? "dialog dialog-wide" : "dialog"} aria-labelledby="dialog-title">
-      <div className="dialog-head">
-        <h2 id="dialog-title">{title}</h2>
-        <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
-          ✕
-        </button>
-      </div>
-      {children}
-    </dialog>
+    <D.Root open={open} onOpenChange={onOpenChange}>
+      <D.Portal container={container}>
+        <D.Overlay className={s.overlay} />
+        <D.Content className={cx(s.content, wide && s.wide)}>
+          <div className={s.head}>
+            <D.Title className={s.title}>{title}</D.Title>
+            <D.Close asChild>
+              <IconButton icon={X} label={t("common.close")} size="sm" tooltip={false} />
+            </D.Close>
+          </div>
+          {description ? (
+            <D.Description className={s.description}>{description}</D.Description>
+          ) : (
+            <D.Description className={s.srOnly}>{title}</D.Description>
+          )}
+          {children && <div className={s.body}>{children}</div>}
+          {footer && <div className={s.footer}>{footer}</div>}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
   );
 }
 
+/**
+ * Confirmation for a destructive action: names the thing and the consequence (§6.7).
+ * `error` shows inline; the dialog stays open so the user can retry or cancel.
+ */
 export function ConfirmDialog({
+  open,
+  onOpenChange,
   title,
-  message,
-  confirmLabel = "Delete",
-  danger = true,
+  consequence,
+  confirmLabel,
+  onConfirm,
   busy,
   error,
-  onConfirm,
-  onClose,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   title: string;
-  message: ReactNode;
-  confirmLabel?: string;
-  danger?: boolean;
-  busy?: boolean;
-  error?: string | null;
+  consequence: ReactNode;
+  confirmLabel: string;
   onConfirm: () => void;
-  onClose: () => void;
+  busy?: boolean;
+  error?: ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
-    <Dialog title={title} onClose={onClose}>
-      <div className="dialog-body">{message}</div>
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="dialog-actions">
-        <button type="button" className="btn btn-ghost" onClick={onClose} data-autofocus>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className={danger ? "btn btn-danger" : "btn btn-primary"}
-          onClick={onConfirm}
-          disabled={busy}
-        >
-          {confirmLabel}
-        </button>
-      </div>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={title}
+      description={consequence}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button variant="dangerSolid" onClick={onConfirm} loading={busy}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      {error}
     </Dialog>
   );
 }

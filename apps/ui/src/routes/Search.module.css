@@ -1,0 +1,40 @@
+.box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  inline-size: min(560px, 100%);
+}
+
+.icon {
+  position: absolute;
+  left: var(--space-3);
+  color: var(--text-2);
+  pointer-events: none;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--space-3);
+  }
+}
+
+.input {
+  min-block-size: var(--control-lg);
+  padding-inline-start: var(--space-7);
+  padding-inline-end: var(--space-7);
+  font: var(--text-h3);
+}
+
+.clear {
+  position: absolute;
+  right: var(--space-2);
+
+  [dir="rtl"] & {
+    right: auto;
+    left: var(--space-2);
+  }
+}
+
+.count {
+  color: var(--text-2);
+  font: var(--text-small);
+}

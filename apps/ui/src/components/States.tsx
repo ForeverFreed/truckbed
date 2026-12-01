@@ -1,54 +1,129 @@
-import type { ReactNode } from "react";
+import { useIsFetching, useIsMutating } from "@tanstack/react-query";
+import { CloudOff, Lock, SearchX } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { useServerReachable } from "@/api/connection";
+import { errorDetail, errorText } from "@/lib/errors";
+import { cx } from "@/lib/cx";
+import { Button } from "./Button";
+import { Disclosure } from "./Disclosure";
+import { Icon } from "./Icon";
+import s from "./States.module.css";
 
-export function Spinner({ small }: { small?: boolean }) {
-  return <span className={small ? "spinner spinner-sm" : "spinner"} aria-hidden="true" />;
-}
+/**
+ * The states every view handles (DESIGN.md §9). Loading is a layout-shaped skeleton
+ * (`Skeleton`, `Delayed`); these cover empty, error, not found, no access and offline.
+ */
 
-export function Loading({ label = "Loading…", fullscreen }: { label?: string; fullscreen?: boolean }) {
+export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className={fullscreen ? "center-screen" : "state"} role="status" aria-live="polite">
-      <Spinner />
-      <p className="muted">{label}</p>
+    <div className={s.state}>
+      <h2 className={s.title}>{title}</h2>
+      {children && <div className={s.body}>{children}</div>}
+      {action && <div className={s.actions}>{action}</div>}
     </div>
   );
 }
 
+/**
+ * A recoverable error where the content would be: plain words, Retry, and the technical
+ * reason behind "Details" (§9). `page` fills the content area; the shell stays usable.
+ */
 export function ErrorState({
-  title = "Something went wrong",
-  message,
+  error,
+  title,
   onRetry,
+  page,
+  children,
 }: {
+  error: unknown;
   title?: string;
-  message: string;
   onRetry?: () => void;
+  page?: boolean;
+  children?: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const detail = errorDetail(error);
   return (
-    <div className="state" role="alert">
-      <h2>{title}</h2>
-      <p className="muted">{message}</p>
-      {onRetry && (
-        <button type="button" className="btn" onClick={onRetry}>
-          Try again
-        </button>
+    <div className={cx(s.state, page && s.page)} role="alert">
+      <h2 className={s.title}>{title ?? errorText(error)}</h2>
+      {title && <p className={s.body}>{errorText(error)}</p>}
+      {children}
+      <div className={s.actions}>
+        {onRetry && (
+          <Button variant="secondary" onClick={onRetry}>
+            {t("common.retry")}
+          </Button>
+        )}
+      </div>
+      {detail && (
+        <Disclosure summary={t("common.details")} size="sm">
+          <p className={s.detail}>{detail}</p>
+        </Disclosure>
       )}
     </div>
   );
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+/** "This item no longer exists" (§9), with a way home. */
+export function NotFound({ title, body }: { title?: string; body?: string }) {
+  const { t } = useTranslation();
   return (
-    <div className="state">
-      <h2>{title}</h2>
-      {children}
+    <div className={cx(s.state, s.page)}>
+      <Icon icon={SearchX} size="lg" className={s.icon} />
+      <h2 className={s.title}>{title ?? t("states.notFoundTitle")}</h2>
+      <p className={s.body}>{body ?? t("states.notFoundBody")}</p>
+      <div className={s.actions}>
+        <Button asChild variant="secondary">
+          <Link to="/">{t("states.goHome")}</Link>
+        </Button>
+      </div>
     </div>
   );
 }
 
-export function InlineError({ message }: { message: string | null }) {
-  if (!message) return null;
+/** "You don't have access to this." (§9), never a raw 403. */
+export function PermissionDenied() {
+  const { t } = useTranslation();
   return (
-    <p className="form-error" role="alert">
-      {message}
-    </p>
+    <div className={cx(s.state, s.page)}>
+      <Icon icon={Lock} size="lg" className={s.icon} />
+      <h2 className={s.title}>{t("states.noAccessTitle")}</h2>
+      <div className={s.actions}>
+        <Button asChild variant="secondary">
+          <Link to="/">{t("states.goHome")}</Link>
+        </Button>
+      </div>
+    </div>
   );
+}
+
+/** Persistent slim banner while the server can't be reached; recovers silently (§9). */
+export function OfflineBanner() {
+  const { t } = useTranslation();
+  const reachable = useServerReachable();
+  if (reachable) return null;
+  return (
+    <div className={s.offline} role="status">
+      <Icon icon={CloudOff} size="sm" />
+      {t("states.offline")}
+    </div>
+  );
+}
+
+/** Thin progress line at the top while anything refetches in the background (§9). */
+export function TopProgress() {
+  const busy = useIsFetching() + useIsMutating() > 0;
+  const [shown, setShown] = useState(false);
+  // Shown only after 300 ms of activity, so quick refetches don't flash it.
+  useEffect(() => {
+    if (!busy) return;
+    const t = window.setTimeout(() => setShown(true), 300);
+    return () => {
+      window.clearTimeout(t);
+      setShown(false);
+    };
+  }, [busy]);
+  return <div className={cx(s.progress, busy && shown && s.progressOn)} aria-hidden="true" />;
 }

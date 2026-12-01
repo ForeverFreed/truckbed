@@ -1,0 +1,108 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * Every main screen at every layout tier (DESIGN.md §3, §19): no accessibility violations
+ * (axe, WCAG 2.1 A/AA), no horizontal overflow, no script errors. Screenshots go to
+ * /state/screens/e2e for review. Pixel baselines come once the D3 screens settle.
+ */
+
+const SHOTS = "/state/screens/e2e";
+
+async function signIn(page: Page) {
+  const res = await page.request.post("/api/v1/auth/login", {
+    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+function trackErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/401/.test(m.text())) errors.push(m.text());
+  });
+  return errors;
+}
+
+async function audit(page: Page, name: string, project: string) {
+  // Let skeletons resolve and the 300 ms progress line settle.
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(400);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, `${name}: page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const violations = axe.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
+  expect(violations, `${name}: axe`).toEqual([]);
+  await page.screenshot({ path: `${SHOTS}/pw-${project}-${name}.png`, fullPage: false });
+}
+
+test("sign-in screen", async ({ page }, info) => {
+  const errors = trackErrors(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await audit(page, "login", info.project.name);
+  // Wrong password: plain-language error, focus stays usable.
+  await page.getByLabel("Username").fill("nobody");
+  await page.getByLabel("Password").fill("wrong-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toContainText("Wrong username or password");
+  expect(errors).toEqual([]);
+});
+
+const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
+  { name: "home", path: "/", ready: (p) => expect(p.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible() },
+  { name: "library", path: "/library/1", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
+  { name: "item", path: "/item/1", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
+  { name: "search", path: "/search?q=test", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
+  { name: "profile", path: "/profile", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
+  { name: "admin-libraries", path: "/admin/libraries", ready: (p) => expect(p.getByRole("heading", { name: "Movies" })).toBeVisible() },
+  { name: "admin-users", path: "/admin/users", ready: (p) => expect(p.getByText("@admin")).toBeVisible() },
+  { name: "admin-settings", path: "/admin/settings", ready: (p) => expect(p.getByRole("heading", { name: "Transcoding hardware" })).toBeVisible() },
+  { name: "not-found", path: "/no-such-page", ready: (p) => expect(p.getByRole("heading", { name: "There's nothing here" })).toBeVisible() },
+];
+
+for (const screen of SCREENS) {
+  test(`screen: ${screen.name}`, async ({ page }, info) => {
+    const errors = trackErrors(page);
+    await signIn(page);
+    await page.goto(screen.path);
+    await screen.ready(page);
+    await audit(page, screen.name, info.project.name);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("navigation: layout tier matches the viewport", async ({ page }, info) => {
+  await signIn(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
+  const viewport = page.viewportSize()!;
+  if (viewport.width < 900) {
+    // Phones (xs/sm): bottom tab bar, no sidebar (DESIGN.md §5).
+    const box = await page.getByRole("navigation", { name: "Main" }).boundingBox();
+    expect(box!.y + box!.height).toBeGreaterThan(viewport.height - 2);
+    await expect(page.getByRole("complementary", { name: "Navigation" })).toHaveCount(0);
+  } else {
+    // Tablet and up: a full-height sidebar at the left edge (icons only at md).
+    const box = await page.getByRole("complementary", { name: "Navigation" }).boundingBox();
+    expect(box!.x).toBeLessThan(1);
+    expect(box!.height).toBeGreaterThan(viewport.height - 2);
+  }
+  void info;
+});
+
+test("URL state: library sort survives reload and Back", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/library/1");
+  await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
+  await page.getByRole("button", { name: /Ascending|Descending/ }).click();
+  await expect(page).toHaveURL(/order=desc/);
+  await page.reload();
+  await expect(page).toHaveURL(/order=desc/);
+  await expect(page.getByRole("button", { name: /Descending/ })).toBeVisible();
+  await page.locator("main a[href^='/item/']").first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/order=desc/);
+});

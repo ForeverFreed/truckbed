@@ -1,0 +1,120 @@
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.labels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block-start: var(--space-1);
+}
+
+.label {
+  cursor: pointer;
+}
+
+.description {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.legend {
+  margin-block-end: var(--space-2);
+  font-weight: 600;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  inline-size: 44px;
+  block-size: 24px;
+  margin-block-start: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+}
+
+.switch[data-state="checked"] {
+  background: var(--accent);
+}
+
+.thumb {
+  display: block;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: var(--radius-full);
+  background: var(--text-1);
+  transform: translateX(3px);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.thumb[data-state="checked"] {
+  background: var(--on-accent);
+  transform: translateX(23px);
+}
+
+.checkbox,
+.radio {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 20px;
+  block-size: 20px;
+  margin-block-start: 2px;
+  padding: 0;
+  border: var(--focus-ring) solid var(--text-2);
+  background: transparent;
+  color: var(--on-accent);
+}
+
+.checkbox {
+  border-radius: var(--radius-sm);
+}
+
+.radio {
+  border-radius: var(--radius-full);
+}
+
+.checkbox[data-state="checked"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.radio[data-state="checked"] {
+  border-color: var(--accent);
+}
+
+.check {
+  display: inline-flex;
+}
+
+.dot {
+  display: block;
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+.switch:disabled,
+.checkbox:disabled,
+.radio:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

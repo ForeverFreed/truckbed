@@ -1,17 +1,31 @@
 import type { MediaStream } from "@nitrate/api-client";
+import { i18n } from "@/i18n";
 
-/** "1h 52m", "47m". */
+/**
+ * Display formatting (DESIGN.md §7.2, §14, §15): `Intl` with the UI's locale, digits for
+ * numbers, a space before units. Missing values give "" so callers can drop them from " · "
+ * lists (never "N/A" or "0 min").
+ */
+
+const locale = () => i18n.language || "en";
+
+/** "1h 52m", "48m", "2h". */
 export function formatRuntime(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return "";
-  const totalMin = Math.round(ms / 60000);
-  if (totalMin < 1) return "<1m";
+  const totalMin = Math.max(1, Math.round(ms / 60000));
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
-  if (h === 0) return `${m}m`;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  if (h === 0) return i18n.t("format.minutes", { m });
+  return m === 0 ? i18n.t("format.hours", { h }) : i18n.t("format.hoursMinutes", { h, m });
 }
 
-/** Clock style: "1:02:03", "4:05". */
+/** "32m left". */
+export function formatRemaining(ms: number | null | undefined): string {
+  const runtime = formatRuntime(ms);
+  return runtime ? i18n.t("format.left", { time: runtime }) : "";
+}
+
+/** Clock style for the player: "1:02:03", "4:05". */
 export function formatClock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(total / 3600);
@@ -21,6 +35,7 @@ export function formatClock(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+/** "4.2 GB" (binary multiples, labelled the common way). */
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return "";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -30,18 +45,56 @@ export function formatBytes(bytes: number | null | undefined): string {
     v /= 1024;
     i++;
   }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  const n = new Intl.NumberFormat(locale(), { maximumFractionDigits: v >= 100 || i === 0 ? 0 : 1 }).format(v);
+  return `${n} ${units[i]}`;
 }
 
+/** "12 Mbps", "640 kbps". */
 export function formatBitrate(bps: number | null | undefined): string {
   if (!bps) return "";
-  if (bps >= 1_000_000) return `${(bps / 1_000_000).toFixed(1)} Mbps`;
-  return `${Math.round(bps / 1000)} kbps`;
+  const nf = (v: number, digits: number) => new Intl.NumberFormat(locale(), { maximumFractionDigits: digits }).format(v);
+  if (bps >= 1_000_000) return `${nf(bps / 1_000_000, 1)} Mbps`;
+  return `${nf(bps / 1000, 0)} kbps`;
 }
 
-export function formatDateTime(ms: number | null | undefined): string {
-  if (!ms) return "Never";
-  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export function formatNumber(n: number): string {
+  return new Intl.NumberFormat(locale()).format(n);
+}
+
+const DAY = 86_400_000;
+
+/**
+ * Relative for the last week ("2 hours ago", "yesterday"), absolute after that ("Mar 3", with
+ * the year when it isn't this year). DESIGN.md §14.
+ */
+export function formatDate(ms: number | null | undefined, now = Date.now()): string {
+  if (!ms) return "";
+  const diff = ms - now;
+  if (Math.abs(diff) < 7 * DAY) {
+    const rtf = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
+    const abs = Math.abs(diff);
+    if (abs < 60_000) return rtf.format(0, "second");
+    if (abs < 3_600_000) return rtf.format(Math.round(diff / 60_000), "minute");
+    if (abs < DAY) return rtf.format(Math.round(diff / 3_600_000), "hour");
+    return rtf.format(Math.round(diff / DAY), "day");
+  }
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return new Intl.DateTimeFormat(locale(), {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  }).format(d);
+}
+
+/** A calendar date from the API ("2019-07-26") in the UI locale, without time-zone shifts. */
+export function formatCalendarDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Intl.DateTimeFormat(locale(), { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(
+    Date.UTC(y, m - 1, d),
+  );
 }
 
 /** ffprobe reports ISO 639-2 codes ("eng", "ger"); map the common ones to BCP 47 for Intl. */
@@ -53,20 +106,23 @@ const ISO639_2: Record<string, string> = {
   vie: "vi", ind: "id", rum: "ro", ron: "ro",
 };
 
-let displayNames: Intl.DisplayNames | null | undefined;
+let displayNames: { lang: string; names: Intl.DisplayNames | null } | undefined;
 
+/** "English", "Deutsch" → in the UI language. Unknown codes: "Unknown language". */
 export function languageName(code: string | null | undefined): string {
-  if (!code || code === "und") return "Unknown";
+  if (!code || code === "und") return i18n.t("format.unknownLanguage");
   const tag = ISO639_2[code.toLowerCase()] ?? code;
-  if (displayNames === undefined) {
+  if (displayNames?.lang !== locale()) {
+    let names: Intl.DisplayNames | null = null;
     try {
-      displayNames = new Intl.DisplayNames(undefined, { type: "language" });
+      names = new Intl.DisplayNames(locale(), { type: "language" });
     } catch {
-      displayNames = null;
+      // Intl.DisplayNames exists from Chromium 81; keep the code if it's missing.
     }
+    displayNames = { lang: locale(), names };
   }
   try {
-    return displayNames?.of(tag) ?? code;
+    return displayNames.names?.of(tag) ?? code;
   } catch {
     return code;
   }
@@ -80,8 +136,9 @@ const CODEC_NAMES: Record<string, string> = {
   hdmv_pgs_subtitle: "PGS", dvd_subtitle: "VobSub", mov_text: "MP4 text",
 };
 
+/** Technical names are the same in every language. */
 export function codecName(codec: string | null | undefined): string {
-  if (!codec) return "Unknown";
+  if (!codec) return "";
   return CODEC_NAMES[codec.toLowerCase()] ?? codec.toUpperCase();
 }
 
@@ -98,9 +155,9 @@ export function containerName(format: string | null | undefined): string {
 export function channelsLabel(s: Pick<MediaStream, "channels" | "channelLayout">): string {
   switch (s.channels) {
     case 1:
-      return "Mono";
+      return i18n.t("format.mono");
     case 2:
-      return "Stereo";
+      return i18n.t("format.stereo");
     case 6:
       return "5.1";
     case 8:
@@ -109,7 +166,7 @@ export function channelsLabel(s: Pick<MediaStream, "channels" | "channelLayout">
     case undefined:
       return s.channelLayout ?? "";
     default:
-      return `${s.channels} ch`;
+      return i18n.t("format.channels", { count: s.channels });
   }
 }
 
@@ -137,14 +194,16 @@ export function hdrLabel(hdr: string | null | undefined): string {
   }
 }
 
-/** "S1:E2", "S1:E2–E3". */
+/** "S1 · E4", "S1 · E4–E5", "E4" (DESIGN.md §7.2). */
 export function episodeLabel(season: number | null | undefined, ep: number | null | undefined, epEnd?: number | null): string {
   const parts: string[] = [];
-  if (season !== null && season !== undefined) parts.push(`S${season}`);
-  if (ep !== null && ep !== undefined) parts.push(epEnd ? `E${ep}–E${epEnd}` : `E${ep}`);
-  return parts.join(":");
+  if (season !== null && season !== undefined) parts.push(i18n.t("format.season", { n: season }));
+  if (ep !== null && ep !== undefined)
+    parts.push(epEnd ? i18n.t("format.episodeRange", { n: ep, end: epEnd }) : i18n.t("format.episode", { n: ep }));
+  return parts.join(" · ");
 }
 
-export function pluralize(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
+/** Joins the present parts with " · ", dropping empty ones (no dangling separators). */
+export function joinMeta(parts: (string | number | null | undefined | false)[]): string {
+  return parts.filter((p) => p !== null && p !== undefined && p !== false && p !== "").join(" · ");
 }

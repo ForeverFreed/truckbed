@@ -1,156 +1,144 @@
-import type { Library, User } from "@nitrate/api-client";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { Redirect, Route, Switch, useLocation } from "wouter";
-import { Shell } from "./components/Shell";
-import { ErrorState, Loading } from "./components/States";
-import { ApiError, api, call, errorMessage, setUnauthorizedHandler } from "./lib/api";
-import { SessionContext, type Session } from "./lib/session";
-import { Home } from "./routes/Home";
-import { Login } from "./routes/Login";
-import { Setup } from "./routes/Setup";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate, useParams } from "react-router";
+import { isApiError, setUnauthorizedHandler } from "@/api/client";
+import { signedOut, useMe, useSetupStatus } from "@/api/queries";
+import { AppShell } from "@/components/AppShell";
+import { Delayed } from "@/components/Skeleton";
+import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
+import { Toaster } from "@/components/Toast";
+import { TooltipProvider } from "@/components/Tooltip";
+import { useIsAdmin, UserContext } from "@/lib/session";
+import { Home } from "@/routes/Home";
+import { Login } from "@/routes/Login";
+import s from "./App.module.css";
 
-// Only the shell, auth screens and Home are in the initial bundle; everything else is
-// split into route chunks (JS budget, scripts/check-budget.mjs).
-const LibraryPage = lazy(() => import("./routes/LibraryPage"));
-const ItemPage = lazy(() => import("./routes/ItemPage"));
+// The shell, auth screens and Home are in the initial bundle; every other route is its own
+// chunk (JS budget, scripts/check-budget.mjs).
+const Setup = lazy(() => import("./routes/Setup"));
+const Search = lazy(() => import("./routes/Search"));
+const Libraries = lazy(() => import("./routes/Libraries"));
+const Library = lazy(() => import("./routes/Library"));
+const Item = lazy(() => import("./routes/Item"));
+const Profile = lazy(() => import("./routes/Profile"));
 const Player = lazy(() => import("./routes/Player"));
-const Admin = lazy(() => import("./routes/admin/Admin"));
+const AdminLibraries = lazy(() => import("./routes/admin/AdminLibraries"));
+const AdminUsers = lazy(() => import("./routes/admin/AdminUsers"));
+const AdminSettings = lazy(() => import("./routes/admin/AdminSettings"));
 
-type Boot =
-  | { kind: "loading" }
-  | { kind: "error"; message: string }
-  | { kind: "setup" }
-  | { kind: "login" }
-  | { kind: "ready"; user: User };
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Cached data shows instantly and refreshes in the background (DESIGN.md §9).
+      staleTime: 30_000,
+      gcTime: 10 * 60_000,
+      retry: (count, e) => !isApiError(e) || (e.status >= 500 && count < 2),
+      refetchOnWindowFocus: true,
+    },
+  },
+});
 
 export function App() {
-  const [boot, setBoot] = useState<Boot>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  const [, navigate] = useLocation();
-
-  useEffect(() => {
-    setUnauthorizedHandler(() => setBoot({ kind: "login" }));
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const setup = await call(api.GET("/api/v1/setup"));
-        if (cancelled) return;
-        if (setup.setupRequired) {
-          setBoot({ kind: "setup" });
-          return;
-        }
-        const user = await call(api.GET("/api/v1/auth/me"));
-        if (!cancelled) setBoot({ kind: "ready", user });
-      } catch (e) {
-        if (cancelled) return;
-        if (e instanceof ApiError && e.status === 401) setBoot({ kind: "login" });
-        else setBoot({ kind: "error", message: errorMessage(e) });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt]);
-
-  switch (boot.kind) {
-    case "loading":
-      return <Loading fullscreen label="Connecting to server…" />;
-    case "error":
-      return (
-        <div className="center-screen">
-          <ErrorState message={`Can't reach the server: ${boot.message}`} onRetry={() => setAttempt((n) => n + 1)} />
-        </div>
-      );
-    case "setup":
-      return (
-        <Setup
-          onDone={(user) => {
-            setBoot({ kind: "ready", user });
-            navigate("/admin/libraries?welcome=1");
-          }}
-        />
-      );
-    case "login":
-      return <Login onDone={(user) => setBoot({ kind: "ready", user })} />;
-    case "ready":
-      return (
-        <SignedIn
-          user={boot.user}
-          onSignedOut={() => {
-            setBoot({ kind: "login" });
-            navigate("/");
-          }}
-        />
-      );
-  }
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <BrowserRouter>
+          <TopProgress />
+          <Boot />
+        </BrowserRouter>
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
 }
 
-function SignedIn({
-  user,
-  onSignedOut,
-}: {
-  user: User;
-  onSignedOut: () => void;
-}) {
-  const [libraries, setLibraries] = useState<Library[]>([]);
-  const [librariesLoaded, setLibrariesLoaded] = useState(false);
-  const [libsNonce, setLibsNonce] = useState(0);
+/** Setup → sign in → app. */
+function Boot() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const setup = useSetupStatus();
+  const ready = setup.data?.setupRequired === false;
+  const me = useMe(ready);
 
   useEffect(() => {
-    let cancelled = false;
-    call(api.GET("/api/v1/libraries")).then(
-      (libs) => {
-        if (cancelled) return;
-        setLibraries(libs);
-        setLibrariesLoaded(true);
-      },
-      () => {
-        if (!cancelled) setLibrariesLoaded(true);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [libsNonce]);
+    // The session ended (expired, revoked, signed out elsewhere): drop user data, ask again.
+    setUnauthorizedHandler(() => signedOut(qc));
+  }, [qc]);
 
-  const session: Session = {
-    user,
-    libraries,
-    reloadLibraries: () => setLibsNonce((n) => n + 1),
-    signOut: () => {
-      void api.POST("/api/v1/auth/logout").finally(onSignedOut);
-    },
-  };
-
-  if (!librariesLoaded) return <Loading fullscreen />;
-
-  return (
-    <SessionContext.Provider value={session}>
-      <Suspense fallback={<Loading fullscreen />}>
-        <Switch>
-          <Route path="/play/:id">{(p) => <Player key={p.id} id={Number(p.id)} />}</Route>
-          <Route>
-            <Shell>
-              <Suspense fallback={<Loading />}>
-                <Switch>
-                  <Route path="/" component={Home} />
-                  <Route path="/library/:id">{(p) => <LibraryPage key={p.id} id={Number(p.id)} />}</Route>
-                  <Route path="/item/:id">{(p) => <ItemPage key={p.id} id={Number(p.id)} />}</Route>
-                  <Route path="/admin" nest>
-                    {user.role === "admin" ? <Admin /> : <Redirect to="~/" />}
-                  </Route>
-                  <Route>
-                    <ErrorState title="Page not found" message="There's nothing at this address." />
-                  </Route>
-                </Switch>
-              </Suspense>
-            </Shell>
-          </Route>
-        </Switch>
+  if (setup.error) return <Centered><ErrorState error={setup.error} onRetry={() => void setup.refetch()} page /></Centered>;
+  if (!setup.data) return <Delayed><Centered /></Delayed>;
+  if (setup.data.setupRequired)
+    return (
+      <Suspense fallback={null}>
+        <Setup onDone={() => void navigate("/admin/libraries?welcome=1", { replace: true })} />
       </Suspense>
-    </SessionContext.Provider>
+    );
+  if (me.data) return <SignedIn user={me.data} />;
+  if (me.error && !isApiError(me.error, 401))
+    return <Centered><ErrorState error={me.error} onRetry={() => void me.refetch()} page /></Centered>;
+  if (me.error) return <Login />;
+  return null;
+}
+
+function Centered({ children }: { children?: ReactNode }) {
+  return <div className={s.centered}>{children}</div>;
+}
+
+function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]> }) {
+  return (
+    <UserContext.Provider value={user}>
+      <Routes>
+        <Route
+          path="/play/:id"
+          element={
+            <Suspense fallback={<div className={s.playerFallback} />}>
+              <Keyed>{(id) => <Player key={id} id={id} />}</Keyed>
+            </Suspense>
+          }
+        />
+        <Route
+          element={
+            <AppShell>
+              <Suspense fallback={null}>
+                <Outlet />
+              </Suspense>
+            </AppShell>
+          }
+        >
+          <Route index element={<Home />} />
+          <Route path="search" element={<Search />} />
+          <Route path="libraries" element={<Libraries />} />
+          <Route path="library/:id" element={<Keyed>{(id) => <Library key={id} id={id} />}</Keyed>} />
+          <Route path="item/:id" element={<Keyed>{(id) => <Item key={id} id={id} />}</Keyed>} />
+          <Route path="profile" element={<Profile />} />
+          <Route path="admin" element={<AdminOnly />}>
+            <Route index element={<Navigate to="libraries" replace />} />
+            <Route path="libraries" element={<AdminLibraries />} />
+            <Route path="users" element={<AdminUsers />} />
+            <Route path="settings" element={<AdminSettings />} />
+          </Route>
+          <Route path="*" element={<PageNotFound />} />
+        </Route>
+      </Routes>
+    </UserContext.Provider>
   );
+}
+
+/** Passes the numeric `:id` route param; anything else is a 404. */
+function Keyed({ children }: { children: (id: number) => ReactNode }) {
+  const { id } = useParams();
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) return <PageNotFound />;
+  return <>{children(n)}</>;
+}
+
+/** Admin pages are absent for everyone else; a deep link says so plainly (DESIGN.md §2.4, §17). */
+function AdminOnly() {
+  return useIsAdmin() ? <Outlet /> : <PermissionDenied />;
+}
+
+function PageNotFound() {
+  const { t } = useTranslation();
+  return <NotFound title={t("states.pageNotFoundTitle")} body={t("states.pageNotFoundBody")} />;
 }

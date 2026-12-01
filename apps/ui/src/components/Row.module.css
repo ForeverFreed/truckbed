@@ -1,0 +1,108 @@
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-inline-start: var(--page-gutter);
+  padding-inline-end: var(--page-gutter);
+}
+
+.title {
+  font: var(--text-h2);
+}
+
+.seeAll {
+  flex: none;
+  color: var(--text-2);
+  font: var(--text-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.seeAll:hover {
+  color: var(--text-1);
+}
+
+.scroller {
+  position: relative;
+}
+
+.posters,
+.landscapes {
+  display: grid;
+  grid-auto-flow: column;
+  gap: var(--space-4);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-block-start: var(--space-2);
+  padding-block-end: var(--space-3);
+  padding-inline-start: var(--page-gutter);
+  padding-inline-end: var(--page-gutter);
+  scroll-padding-inline-start: var(--page-gutter);
+  scroll-padding-inline-end: var(--page-gutter);
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.posters::-webkit-scrollbar,
+.landscapes::-webkit-scrollbar {
+  display: none;
+}
+
+.posters {
+  grid-auto-columns: clamp(var(--poster-min), 14vw, 200px);
+}
+
+.landscapes {
+  grid-auto-columns: clamp(var(--landscape-min), 24vw, 360px);
+}
+
+.item {
+  scroll-snap-align: start;
+  min-inline-size: 0;
+}
+
+.prev,
+.next {
+  position: absolute;
+  z-index: var(--z-sticky);
+  inset-block-start: 35%;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.prev {
+  left: var(--space-2);
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--space-2);
+  }
+}
+
+.next {
+  right: var(--space-2);
+
+  [dir="rtl"] & {
+    right: auto;
+    left: var(--space-2);
+  }
+}
+
+[dir="rtl"] .prev svg,
+[dir="rtl"] .next svg {
+  transform: scaleX(-1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .scroller:hover .prev,
+  .scroller:hover .next {
+    opacity: 1;
+  }
+}

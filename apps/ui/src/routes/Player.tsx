@@ -1,23 +1,32 @@
-import type { ItemDetail, ItemSummary, MediaStream, PlaybackInfo, PlaybackRequest, SubtitleTrack } from "@nitrate/api-client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useLocation, useSearch } from "wouter";
-import { handlePlayerKey, PlayerControls, toggleFullscreen, type MenuSection } from "../components/PlayerControls";
-import { ErrorState, Loading } from "../components/States";
-import { api, call, errorMessage, useApi } from "../lib/api";
-import { detectCapabilities, screenHeight, prefersNativeHls } from "../lib/capabilities";
-import { channelsLabel, codecName, containerName, episodeLabel, languageName } from "../lib/format";
-import "../styles/player.css";
+import type { ItemDetail, MediaStream, PlaybackInfo, PlaybackRequest, SubtitleTrack } from "@nitrate/api-client";
+import { ArrowLeft } from "lucide-react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate, useSearchParams } from "react-router";
+import { reportProgress, startPlayback, stopPlayback } from "@/api/playback";
+import { useChildren, useItem } from "@/api/queries";
+import { Button, IconButton } from "@/components/Button";
+import { Menu, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "@/components/Menu";
+import { handlePlayerKey, PlayerControls, toggleFullscreen } from "@/components/PlayerControls";
+import { PortalContainer } from "@/components/portal";
+import { ErrorState } from "@/components/States";
+import { i18n } from "@/i18n";
+import { detectCapabilities, prefersNativeHls, screenHeight } from "@/lib/capabilities";
+import { errorDetail } from "@/lib/errors";
+import { channelsLabel, codecName, containerName, episodeLabel, joinMeta, languageName } from "@/lib/format";
+import { usePageTitle } from "@/lib/pageTitle";
+import s from "./Player.module.css";
 
 /** Progress is reported this often while playing (plus on pause, seek, end and page hide). */
 const REPORT_EVERY_MS = 10_000;
 
 /** Quality caps offered in the menu. `auto`: the best this browser plays. */
 const QUALITIES = [
-  { id: "auto", label: "Auto (best)", maxHeight: null, maxBitrate: null },
-  { id: "1080", label: "1080p · 8 Mbps", maxHeight: 1080, maxBitrate: 8_000_000 },
-  { id: "720", label: "720p · 4 Mbps", maxHeight: 720, maxBitrate: 4_000_000 },
-  { id: "480", label: "480p · 2 Mbps", maxHeight: 480, maxBitrate: 2_000_000 },
-  { id: "360", label: "360p · 1 Mbps", maxHeight: 360, maxBitrate: 1_000_000 },
+  { id: "auto", maxHeight: null, maxBitrate: null },
+  { id: "1080", maxHeight: 1080, maxBitrate: 8_000_000 },
+  { id: "720", maxHeight: 720, maxBitrate: 4_000_000 },
+  { id: "480", maxHeight: 480, maxBitrate: 2_000_000 },
+  { id: "360", maxHeight: 360, maxBitrate: 1_000_000 },
 ] as const;
 type QualityId = (typeof QUALITIES)[number]["id"];
 
@@ -25,62 +34,34 @@ type QualityId = (typeof QUALITIES)[number]["id"];
 type Choice = {
   audio: number | null;
   quality: QualityId;
-  /** Subtitle key, or null for off. */
   subtitle: string | null;
   /** Draw the subtitle into the picture (always the case for image subtitles). */
   burn: boolean;
   forceTranscode: boolean;
 };
 
-const REASON_TEXT: Record<string, string> = {
-  container_not_supported: "file type",
-  video_codec_not_supported: "video format",
-  video_bit_depth_not_supported: "10-bit video",
-  hdr_not_supported: "HDR on an SDR screen",
-  resolution_too_high: "quality limit",
-  bitrate_too_high: "quality limit",
-  audio_codec_not_supported: "audio format",
-  too_many_audio_channels: "surround audio",
-  audio_track_selected: "audio track",
-  subtitle_burn_in: "burned-in subtitles",
-  no_keyframe_index: "file not fully analysed yet",
-  transcode_requested: "fallback after a playback error",
-};
+type Failure = { kind: "unsupported" | "network" | "server"; detail?: string };
 
 export default function Player({ id }: { id: number }) {
-  const item = useApi((signal) => call(api.GET("/api/v1/items/{id}", { params: { path: { id } }, signal })), [id]);
-  const [, navigate] = useLocation();
+  const navigate = useNavigate();
+  const item = useItem(id);
   const back = () => {
-    if (window.history.length > 1) window.history.back();
-    else navigate(`/item/${id}`, { replace: true });
+    if (window.history.length > 1) void navigate(-1);
+    else void navigate(`/item/${id}`, { replace: true });
   };
-
-  if (item.error)
+  if (item.error && !item.data)
     return (
-      <div className="player player-message">
-        <ErrorState message={item.error} onRetry={item.reload} />
-        <button type="button" className="btn btn-ghost" onClick={back}>
-          Back
-        </button>
+      <div className={s.message}>
+        <ErrorState error={item.error} onRetry={() => void item.refetch()} page />
       </div>
     );
-  if (!item.data)
-    return (
-      <div className="player player-message">
-        <Loading />
-      </div>
-    );
+  if (!item.data) return <div className={s.player} />;
   return <PlayerView item={item.data} onBack={back} />;
 }
 
-function useNextEpisode(item: ItemDetail): ItemSummary | null {
+function useNextEpisode(item: ItemDetail) {
   const season = item.kind === "episode" ? item.parents.find((p) => p.kind === "season") : undefined;
-  const siblings = useApi(
-    async (signal) =>
-      season ? call(api.GET("/api/v1/items/{id}/children", { params: { path: { id: season.id } }, signal })) : [],
-    [season?.id],
-  );
-  const list = siblings.data ?? [];
+  const list = useChildren(season?.id).data ?? [];
   const idx = list.findIndex((e) => e.id === item.id);
   return idx >= 0 ? (list[idx + 1] ?? null) : null;
 }
@@ -88,56 +69,48 @@ function useNextEpisode(item: ItemDetail): ItemSummary | null {
 /** The part of hls.js used outside the loader (it's fetched on demand). */
 type HlsInstance = { destroy(): void };
 
-function stopSession(sessionId: string | null | undefined) {
-  if (!sessionId) return;
-  void api
-    .DELETE("/api/v1/playback/{session}", { params: { path: { session: sessionId } }, keepalive: true })
-    .catch(() => {});
+function subtitleLabel(track: SubtitleTrack): string {
+  const name = languageName(track.language);
+  const base = track.title && track.title !== name ? `${name} – ${track.title}` : name;
+  const tags = joinMeta([
+    track.isForced && i18n.t("player.forced"),
+    track.isHearingImpaired && i18n.t("tech.sdh"),
+    track.format === "image" && i18n.t("player.imageSubtitle"),
+  ]);
+  return tags ? `${base} (${tags})` : base;
 }
 
-function subtitleLabel(t: SubtitleTrack): string {
-  const name = t.language ? languageName(t.language) : "Unknown language";
-  const parts = t.title && t.title !== name ? `${name} – ${t.title}` : name;
-  const tags = [t.isForced && "forced", t.isHearingImpaired && "SDH", t.external && "file", t.format === "image" && "image"];
-  const extra = tags.filter(Boolean).join(", ");
-  return extra ? `${parts} (${extra})` : parts;
+function audioLabel(stream: MediaStream): string {
+  return joinMeta([languageName(stream.language), codecName(stream.codec), channelsLabel(stream), stream.title]);
 }
 
-function audioLabel(s: MediaStream): string {
-  const parts = [s.language ? languageName(s.language) : "Unknown language", codecName(s.codec), channelsLabel(s)];
-  if (s.title) parts.push(s.title);
-  return parts.filter(Boolean).join(" · ");
-}
-
+/** Plain-language "how this is playing", for the settings menu (the full overlay is D4). */
 function modeText(info: PlaybackInfo): string {
-  if (info.mode === "direct") return "Playing the original file.";
-  const why = [...new Set(info.reasons.map((r) => REASON_TEXT[r] ?? r))].join(", ");
-  const what =
-    info.mode === "remux"
-      ? "Repackaged by the server (video untouched)"
-      : `Converted by the server${info.encoder ? ` on the ${info.encoder === "software" ? "CPU" : `GPU (${info.encoder.toUpperCase()})`}` : ""}`;
-  return why ? `${what}. Why: ${why}.` : `${what}.`;
+  if (info.mode === "direct") return i18n.t("player.modeDirect");
+  if (info.mode === "remux") return i18n.t("player.modeRemux");
+  return info.encoder && info.encoder !== "software" ? i18n.t("player.modeTranscodeGpu") : i18n.t("player.modeTranscodeCpu");
 }
 
 function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const hlsRef = useRef<HlsInstance | null>(null);
   const sessionRef = useRef<string | null>(null);
   const lastSent = useRef(-1);
-  /** Position (ms) to resume at once a new source has loaded. */
   const pendingSeek = useRef(0);
   const triedTranscode = useRef(false);
-  const search = useSearch();
-  const [, navigate] = useLocation();
+  const lastInput = useRef<"pointer" | "key">("pointer");
+  const [params] = useSearchParams();
   const next = useNextEpisode(item);
 
   const file = item.files[0];
-  const audios = file?.streams.filter((s) => s.kind === "audio") ?? [];
-  const defaultAudio = audios.find((s) => s.isDefault) ?? audios[0];
-  const t = new URLSearchParams(search).get("t");
-  const initialMs =
-    t !== null && !Number.isNaN(Number(t)) ? Number(t) * 1000 : item.userData.played ? 0 : item.userData.positionMs;
+  const audios = file?.streams.filter((x) => x.kind === "audio") ?? [];
+  const defaultAudio = audios.find((x) => x.isDefault) ?? audios[0];
+  const tParam = params.get("t");
+  const initialMs = tParam !== null && !Number.isNaN(Number(tParam)) ? Number(tParam) * 1000 : item.userData.played ? 0 : item.userData.positionMs;
   const durationMs = file?.durationMs ?? item.runtimeMs ?? null;
 
   const [choice, setChoice] = useState<Choice>({
@@ -149,13 +122,20 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   });
   const [startAt, setStartAt] = useState(initialMs);
   const [info, setInfo] = useState<PlaybackInfo | null>(null);
-  const [failure, setFailure] = useState<{ kind: "unsupported" | "network" | "server"; detail?: string } | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [ended, setEnded] = useState(false);
   const [idle, setIdle] = useState(false);
-  const [menu, setMenu] = useState<MenuSection | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  const subtitleTrack = info?.subtitles.find((s) => s.key === choice.subtitle) ?? null;
+  const season = item.parents.find((p) => p.kind === "season");
+  const series = item.parents.find((p) => p.kind === "series");
+  const heading = item.kind === "episode" && series ? series.title : item.title;
+  const subheading =
+    item.kind === "episode" ? joinMeta([episodeLabel(season?.indexNumber, item.indexNumber, item.indexNumberEnd), item.title]) : item.year ? String(item.year) : "";
+  usePageTitle(heading);
+
+  const subtitleTrack = info?.subtitles.find((x) => x.key === choice.subtitle) ?? null;
   const burnKey = subtitleTrack && (subtitleTrack.format === "image" || choice.burn) ? subtitleTrack.key : null;
 
   // Start (or restart) a playback session whenever something that shapes the stream changes.
@@ -177,16 +157,16 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     void (async () => {
       let started: PlaybackInfo;
       try {
-        started = await call(api.POST("/api/v1/items/{id}/playback", { params: { path: { id: item.id } }, body }));
+        started = await startPlayback(item.id, body);
       } catch (e) {
-        if (!cancelled) setFailure({ kind: "server", detail: errorMessage(e) });
+        if (!cancelled) setFailure({ kind: "server", detail: errorDetail(e) });
         return;
       }
       if (cancelled) {
-        stopSession(started.sessionId);
+        stopPlayback(started.sessionId);
         return;
       }
-      stopSession(sessionRef.current);
+      stopPlayback(sessionRef.current);
       sessionRef.current = started.sessionId ?? null;
       hlsRef.current?.destroy();
       hlsRef.current = null;
@@ -208,7 +188,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
         hls.attachMedia(video);
         hlsRef.current = hls;
       } catch (e) {
-        setFailure({ kind: "server", detail: `Can't load the streaming engine: ${errorMessage(e)}` });
+        setFailure({ kind: "server", detail: errorDetail(e) });
       }
     })();
     return () => {
@@ -222,7 +202,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   useEffect(
     () => () => {
       hlsRef.current?.destroy();
-      stopSession(sessionRef.current);
+      stopPlayback(sessionRef.current);
     },
     [],
   );
@@ -241,13 +221,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     const positionMs = atEnd && duration ? duration : Math.round(video.currentTime * 1000);
     if (positionMs <= 0 || Math.abs(positionMs - lastSent.current) < 1000) return;
     lastSent.current = positionMs;
-    void api
-      .POST("/api/v1/items/{id}/progress", {
-        params: { path: { id: item.id } },
-        body: { positionMs, durationMs: duration },
-        keepalive,
-      })
-      .catch(() => {});
+    reportProgress(item.id, positionMs, duration, keepalive);
   };
   const reportRef = useRef(report);
   useEffect(() => {
@@ -259,15 +233,13 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     const timer = window.setInterval(() => {
       if (videoRef.current && !videoRef.current.paused) reportRef.current();
     }, REPORT_EVERY_MS);
-    const onHide = () => reportRef.current(true);
     const onPageHide = () => {
-      onHide();
-      // Leaving the page (reload, close): end the server session too.
-      stopSession(sessionRef.current);
+      reportRef.current(true);
+      stopPlayback(sessionRef.current);
       sessionRef.current = null;
     };
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") onHide();
+      if (document.visibilityState === "hidden") reportRef.current(true);
     };
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
@@ -279,32 +251,38 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     };
   }, []);
 
-  // Esc (or a TV remote's Back) closes the menu, then goes back; in full screen the browser
-  // leaves full screen first. Other keys: see `handlePlayerKey`.
+  // Esc (or a TV remote's Back) goes back; in full screen the browser leaves full screen
+  // first, and open menus close themselves. Other keys: `handlePlayerKey`.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      lastInput.current = "key";
       setIdle(false);
+      if (e.defaultPrevented) return;
       if (e.key === "Escape" || e.key === "GoBack" || e.key === "BrowserBack") {
-        if (document.fullscreenElement) return;
+        if (document.fullscreenElement || menuOpen) return;
         e.preventDefault();
-        if (menu) setMenu(null);
-        else onBack();
+        onBack();
         return;
       }
-      if (handlePlayerKey(e, videoRef.current, rootRef.current, () => setMenu("subtitles"))) e.preventDefault();
+      if (handlePlayerKey(e, videoRef.current, rootRef.current, () => rootRef.current?.querySelector<HTMLButtonElement>("[data-subtitles]")?.click()))
+        e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onBack, menu]);
+  }, [onBack, menuOpen]);
 
-  // Hide the overlay after a few seconds without pointer movement while playing.
+  // Hide the controls after 3 s without input while playing (DESIGN.md §8). Keyboard and
+  // remote focus keeps them up; focus left behind by a mouse click doesn't.
   useEffect(() => {
-    if (idle || menu) return;
+    if (idle || menuOpen) return;
     const timer = window.setTimeout(() => {
-      if (videoRef.current && !videoRef.current.paused) setIdle(true);
+      if (!videoRef.current || videoRef.current.paused) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (lastInput.current === "pointer" && active && rootRef.current?.contains(active)) active.blur();
+      setIdle(true);
     }, 3000);
     return () => window.clearTimeout(timer);
-  }, [idle, menu]);
+  }, [idle, menuOpen]);
 
   // Show the chosen text subtitle: one <track> per text subtitle, at most one showing.
   const showKey = subtitleTrack?.format === "text" && !burnKey ? subtitleTrack.key : null;
@@ -329,319 +307,214 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     setFailure({ kind: "unsupported", detail });
   };
 
-  const videoStream = file?.streams.find((s) => s.kind === "video");
-  const audioStream = audios.find((s) => s.index === choice.audio);
-  const season = item.parents.find((p) => p.kind === "season");
-  const series = item.parents.find((p) => p.kind === "series");
-  const heading = item.kind === "episode" && series ? series.title : item.title;
-  const subheading =
-    item.kind === "episode"
-      ? `${episodeLabel(season?.indexNumber, item.indexNumber, item.indexNumberEnd)} · ${item.title}`
-      : item.year
-        ? String(item.year)
-        : "";
-
+  const videoStream = file?.streams.find((x) => x.kind === "video");
   const goNext = () => {
-    if (next) navigate(`/play/${next.id}?t=0`, { replace: true });
+    if (next) void navigate(`/play/${next.id}?t=0`, { replace: true });
   };
 
-  const overlay = (
-    <div className="player-bar">
-      <button type="button" className="btn btn-ghost player-back" onClick={onBack} aria-label="Back">
-        ← Back
-      </button>
-      <div className="player-titles">
-        <span className="player-title">{heading}</span>
-        {subheading && <span className="player-sub">{subheading}</span>}
+  const topBar = (
+    <div className={s.top}>
+      <IconButton icon={ArrowLeft} label={t("common.back")} onClick={onBack} variant="overlay" size="lg" />
+      <div className={s.titles}>
+        <span className={s.title}>{heading}</span>
+        {subheading && <span className={s.subtitle}>{subheading}</span>}
       </div>
     </div>
   );
 
+  const subtitlesMenu = (trigger: ReactNode) => (
+    <Menu trigger={trigger as ReactElement} side="top" label={t("player.subtitles")} onOpenChange={setMenuOpen}>
+      <MenuLabel>{t("player.subtitles")}</MenuLabel>
+      <MenuRadioGroup
+        value={choice.subtitle ? `${choice.subtitle}|${choice.burn ? "burn" : ""}` : "off"}
+        onValueChange={(v) => {
+          const [key, how] = v === "off" ? [null, ""] : (v.split("|") as [string, string]);
+          const burn = how === "burn";
+          const track = info?.subtitles.find((x) => x.key === key);
+          const willBurn = Boolean(track && (track.format === "image" || burn));
+          // The stream changes only when burn-in starts, stops or switches track.
+          if (willBurn || burnKey) restart({ subtitle: key, burn });
+          else setChoice((c) => ({ ...c, subtitle: key, burn }));
+        }}
+      >
+        <MenuRadioItem value="off">{t("player.off")}</MenuRadioItem>
+        {info?.subtitles.map((x) => (
+          <MenuRadioItem key={x.key} value={`${x.key}|`}>
+            {subtitleLabel(x)}
+          </MenuRadioItem>
+        ))}
+        {info?.subtitles
+          .filter((x) => x.styled)
+          .map((x) => (
+            <MenuRadioItem key={`${x.key}-burn`} value={`${x.key}|burn`}>
+              {t("player.originalStyling", { track: subtitleLabel(x) })}
+            </MenuRadioItem>
+          ))}
+      </MenuRadioGroup>
+    </Menu>
+  );
+
+  const settingsMenu = (trigger: ReactNode) => (
+    <Menu trigger={trigger as ReactElement} side="top" label={t("player.audioAndQuality")} onOpenChange={setMenuOpen}>
+      <MenuLabel>{t("player.audio")}</MenuLabel>
+      <MenuRadioGroup value={String(choice.audio ?? "")} onValueChange={(v) => restart({ audio: Number(v) })}>
+        {audios.map((a) => (
+          <MenuRadioItem key={a.index} value={String(a.index)}>
+            {audioLabel(a)}
+          </MenuRadioItem>
+        ))}
+      </MenuRadioGroup>
+      <MenuSeparator />
+      <MenuLabel>{t("player.quality")}</MenuLabel>
+      <MenuRadioGroup value={choice.quality} onValueChange={(v) => restart({ quality: v as QualityId })}>
+        {QUALITIES.map((q) => (
+          <MenuRadioItem key={q.id} value={q.id}>
+            {q.id === "auto" ? t("player.qualityAuto") : t("player.qualityCap", { height: q.maxHeight })}
+          </MenuRadioItem>
+        ))}
+      </MenuRadioGroup>
+      {info && (
+        <>
+          <MenuSeparator />
+          <p className={s.mode}>{modeText(info)}</p>
+        </>
+      )}
+    </Menu>
+  );
+
   if (!file)
     return (
-      <div className="player player-message">
-        {overlay}
-        <ErrorState title="Nothing to play" message="This item has no media file." />
+      <div className={s.message}>
+        {topBar}
+        <ErrorState error={undefined} title={t("player.nothingToPlay")} />
       </div>
     );
 
   return (
-    <div
-      ref={rootRef}
-      className={idle ? "player idle" : "player"}
-      onMouseMove={() => setIdle(false)}
-      onTouchStart={() => setIdle(false)}
-    >
-      <video
+    <PortalContainer.Provider value={root}>
+      <div
         ref={(el) => {
-          // Keep the last element after unmount so the final progress report can read it.
-          if (el) videoRef.current = el;
+          rootRef.current = el;
+          setRoot(el);
         }}
-        className="player-video"
-        autoPlay
-        playsInline
-        preload="auto"
-        onLoadedMetadata={(e) => {
-          const v = e.currentTarget;
-          // Chromium may "play" a file whose video codec it lacks as audio only.
-          if (videoStream && v.videoWidth === 0) {
-            unsupported("No picture: the browser can't decode this video.");
-            return;
-          }
-          // hls.js seeks by itself (startPosition); direct play and native HLS need it here.
-          if (!hlsRef.current && pendingSeek.current > 0) v.currentTime = pendingSeek.current / 1000;
-          lastSent.current = pendingSeek.current;
-        }}
-        onClick={(e) => {
-          const v = e.currentTarget;
-          if (menu) setMenu(null);
-          else if (v.paused) void v.play().catch(() => {});
-          else v.pause();
-        }}
-        onDoubleClick={() => toggleFullscreen(rootRef.current)}
-        onPause={() => {
+        className={idle ? `${s.player} ${s.idle}` : s.player}
+        onMouseMove={() => setIdle(false)}
+        onPointerDown={() => {
+          lastInput.current = "pointer";
           setIdle(false);
-          report();
-        }}
-        onPlay={() => setEnded(false)}
-        onSeeked={() => report()}
-        onEnded={() => {
-          setEnded(true);
-          setIdle(false);
-          report(false, true);
-        }}
-        onError={(e) => {
-          if (hlsRef.current) return; // hls.js reports its own errors
-          const err = e.currentTarget.error;
-          if (!err || !info) return;
-          if (err.code === MediaError.MEDIA_ERR_NETWORK) setFailure({ kind: "network" });
-          else unsupported(err.message || undefined);
         }}
       >
-        {info?.subtitles
-          .filter((s) => s.format === "text" && s.url)
-          .map((s) => (
-            <track
-              key={`${info.sessionId ?? "direct"}-${s.key}`}
-              id={s.key}
-              kind="subtitles"
-              src={s.url ?? undefined}
-              srcLang={s.language ?? undefined}
-              label={subtitleLabel(s)}
-            />
-          ))}
-      </video>
-      {overlay}
-      {!failure && (
-        <PlayerControls
-          videoRef={videoRef}
-          rootRef={rootRef}
-          durationMs={durationMs}
-          subtitlesOn={Boolean(choice.subtitle)}
-          menu={menu}
-          onMenu={setMenu}
-          hasMenus={Boolean(info)}
-          next={
-            next
-              ? {
-                  label: `${episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd)} · ${next.title}`,
-                  onPlay: goNext,
-                  highlight: ended,
-                }
-              : null
-          }
-        />
-      )}
-      {failure && (
-        <div className="player-message player-failure">
-          <div className="state" role="alert">
-            {failure.kind === "unsupported" ? (
-              <>
-                <h2>This file can't be played here</h2>
-                <p className="muted">
-                  {[
-                    file.container ? `Container: ${containerName(file.container)}` : null,
-                    videoStream ? `Video: ${codecName(videoStream.codec)}${videoStream.profile ? ` (${videoStream.profile})` : ""}` : null,
-                    audioStream ? `Audio: ${codecName(audioStream.codec)}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-                {failure.detail && <p className="muted small">{failure.detail}</p>}
-              </>
-            ) : failure.kind === "server" ? (
-              <>
-                <h2>The server couldn't start playback</h2>
-                <p className="muted">{failure.detail}</p>
-              </>
-            ) : (
-              <>
-                <h2>Playback stopped</h2>
-                <p className="muted">The connection to the server was interrupted.</p>
-              </>
+        {/* Caption <track>s are added per session below; the rule can't see dynamic children. */}
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+        <video
+          ref={(el) => {
+            // Keep the last element after unmount so the final progress report can read it.
+            if (el) videoRef.current = el;
+          }}
+          className={s.video}
+          autoPlay
+          playsInline
+          preload="auto"
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget;
+            // Chromium may "play" a file whose video codec it lacks as audio only.
+            if (videoStream && v.videoWidth === 0) {
+              unsupported(t("player.noPicture"));
+              return;
+            }
+            // hls.js seeks by itself (startPosition); direct play and native HLS need it here.
+            if (!hlsRef.current && pendingSeek.current > 0) v.currentTime = pendingSeek.current / 1000;
+            lastSent.current = pendingSeek.current;
+          }}
+          onClick={(e) => {
+            const v = e.currentTarget;
+            if (v.paused) void v.play().catch(() => {});
+            else v.pause();
+          }}
+          onDoubleClick={() => toggleFullscreen(rootRef.current)}
+          onPause={() => {
+            setIdle(false);
+            report();
+          }}
+          onPlay={() => setEnded(false)}
+          onSeeked={() => report()}
+          onEnded={() => {
+            setEnded(true);
+            setIdle(false);
+            report(false, true);
+          }}
+          onError={(e) => {
+            if (hlsRef.current) return; // hls.js reports its own errors
+            const err = e.currentTarget.error;
+            if (!err || !info) return;
+            if (err.code === MediaError.MEDIA_ERR_NETWORK) setFailure({ kind: "network" });
+            else unsupported(err.message || undefined);
+          }}
+        >
+          {info?.subtitles
+            .filter((x) => x.format === "text" && x.url)
+            .map((x) => (
+              <track key={`${info.sessionId ?? "direct"}-${x.key}`} id={x.key} kind="subtitles" src={x.url ?? undefined} srcLang={x.language ?? undefined} label={subtitleLabel(x)} />
+            ))}
+        </video>
+        {topBar}
+        {!failure && (
+          <PlayerControls
+            hidden={idle}
+            videoRef={videoRef}
+            rootRef={rootRef}
+            durationMs={durationMs}
+            subtitlesOn={Boolean(choice.subtitle)}
+            subtitlesMenu={subtitlesMenu}
+            settingsMenu={settingsMenu}
+            next={next ? { label: joinMeta([episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd), next.title]), onPlay: goNext, highlight: ended } : null}
+          />
+        )}
+        {failure && (
+          <div className={s.failure} role="alert">
+            <h2 className={s.failureTitle}>
+              {failure.kind === "unsupported" ? t("player.cantPlay") : failure.kind === "server" ? t("player.cantStart") : t("player.interrupted")}
+            </h2>
+            {failure.kind === "unsupported" && (
+              <p className={s.failureBody}>
+                {joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), codecName(audios.find((a) => a.index === choice.audio)?.codec)])}
+              </p>
             )}
-            <div className="actions">
-              <button type="button" className="btn btn-primary" onClick={onBack} autoFocus>
-                Back
-              </button>
-              {failure.kind !== "unsupported" && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
+            <div className={s.failureActions}>
+              {failure.kind !== "unsupported" ? (
+                <Button
+                  variant="primary"
                   onClick={() => {
                     const v = videoRef.current;
                     if (v && v.currentTime > 0) setStartAt(v.currentTime * 1000);
                     setAttempt((a) => a + 1);
                   }}
+                  autoFocus
                 >
-                  Try again
-                </button>
-              )}
+                  {t("common.retry")}
+                </Button>
+              ) : choice.quality !== "480" ? (
+                <Button variant="primary" onClick={() => restart({ quality: "480", forceTranscode: true })} autoFocus>
+                  {t("player.tryLowerQuality")}
+                </Button>
+              ) : null}
+              <Button variant="secondary" onClick={onBack}>
+                {t("common.back")}
+              </Button>
             </div>
+            {failure.detail && <p className={s.failureDetail}>{failure.detail}</p>}
           </div>
-        </div>
-      )}
-      {menu && info && !failure && (
-        <PlayerMenu
-          section={menu}
-          info={info}
-          audios={audios}
-          choice={choice}
-          onClose={() => setMenu(null)}
-          onAudio={(audio) => restart({ audio })}
-          onQuality={(quality) => restart({ quality })}
-          onSubtitle={(subtitle, burn) => {
-            const track = info.subtitles.find((s) => s.key === subtitle);
-            const willBurn = Boolean(track && (track.format === "image" || burn));
-            // The stream changes only when burn-in starts, stops or switches track.
-            if (willBurn || burnKey) restart({ subtitle, burn });
-            else setChoice((c) => ({ ...c, subtitle, burn }));
-          }}
-        />
-      )}
-      {ended && next && (
-        <div className="up-next">
-          <span className="muted">Up next</span>
-          <strong>
-            {episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd)} · {next.title}
-          </strong>
-          <button type="button" className="btn btn-primary" onClick={goNext} autoFocus>
-            ▶ Play next episode
-          </button>
-        </div>
-      )}
-      {!info && !failure && (
-        <div className="player-loading">
-          <Loading />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function MenuOption({ checked, onSelect, children }: { checked: boolean; onSelect: () => void; children: ReactNode }) {
-  return (
-    <li>
-      <button
-        type="button"
-        role="menuitemradio"
-        aria-checked={checked}
-        className={checked ? "menu-option checked" : "menu-option"}
-        onClick={onSelect}
-      >
-        <span className="menu-check" aria-hidden="true">
-          {checked ? "●" : ""}
-        </span>
-        {children}
-      </button>
-    </li>
-  );
-}
-
-function PlayerMenu(props: {
-  section: MenuSection;
-  info: PlaybackInfo;
-  audios: MediaStream[];
-  choice: Choice;
-  onClose: () => void;
-  onAudio: (index: number) => void;
-  onQuality: (id: QualityId) => void;
-  onSubtitle: (key: string | null, burn: boolean) => void;
-}) {
-  const { info, audios, choice, section } = props;
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const menu = root.current;
-    (menu?.querySelector<HTMLButtonElement>("button.checked") ?? menu?.querySelector<HTMLButtonElement>("button"))?.focus();
-  }, [section]);
-  return (
-    <div
-      className="player-menu"
-      id="player-menu"
-      role="dialog"
-      aria-label={section === "subtitles" ? "Subtitles" : "Audio and quality"}
-      ref={root}
-    >
-      {section === "subtitles" ? (
-        <section>
-          <h3>Subtitles</h3>
-          <ul role="menu" aria-label="Subtitles">
-            <MenuOption checked={choice.subtitle === null} onSelect={() => props.onSubtitle(null, false)}>
-              Off
-            </MenuOption>
-            {info.subtitles.map((s) => (
-              <MenuOption
-                key={s.key}
-                checked={choice.subtitle === s.key && (s.format === "image" || !choice.burn)}
-                onSelect={() => props.onSubtitle(s.key, false)}
-              >
-                {subtitleLabel(s)}
-              </MenuOption>
-            ))}
-            {info.subtitles
-              .filter((s) => s.styled)
-              .map((s) => (
-                <MenuOption
-                  key={`${s.key}-burn`}
-                  checked={choice.subtitle === s.key && choice.burn}
-                  onSelect={() => props.onSubtitle(s.key, true)}
-                >
-                  {subtitleLabel(s)}, original styling
-                </MenuOption>
-              ))}
-          </ul>
-        </section>
-      ) : (
-        <div className="player-menu-cols">
-          <section>
-            <h3>Audio</h3>
-            <ul role="menu" aria-label="Audio">
-              {audios.map((a) => (
-                <MenuOption key={a.index} checked={choice.audio === a.index} onSelect={() => props.onAudio(a.index)}>
-                  {audioLabel(a)}
-                </MenuOption>
-              ))}
-              {audios.length === 0 && <li className="muted small">No audio</li>}
-            </ul>
-          </section>
-          <section>
-            <h3>Quality</h3>
-            <ul role="menu" aria-label="Quality">
-              {QUALITIES.map((q) => (
-                <MenuOption key={q.id} checked={choice.quality === q.id} onSelect={() => props.onQuality(q.id)}>
-                  {q.label}
-                </MenuOption>
-              ))}
-            </ul>
-          </section>
-        </div>
-      )}
-      <div className="player-menu-foot">
-        <p className="muted small">{modeText(info)}</p>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={props.onClose}>
-          Close
-        </button>
+        )}
+        {ended && next && (
+          <div className={s.upNext}>
+            <span className={s.upNextLabel}>{t("player.upNext")}</span>
+            <strong>{joinMeta([episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd), next.title])}</strong>
+            <Button variant="primary" onClick={goNext} autoFocus>
+              {t("player.playNext")}
+            </Button>
+          </div>
+        )}
       </div>
-    </div>
+    </PortalContainer.Provider>
   );
 }

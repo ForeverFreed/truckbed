@@ -1,0 +1,137 @@
+// Chromium 85 smoke test (DESIGN.md §18.1): the oldest engine we support, 2022 Samsung TVs.
+// Drives the real UI on a real server (dev/scripts/ui-e2e.sh) and fails on any script error,
+// or when a screen doesn't render. Run by puppeteer-core 5.2, whose protocol matches M85.
+// Chromium builds can't decode H.264/AAC, so playback itself is covered by Playwright.
+const puppeteer = require("puppeteer-core");
+
+const BASE = process.env.E2E_BASE;
+const SHOTS = "/state/screens/e2e";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function main() {
+  const browser = await puppeteer.launch({
+    executablePath: process.env.CHROME85,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--lang=en-US"],
+  });
+  const problems = [];
+  let page;
+  const checks = {};
+  const check = (name, ok, detail) => {
+    checks[name] = ok ? "ok" : `FAIL ${detail ?? ""}`;
+    if (!ok) problems.push(name);
+  };
+  try {
+    page = await browser.newPage();
+    page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+    page.on("console", (m) => {
+      // 401 before sign-in is expected; anything else logged as an error is a failure.
+      if (m.type() === "error" && !/401/.test(m.text())) problems.push(`console: ${m.text()}`);
+    });
+    const api = [];
+    page.on("response", (r) => r.url().includes("/api/") && api.push(`${r.request().method()} ${r.url().replace(BASE, "")} ${r.status()}`));
+    page.on("requestfailed", (r) => api.push(`${r.method()} ${r.url().replace(BASE, "")} failed: ${r.failure()?.errorText}`));
+    page.apiLog = api;
+    await page.setViewport({ width: 1920, height: 1080 });
+    checks.browser = await browser.version();
+
+    // Sign in through the real form.
+    await page.goto(`${BASE}/`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("input[autocomplete=username]", { timeout: 10000 });
+    await page.type("input[autocomplete=username]", process.env.E2E_USER);
+    await page.type("input[type=password]", process.env.E2E_PASSWORD);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("nav a[href^='/library/']", { timeout: 10000 });
+    await page.waitForFunction(() => [...document.querySelectorAll("h2")].some((h) => /Recently added/.test(h.textContent)), { timeout: 10000 }).catch(() => {});
+    const headings = await page.$$eval("h2", (els) => els.map((e) => e.textContent));
+    check("home renders rows", headings.some((h) => /Recently added/.test(h)), JSON.stringify(headings));
+    check("fonts load", await page.evaluate(() => document.fonts.check('16px "Atkinson Hyperlegible Next"')));
+    // Direction-dependent offsets must survive lowering for Chromium 85 (DESIGN.md §18.1): the
+    // sidebar sits at the left edge and nothing in <main> starts underneath it.
+    const layout = await page.evaluate(() => {
+      const nav = document.querySelector("nav").getBoundingClientRect();
+      const card = document.querySelector("main a[href^='/item/']");
+      const heading = document.querySelector("main h2");
+      return {
+        navLeft: nav.left,
+        navRight: nav.right,
+        cardLeft: card ? card.getBoundingClientRect().left : null,
+        headingLeft: heading ? heading.getBoundingClientRect().left : null,
+      };
+    });
+    check(
+      "sidebar at the edge, content beside it",
+      layout.navLeft < 20 && layout.navRight > 150 && layout.cardLeft !== null && layout.cardLeft >= layout.navRight,
+      JSON.stringify(layout),
+    );
+    // Page gutters are token-valued logical paddings; a dropped shorthand puts text flush
+    // against the sidebar.
+    check("page gutter applied", layout.headingLeft !== null && layout.headingLeft - layout.navRight >= 16, JSON.stringify(layout));
+    await page.screenshot({ path: `${SHOTS}/c85-tv-home.png` });
+
+    // Library grid (virtualized).
+    await page.click("nav a[href^='/library/']");
+    await page.waitForSelector("a[href^='/item/']", { timeout: 10000 });
+    const cards = await page.$$eval("a[href^='/item/']", (a) => a.length);
+    check("library grid renders cards", cards > 0, String(cards));
+    await page.screenshot({ path: `${SHOTS}/c85-tv-library.png` });
+
+    // Radix menu: opens from the keyboard, Esc closes it, focus goes back to the trigger.
+    await page.focus("button[aria-label^='Account']");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("[role=menu]", { timeout: 3000 }).catch(() => {});
+    check("profile menu opens", Boolean(await page.$("[role=menu]")));
+    await page.keyboard.press("Escape");
+    await sleep(300);
+    check("Esc closes menu", !(await page.$("[role=menu]")));
+    check(
+      "focus returns to trigger",
+      await page.evaluate(() => (document.activeElement?.getAttribute("aria-label") || "").startsWith("Account")),
+    );
+
+    // Item details, then Back restores the library URL.
+    await page.click("a[href^='/item/']");
+    await page.waitForSelector("h1", { timeout: 10000 });
+    check("item page renders", Boolean(await page.$("h1")));
+    await page.goBack();
+    await page.waitForSelector("a[href^='/item/']", { timeout: 10000 });
+    check("Back returns to library", /\/library\//.test(page.url()), page.url());
+
+    // Search (URL-backed).
+    await page.goto(`${BASE}/search?q=test`, { waitUntil: "networkidle0" });
+    const results = await page.$$eval("a[href^='/item/']", (a) => a.length);
+    check("search finds sample titles", results > 0, String(results));
+
+    // Admin: settings are generated from the schema.
+    await page.goto(`${BASE}/admin/settings`, { waitUntil: "networkidle0" });
+    const fields = await page.$$eval("form input, form button[role=combobox], form button[role=switch]", (e) => e.length);
+    check("admin settings form renders", fields > 5, String(fields));
+
+    // Phone layout: bottom tab bar instead of the sidebar.
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await page.goto(`${BASE}/`, { waitUntil: "networkidle0" });
+    const tabbar = await page.$$eval("nav a", (a) => a.filter((x) => x.getBoundingClientRect().bottom > 780).length);
+    check("phone tab bar", tabbar >= 4, String(tabbar));
+    await page.screenshot({ path: `${SHOTS}/c85-xs-home.png` });
+  } catch (e) {
+    // Leave evidence: what the page showed when it failed.
+    if (page) {
+      await page.screenshot({ path: `${SHOTS}/c85-failure.png` }).catch(() => {});
+      const text = await page.evaluate(() => document.body.innerText.slice(0, 500)).catch(() => "");
+      problems.push(`at ${page.url()}: ${text.replace(/\s+/g, " ")}`);
+      problems.push(`API calls:\n    ${(page.apiLog || []).slice(-15).join("\n    ")}`);
+    }
+    problems.push(String(e && e.message));
+  } finally {
+    await browser.close();
+  }
+  console.log(JSON.stringify(checks, null, 2));
+  if (problems.length) {
+    console.error(`Chromium 85 smoke FAILED:\n  ${problems.join("\n  ")}`);
+    process.exit(1);
+  }
+}
+
+main().catch((e) => {
+  console.error("Chromium 85 smoke FAILED:", e);
+  process.exit(1);
+});

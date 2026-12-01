@@ -1,24 +1,32 @@
+import { CornerLeftUp, Folder, HardDrive } from "lucide-react";
 import { useState } from "react";
-import { Dialog } from "../../components/Dialog";
-import { ErrorState, Loading } from "../../components/States";
-import { api, call, useApi } from "../../lib/api";
+import { useTranslation } from "react-i18next";
+import { useDirectories } from "@/api/queries";
+import { Button } from "@/components/Button";
+import { CopyValue } from "@/components/CopyValue";
+import { Dialog } from "@/components/Dialog";
+import { TextInput } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { ErrorState } from "@/components/States";
+import s from "./Admin.module.css";
 
 /** Browse the server's folders (GET /system/directories) and pick one. */
 export function FolderPicker({
+  open,
+  onOpenChange,
   initialPath,
   onPick,
-  onClose,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   initialPath?: string;
   onPick: (path: string) => void;
-  onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const [path, setPath] = useState(initialPath ?? "");
   const [typed, setTyped] = useState(initialPath ?? "");
-  const listing = useApi(
-    (signal) => call(api.GET("/api/v1/system/directories", { params: { query: { path } }, signal })),
-    [path],
-  );
+  const listing = useDirectories(path);
   const go = (p: string) => {
     setPath(p);
     setTyped(p);
@@ -26,78 +34,83 @@ export function FolderPicker({
   const current = listing.data?.path ?? path;
 
   return (
-    <Dialog title="Choose a folder" onClose={onClose} wide>
-      {/* Not a <form>: this dialog is rendered inside the library form, and forms can't nest. */}
-      <div className="picker-path">
-        <label className="field grow">
-          <span className="sr-only">Folder path</span>
-          <input
-            className="mono"
-            value={typed}
-            placeholder="/ (filesystem roots)"
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                go(typed.trim());
-              }
-            }}
-            spellCheck={false}
-            autoCapitalize="none"
-          />
-        </label>
-        <button type="button" className="btn btn-ghost" onClick={() => go(typed.trim())}>
-          Go
-        </button>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("admin.libraries.chooseFolder")}
+      wide
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button variant="primary" disabled={!current || Boolean(listing.error)} onClick={() => onPick(current)}>
+            {t("admin.libraries.useFolder")}
+          </Button>
+        </>
+      }
+    >
+      {/* Not a <form>: it's shown from inside the library form, and forms can't nest. */}
+      <div className={s.pickerPath}>
+        <TextInput
+          mono
+          aria-label={t("admin.libraries.folderPath")}
+          value={typed}
+          placeholder="/"
+          onChange={(e) => setTyped(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              go(typed.trim());
+            }
+          }}
+          spellCheck={false}
+          autoCapitalize="none"
+        />
+        <Button onClick={() => go(typed.trim())}>{t("admin.libraries.open")}</Button>
       </div>
-      <div className="picker-list" aria-live="polite">
+      <div className={s.pickerList} aria-live="polite">
         {listing.error ? (
-          <ErrorState title="Can't open this folder" message={listing.error} />
-        ) : listing.loading && !listing.data ? (
-          <Loading />
+          <ErrorState error={listing.error} title={t("admin.libraries.cantOpenFolder")} />
+        ) : !listing.data ? (
+          <Delayed>
+            <SkeletonText lines={6} />
+          </Delayed>
         ) : (
-          <ul className="plain">
-            {listing.data?.parent !== undefined && listing.data?.parent !== null && (
+          <ul>
+            {listing.data.parent !== undefined && listing.data.parent !== null && (
               <li>
-                <button type="button" className="picker-entry" onClick={() => go(listing.data?.parent ?? "")}>
-                  <span aria-hidden="true">↰</span> Up one level
+                <button type="button" className={s.pickerEntry} onClick={() => go(listing.data?.parent ?? "")}>
+                  <Icon icon={CornerLeftUp} size="sm" />
+                  {t("admin.libraries.upOneLevel")}
                 </button>
               </li>
             )}
-            {path !== "" && (listing.data?.parent === undefined || listing.data?.parent === null) && (
+            {path !== "" && (listing.data.parent === undefined || listing.data.parent === null) && (
               <li>
-                <button type="button" className="picker-entry" onClick={() => go("")}>
-                  <span aria-hidden="true">↰</span> All drives / roots
+                <button type="button" className={s.pickerEntry} onClick={() => go("")}>
+                  <Icon icon={HardDrive} size="sm" />
+                  {t("admin.libraries.allRoots")}
                 </button>
               </li>
             )}
-            {listing.data?.directories.map((d) => (
+            {listing.data.directories.map((d) => (
               <li key={d.path}>
-                <button type="button" className="picker-entry" onClick={() => go(d.path)}>
-                  <span className="folder-icon" aria-hidden="true" /> {d.name}
+                <button type="button" className={s.pickerEntry} onClick={() => go(d.path)}>
+                  <Icon icon={Folder} size="sm" />
+                  <span className={s.mono}>{d.name}</span>
                 </button>
               </li>
             ))}
-            {listing.data && listing.data.directories.length === 0 && (
-              <li className="muted picker-empty">No subfolders here.</li>
-            )}
+            {listing.data.directories.length === 0 && <li className={s.muted}>{t("admin.libraries.noSubfolders")}</li>}
           </ul>
         )}
       </div>
-      <div className="dialog-actions">
-        <span className="muted mono picker-current">{current || "Choose a folder"}</span>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={!current || !!listing.error}
-          onClick={() => onPick(current)}
-        >
-          Use this folder
-        </button>
-      </div>
+      {current && (
+        <p className={s.muted}>
+          {t("admin.libraries.selected")} <CopyValue value={current} />
+        </p>
+      )}
     </Dialog>
   );
 }

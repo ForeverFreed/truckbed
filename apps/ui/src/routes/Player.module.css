@@ -1,0 +1,144 @@
+.player {
+  position: fixed;
+  z-index: var(--z-player);
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text-1);
+}
+
+.video {
+  inline-size: 100%;
+  block-size: 100%;
+  background: var(--bg);
+}
+
+.video::cue {
+  background: var(--scrim);
+  color: var(--text-1);
+  font: var(--text-cue);
+}
+
+.top {
+  position: absolute;
+  z-index: var(--z-sticky);
+  inset-block-start: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--page-gutter) var(--space-8);
+  background: var(--scrim-top);
+  transition: opacity var(--dur-slow) var(--ease-out);
+}
+
+.idle {
+  cursor: none;
+}
+
+/* Controls fade out after 3 s of inactivity while playing (DESIGN.md §8); focus keeps them. */
+.idle .top:not(:focus-within) {
+  opacity: 0;
+}
+
+.titles {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.title {
+  overflow: hidden;
+  font: var(--text-h2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.subtitle {
+  overflow: hidden;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mode {
+  max-inline-size: 320px;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.message {
+  position: fixed;
+  z-index: var(--z-player);
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.failure {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  left: var(--page-gutter);
+  right: var(--page-gutter);
+  inset-block-end: var(--space-7);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-inline-size: 560px;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+}
+
+.failureTitle {
+  font: var(--text-h2);
+}
+
+.failureBody {
+  color: var(--text-2);
+  font: var(--text-mono);
+}
+
+.failureActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.failureDetail {
+  color: var(--text-2);
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}
+
+.upNext {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  right: var(--page-gutter);
+  inset-block-end: calc(var(--space-9) + var(--space-5));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-inline-size: 360px;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+
+  [dir="rtl"] & {
+    right: auto;
+    left: var(--page-gutter);
+  }
+}
+
+.upNextLabel {
+  color: var(--text-2);
+  font: var(--text-micro);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}

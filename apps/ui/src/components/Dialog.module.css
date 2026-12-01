@@ -1,0 +1,109 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: var(--scrim);
+  animation: fade var(--dur-base) var(--ease-out);
+}
+
+.content {
+  position: fixed;
+  z-index: var(--z-dialog);
+  inset-block-start: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  inline-size: min(480px, calc(100vw - var(--space-6)));
+  max-block-size: calc(100vh - var(--space-7));
+  overflow-y: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+  transform: translate(-50%, -50%);
+  animation: rise var(--dur-base) var(--ease-out);
+
+  [dir="rtl"] & {
+    left: auto;
+    right: 50%;
+  }
+}
+
+.wide {
+  inline-size: min(720px, calc(100vw - var(--space-6)));
+}
+
+/* Phones: a bottom sheet (DESIGN.md §6.7). */
+@media (max-width: 599px) {
+  .content,
+  .wide {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    inline-size: auto;
+    max-block-size: 90vh;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    transform: none;
+    animation: sheet var(--dur-base) var(--ease-out);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%);
+  }
+}
+
+@keyframes sheet {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.title {
+  font: var(--text-h3);
+}
+
+.description {
+  color: var(--text-2);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.srOnly {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

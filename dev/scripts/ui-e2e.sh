@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# End-to-end UI checks against a real, throwaway server (PLAN.md Track D1):
+#   1. builds and starts nitrate-server on a temp config/data/cache, serving apps/ui/dist;
+#   2. creates the admin through the first-run setup API and adds the synthetic sample
+#      libraries (dev/scripts/gen-media.sh), then waits for the scan;
+#   3. runs the Chromium 85 smoke test (the 2022-TV floor, DESIGN.md §18.1) and the
+#      Playwright suite (axe + screenshots at xs/md/lg/TV).
+# Runs inside the dev container (dev/mf ui-e2e, and from dev/scripts/check.sh). Needs the UI
+# built first. Screenshots land in /state/screens/e2e.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+PORT="${E2E_PORT:-8431}"
+BASE="http://127.0.0.1:$PORT"
+MEDIA="${NITRATE_SAMPLE_MEDIA:-/state/media}"
+TMP="$(mktemp -d /state/e2e.XXXXXX)"
+export E2E_BASE="$BASE" E2E_USER=admin E2E_PASSWORD="e2e-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+
+[ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @nitrate/ui build)" >&2; exit 1; }
+[ -d "$MEDIA/movies" ] || dev/scripts/gen-media.sh "$MEDIA"
+
+cargo build -q -p nitrate-server --locked
+NITRATE__SERVER__BIND="127.0.0.1:$PORT" NITRATE__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
+    "${CARGO_TARGET_DIR:-target}/debug/nitrate-server" \
+    --config-dir "$TMP/config" --data-dir "$TMP/data" --cache-dir "$TMP/cache" >"$TMP/server.log" 2>&1 &
+SERVER=$!
+cleanup() {
+    kill "$SERVER" 2>/dev/null || true
+    wait "$SERVER" 2>/dev/null || true
+    rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+for _ in $(seq 1 100); do
+    curl -sf "$BASE/health" >/dev/null && break
+    kill -0 "$SERVER" 2>/dev/null || { cat "$TMP/server.log" >&2; exit 1; }
+    sleep 0.2
+done
+
+# First-run setup, then a session for the API calls below (the tests sign in through the UI).
+TOKEN="$(cat "$TMP/config/setup-token")"
+curl -sf -X POST "$BASE/api/v1/setup" -H 'content-type: application/json' \
+    -d "{\"setupToken\":\"$TOKEN\",\"username\":\"$E2E_USER\",\"password\":\"$E2E_PASSWORD\",\"displayName\":\"E2E Admin\"}" >/dev/null
+JAR="$TMP/cookies"
+curl -sf -c "$JAR" -X POST "$BASE/api/v1/auth/login" -H 'content-type: application/json' \
+    -d "{\"username\":\"$E2E_USER\",\"password\":\"$E2E_PASSWORD\"}" >/dev/null
+api() { curl -sf -b "$JAR" -H 'content-type: application/json' "$@"; }
+api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Movies\",\"kind\":\"movies\",\"paths\":[\"$MEDIA/movies\"]}" >/dev/null
+api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Shows\",\"kind\":\"shows\",\"paths\":[\"$MEDIA/tv\"]}" >/dev/null
+for _ in $(seq 1 300); do
+    activity="$(api "$BASE/api/v1/libraries/activity")"
+    case "$activity" in *'"queued":[]'*) case "$activity" in *'"running":{'*) ;; *) break ;; esac ;; esac
+    sleep 0.2
+done
+
+mkdir -p /state/screens/e2e
+echo "==> Chromium 85 smoke"
+if [ "$(uname -m)" = x86_64 ]; then
+    # Chromium only published x86_64 Linux snapshots of M85.
+    CHROME85="$(dev/scripts/chromium85.sh)" node apps/ui/tests/chromium85.cjs
+else
+    echo "skipped: no Chromium 85 build for $(uname -m)"
+fi
+if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
+    echo "==> Playwright (axe + screenshots)"
+    # Playwright's own Chromium, cached in the container's HOME (/state/home).
+    pnpm --filter @nitrate/ui exec playwright install chromium >/dev/null
+    pnpm --filter @nitrate/ui exec playwright test
+fi

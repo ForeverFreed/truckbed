@@ -1,0 +1,131 @@
+/*
+ * Design tokens: the only place raw values live (DESIGN.md §4). Components use these
+ * through CSS Modules; stylelint rejects raw colours, z-indexes, durations and px font sizes
+ * anywhere else. Change a value in DESIGN.md first, then here.
+ *
+ * Breakpoints (DESIGN.md §4.9) can't be custom properties inside media queries; use these
+ * widths literally: sm 600px, md 900px, lg 1200px, xl 1600px. TV mode is `[data-tv]` on
+ * <html>, not a width.
+ */
+:root {
+  color-scheme: dark;
+
+  /* §4.1 Colour, dark theme */
+  --bg: #0e0f11;
+  --surface-1: #16181b;
+  --surface-2: #1e2024;
+  --surface-3: #272a2f;
+  --border: #2e3137;
+  --text-1: #ecedee;
+  --text-2: #a1a4aa;
+  --text-3: #6b6f76;
+  --accent: #e8a23a;
+  --accent-hover: #f0b358;
+  --on-accent: #141414;
+  --success: #4caf7a;
+  --warning: #d9a441;
+  --danger: #e05a4f;
+  --info: #5b9bd5;
+  --scrim: rgb(0 0 0 / 60%);
+  /* Derived: scrims for text over artwork (§4.1), fading to transparent. */
+  --scrim-bottom: linear-gradient(to top, rgb(0 0 0 / 80%), rgb(0 0 0 / 40%) 50%, rgb(0 0 0 / 0%));
+  --scrim-top: linear-gradient(to bottom, rgb(0 0 0 / 70%), rgb(0 0 0 / 0%));
+  --scrim-start: linear-gradient(to right, rgb(14 15 17 / 95%), rgb(14 15 17 / 70%) 45%, rgb(14 15 17 / 0%));
+  /* Artwork fading into the page background at its bottom edge. */
+  --fade-to-bg: linear-gradient(to top, var(--bg), rgb(14 15 17 / 0%) 60%);
+  /* Derived: a translucent hover fill for controls drawn over video or artwork. */
+  --overlay-hover: rgb(255 255 255 / 14%);
+
+  /* §4.3 Typography: `font` shorthands, in rem so OS font scaling and TV mode (×1.5) apply. */
+  --font-ui: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --text-display: 700 2.5rem/3rem var(--font-ui);
+  --text-h1: 700 1.75rem/2.25rem var(--font-ui);
+  --text-h2: 600 1.25rem/1.75rem var(--font-ui);
+  --text-h3: 600 1rem/1.5rem var(--font-ui);
+  --text-body: 400 0.9375rem/1.375rem var(--font-ui);
+  --text-small: 400 0.8125rem/1.125rem var(--font-ui);
+  --text-micro: 600 0.6875rem/0.875rem var(--font-ui);
+  --text-mono: 400 0.8125rem/1.125rem var(--font-mono);
+  /* Subtitles over video: scales with the viewport so they read the same on any screen. */
+  --text-cue: 400 clamp(1rem, 2.6vw, 2.75rem) / 1.3 var(--font-ui);
+  --tracking-micro: 0.04em;
+  --measure: 70ch;
+
+  /* §4.4 Spacing */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+
+  /* §4.5 Radius */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  /* §4.6 Elevation */
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 45%);
+
+  /* §4.7 Motion */
+  --dur-instant: 80ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* §4.8 Z-index */
+  /* Behind its parent's content, inside an `isolation: isolate` box (hero backdrops). */
+  --z-behind: -1;
+  --z-base: 0;
+  --z-sticky: 100;
+  --z-sidebar: 200;
+  --z-dropdown: 300;
+  --z-overlay: 400;
+  --z-dialog: 500;
+  --z-toast: 600;
+  --z-player: 700;
+  --z-tooltip: 800;
+
+  /* §4.10 Icons */
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 24px;
+
+  /* §4.11 Sizes: controls, hit areas, layout */
+  --control-sm: 32px;
+  --control-md: 40px;
+  --control-lg: 48px;
+  --hit-min: 44px;
+  --hairline: 1px;
+  --focus-ring: 2px;
+  --progress-h: 3px;
+  --sidebar-w: 240px;
+  --sidebar-w-collapsed: 72px;
+  --topbar-h: 56px;
+  --tabbar-h: 64px;
+  --poster-min: 140px;
+  --landscape-min: 240px;
+  --page-gutter: var(--space-4);
+}
+
+@media (min-width: 900px) {
+  :root {
+    --poster-min: 160px;
+    --landscape-min: 280px;
+    --page-gutter: var(--space-6);
+  }
+}
+
+@media (min-width: 1600px) {
+  :root {
+    --page-gutter: var(--space-7);
+  }
+}

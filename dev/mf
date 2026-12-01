@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run a command inside the sandboxed Nitrate dev container.
 #   dev/mf image                 -> build the dev image
-#   dev/mf check                 -> everything CI runs (fmt, clippy, tests, codegen drift, UI build)
+#   dev/mf check                 -> everything CI runs (fmt, clippy, tests, codegen drift, UI lint/build/budget/e2e)
+#   dev/mf ui-e2e                -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built)
 #   dev/mf codegen               -> regenerate openapi.json, settings.schema.json and the TS API client
 #   dev/mf ui                    -> build the web UI (apps/ui/dist)
 #   dev/mf server [args]         -> run nitrate-server on 127.0.0.1:8420, serving apps/ui/dist
@@ -44,17 +45,29 @@ if [[ "${MF_VAAPI:-0}" == "1" ]]; then
     common+=(--device "$node" --group-add "$(stat -c %g "$node")")
 fi
 
+# Opt-in host networking: MF_HOSTNET=1. Only for when the Docker bridge is broken (e.g. the
+# kernel was upgraded and the running one can't load `veth` until a reboot). Less isolated:
+# the container shares the host's network, and servers bind wherever they're told.
+if [[ "${MF_HOSTNET:-0}" == "1" ]]; then
+    common+=(--network host)
+fi
+
 run() { exec docker run "${common[@]}" "$@"; }
 
 case "${1:-}" in
     check)    shift; run "$IMAGE" dev/scripts/check.sh "$@" ;;
     codegen)  shift; run "$IMAGE" dev/scripts/codegen.sh "$@" ;;
+    ui-e2e)   shift; run "$IMAGE" dev/scripts/ui-e2e.sh "$@" ;;
     ui)       shift; run "$IMAGE" sh -c 'pnpm install --frozen-lockfile && pnpm --filter @nitrate/ui build' ;;
     gen-media) shift; run "$IMAGE" dev/scripts/gen-media.sh "$@" ;;
     server)
         shift
+        # Bridge networking publishes on loopback only; with MF_HOSTNET the server itself must
+        # bind to loopback, or it would be reachable from the LAN.
+        bind=0.0.0.0:8420
+        [[ "${MF_HOSTNET:-0}" == "1" ]] && bind=127.0.0.1:8420
         run --name nitrate-dev-server -p 127.0.0.1:8420:8420 \
-            -e NITRATE__SERVER__BIND=0.0.0.0:8420 \
+            -e NITRATE__SERVER__BIND="$bind" \
             -e NITRATE__SERVER__WEB_DIR=/src/apps/ui/dist \
             "$IMAGE" cargo run -p nitrate-server -- \
             --config-dir /state/config --data-dir /state/data --cache-dir /state/cache "$@"

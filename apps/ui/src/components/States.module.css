@@ -1,0 +1,99 @@
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-inline-size: var(--measure);
+  padding-block-start: var(--space-6);
+  padding-block-end: var(--space-6);
+}
+
+.page {
+  align-items: center;
+  margin-inline-start: auto;
+  margin-inline-end: auto;
+  padding-block-start: var(--space-8);
+  padding-block-end: var(--space-8);
+  text-align: center;
+}
+
+.page .actions {
+  justify-content: center;
+}
+
+.icon {
+  color: var(--text-2);
+}
+
+.title {
+  font: var(--text-h2);
+}
+
+.body {
+  color: var(--text-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.actions:empty {
+  display: none;
+}
+
+.detail {
+  color: var(--text-2);
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.offline {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-3);
+  color: var(--warning);
+  font: var(--text-small);
+}
+
+.progress {
+  position: fixed;
+  z-index: var(--z-toast);
+  inset-block-start: 0;
+  left: 0;
+  right: 0;
+  block-size: var(--focus-ring);
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: left;
+  pointer-events: none;
+}
+
+.progressOn {
+  opacity: 1;
+  animation: progress 2s var(--ease-out) infinite;
+}
+
+@keyframes progress {
+  0% {
+    transform: scaleX(0);
+  }
+
+  60% {
+    transform: scaleX(0.8);
+  }
+
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}

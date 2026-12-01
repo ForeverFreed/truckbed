@@ -1,18 +1,15 @@
-import type { Library, User } from "@nitrate/api-client";
+import type { User } from "@nitrate/api-client";
 import { createContext, useContext } from "react";
 
-export type Session = {
-  user: User;
-  libraries: Library[];
-  /** Re-fetch the library list (nav, home rows) after an admin change. */
-  reloadLibraries: () => void;
-  signOut: () => void;
-};
+/** The signed-in user, provided by the app root once boot has finished. */
+export const UserContext = createContext<User | null>(null);
 
-export const SessionContext = createContext<Session | null>(null);
+export function useUser(): User {
+  const user = useContext(UserContext);
+  if (!user) throw new Error("useUser outside of a signed-in app");
+  return user;
+}
 
-export function useSession(): Session {
-  const session = useContext(SessionContext);
-  if (!session) throw new Error("useSession outside of a signed-in shell");
-  return session;
+export function useIsAdmin(): boolean {
+  return useUser().role === "admin";
 }

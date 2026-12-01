@@ -1,0 +1,48 @@
+.value {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: var(--text-mono);
+  text-align: start;
+}
+
+.whole {
+  overflow-wrap: anywhere;
+}
+
+/* Middle truncation: the start shrinks with an ellipsis, the end stays whole. */
+.start {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.end {
+  flex: none;
+  max-inline-size: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: rtl;
+  text-overflow: clip;
+}
+
+.icon {
+  margin-inline-start: var(--space-2);
+  color: var(--text-2);
+  opacity: 0;
+}
+
+.value:hover .icon,
+.value:focus .icon {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .icon {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,98 @@
+.controls {
+  position: absolute;
+  z-index: var(--z-sticky);
+  left: 0;
+  right: 0;
+  inset-block-end: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-8) var(--page-gutter) var(--space-4);
+  background: var(--scrim-bottom);
+  transition: opacity var(--dur-slow) var(--ease-out);
+}
+
+.hidden:not(:focus-within) {
+  opacity: 0;
+}
+
+.seek {
+  margin-inline-start: var(--space-2);
+  margin-inline-end: var(--space-2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.time {
+  margin-inline-start: var(--space-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.total {
+  color: var(--text-2);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.next {
+  margin-inline-end: var(--space-2);
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+}
+
+.volumeSlider {
+  inline-size: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.volume:hover .volumeSlider,
+.volume:focus-within .volumeSlider {
+  inline-size: 96px;
+  margin-inline-start: var(--space-2);
+  margin-inline-end: var(--space-2);
+  overflow: visible;
+  opacity: 1;
+}
+
+.spinner {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.spinner span {
+  inline-size: var(--space-8);
+  block-size: var(--space-8);
+  border: var(--space-1) solid var(--surface-3);
+  border-block-start-color: var(--accent);
+  border-radius: var(--radius-full);
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 599px) {
+  .time .total,
+  .volumeSlider {
+    display: none;
+  }
+}

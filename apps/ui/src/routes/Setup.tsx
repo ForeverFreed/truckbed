@@ -1,126 +1,103 @@
-import type { User } from "@nitrate/api-client";
 import { useState, type FormEvent } from "react";
-import { Brand } from "../components/Shell";
-import { InlineError } from "../components/States";
-import { ApiError, api, call, errorMessage } from "../lib/api";
+import { Trans, useTranslation } from "react-i18next";
+import { isApiError } from "@/api/client";
+import { useSetup } from "@/api/queries";
+import { Button } from "@/components/Button";
+import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
+import { errorText } from "@/lib/errors";
+import { usePageTitle } from "@/lib/pageTitle";
+import s from "./Auth.module.css";
 
-export function Setup({ onDone }: { onDone: (user: User) => void }) {
+/** A shell command, not prose: the same in every language. */
+const SETUP_TOKEN_COMMAND = "docker exec nitrate cat /config/setup-token";
+
+/** First run: create the admin account, proving ownership with the setup token. */
+export default function Setup({ onDone }: { onDone: () => void }) {
+  const { t } = useTranslation();
+  usePageTitle(t("setup.title"));
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<{ token?: string; username?: string; password?: string; confirm?: string; form?: string }>({});
+  const setup = useSetup();
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) return setError("The password must be at least 8 characters.");
-    if (password !== confirm) return setError("The passwords don't match.");
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await call(
-        api.POST("/api/v1/setup", {
-          body: {
-            setupToken: token.trim(),
-            username: username.trim(),
-            password,
-            displayName: displayName.trim() || null,
-          },
-        }),
-      );
-      onDone(res.user);
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403))
-        setError("That setup token isn't right. Copy it again from the server log or the setup-token file.");
-      else if (err instanceof ApiError && err.status === 409)
-        setError("This server is already set up. Reload the page to sign in.");
-      else setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    const errs: typeof errors = {};
+    if (!token.trim()) errs.token = t("setup.tokenRequired");
+    if (!username.trim()) errs.username = t("auth.usernameRequired");
+    if (password.length < 8) errs.password = t("auth.passwordTooShort");
+    if (password !== confirm) errs.confirm = t("auth.passwordsDiffer");
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
+    setup.mutate(
+      { setupToken: token.trim(), username: username.trim(), password, displayName: displayName.trim() || null },
+      {
+        onSuccess: onDone,
+        onError: (err) => {
+          if (isApiError(err, 401) || isApiError(err, 403)) setErrors({ token: t("setup.tokenWrong") });
+          else if (isApiError(err, 409)) setErrors({ form: t("setup.alreadySetUp") });
+          else setErrors({ form: errorText(err) });
+        },
+      },
+    );
   };
 
   return (
-    <div className="auth-page">
-      <form className="auth-card auth-card-wide form" onSubmit={submit}>
-        <Brand />
-        <h1>Welcome to Nitrate</h1>
-        <p className="muted">Create the administrator account to finish setting up this server.</p>
-
-        <label className="field">
-          <span>Setup token</span>
-          <input
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            className="mono"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            required
-            autoFocus
-            aria-describedby="token-help"
-          />
-        </label>
-        <div id="token-help" className="help-box">
-          <p>
-            The setup token proves you own this server. It's printed in the server log when Nitrate starts,
-            and saved to the file <code>setup-token</code> in the server's config folder.
-          </p>
-          <p>With Docker, for example:</p>
-          <pre>
-            <code>docker exec nitrate cat /config/setup-token</code>
-          </pre>
-          <p className="muted">or look for “setup token” in <code>docker logs nitrate</code>.</p>
-        </div>
-
-        <label className="field">
-          <span>Username</span>
-          <input
-            autoComplete="username"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
-        </label>
-        <label className="field">
-          <span>
-            Display name <span className="muted">(optional)</span>
-          </span>
-          <input autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-        </label>
-        <div className="field-row">
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <small className="muted">At least 8 characters.</small>
-          </label>
-          <label className="field">
-            <span>Confirm password</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              required
-            />
-          </label>
-        </div>
-        <InlineError message={error} />
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? "Creating account…" : "Create admin account"}
-        </button>
-      </form>
-    </div>
+    <main className={s.page}>
+      <div className={`${s.card} ${s.wide}`}>
+        <img src="/favicon.svg" alt="" className={s.logo} />
+        <h1 className={s.title}>{t("setup.title")}</h1>
+        <p className={s.lead}>{t("setup.lead")}</p>
+        <Form onSubmit={submit}>
+          <Field label={t("setup.token")} error={errors.token}>
+            {(p) => (
+              <TextInput
+                {...p}
+                mono
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                autoFocus
+              />
+            )}
+          </Field>
+          <div className={s.help}>
+            <p>
+              <Trans i18nKey="setup.tokenHelp" components={{ code: <code /> }} />
+            </p>
+            <pre>
+              <code>{SETUP_TOKEN_COMMAND}</code>
+            </pre>
+          </div>
+          <FieldRow>
+            <Field label={t("auth.username")} error={errors.username}>
+              {(p) => (
+                <TextInput {...p} autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} />
+              )}
+            </Field>
+            <Field label={t("setup.displayName")} optional={t("common.optional")}>
+              {(p) => <TextInput {...p} autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />}
+            </Field>
+          </FieldRow>
+          <FieldRow>
+            <Field label={t("auth.password")} helper={t("auth.passwordHelp")} error={errors.password}>
+              {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+            </Field>
+            <Field label={t("profile.confirmPassword")} error={errors.confirm}>
+              {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}
+            </Field>
+          </FieldRow>
+          <FormError>{errors.form}</FormError>
+          <Button type="submit" variant="primary" size="lg" loading={setup.isPending}>
+            {t("setup.submit")}
+          </Button>
+        </Form>
+      </div>
+    </main>
   );
 }

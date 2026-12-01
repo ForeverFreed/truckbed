@@ -1,0 +1,138 @@
+/*
+ * Base layer (DESIGN.md §18): reset, document defaults, focus ring, reduced motion. The only
+ * global styles; everything else is a CSS Module next to its component.
+ */
+@import "./tokens.css";
+@import "./fonts.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* 10-foot mode (DESIGN.md §12.4): every rem-based size scales ×1.5. */
+html[data-tv] {
+  font-size: 150%;
+}
+
+body {
+  margin: 0;
+  min-block-size: 100vh;
+  background: var(--bg);
+  color: var(--text-1);
+  font: var(--text-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+fieldset {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+fieldset {
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+img,
+svg,
+video {
+  display: block;
+  max-inline-size: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font: var(--text-mono);
+}
+
+/*
+ * Focus ring (DESIGN.md §12.3): 2px accent outline, 2px offset, on everything. Chromium 85
+ * has no :focus-visible, so the :not() rule is dropped there and every focus shows the
+ * ring, which is what a remote needs. Newer browsers hide it after mouse clicks.
+ */
+:focus {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: var(--focus-ring);
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Programmatic focus targets (e.g. <main> after navigation) don't need a ring. */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* DESIGN.md §4.7: movement becomes an instant change; opacity fades stay. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-property: opacity, background-color, color, border-color !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Read by screen readers, not shown. The one global utility class (DESIGN.md §15). */
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

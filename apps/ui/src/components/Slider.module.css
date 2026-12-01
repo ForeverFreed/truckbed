@@ -1,0 +1,56 @@
+.root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  block-size: var(--control-sm);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  block-size: var(--space-1);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+  transform-origin: center;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.lg .track,
+.root:hover .track,
+.root:focus-within .track {
+  transform: scaleY(1.5);
+}
+
+.buffered {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  inline-size: var(--buffered);
+  background: var(--text-3);
+
+  [dir="rtl"] & {
+    left: auto;
+    right: 0;
+  }
+}
+
+.range {
+  position: absolute;
+  block-size: 100%;
+  background: var(--accent);
+}
+
+.thumb {
+  display: block;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--text-1);
+  box-shadow: var(--shadow-float);
+}

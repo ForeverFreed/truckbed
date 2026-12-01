@@ -1,0 +1,46 @@
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-block-start: var(--space-4);
+}
+
+.rowError {
+  padding-inline-start: var(--page-gutter);
+  padding-inline-end: var(--page-gutter);
+}
+
+.skeletonRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-inline-start: var(--page-gutter);
+  padding-inline-end: var(--page-gutter);
+  overflow: hidden;
+}
+
+.skeletonTitle {
+  inline-size: 220px;
+  block-size: var(--space-5);
+}
+
+.skeletonCards {
+  display: grid;
+  grid-auto-columns: clamp(var(--poster-min), 14vw, 200px);
+  grid-auto-flow: column;
+  gap: var(--space-4);
+}
+
+.skeletonPoster {
+  padding-block-start: 150%;
+  border-radius: var(--radius-md);
+}
+
+.srOnly {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

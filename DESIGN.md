@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.2.
+> **Status:** Living document. Version 0.3.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -533,10 +533,12 @@ Agents: when building or reviewing a view, walk this list.
 
 ### 18.1 The Chromium 85 floor
 Smart TVs don't update their browser engine, so the oldest supported TV sets the CSS and JS floor. JS is compiled down to `chrome85` by Vite; CSS goes through Lightning CSS with the same target. In practice:
-- **Write** logical properties (`margin-inline-start`, `inset-inline`), `inset`, and nesting freely: the build compiles them to what Chromium 85 understands.
+- **Write** logical longhands (`margin-inline-start`, `padding-block-end`, `inline-size`), `inset`, and nesting freely: Chromium 85 has the longhands, and the build lowers the rest.
+- **MUST NOT** use the logical shorthands (`padding-inline`, `margin-block`, `inset-inline`, `scroll-padding-inline`…): they need Chromium 87, and the build can only lower them when the values are literals, never tokens. Write both longhands.
+- **MUST NOT** use direction-dependent offsets and radii (`inset-inline-start`/`-end`, `border-start-start-radius`…): the build lowers them to `:lang()` selectors Chromium 85 drops, so the rule silently does nothing. Write `left`/`right` (or the physical radius) with a `[dir="rtl"] &` override.
 - **MUST NOT** use `aspect-ratio` (Chromium 88; use the padding-box technique for reserved artwork boxes), `:is()`/`:where()`/`:has()`, container queries, or `:focus-visible` on its own. Focus styles go on `:focus`, and `:focus:not(:focus-visible)` removes them for mouse users on newer engines (on Chromium 85 that rule is dropped, so every focus shows, which is right for a remote).
 - **MUST NOT** rely on JS APIs newer than Chromium 85 without a polyfill in `apps/ui/src/polyfills.ts` (e.g. `Array.prototype.at`, `Object.hasOwn`, `structuredClone`).
-- Stylelint enforces the CSS bans; a Chromium 85 smoke test in CI catches the rest.
+- Stylelint enforces the CSS bans, the budget script rejects built CSS that still contains a Chromium 87 shorthand or a `:lang()` fallback, and a Chromium 85 smoke test (layout, sign-in, menus, navigation) catches the rest.
 
 ---
 
@@ -568,7 +570,7 @@ Smart TVs don't update their browser engine, so the oldest supported TV sets the
 - [ ] Contrast passes; reduced motion respected.
 - [ ] Interactive primitives go through `@/components` Radix wrappers; no second UI library, no Tailwind or CSS-in-JS.
 - [ ] Copy follows Section 14 (sentence case, verbs, no "Oops").
-- [ ] Strings externalized for i18n; logical CSS properties.
+- [ ] Strings externalized for i18n; logical CSS longhands, or physical left/right with a `[dir="rtl"]` override (Section 18.1).
 - [ ] No banned patterns from Section 3.1.
 - [ ] Screenshots taken at `xs`, `md`, `lg`, and TV mode, and compared against this document.
 - [ ] Works on Chromium 85 (Section 18.1).
@@ -585,3 +587,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-11-30 | Locked v1 decisions: SvelteKit + Bits UI, dark only, amber accent, Atkinson Hyperlegible Next, Lucide, all four client types required, technical badges off by default | Owner decisions before frontend rework |
 | 2026-11-30 | Switched frontend from SvelteKit + Bits UI to React + Vite + Radix Primitives, CSS Modules | Larger contributor pool and better AI-agent familiarity; TV performance protected by the Section 16 budgets |
 | 2026-11-30 | v0.2: paths point at the real repo layout (`apps/ui/src`); added the Chromium 85 floor (locked decisions, Section 18.1, checklist); Section 16 defers to the stricter CI budget | Aligning with PLAN.md §0 (2022 TVs are the minimum) before the Track D rework |
+| 2026-11-30 | v0.3: Section 18.1 bans logical shorthands and direction-dependent offsets/radii; build-output guard and Chromium 85 layout checks added | The first real-app Chromium 85 run showed the sidebar off-screen and every gutter missing: Lightning CSS can't lower token-valued shorthands and lowers start/end offsets to selectors Chromium 85 rejects |

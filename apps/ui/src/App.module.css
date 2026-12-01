@@ -1,0 +1,13 @@
+.centered {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 100vh;
+  padding: var(--space-5);
+}
+
+.playerFallback {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+}

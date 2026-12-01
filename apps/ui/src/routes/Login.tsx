@@ -1,80 +1,72 @@
-import type { User } from "@nitrate/api-client";
 import { useState, type FormEvent } from "react";
-import { Brand } from "../components/Shell";
-import { InlineError } from "../components/States";
-import { ApiError, api, call, errorMessage } from "../lib/api";
+import { useTranslation } from "react-i18next";
+import { isApiError } from "@/api/client";
+import { useLogin } from "@/api/queries";
+import { Button } from "@/components/Button";
+import { Field, Form, FormError, TextInput } from "@/components/Field";
+import { errorText } from "@/lib/errors";
+import { usePageTitle } from "@/lib/pageTitle";
+import s from "./Auth.module.css";
 
-export function Login({ onDone }: { onDone: (user: User) => void }) {
+export function Login() {
+  const { t } = useTranslation();
+  usePageTitle(t("auth.signInTitle"));
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const login = useLogin();
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await call(
-        api.POST("/api/v1/auth/login", {
-          body: { username: username.trim(), password, client: "nitrate-web", deviceName: browserName() },
-        }),
-      );
-      onDone(res.user);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setError("Wrong username or password.");
-      else if (err instanceof ApiError && err.status === 429) {
-        const wait = Number(err.response?.headers.get("Retry-After"));
-        setError(
-          wait > 0
-            ? `Too many failed attempts. Try again in ${formatWait(wait)}.`
-            : "Too many failed attempts. Try again later.",
-        );
-      } else setError(errorMessage(err));
-    } finally {
-      setBusy(false);
+    if (!username.trim() || !password) {
+      setError(t("auth.missingCredentials"));
+      return;
     }
+    setError(null);
+    login.mutate(
+      { username: username.trim(), password, deviceName: browserName() },
+      {
+        onError: (err) => {
+          if (isApiError(err, 401)) setError(t("auth.wrongCredentials"));
+          else if (isApiError(err, 429)) {
+            const wait = Number(err.response?.headers.get("Retry-After"));
+            setError(wait > 0 ? t("auth.tooManyAttemptsWait", { count: Math.max(1, Math.ceil(wait / 60)) }) : t("errors.rateLimited"));
+          } else setError(errorText(err));
+        },
+      },
+    );
   };
 
   return (
-    <div className="auth-page">
-      <form className="auth-card form" onSubmit={submit}>
-        <Brand />
-        <h1>Sign in</h1>
-        <label className="field">
-          <span>Username</span>
-          <input
-            autoComplete="username"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-            autoFocus
-          />
-        </label>
-        <label className="field">
-          <span>Password</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </label>
-        <InlineError message={error} />
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
-    </div>
+    <main className={s.page}>
+      <div className={s.card}>
+        <img src="/favicon.svg" alt="" className={s.logo} />
+        <h1 className={s.title}>{t("auth.signInTitle")}</h1>
+        <Form onSubmit={submit}>
+          <Field label={t("auth.username")}>
+            {(p) => (
+              <TextInput
+                {...p}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoFocus
+              />
+            )}
+          </Field>
+          <Field label={t("auth.password")}>
+            {(p) => <TextInput {...p} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+          </Field>
+          <FormError>{error}</FormError>
+          <Button type="submit" variant="primary" size="lg" loading={login.isPending}>
+            {t("auth.signIn")}
+          </Button>
+        </Form>
+      </div>
+    </main>
   );
-}
-
-function formatWait(seconds: number) {
-  if (seconds < 90) return `${Math.ceil(seconds)} seconds`;
-  return `${Math.ceil(seconds / 60)} minutes`;
 }
 
 /** A readable device name for the session list, e.g. "Chrome on Linux". */

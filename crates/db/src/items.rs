@@ -455,14 +455,7 @@ pub async fn list_top_level(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| {
-            format!(
-                "%{}%",
-                s.replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_")
-            )
-        });
+        .map(|s| format!("%{}%", like_escape(s)));
 
     let mut count = QueryBuilder::<Sqlite>::new(
         "SELECT COUNT(*) FROM items i WHERE i.parent_id IS NULL AND i.library_id = ",
@@ -550,6 +543,41 @@ pub async fn latest(
     qb.push(" ORDER BY i.created_at DESC, i.id DESC LIMIT ");
     qb.push_bind(limit.clamp(1, 100));
     Ok(qb.build_query_as().fetch_all(db.pool()).await?)
+}
+
+/// Movies, series and episodes whose title contains `query` (case-insensitive), best
+/// matches first: titles starting with the query, then movies/series before episodes, then
+/// by sort title.
+pub async fn search(
+    db: &Db,
+    user_id: i64,
+    libraries: Option<&[i64]>,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<ItemSummary>> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let escaped = like_escape(query);
+    let mut qb = QueryBuilder::<Sqlite>::new("");
+    push_summary_select(&mut qb, user_id);
+    qb.push(" WHERE i.kind IN ('movie', 'series', 'episode') AND i.title LIKE ")
+        .push_bind(format!("%{escaped}%"))
+        .push(" ESCAPE '\\'");
+    push_library_filter(&mut qb, libraries);
+    qb.push(" ORDER BY (i.title LIKE ")
+        .push_bind(format!("{escaped}%"))
+        .push(" ESCAPE '\\') DESC, i.kind = 'episode', i.sort_title COLLATE NOCASE, i.id LIMIT ");
+    qb.push_bind(limit.clamp(1, 200));
+    Ok(qb.build_query_as().fetch_all(db.pool()).await?)
+}
+
+/// Escapes LIKE wildcards so user input matches literally (with `ESCAPE '\'`).
+fn like_escape(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 // ---- external ids -------------------------------------------------------------------------

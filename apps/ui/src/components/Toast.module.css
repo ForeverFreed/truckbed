@@ -1,0 +1,98 @@
+/* Bottom-left on desktop, bottom-centre above the tab bar on phones (DESIGN.md §6.8). */
+.viewport {
+  position: fixed;
+  z-index: var(--z-toast);
+  inset-block-end: var(--space-5);
+  left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: min(400px, calc(100vw - var(--space-6)));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  outline: none;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--space-5);
+  }
+}
+
+@media (max-width: 899px) {
+  .viewport {
+    inset-block-end: calc(var(--tabbar-h) + var(--space-3));
+    left: 50%;
+    transform: translateX(-50%);
+
+    [dir="rtl"] & {
+      left: auto;
+      right: 50%;
+    }
+  }
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+}
+
+.toast[data-state="open"] {
+  animation: enter var(--dur-base) var(--ease-out);
+}
+
+.toast[data-state="closed"] {
+  animation: leave var(--dur-fast) var(--ease-in);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
+
+.error .title {
+  color: var(--danger);
+}
+
+.text {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.description {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.action {
+  flex: none;
+  min-block-size: var(--control-sm);
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.action:hover {
+  background: var(--surface-1);
+}

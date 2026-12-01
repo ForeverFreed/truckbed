@@ -26,12 +26,16 @@ if ! git diff --exit-code -- openapi.json settings.schema.json packages/api-clie
     exit 1
 fi
 
-step "UI typecheck + build"
+step "UI typecheck + lint + build"
 pnpm -r typecheck
+pnpm --filter @nitrate/ui lint
 pnpm --filter @nitrate/ui build
 
-step "UI budget"
+step "UI budget + Chromium 85 CSS guards"
 pnpm --filter @nitrate/ui budget
+
+step "UI end-to-end (Chromium 85 smoke, Playwright axe + layout at xs/md/lg/TV)"
+dev/scripts/ui-e2e.sh
 
 step "clippy (embed-ui, needs the UI build)"
 cargo clippy -p nitrate-server --features embed-ui --locked -- -D warnings

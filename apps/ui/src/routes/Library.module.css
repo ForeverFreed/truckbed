@@ -1,0 +1,45 @@
+.filter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  max-inline-size: 360px;
+}
+
+.filterIcon {
+  position: absolute;
+  left: var(--space-3);
+  color: var(--text-2);
+  pointer-events: none;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--space-3);
+  }
+}
+
+.filterInput {
+  padding-inline-start: var(--space-6);
+}
+
+.sort {
+  inline-size: 180px;
+}
+
+.count {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.grid {
+  position: relative;
+}
+
+.row {
+  position: absolute;
+  inset-block-start: 0;
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: var(--space-4);
+}

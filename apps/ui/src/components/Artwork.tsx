@@ -1,29 +1,40 @@
-import { itemImageUrl, type ImageKind, type ImageRef } from "@nitrate/api-client";
-import { useState, type CSSProperties } from "react";
+import { itemImageUrl, type ImageKind, type ImageRef, type ItemKind } from "@nitrate/api-client";
+import { Clapperboard, Film, Tv } from "lucide-react";
+import { useState } from "react";
+import { cx } from "@/lib/cx";
+import { Icon } from "./Icon";
+import s from "./Artwork.module.css";
 
-type Props = {
-  item: { id: number; images: ImageRef[]; title: string };
+export type ArtShape = "poster" | "landscape" | "square";
+
+/**
+ * Artwork in a reserved box of a fixed shape (no layout shift, DESIGN.md §6.2), lazy-loaded
+ * at the size it's drawn ×DPR from the server's resized copies (§7.1). Missing or failing
+ * artwork falls back to the title on --surface-2 with a type icon; never a broken image.
+ */
+export function Artwork({
+  item,
+  kind,
+  shape,
+  width,
+  eager,
+  className,
+}: {
+  item: { id: number; images: ImageRef[]; title: string; kind: ItemKind };
   kind: ImageKind;
-  /** Requested pixel width; the server rounds up to a standard size. */
+  shape: ArtShape;
+  /** Rendered width in CSS pixels; the request is scaled by the device pixel ratio. */
   width: number;
-  /** Aspect box: "poster" 2:3, "wide" 16:9. Fixed so nothing jumps when the image loads. */
-  shape: "poster" | "wide";
-  /** Text for the placeholder when there's no artwork. Defaults to the title. */
-  label?: string;
-  sublabel?: string;
   eager?: boolean;
-};
-
-/** Artwork in a fixed aspect-ratio box, with a styled title placeholder when there is none. */
-export function Artwork({ item, kind, width, shape, label, sublabel, eager }: Props) {
-  const url = itemImageUrl(item, kind, width);
+  className?: string;
+}) {
+  const url = itemImageUrl(item, kind, Math.round(width * (window.devicePixelRatio || 1)));
   const [failed, setFailed] = useState(false);
-  const hue = 255 + ((item.id * 37) % 50) - 25;
-
   return (
-    <div className={`art art-${shape}`}>
+    <div className={cx(s.box, s[shape], className)}>
       {url && !failed ? (
         <img
+          className={s.img}
           src={url}
           alt=""
           loading={eager ? "eager" : "lazy"}
@@ -31,9 +42,9 @@ export function Artwork({ item, kind, width, shape, label, sublabel, eager }: Pr
           onError={() => setFailed(true)}
         />
       ) : (
-        <div className="art-placeholder" style={{ "--ph-hue": hue } as CSSProperties} aria-hidden="true">
-          <span className="art-placeholder-title">{label ?? item.title}</span>
-          {sublabel && <span className="art-placeholder-sub">{sublabel}</span>}
+        <div className={s.fallback} aria-hidden="true">
+          <Icon icon={item.kind === "movie" ? Film : item.kind === "episode" ? Clapperboard : Tv} size="md" className={s.fallbackIcon} />
+          <span className={s.fallbackTitle}>{item.title}</span>
         </div>
       )}
     </div>

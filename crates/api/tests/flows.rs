@@ -334,6 +334,13 @@ async fn libraries_browse_stream_and_watch_state() {
     );
     let latest = h.get("/api/v1/items/latest", Some(&admin)).await.json();
     assert_eq!(latest[0]["userData"]["played"], true);
+    let found = h.get("/api/v1/search?q=eA", Some(&admin)).await.json();
+    assert_eq!(found[0]["id"], item, "search is case-insensitive substring");
+    assert_eq!(
+        h.get("/api/v1/search?q=100%25", Some(&admin)).await.json(),
+        json!([]),
+        "wildcards match literally"
+    );
 
     // A user without access to this library sees nothing and gets 404s, not 403s.
     let created = h
@@ -361,6 +368,11 @@ async fn libraries_browse_stream_and_watch_state() {
     assert_eq!(
         h.get("/api/v1/users", Some(&kid)).await.status,
         StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        h.get("/api/v1/search?q=heat", Some(&kid)).await.json(),
+        json!([]),
+        "search only covers accessible libraries"
     );
 
     // Granting access makes it visible, without paths.

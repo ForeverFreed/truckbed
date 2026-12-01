@@ -304,7 +304,14 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
       - the gzip cost of each library against the 100 KB initial budget. If the locked stack can't fit, raise the budget with a logged decision, never above `DESIGN.md`'s 200 KB;
       - the subset font sizes, which set a fonts budget;
       - how to run Chromium 85 under Playwright in the dev container.
-  - **D1. Foundations.** Nothing user-visible beyond the new look:
+  - **D1. Foundations.** Done 2026-11-30. The old UI was replaced wholesale rather than ported screen by screen, so the existing screens (home, library, item, search, profile, player, admin) were rebuilt on the new base here; their §6–§8 redesigns are still D3–D5. Notes:
+    - **Chromium 85 CSS:** Lightning CSS can't lower logical *shorthands* with `var()` values (all of ours), and lowers start/end offsets to `:lang()` selectors Chromium 85 drops. The first real-app run had the sidebar off-screen and no page gutters. Longhands plus `[dir="rtl"]` overrides now; stylelint bans the rest, and the budget script fails on either pattern in built CSS (DESIGN.md v0.3, §18.1).
+    - **Tests:** `dev/scripts/ui-e2e.sh` (in `dev/mf check`) starts a throwaway server, runs setup and a scan on the synthetic media, then the Chromium 85 smoke (sign-in, layout, menus, Back, search, admin, phone tab bar) and Playwright (axe WCAG 2.1 AA, no horizontal overflow, no script errors, URL state; every screen at `xs`/`md`/`lg`/TV). Pixel-baseline visual regression waits for D3, when the screens stop changing.
+    - **Lint:** TypeScript 7 has no API yet, so `typescript` is aliased to `@typescript/typescript6` for typescript-eslint; `tsc` is TS 7 (`@typescript/native`).
+    - **Budgets at D1:** initial JS 173/180 KB (react-dom ~60, i18next ~15, router ~12, query ~11, Radix ~25); total JS 251/300; CSS 12/30; fonts 57/80. Little initial-JS headroom: D2+ shell additions must lazy-load.
+    - **Moved to D3:** Storybook (with the card/row/table variants it's for).
+
+    Original scope:
     - **Tokens and styles:** `tokens.css` exactly as in §4. `base.css` holds the reset, `@font-face` (self-hosted, subset woff2, OFL licence files in the repo), the 2px accent focus ring and reduced-motion rules, with `color-scheme: dark`.
     - **Lint:** stylelint (no raw colours, px font sizes or z-index outside `tokens.css`; logical properties; the Chromium 85 bans), ESLint with `jsx-a11y` and `react-hooks`. Both run in `dev/mf check`.
     - **Structure and libraries:** an `@/` alias and the `DESIGN.md` §18 folder layout (`components/`, `api/`, `i18n/`, `routes/`). wouter → React Router. Data → TanStack Query hooks in `src/api/`; they wrap `@nitrate/api-client`, so the AGENTS.md rule holds.

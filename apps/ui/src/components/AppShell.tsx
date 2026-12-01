@@ -1,0 +1,245 @@
+import {
+  ChevronRight,
+  Film,
+  FolderCog,
+  House,
+  Library as LibraryIcon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Settings,
+  Tv,
+  User as UserIcon,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
+import { useLibraries, usePlaybackSessions } from "@/api/queries";
+import { cx } from "@/lib/cx";
+import { useCurrentPage } from "@/lib/pageTitle";
+import { useIsAdmin } from "@/lib/session";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { IconButton } from "./Button";
+import { Icon } from "./Icon";
+import { ProfileMenu } from "./ProfileMenu";
+import s from "./AppShell.module.css";
+import { OfflineBanner } from "./States";
+import { Tooltip } from "./Tooltip";
+
+/**
+ * The app shell (DESIGN.md §5.1). `lg`+: persistent sidebar, collapsible to icons
+ * (remembered). `md`: sidebar collapsed to icons by default. Below `md`: a bottom tab bar.
+ * Top bar: breadcrumb, search, active sessions (admins), profile. Nothing else.
+ */
+const SIDEBAR_KEY = "nitrate.sidebar";
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const phone = !useMediaQuery("(min-width: 900px)");
+  const large = useMediaQuery("(min-width: 1200px)");
+  const [pref, setPref] = useState(() => localStorage.getItem(SIDEBAR_KEY));
+  const collapsed = pref ? pref === "collapsed" : !large;
+  const toggle = () => {
+    const next = collapsed ? "expanded" : "collapsed";
+    localStorage.setItem(SIDEBAR_KEY, next);
+    setPref(next);
+  };
+  useScrollRestoration();
+
+  return (
+    <div className={cx(s.shell, phone ? s.phone : collapsed ? s.collapsed : s.expanded)}>
+      <a className={s.skip} href="#main">
+        {t("app.skipToContent")}
+      </a>
+      {!phone && <Sidebar collapsed={collapsed} onToggle={toggle} />}
+      <div className={s.column}>
+        <OfflineBanner />
+        <TopBar phone={phone} />
+        <main id="main" className={s.main} tabIndex={-1}>
+          {children}
+        </main>
+      </div>
+      {phone && <TabBar />}
+    </div>
+  );
+}
+
+function Brand({ collapsed }: { collapsed?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    // Named by its visible text ("Nitrate"), so voice control matches what's on screen;
+    // icon-only when collapsed, then the label carries the same name.
+    <Link to="/" className={s.brand} aria-label={collapsed ? t("app.name") : undefined}>
+      <img src="/favicon.svg" alt="" className={s.logo} />
+      {!collapsed && <span className={s.brandName}>{t("app.name")}</span>}
+    </Link>
+  );
+}
+
+function SideLink({ to, icon, label, collapsed, end }: { to: string; icon: LucideIcon; label: string; collapsed: boolean; end?: boolean }) {
+  const link = (
+    // A plain string className (active state styled off aria-current): the collapsed link
+    // sits in a Radix Slot (tooltip trigger), which can't merge NavLink's function form.
+    <NavLink to={to} end={end} className={s.sideLink} aria-label={collapsed ? label : undefined}>
+      <Icon icon={icon} size="lg" />
+      {!collapsed && <span className={s.sideLabel}>{label}</span>}
+    </NavLink>
+  );
+  return <li>{collapsed ? <Tooltip content={label} side="right">{link}</Tooltip> : link}</li>;
+}
+
+function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const { t } = useTranslation();
+  const admin = useIsAdmin();
+  const libraries = useLibraries().data ?? [];
+  return (
+    <aside className={s.sidebar} aria-label={t("nav.sidebar")}>
+      <Brand collapsed={collapsed} />
+      <nav aria-label={t("nav.main")} className={s.sideNav}>
+        <ul className={s.sideList}>
+          <SideLink to="/" end icon={House} label={t("nav.home")} collapsed={collapsed} />
+          <SideLink to="/search" icon={Search} label={t("nav.search")} collapsed={collapsed} />
+        </ul>
+        {libraries.length > 0 && (
+          <ul className={s.sideList} aria-label={t("nav.libraries")}>
+            {libraries.map((lib) => (
+              <SideLink key={lib.id} to={`/library/${lib.id}`} icon={lib.kind === "movies" ? Film : Tv} label={lib.name} collapsed={collapsed} />
+            ))}
+          </ul>
+        )}
+        {admin && (
+          <>
+            <hr className={s.divider} />
+            {!collapsed && <p className={s.groupLabel}>{t("nav.server")}</p>}
+            <ul className={s.sideList} aria-label={t("nav.server")}>
+              <SideLink to="/admin/libraries" icon={FolderCog} label={t("nav.adminLibraries")} collapsed={collapsed} />
+              <SideLink to="/admin/users" icon={Users} label={t("nav.adminUsers")} collapsed={collapsed} />
+              <SideLink to="/admin/settings" icon={Settings} label={t("nav.adminSettings")} collapsed={collapsed} />
+            </ul>
+          </>
+        )}
+      </nav>
+      <div className={s.sideFoot}>
+        <IconButton
+          icon={collapsed ? PanelLeftOpen : PanelLeftClose}
+          label={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+          onClick={onToggle}
+        />
+      </div>
+    </aside>
+  );
+}
+
+function TopBar({ phone }: { phone: boolean }) {
+  const { t } = useTranslation();
+  const { crumbs } = useCurrentPage();
+  const admin = useIsAdmin();
+  const navigate = useNavigate();
+  return (
+    <header className={s.topbar}>
+      {phone && <Brand collapsed />}
+      <nav className={s.crumbs} aria-label={t("nav.breadcrumb")}>
+        {crumbs.length > 0 && (
+          <ol className={s.crumbList}>
+            {crumbs.map((c) => (
+              <li key={c.to} className={s.crumb}>
+                <Link to={c.to}>{c.label}</Link>
+                <Icon icon={ChevronRight} size="sm" className={s.crumbSep} />
+              </li>
+            ))}
+          </ol>
+        )}
+      </nav>
+      <div className={s.topActions}>
+        {admin && <SessionsIndicator />}
+        {!phone && (
+          <IconButton icon={Search} label={t("nav.search")} onClick={() => void navigate("/search")} />
+        )}
+        {!phone && <ProfileMenu />}
+      </div>
+    </header>
+  );
+}
+
+/** Admins: how many streams are playing right now, when any are. */
+function SessionsIndicator() {
+  const { t } = useTranslation();
+  const sessions = usePlaybackSessions(true).data ?? [];
+  if (sessions.length === 0) return null;
+  const label = t("nav.watchingNow", { count: sessions.length });
+  return (
+    <span className={s.sessions} role="status" title={label}>
+      <span className={s.liveDot} aria-hidden="true" />
+      <span aria-hidden="true">{sessions.length}</span>
+      <span className="visually-hidden">{label}</span>
+    </span>
+  );
+}
+
+function TabBar() {
+  const { t } = useTranslation();
+  const tabs: { to: string; icon: LucideIcon; label: string; end?: boolean }[] = [
+    { to: "/", icon: House, label: t("nav.home"), end: true },
+    { to: "/search", icon: Search, label: t("nav.search") },
+    { to: "/libraries", icon: LibraryIcon, label: t("nav.libraries") },
+    { to: "/profile", icon: UserIcon, label: t("nav.profile") },
+  ];
+  return (
+    <nav className={s.tabbar} aria-label={t("nav.main")}>
+      <ul className={s.tabList}>
+        {tabs.map((tab) => (
+          <li key={tab.to}>
+            <NavLink to={tab.to} end={tab.end} className={s.tab}>
+              <Icon icon={tab.icon} size="lg" />
+              <span className={s.tabLabel}>{tab.label}</span>
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/**
+ * Scroll restoration (DESIGN.md §5.2): a new page starts at the top; Back/Forward returns to
+ * where you were. Content may still be loading, so the restore retries for up to a second.
+ */
+function useScrollRestoration() {
+  const location = useLocation();
+  const type = useNavigationType();
+
+  useEffect(() => {
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  }, []);
+
+  useEffect(() => {
+    const key = `scroll:${location.key}`;
+    let frame = 0;
+    if (type === "POP") {
+      const target = Number(sessionStorage.getItem(key) ?? 0);
+      const started = performance.now();
+      const attempt = () => {
+        window.scrollTo(0, target);
+        if (Math.abs(window.scrollY - target) > 2 && performance.now() - started < 1000) frame = requestAnimationFrame(attempt);
+      };
+      attempt();
+    } else if (!(location.state as { overlay?: number } | null)?.overlay) {
+      window.scrollTo(0, 0);
+      document.getElementById("main")?.focus({ preventScroll: true });
+    }
+    let timer = 0;
+    const save = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => sessionStorage.setItem(key, String(window.scrollY)), 100);
+    };
+    window.addEventListener("scroll", save, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      window.removeEventListener("scroll", save);
+      sessionStorage.setItem(key, String(window.scrollY));
+    };
+  }, [location.key, type, location.state]);
+}

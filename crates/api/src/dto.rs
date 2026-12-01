@@ -350,6 +350,16 @@ pub struct HomeParams {
     pub limit: Option<i64>,
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct SearchParams {
+    /// Text to find in titles (case-insensitive).
+    pub q: String,
+    /// 1–200 (default 50).
+    pub limit: Option<i64>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ParentRef {

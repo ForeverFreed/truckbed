@@ -16,7 +16,8 @@ use tower_http::services::ServeFile;
 
 use crate::dto::{
     ExternalId, HomeParams, ImageParams, ItemDetailDto, ItemPage, ItemSummaryDto, ListItemsParams,
-    MediaFileDto, ParentRef, ProgressRequest, SortField, SortOrder, StreamParams, UserDataDto,
+    MediaFileDto, ParentRef, ProgressRequest, SearchParams, SortField, SortOrder, StreamParams,
+    UserDataDto,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
@@ -188,6 +189,27 @@ pub async fn latest(
         current.user.id,
         scope.as_deref(),
         params.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(Json(rows.into_iter().map(Into::into).collect()))
+}
+
+/// Movies, series and episodes matching a title search, across the libraries the user can
+/// see.
+#[utoipa::path(get, path = "/search", tag = "items", params(SearchParams),
+    responses((status = 200, body = [ItemSummaryDto])))]
+pub async fn search(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(params): Query<SearchParams>,
+) -> ApiResult<Json<Vec<ItemSummaryDto>>> {
+    let scope = AppState::library_filter(&current.user);
+    let rows = items::search(
+        &state.db,
+        current.user.id,
+        scope.as_deref(),
+        &params.q,
+        params.limit.unwrap_or(50),
     )
     .await?;
     Ok(Json(rows.into_iter().map(Into::into).collect()))

@@ -1,0 +1,208 @@
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  max-inline-size: var(--measure);
+}
+
+.muted {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.mono {
+  font: var(--text-mono);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.listItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.listIcon {
+  margin-block-start: var(--space-1);
+  color: var(--text-2);
+}
+
+.listMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.listTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.listName {
+  font: var(--text-h3);
+}
+
+.listActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.paths {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.legend {
+  margin-block-end: var(--space-1);
+  font-weight: 600;
+}
+
+.pathRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-inline-start: var(--space-7);
+}
+
+.activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.bar {
+  display: block;
+  block-size: var(--progress-h);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+}
+
+.barFill {
+  display: block;
+  block-size: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+[dir="rtl"] .barFill {
+  transform-origin: right;
+}
+
+.pickerPath {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.pickerList {
+  max-block-size: 50vh;
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  padding: var(--space-1);
+}
+
+.pickerEntry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--control-md);
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-1);
+  text-align: start;
+}
+
+.pickerEntry:hover {
+  background: var(--surface-3);
+}
+
+.settingsSections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-inline-size: 760px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+}
+
+.facts dt {
+  color: var(--text-2);
+}
+
+.facts dd {
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}
+
+.fieldMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.stickyBar {
+  position: sticky;
+  z-index: var(--z-sticky);
+  inset-block-end: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  background: var(--bg);
+}
+
+.stickyNote {
+  flex: 1;
+  color: var(--text-2);
+  font: var(--text-small);
+}

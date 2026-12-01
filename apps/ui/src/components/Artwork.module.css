@@ -1,0 +1,58 @@
+/* Aspect boxes with the padding technique: aspect-ratio needs Chromium 88 (DESIGN.md §18.1). */
+.box {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.box::before {
+  content: "";
+  display: block;
+}
+
+.poster::before {
+  padding-block-start: 150%;
+}
+
+.landscape::before {
+  padding-block-start: 56.25%;
+}
+
+.square::before {
+  padding-block-start: 100%;
+}
+
+.img {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  text-align: center;
+}
+
+.fallbackIcon {
+  color: var(--text-3);
+}
+
+.fallbackTitle {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font: var(--text-h3);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}

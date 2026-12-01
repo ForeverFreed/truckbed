@@ -103,6 +103,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(items::children))
         .routes(routes!(items::resume))
         .routes(routes!(items::latest))
+        .routes(routes!(items::search))
         .routes(routes!(items::image))
         .routes(routes!(items::stream))
         .routes(routes!(items::progress))

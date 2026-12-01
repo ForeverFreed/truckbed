@@ -6,11 +6,15 @@
 //   HLS engine: hls.js, fetched only to play a transcoded/remuxed stream in a browser without
 //               native HLS. Kept separate so it can't hide growth in the app itself.
 //   CSS:        every stylesheet.
+//   fonts:      the latin-subset woff2 files every page uses (latin-ext and other subsets
+//               download only for titles that need them, via unicode-range). Not gzipped:
+//               woff2 is already compressed.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-const BUDGET_KB = { initialJs: 100, totalJs: 220, hlsEngine: 130, css: 20 };
+// PLAN.md §0 (2026-11-30): re-set for the DESIGN.md stack; DESIGN.md §16 caps initial JS at 200.
+const BUDGET_KB = { initialJs: 180, totalJs: 300, hlsEngine: 130, css: 30, fonts: 80 };
 const dist = new URL("../dist/", import.meta.url).pathname;
 const manifestPath = join(dist, ".vite/manifest.json");
 
@@ -39,7 +43,7 @@ const hlsFiles = new Set(
     .map(([, chunk]) => chunk.file.split("/").pop()),
 );
 
-const totals = { initialJs: 0, totalJs: 0, hlsEngine: 0, css: 0 };
+const totals = { initialJs: 0, totalJs: 0, hlsEngine: 0, css: 0, fonts: 0 };
 for (const file of initial) if (file.endsWith(".js")) totals.initialJs += gz(join(dist, file));
 
 const assets = join(dist, "assets");
@@ -49,17 +53,36 @@ for (const name of readdirSync(assets)) {
   if (name.endsWith(".js") && hlsFiles.has(name)) totals.hlsEngine += gz(path);
   else if (name.endsWith(".js")) totals.totalJs += gz(path);
   else if (name.endsWith(".css")) totals.css += gz(path);
+  else if (name.endsWith(".woff2") && /-latin-\d+-/.test(name)) totals.fonts += statSync(path).size;
 }
 
 if (hlsFiles.size === 0) console.log("note no hls.js chunk found");
-const labels = { initialJs: "initial JS", totalJs: "total JS", hlsEngine: "HLS engine", css: "CSS" };
+const labels = { initialJs: "initial JS", totalJs: "total JS", hlsEngine: "HLS engine", css: "CSS", fonts: "fonts (latin)" };
 let failed = false;
 for (const [kind, bytes] of Object.entries(totals)) {
   const kb = bytes / 1024;
   const ok = kb <= BUDGET_KB[kind];
   failed ||= !ok;
   console.log(
-    `${ok ? "ok  " : "FAIL"} ${labels[kind]}: ${kb.toFixed(1)} KB gzip (budget ${BUDGET_KB[kind]} KB)`,
+    `${ok ? "ok  " : "FAIL"} ${labels[kind]}: ${kb.toFixed(1)} KB${kind === "fonts" ? "" : " gzip"} (budget ${BUDGET_KB[kind]} KB)`,
   );
+}
+// Chromium 85 (DESIGN.md §18.1) guards on the built CSS. Lightning CSS lowers direction-dependent properties (inset-inline-start, logical radii)
+// to `:not(:lang(ar),…)` selectors, which Chromium 85 can't parse: those rules silently do
+// nothing on 2022 TVs. stylelint bans the sources; this catches anything that slips through.
+for (const name of readdirSync(assets)) {
+  if (!name.endsWith(".css")) continue;
+  const css = readFileSync(join(assets, name), "utf8");
+  const at = css.indexOf(":lang(");
+  if (at >= 0) {
+    failed = true;
+    const rule = css.slice(css.lastIndexOf("}", at) + 1, at).slice(0, 80);
+    console.log(`FAIL ${name}: \`:lang()\` fallback Chromium 85 drops, near "${rule}". Use left/right plus [dir="rtl"].`);
+  }
+  // Chromium 87 shorthands Lightning CSS couldn't lower (it can't with var() values).
+  for (const m of css.matchAll(/[;{]((?:padding|margin|scroll-padding|scroll-margin)-(?:inline|block)|inset(?:-inline|-block)?):[^;}]*/g)) {
+    failed = true;
+    console.log(`FAIL ${name}: \`${m[0].slice(1)}\` is a shorthand Chromium 85 drops. Use the longhands.`);
+  }
 }
 process.exit(failed ? 1 : 0);

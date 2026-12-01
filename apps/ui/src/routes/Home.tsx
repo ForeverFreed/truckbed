@@ -1,106 +1,122 @@
-import type { ItemSummary, Library } from "@nitrate/api-client";
-import type { ReactNode } from "react";
-import { Link } from "wouter";
-import { LandscapeCard, PosterCard } from "../components/Cards";
-import { EmptyState, ErrorState, Loading } from "../components/States";
-import { api, call, useApi } from "../lib/api";
-import { useSession } from "../lib/session";
+import type { Library } from "@nitrate/api-client";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { useLatest, useLibraries, useResume } from "@/api/queries";
+import { Button } from "@/components/Button";
+import { MediaCard, ResumeCard } from "@/components/MediaCard";
+import { Page } from "@/components/Page";
+import { Row, RowItem, ROW_WIDTH } from "@/components/Row";
+import { Delayed, Skeleton } from "@/components/Skeleton";
+import { EmptyState, ErrorState } from "@/components/States";
+import { useIsAdmin } from "@/lib/session";
+import s from "./Home.module.css";
 
 export function Home() {
-  const { user, libraries } = useSession();
-  const resume = useApi((signal) => call(api.GET("/api/v1/items/resume", { params: { query: { limit: 20 } }, signal })), []);
+  const { t } = useTranslation();
+  const admin = useIsAdmin();
+  const libraries = useLibraries();
+  const resume = useResume();
 
-  if (libraries.length === 0) {
+  if (libraries.error && !libraries.data)
     return (
-      <div className="page">
-        <EmptyState title="No libraries yet">
-          {user.role === "admin" ? (
-            <>
-              <p className="muted">Add a folder of movies or TV shows to start building your collection.</p>
-              <Link href="/admin/libraries?add=1" className="btn btn-primary">
-                Add a library
-              </Link>
-            </>
-          ) : (
-            <p className="muted">Ask the server owner to share a library with you.</p>
-          )}
-        </EmptyState>
-      </div>
+      <Page title={t("nav.home")}>
+        <ErrorState error={libraries.error} onRetry={() => void libraries.refetch()} page />
+      </Page>
     );
-  }
+  if (!libraries.data)
+    return (
+      <Page title={t("nav.home")} hideTitle>
+        <Delayed>
+          <RowsSkeleton />
+        </Delayed>
+      </Page>
+    );
+  if (libraries.data.length === 0)
+    return (
+      <Page title={t("nav.home")}>
+        <EmptyState
+          title={t("home.noLibrariesTitle")}
+          action={
+            admin && (
+              <Button asChild variant="primary">
+                <Link to="/admin/libraries?add=1">{t("home.addLibrary")}</Link>
+              </Button>
+            )
+          }
+        >
+          {admin ? t("home.noLibrariesAdmin") : t("home.noLibrariesUser")}
+        </EmptyState>
+      </Page>
+    );
 
   return (
-    <div className="page page-home">
-      {resume.data && resume.data.length > 0 && (
-        <Row title="Continue watching">
-          {resume.data.map((item) => (
-            <li key={item.id} className="row-item row-item-wide">
-              <LandscapeCard item={item} />
-            </li>
-          ))}
-        </Row>
-      )}
-      {libraries.map((lib) => (
-        <LatestRow key={lib.id} library={lib} />
-      ))}
-    </div>
+    <Page title={t("nav.home")} hideTitle wide>
+      <h1 className={s.srOnly}>{t("nav.home")}</h1>
+      <div className={s.rows}>
+        {/* Rows with nothing in them are hidden, never shown empty (DESIGN.md §6.3). */}
+        {resume.data && resume.data.length > 0 && (
+          <Row title={t("home.continueWatching")} shape="landscape">
+            {resume.data.map((item) => (
+              <RowItem key={item.id}>
+                <ResumeCard item={item} width={ROW_WIDTH.landscape} />
+              </RowItem>
+            ))}
+          </Row>
+        )}
+        {libraries.data.map((lib) => (
+          <LatestRow key={lib.id} library={lib} />
+        ))}
+      </div>
+    </Page>
   );
 }
 
 function LatestRow({ library }: { library: Library }) {
-  const latest = useApi(
-    (signal) =>
-      call(api.GET("/api/v1/items/latest", { params: { query: { libraryId: library.id, limit: 24 } }, signal })),
-    [library.id],
-  );
-  const title = `Recently added in ${library.name}`;
-  const more = (
-    <Link href={`/library/${library.id}`} className="row-more">
-      See all
-    </Link>
-  );
-
-  if (latest.error)
+  const { t } = useTranslation();
+  const latest = useLatest(library.id);
+  const title = t("home.recentlyAdded", { library: library.name });
+  if (latest.error && !latest.data)
     return (
-      <Row title={title} action={more}>
-        <li className="row-message">
-          <ErrorState message={latest.error} onRetry={latest.reload} />
-        </li>
-      </Row>
+      <section className={s.rowError} aria-label={title}>
+        <ErrorState error={latest.error} title={title} onRetry={() => void latest.refetch()} />
+      </section>
     );
   if (!latest.data)
     return (
-      <Row title={title} action={more}>
-        <li className="row-message">
-          <Loading />
-        </li>
-      </Row>
+      <Delayed>
+        <RowSkeleton />
+      </Delayed>
     );
-  if (latest.data.length === 0)
-    return (
-      <Row title={library.name} action={more}>
-        <li className="row-message muted">Nothing here yet. If a scan is running, items will appear soon.</li>
-      </Row>
-    );
+  if (latest.data.length === 0) return null;
   return (
-    <Row title={title} action={more}>
-      {latest.data.map((item: ItemSummary) => (
-        <li key={item.id} className="row-item">
-          <PosterCard item={item} />
-        </li>
+    <Row title={title} seeAll={`/library/${library.id}`} shape="poster">
+      {latest.data.map((item) => (
+        <RowItem key={item.id}>
+          <MediaCard item={item} width={ROW_WIDTH.poster} />
+        </RowItem>
       ))}
     </Row>
   );
 }
 
-function Row({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function RowSkeleton() {
   return (
-    <section className="row" aria-label={title}>
-      <div className="row-head">
-        <h2>{title}</h2>
-        {action}
+    <div className={s.skeletonRow} aria-hidden="true">
+      <Skeleton className={s.skeletonTitle} />
+      <div className={s.skeletonCards}>
+        {Array.from({ length: 8 }, (_, i) => (
+          <Skeleton key={i} className={s.skeletonPoster} />
+        ))}
       </div>
-      <ul className="row-list">{children}</ul>
-    </section>
+    </div>
+  );
+}
+
+function RowsSkeleton() {
+  return (
+    <div className={s.rows}>
+      <RowSkeleton />
+      <RowSkeleton />
+    </div>
   );
 }
