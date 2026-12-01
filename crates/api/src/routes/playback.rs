@@ -196,6 +196,7 @@ pub async fn start_playback(
             source_bit_depth: video.and_then(|v| v.bit_depth).unwrap_or(8).max(8) as u32,
             frame_rate: video.and_then(|v| v.frame_rate),
             source_bitrate: file.bitrate.map(|b| b.max(0) as u64),
+            source_hdr: video.is_some_and(|v| v.hdr.is_some()),
         })
         .await?;
     info.url = format!("/api/v1/playback/{}/master.m3u8", session.id);
@@ -273,18 +274,19 @@ pub async fn rendition_file(
     request: Request<Body>,
 ) -> ApiResult<Response> {
     let session = own_session(&state, &current, &session)?;
-    if rendition != session.rendition {
-        return Err(ApiError::not_found("rendition"));
-    }
+    let rendition = session
+        .rendition(&rendition)
+        .ok_or_else(|| ApiError::not_found("rendition"))?
+        .clone();
     match file.as_str() {
-        "index.m3u8" => Ok(playlist(session.media_playlist())),
-        "init.mp4" => media_file(&session.init_segment().await?, request).await,
+        "index.m3u8" => Ok(playlist(rendition.media_playlist())),
+        "init.mp4" => media_file(&rendition.init_segment().await?, request).await,
         name => {
             let index: usize = name
                 .strip_suffix(".m4s")
                 .and_then(|n| n.parse().ok())
                 .ok_or_else(|| ApiError::not_found("file"))?;
-            media_file(&session.segment(index).await?, request).await
+            media_file(&rendition.segment(index).await?, request).await
         }
     }
 }

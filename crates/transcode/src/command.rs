@@ -64,14 +64,47 @@ pub struct EncodeTarget {
     pub height: u32,
     pub bitrate: u64,
     pub tonemap: bool,
-    /// Keyframe every this many seconds, exactly on segment boundaries.
+    /// Keyframe every this many seconds, exactly on segment boundaries (unless `keyframes`
+    /// says to follow the source).
     pub segment_secs: f64,
+    /// Where keyframes (and so segment boundaries) go.
+    pub keyframes: Keyframes,
     pub source_width: u32,
     pub source_height: u32,
     /// Source codec (ffprobe name) and bit depth: decides GPU or CPU decoding.
     pub source_codec: String,
     pub source_bit_depth: u32,
     pub frame_rate: Option<f64>,
+}
+
+/// Where an encoder puts keyframes, which is where segments are cut.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Keyframes {
+    /// Every `segment_secs`: equal segments (sessions whose best rendition is re-encoded).
+    Fixed,
+    /// On the source's keyframes: segments line up with a stream-copied rendition of the
+    /// same file, so players can switch between them (ABR on top of a remux).
+    Source,
+}
+
+impl EncodeTarget {
+    /// `-force_key_frames` value.
+    pub fn force_key_frames(&self) -> String {
+        match self.keyframes {
+            Keyframes::Fixed => format!("expr:gte(t,n_forced*{})", self.segment_secs),
+            Keyframes::Source => "source".into(),
+        }
+    }
+
+    /// GOP length cap in frames: one segment, or (following the source, whose GOPs can be
+    /// long) far enough out that only the forced keyframes count.
+    pub fn gop_frames(&self) -> u64 {
+        let secs = match self.keyframes {
+            Keyframes::Fixed => self.segment_secs,
+            Keyframes::Source => 600.0,
+        };
+        (self.frame_rate.unwrap_or(25.0) * secs).round().max(1.0) as u64
+    }
 }
 
 /// A video encoding backend: software, VAAPI, NVENC, ... Each decides how frames are decoded,
@@ -147,7 +180,7 @@ impl VideoEncoder for Software {
             "-sc_threshold",
             "0",
             "-force_key_frames",
-            &format!("expr:gte(t,n_forced*{})", t.segment_secs),
+            &t.force_key_frames(),
         ])
     }
 }
@@ -175,6 +208,8 @@ pub struct JobSpec<'a> {
     pub source_codec: &'a str,
     pub source_bit_depth: u32,
     pub frame_rate: Option<f64>,
+    /// Re-encoded video: keyframes on the source's (to align with a copied rendition).
+    pub keyframes: Keyframes,
     pub out_dir: &'a Path,
 }
 
@@ -214,6 +249,7 @@ impl JobSpec<'_> {
                 bitrate: *bitrate,
                 tonemap: *tonemap,
                 segment_secs: self.segment_secs,
+                keyframes: self.keyframes,
                 source_width: self.source_width,
                 source_height: self.source_height,
                 source_codec: self.source_codec.to_owned(),
@@ -309,8 +345,8 @@ impl JobSpec<'_> {
         // The hls muxer starts every job at t=0. This (with frag_discont below) keeps
         // segments on the source timeline wherever the job started.
         a.extend(["-output_ts_offset".into(), secs(self.start_ms)]);
-        let hls_time = if copy_video {
-            // Cut at every source keyframe: segments are the file's GOPs.
+        let hls_time = if copy_video || self.keyframes == Keyframes::Source {
+            // Cut at every keyframe: segments are the file's GOPs.
             "0.1".to_owned()
         } else {
             format!("{}", self.segment_secs)
@@ -394,6 +430,7 @@ mod tests {
             start_index: 2,
             start_ms: 12_000,
             segment_secs: 6.0,
+            keyframes: Keyframes::Fixed,
             source_width: 1920,
             source_height: 1080,
             source_codec: "h264",
@@ -431,6 +468,7 @@ mod tests {
             start_index: 2,
             start_ms: 20_875,
             segment_secs: 6.0,
+            keyframes: Keyframes::Fixed,
             source_width: 1920,
             source_height: 1080,
             source_codec: "h264",

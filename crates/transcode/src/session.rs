@@ -1,10 +1,13 @@
-//! Playback sessions: one ffmpeg job per rendition at a time, restarted when the player
-//! seeks outside what's being encoded, paused when it runs too far ahead, and cleaned up
-//! when the player goes away.
+//! Playback sessions. A session offers an ABR ladder of renditions ([`crate::ladder`]) on
+//! one segment timeline, so players can switch between them at any segment. Each rendition
+//! runs at most one ffmpeg job, started when a player first asks for it, restarted when the
+//! player seeks outside what's being encoded, paused when it runs too far ahead, and stopped
+//! when players stop fetching it. Sessions are cleaned up when the player goes away.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
@@ -13,9 +16,10 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{Mutex, Notify, oneshot};
 
-use crate::command::{BURN_ASS, BURN_FONTS, JobSpec, VideoEncoder};
+use crate::command::{BURN_ASS, BURN_FONTS, JobSpec, Keyframes, VideoEncoder};
 use crate::decision::{AudioPlan, Burn, Decision, PlayMode, VideoPlan};
 use crate::hls::{self, SegmentPlan, Variant};
+use crate::ladder::{self, LadderSource};
 use crate::mp4::{self, Track};
 use crate::subtitles;
 
@@ -34,6 +38,11 @@ pub struct TranscodeConfig {
     pub max_transcodes: usize,
     /// How long a request waits for a segment that's being encoded.
     pub segment_wait: Duration,
+    /// Renditions offered per session, the best one included (1: no ABR).
+    pub abr_renditions: usize,
+    /// Stop a rendition's encoder after this long without requests (the player switched
+    /// to another rendition).
+    pub rendition_idle: Duration,
 }
 
 impl Default for TranscodeConfig {
@@ -46,6 +55,8 @@ impl Default for TranscodeConfig {
             idle_timeout: Duration::from_secs(300),
             max_transcodes: 4,
             segment_wait: Duration::from_secs(30),
+            abr_renditions: 4,
+            rendition_idle: Duration::from_secs(30),
         }
     }
 }
@@ -91,6 +102,8 @@ pub struct SessionSpec {
     pub frame_rate: Option<f64>,
     /// Source bits per second, for the playlist's BANDWIDTH when copying.
     pub source_bitrate: Option<u64>,
+    /// HDR source: lower ABR renditions are tone-mapped to SDR H.264.
+    pub source_hdr: bool,
 }
 
 /// A live playback session, as listed for admins.
@@ -110,6 +123,36 @@ pub struct SessionInfo {
     pub throttled: bool,
     pub segments_ready: usize,
     pub segment_count: usize,
+    /// Every rendition offered (best first), for players and the dashboard.
+    pub renditions: Vec<RenditionInfo>,
+}
+
+/// One rendition of a session.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RenditionInfo {
+    /// Id, as in the master playlist's URIs (`{id}/index.m3u8`).
+    pub id: String,
+    pub mode: PlayMode,
+    pub width: u32,
+    pub height: u32,
+    /// Peak bits per second, as in the master playlist.
+    pub bandwidth: u64,
+    pub encoder: String,
+    /// An encoder is running for it.
+    pub active: bool,
+    /// Encoding speed relative to realtime, when known.
+    pub speed: Option<f64>,
+    /// The encoder can't keep up with playback: players should avoid this rendition.
+    pub slow: bool,
+    pub segments_ready: usize,
+}
+
+/// Whether a running job is too slow for realtime playback. Speed is ffmpeg's average since
+/// the job started, so it needs a few seconds to mean anything, and a job that was ever
+/// throttled (paused for being far ahead) is fast enough by definition.
+pub fn is_slow(speed: Option<f64>, running_for: Duration, ever_throttled: bool) -> bool {
+    !ever_throttled && running_for >= Duration::from_secs(10) && speed.is_some_and(|s| s < 1.0)
 }
 
 struct Job {
@@ -122,7 +165,9 @@ struct Job {
     /// Job playlist entries already filed.
     seen: HashSet<String>,
     paused: bool,
+    ever_paused: bool,
     exited: bool,
+    started: Instant,
 }
 
 impl Job {
@@ -152,14 +197,18 @@ struct State {
     speed: Option<f64>,
 }
 
-pub struct Session {
+/// One rendition of a session: its own folder, encoder job and segments.
+pub struct Rendition {
+    session_id: String,
+    /// Names its folder and URLs.
     pub id: String,
-    pub user_id: i64,
-    pub item_id: i64,
-    pub file_id: i64,
-    pub rendition: String,
     pub decision: Decision,
     pub plan: SegmentPlan,
+    keyframes: Keyframes,
+    /// Latest segment any rendition of the session was asked for (shared by the session).
+    position: Arc<AtomicUsize>,
+    /// The session's last request (shared): idle sessions end.
+    session_access: Arc<StdMutex<Instant>>,
     input: PathBuf,
     dir: PathBuf,
     config: TranscodeConfig,
@@ -239,7 +288,7 @@ fn signal(pid: Option<u32>, pause: bool) {
     let _ = (pid, pause);
 }
 
-impl Session {
+impl Rendition {
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -254,53 +303,59 @@ impl Session {
     }
 
     fn touch(&self) {
-        *self.last_access.lock().expect("not poisoned") = Instant::now();
+        let now = Instant::now();
+        *self.last_access.lock().expect("not poisoned") = now;
+        *self.session_access.lock().expect("not poisoned") = now;
+    }
+
+    /// Output size (the source's when copying).
+    pub fn size(&self) -> (u32, u32) {
+        match &self.decision.video {
+            VideoPlan::Copy => (self.source_width, self.source_height),
+            VideoPlan::Encode { width, height, .. } => (*width, *height),
+        }
     }
 
     fn idle_for(&self) -> Duration {
         self.last_access.lock().expect("not poisoned").elapsed()
     }
 
-    pub async fn info(&self) -> SessionInfo {
+    pub async fn info(&self) -> RenditionInfo {
         let st = self.state.lock().await;
-        SessionInfo {
+        let (width, height) = self.size();
+        let job = st.job.as_ref().filter(|j| !j.exited);
+        RenditionInfo {
             id: self.id.clone(),
-            user_id: self.user_id,
-            item_id: self.item_id,
-            file_id: self.file_id,
             mode: self.decision.mode,
-            rendition: self.rendition.clone(),
+            width,
+            height,
+            bandwidth: self.bandwidth,
             encoder: match self.decision.video {
                 VideoPlan::Copy => "copy".into(),
                 VideoPlan::Encode { .. } => self.encoder().name().into(),
             },
+            active: job.is_some(),
             speed: st.speed,
-            throttled: st.job.as_ref().is_some_and(|j| j.paused),
+            slow: job.is_some_and(|j| {
+                matches!(self.decision.video, VideoPlan::Encode { .. })
+                    && is_slow(st.speed, j.started.elapsed(), j.ever_paused)
+            }),
             segments_ready: st.ready.len(),
-            segment_count: self.plan.len(),
         }
+    }
+
+    async fn throttled(&self) -> bool {
+        self.state
+            .lock()
+            .await
+            .job
+            .as_ref()
+            .is_some_and(|j| j.paused && !j.exited)
     }
 
     pub fn media_playlist(&self) -> String {
         self.touch();
         hls::media_playlist(&self.plan)
-    }
-
-    /// The master playlist. Waits for the first init segment, which carries the exact codec
-    /// strings.
-    pub async fn master_playlist(self: &Arc<Self>) -> Result<String, SessionError> {
-        let tracks = self.tracks().await?;
-        let (width, height) = match &self.decision.video {
-            VideoPlan::Copy => (self.source_width, self.source_height),
-            VideoPlan::Encode { width, height, .. } => (*width, *height),
-        };
-        Ok(hls::master_playlist(&[Variant {
-            uri: format!("{}/index.m3u8", self.rendition),
-            bandwidth: self.bandwidth,
-            resolution: (width > 0 && height > 0).then_some((width, height)),
-            codecs: mp4::codecs_attribute(&tracks),
-            frame_rate: self.frame_rate,
-        }]))
     }
 
     pub async fn init_segment(self: &Arc<Self>) -> Result<PathBuf, SessionError> {
@@ -324,7 +379,15 @@ impl Session {
                     return Err(SessionError::Failed(e.clone()));
                 }
                 if st.job.as_ref().is_none_or(|j| j.exited) {
-                    let at = st.requested;
+                    // A rendition the player just switched to starts where it is playing.
+                    let at = if st.job.is_none() && st.ready.is_empty() {
+                        self.position
+                            .load(Ordering::Relaxed)
+                            .min(self.plan.len().saturating_sub(1))
+                    } else {
+                        st.requested
+                    };
+                    st.requested = at;
                     self.start_job(&mut st, at)?;
                 }
             }
@@ -342,6 +405,7 @@ impl Session {
             return Err(SessionError::NoSuchSegment);
         }
         self.touch();
+        self.position.store(index, Ordering::Relaxed);
         let deadline = Instant::now() + self.config.segment_wait;
         // Restart the encoder at most once per request.
         let mut restarted = false;
@@ -392,11 +456,12 @@ impl Session {
         if !job.paused && ahead_ms > limit {
             signal(job.pid, true);
             job.paused = true;
-            tracing::debug!(session = %self.id, ahead_ms, "throttling encoder");
+            job.ever_paused = true;
+            tracing::debug!(session = %self.session_id, rendition = %self.id, ahead_ms, "throttling encoder");
         } else if job.paused && ahead_ms < limit / 2 {
             signal(job.pid, false);
             job.paused = false;
-            tracing::debug!(session = %self.id, ahead_ms, "resuming encoder");
+            tracing::debug!(session = %self.session_id, rendition = %self.id, ahead_ms, "resuming encoder");
         }
     }
 
@@ -421,10 +486,11 @@ impl Session {
             source_codec: &self.source_codec,
             source_bit_depth: self.source_bit_depth,
             frame_rate: self.frame_rate,
+            keyframes: self.keyframes,
             out_dir: &self.dir,
         };
         let args = spec.args();
-        tracing::debug!(session = %self.id, job = id, index, "ffmpeg {}", args.join(" "));
+        tracing::debug!(session = %self.session_id, rendition = %self.id, job = id, index, "ffmpeg {}", args.join(" "));
         let mut child = Command::new(&self.config.ffmpeg_path)
             .args(&args)
             // Burn-in reads `burn.ass` and `fonts/` relative to here (no path escaping).
@@ -447,7 +513,9 @@ impl Session {
             produced: None,
             seen: HashSet::new(),
             paused: false,
+            ever_paused: false,
             exited: false,
+            started: Instant::now(),
         });
 
         if let Some(stdout) = child.stdout.take() {
@@ -522,7 +590,7 @@ impl Session {
                     .collect::<Vec<_>>()
                     .join("\n");
                 let encoder = self.encoder();
-                tracing::warn!(session = %self.id, job = job_id, encoder = encoder.name(), ?status, "ffmpeg failed:\n{detail}");
+                tracing::warn!(session = %self.session_id, rendition = %self.id, job = job_id, encoder = encoder.name(), ?status, "ffmpeg failed:\n{detail}");
                 let last = detail
                     .lines()
                     .last()
@@ -541,7 +609,7 @@ impl Session {
                 match fallback {
                     Some(fallback) => {
                         tracing::warn!(
-                            session = %self.id,
+                            session = %self.session_id, rendition = %self.id,
                             from = encoder.name(),
                             to = fallback.name(),
                             "encoder failed; falling back"
@@ -616,7 +684,7 @@ impl Session {
                 continue;
             };
             let Some(start_ms) = mp4::segment_start_ms(&tracks, &bytes) else {
-                tracing::warn!(session = %self.id, segment = %name, "segment without a decode time");
+                tracing::warn!(session = %self.session_id, rendition = %self.id, segment = %name, "segment without a decode time");
                 continue;
             };
             let index = self.plan.nearest_index(start_ms);
@@ -641,20 +709,202 @@ impl Session {
         }
     }
 
-    async fn shutdown(&self) {
+    /// Stops the encoder (segments already made stay).
+    async fn stop_job(&self) {
         if let Some(mut job) = self.state.lock().await.job.take() {
             job.stop();
         }
-        // Give ffmpeg a moment to exit before its folder goes.
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        // The session folder holds this rendition's folder.
-        let dir = self.dir.parent().unwrap_or(&self.dir);
-        if let Err(e) = tokio::fs::remove_dir_all(dir).await
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(dir = %dir.display(), "cannot remove session folder: {e}");
+    }
+
+    /// Stops the encoder if no player asked for this rendition for `after`.
+    async fn stop_if_idle(&self, after: Duration) {
+        if self.idle_for() <= after {
+            return;
+        }
+        let mut st = self.state.lock().await;
+        if st.job.as_ref().is_some_and(|j| !j.exited) {
+            tracing::debug!(session = %self.session_id, rendition = %self.id, "stopping idle rendition");
+            if let Some(mut job) = st.job.take() {
+                job.stop();
+            }
         }
     }
+}
+
+/// A playback session: the renditions of one file for one player, on one segment timeline.
+pub struct Session {
+    pub id: String,
+    pub user_id: i64,
+    pub item_id: i64,
+    pub file_id: i64,
+    /// The timeline every rendition is cut on.
+    pub plan: SegmentPlan,
+    /// Best first; the first is what the client asked for.
+    renditions: Vec<Arc<Rendition>>,
+    /// `session-<id>`, holding one folder per rendition.
+    root: PathBuf,
+    last_access: Arc<StdMutex<Instant>>,
+    frame_rate: Option<f64>,
+}
+
+impl Session {
+    /// The best rendition (what the client asked for).
+    pub fn top(&self) -> &Arc<Rendition> {
+        &self.renditions[0]
+    }
+
+    pub fn renditions(&self) -> &[Arc<Rendition>] {
+        &self.renditions
+    }
+
+    pub fn rendition(&self, id: &str) -> Option<&Arc<Rendition>> {
+        self.renditions.iter().find(|r| r.id == id)
+    }
+
+    /// How the best rendition is made.
+    pub fn decision(&self) -> &Decision {
+        &self.top().decision
+    }
+
+    /// Encoder of the best rendition (`software`, `vaapi`, ...).
+    pub fn encoder_name(&self) -> &'static str {
+        self.top().encoder_name()
+    }
+
+    /// The best rendition's folder.
+    pub fn dir(&self) -> &Path {
+        self.top().dir()
+    }
+
+    fn idle_for(&self) -> Duration {
+        self.last_access.lock().expect("not poisoned").elapsed()
+    }
+
+    /// The master playlist, best rendition first. Waits for the best rendition's init
+    /// segment, which carries the exact codec strings; renditions not encoded yet get the
+    /// codec their encoder will produce, with the same audio.
+    pub async fn master_playlist(self: &Arc<Self>) -> Result<String, SessionError> {
+        let top = self.top();
+        let tracks = top.tracks().await?;
+        let audio: Vec<String> = tracks
+            .iter()
+            .filter(|t| !t.is_video())
+            .filter_map(|t| t.codec.clone())
+            .collect();
+        let variants: Vec<Variant> = self
+            .renditions
+            .iter()
+            .map(|r| {
+                let (width, height) = r.size();
+                let codecs = if Arc::ptr_eq(r, top) {
+                    mp4::codecs_attribute(&tracks)
+                } else {
+                    let mut c = vec![ladder::h264_codec(width, height, self.frame_rate)];
+                    c.extend(audio.iter().cloned());
+                    Some(c.join(","))
+                };
+                Variant {
+                    uri: format!("{}/index.m3u8", r.id),
+                    bandwidth: r.bandwidth,
+                    resolution: (width > 0 && height > 0).then_some((width, height)),
+                    codecs,
+                    frame_rate: self.frame_rate,
+                }
+            })
+            .collect();
+        Ok(hls::master_playlist(&variants))
+    }
+
+    /// The best rendition's media playlist (every rendition has the same one).
+    pub fn media_playlist(&self) -> String {
+        self.top().media_playlist()
+    }
+
+    /// The best rendition's init segment.
+    pub async fn init_segment(self: &Arc<Self>) -> Result<PathBuf, SessionError> {
+        self.top().init_segment().await
+    }
+
+    /// A segment of the best rendition.
+    pub async fn segment(self: &Arc<Self>, index: usize) -> Result<PathBuf, SessionError> {
+        self.top().segment(index).await
+    }
+
+    pub async fn info(&self) -> SessionInfo {
+        let mut renditions = Vec::with_capacity(self.renditions.len());
+        for r in &self.renditions {
+            renditions.push(r.info().await);
+        }
+        // The rendition the player fetched last.
+        let current = self
+            .renditions
+            .iter()
+            .zip(&renditions)
+            .min_by_key(|(r, _)| r.idle_for())
+            .map(|(r, i)| (r.clone(), i.clone()))
+            .expect("a session has renditions");
+        let (r, i) = current;
+        SessionInfo {
+            id: self.id.clone(),
+            user_id: self.user_id,
+            item_id: self.item_id,
+            file_id: self.file_id,
+            mode: r.decision.mode,
+            rendition: r.id.clone(),
+            encoder: i.encoder.clone(),
+            speed: i.speed,
+            throttled: r.throttled().await,
+            segments_ready: i.segments_ready,
+            segment_count: self.plan.len(),
+            renditions,
+        }
+    }
+
+    /// Stops renditions no player is fetching any more.
+    async fn stop_idle_renditions(&self, after: Duration) {
+        for r in &self.renditions {
+            r.stop_if_idle(after).await;
+        }
+    }
+
+    async fn shutdown(&self) {
+        for r in &self.renditions {
+            r.stop_job().await;
+        }
+        // Give ffmpeg a moment to exit before its folder goes.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        if let Err(e) = tokio::fs::remove_dir_all(&self.root).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(dir = %self.root.display(), "cannot remove session folder: {e}");
+        }
+    }
+}
+
+/// Peak bits per second of a rendition, for the master playlist.
+fn bandwidth_of(d: &Decision, source_bitrate: Option<u64>) -> u64 {
+    match (&d.video, &d.audio) {
+        (VideoPlan::Encode { bitrate, .. }, audio) => {
+            bitrate
+                + match audio {
+                    Some(AudioPlan::Encode { bitrate, .. }) => *bitrate,
+                    _ => 640_000,
+                }
+        }
+        (VideoPlan::Copy, _) => source_bitrate.unwrap_or(20_000_000) * 6 / 5,
+    }
+}
+
+/// Copies the burn-in subtitle (and fonts) prepared for one rendition to another.
+async fn copy_burn(from: &Path, to: &Path) -> std::io::Result<()> {
+    tokio::fs::copy(from.join(BURN_ASS), to.join(BURN_ASS)).await?;
+    let fonts = to.join(BURN_FONTS);
+    tokio::fs::create_dir_all(&fonts).await?;
+    let mut entries = tokio::fs::read_dir(from.join(BURN_FONTS)).await?;
+    while let Some(e) = entries.next_entry().await? {
+        tokio::fs::copy(e.path(), fonts.join(e.file_name())).await?;
+    }
+    Ok(())
 }
 
 /// Writes the text subtitle to burn in as `burn.ass` (plus the file's embedded fonts) into
@@ -730,18 +980,25 @@ impl TranscodeManager {
         }));
         let weak = Arc::downgrade(&manager.0);
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_secs(10));
+            let mut tick = tokio::time::interval(Duration::from_secs(5));
             loop {
                 tick.tick().await;
                 let Some(inner) = weak.upgrade() else { break };
-                let idle: Vec<String> = inner
+                let all: Vec<Arc<Session>> = inner
                     .sessions
                     .lock()
                     .expect("not poisoned")
                     .values()
-                    .filter(|s| s.idle_for() > inner.config.idle_timeout)
-                    .map(|s| s.id.clone())
+                    .cloned()
                     .collect();
+                let mut idle = Vec::new();
+                for s in all {
+                    if s.idle_for() > inner.config.idle_timeout {
+                        idle.push(s.id.clone());
+                    } else {
+                        s.stop_idle_renditions(inner.config.rendition_idle).await;
+                    }
+                }
                 for id in idle {
                     tracing::info!(session = %id, "ending idle playback session");
                     Self(inner.clone()).stop(&id).await;
@@ -759,9 +1016,11 @@ impl TranscodeManager {
         self.0.encoder.name()
     }
 
-    /// Starts a session and its first job at `spec.start_ms`.
+    /// Starts a session with its ladder of renditions, and the best rendition's first job at
+    /// `spec.start_ms`. Lower renditions start when a player asks for them.
     pub async fn create(&self, spec: SessionSpec) -> Result<Arc<Session>, SessionError> {
         let config = &self.0.config;
+        let copy_top = spec.decision.video == VideoPlan::Copy;
         let plan = match (&spec.decision.video, &spec.keyframes_ms) {
             (VideoPlan::Copy, Some(kf)) => SegmentPlan::from_keyframes(kf, spec.duration_ms),
             (VideoPlan::Copy, None) => None,
@@ -783,65 +1042,103 @@ impl TranscodeManager {
                 .collect();
             let running = sessions
                 .iter()
-                .filter(|s| s.decision.mode == PlayMode::Transcode)
+                .filter(|s| s.decision().mode == PlayMode::Transcode)
                 .count();
             if running >= config.max_transcodes {
                 return Err(SessionError::Busy(running));
             }
         }
 
+        let decisions = ladder::ladder(
+            &spec.decision,
+            &LadderSource {
+                width: spec.source_width,
+                height: spec.source_height,
+                hdr: spec.source_hdr,
+                bitrate: spec.source_bitrate,
+            },
+            config.abr_renditions.max(1),
+        );
         let id = new_id();
-        let rendition = rendition_id(&spec.decision);
         // Absolute: jobs run with the rendition folder as their working directory.
-        let dir = std::path::absolute(&config.work_dir)?
-            .join(format!("session-{id}"))
-            .join(&rendition);
-        tokio::fs::create_dir_all(&dir).await?;
-        if let Err(e) = prepare_burn(&config.ffmpeg_path, &spec.input, &spec.decision, &dir).await {
-            let _ = tokio::fs::remove_dir_all(dir.parent().unwrap_or(&dir)).await;
-            return Err(e);
-        }
-        let bandwidth = match (&spec.decision.video, &spec.decision.audio) {
-            (VideoPlan::Encode { bitrate, .. }, audio) => {
-                bitrate
-                    + match audio {
-                        Some(AudioPlan::Encode { bitrate, .. }) => *bitrate,
-                        _ => 640_000,
-                    }
+        let root = std::path::absolute(&config.work_dir)?.join(format!("session-{id}"));
+        let position = Arc::new(AtomicUsize::new(plan.index_at(spec.start_ms.max(0))));
+        let session_access = Arc::new(StdMutex::new(Instant::now()));
+        let mut renditions = Vec::with_capacity(decisions.len());
+        for (i, decision) in decisions.into_iter().enumerate() {
+            let rid = rendition_id(&decision);
+            let dir = root.join(&rid);
+            tokio::fs::create_dir_all(&dir).await?;
+            let prepared = if i == 0 {
+                prepare_burn(&config.ffmpeg_path, &spec.input, &decision, &dir).await
+            } else if decision.burn.is_some() && !matches!(decision.burn, Some(Burn::Image { .. }))
+            {
+                copy_burn(
+                    renditions
+                        .first()
+                        .map(|r: &Arc<Rendition>| r.dir())
+                        .unwrap_or(&dir),
+                    &dir,
+                )
+                .await
+                .map_err(SessionError::from)
+            } else {
+                Ok(())
+            };
+            if let Err(e) = prepared {
+                let _ = tokio::fs::remove_dir_all(&root).await;
+                return Err(e);
             }
-            (VideoPlan::Copy, _) => spec.source_bitrate.unwrap_or(20_000_000) * 6 / 5,
-        };
-        let start_index = plan.index_at(spec.start_ms.max(0));
+            renditions.push(Arc::new(Rendition {
+                session_id: id.clone(),
+                id: rid,
+                bandwidth: bandwidth_of(&decision, spec.source_bitrate),
+                decision,
+                plan: plan.clone(),
+                // Re-encoded renditions below a copied one cut where the copy does.
+                keyframes: if copy_top {
+                    Keyframes::Source
+                } else {
+                    Keyframes::Fixed
+                },
+                position: position.clone(),
+                session_access: session_access.clone(),
+                input: spec.input.clone(),
+                dir,
+                config: config.clone(),
+                encoder: StdMutex::new(self.0.encoder.clone()),
+                fallback: self.0.fallback.clone(),
+                source_width: spec.source_width,
+                source_height: spec.source_height,
+                source_codec: spec.source_codec.clone(),
+                source_bit_depth: spec.source_bit_depth,
+                frame_rate: spec.frame_rate,
+                state: Mutex::new(State {
+                    requested: position.load(Ordering::Relaxed),
+                    ..State::default()
+                }),
+                changed: Notify::new(),
+                // Lower renditions count as idle until a player asks for them.
+                last_access: StdMutex::new(Instant::now()),
+                stderr: Arc::new(StdMutex::new(VecDeque::new())),
+            }));
+        }
         let session = Arc::new(Session {
             id: id.clone(),
             user_id: spec.user_id,
             item_id: spec.item_id,
             file_id: spec.file_id,
-            rendition,
-            decision: spec.decision,
             plan,
-            input: spec.input,
-            dir,
-            config: config.clone(),
-            encoder: StdMutex::new(self.0.encoder.clone()),
-            fallback: self.0.fallback.clone(),
-            source_width: spec.source_width,
-            source_height: spec.source_height,
-            source_codec: spec.source_codec,
-            source_bit_depth: spec.source_bit_depth,
+            renditions,
+            root,
+            last_access: session_access,
             frame_rate: spec.frame_rate,
-            bandwidth,
-            state: Mutex::new(State {
-                requested: start_index,
-                ..State::default()
-            }),
-            changed: Notify::new(),
-            last_access: StdMutex::new(Instant::now()),
-            stderr: Arc::new(StdMutex::new(VecDeque::new())),
         });
         {
-            let mut st = session.state.lock().await;
-            session.start_job(&mut st, start_index)?;
+            let top = session.top();
+            let mut st = top.state.lock().await;
+            let at = st.requested;
+            top.start_job(&mut st, at)?;
         }
         self.0
             .sessions
@@ -851,8 +1148,8 @@ impl TranscodeManager {
         tracing::info!(
             session = %session.id,
             item = session.item_id,
-            mode = ?session.decision.mode,
-            rendition = %session.rendition,
+            mode = ?session.decision().mode,
+            renditions = ?session.renditions.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
             "playback session started"
         );
         Ok(session)

@@ -3614,6 +3614,69 @@
           "transcode_requested"
         ]
       },
+      "RenditionInfo": {
+        "type": "object",
+        "description": "One rendition of a session.",
+        "required": [
+          "id",
+          "mode",
+          "width",
+          "height",
+          "bandwidth",
+          "encoder",
+          "active",
+          "slow",
+          "segmentsReady"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "An encoder is running for it."
+          },
+          "bandwidth": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Peak bits per second, as in the master playlist.",
+            "minimum": 0
+          },
+          "encoder": {
+            "type": "string"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Id, as in the master playlist's URIs (`{id}/index.m3u8`)."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PlayMode"
+          },
+          "segmentsReady": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "slow": {
+            "type": "boolean",
+            "description": "The encoder can't keep up with playback: players should avoid this rendition."
+          },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Encoding speed relative to realtime, when known."
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "Resolution": {
         "type": "string",
         "description": "Resolution class; width counts too (a 1920×800 film is `fhd`).",
@@ -3680,7 +3743,8 @@
           "encoder",
           "throttled",
           "segmentsReady",
-          "segmentCount"
+          "segmentCount",
+          "renditions"
         ],
         "properties": {
           "encoder": {
@@ -3702,6 +3766,13 @@
           },
           "rendition": {
             "type": "string"
+          },
+          "renditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RenditionInfo"
+            },
+            "description": "Every rendition offered (best first), for players and the dashboard."
           },
           "segmentCount": {
             "type": "integer",

@@ -300,9 +300,7 @@ impl VideoEncoder for Vaapi {
     fn encoder_args(&self, t: &EncodeTarget) -> Vec<String> {
         let rate = t.bitrate.max(100_000);
         // Forced keyframes put IDRs on segment boundaries; the GOP length is a backstop.
-        let gop = (t.frame_rate.unwrap_or(25.0) * t.segment_secs)
-            .round()
-            .max(1.0) as u64;
+        let gop = t.gop_frames();
         [
             "-c:v".to_owned(),
             "h264_vaapi".into(),
@@ -319,7 +317,7 @@ impl VideoEncoder for Vaapi {
             "-g".into(),
             gop.to_string(),
             "-force_key_frames".into(),
-            format!("expr:gte(t,n_forced*{})", t.segment_secs),
+            t.force_key_frames(),
         ]
         .into()
     }
@@ -328,6 +326,7 @@ impl VideoEncoder for Vaapi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::Keyframes;
 
     const VAINFO: &str = "\
 vainfo: VA-API version: 1.17 (libva 2.12.0)
@@ -355,6 +354,7 @@ vainfo: Supported profile and entrypoints
             bitrate: 4_000_000,
             tonemap,
             segment_secs: 6.0,
+            keyframes: Keyframes::Fixed,
             source_width: 3840,
             source_height: 2160,
             source_codec: codec.into(),

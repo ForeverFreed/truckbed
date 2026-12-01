@@ -384,11 +384,9 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - **Spatial navigation:** roving focus within rows and grids; focus is never lost; Back always works.
     - **Touch:** swipe rows, pull-to-refresh, long-press menus, and bottom sheets on phones.
     - **Performance:** profile the React DevTools in TV mode (hovering or focusing a card doesn't re-render its row). Tests on real webOS 22/Tizen 6.5 stay in Phase 7.
-- **Phase 3: ABR.**
-  - Ladder generation, lazy per-rendition jobs, aligned segments.
-  - Automated switching tests (md5/PTS checks per rung).
-  - Encoder-speed feedback.
-  - A per-backend alignment matrix (software, VAAPI, NVENC).
+- **Phase 3: ABR.** In progress (3a landed 2026-12-01).
+  - **3a, done:** ladder generation (`crates/transcode/src/ladder.rs`: the client's best rendition on top, H.264 rungs at 1080/720/480/360 below it, each ≤60% of the bitrate above, same audio and burn-in, HDR tone-mapped); sessions hold one rendition per rung on one segment timeline, each with a lazy ffmpeg job (starts at the player's position when first fetched, stops after 30 s unused); rungs under a remux use `-force_key_frames source` so their segments cut where the copy's do; master playlists list every rung (codec strings predicted for rungs not yet encoded); `transcoding.abr_renditions` setting (default 4, 1 = off); per-rendition speed and a `slow` flag in `GET /playback`. hls.js switches by bandwidth on its own. Test: `abr_renditions_align_with_the_remux` (segment times match the remux on switch, bytes differ).
+  - **Left:** feed encoder speed back (drop `slow` rungs from what the player may pick, or cap at the fastest one keeping up); the UI's quality menu showing the live level and rungs; a VAAPI run of the alignment test and the NVENC row (hardware); a switching stress test across many segments with md5/PTS checks.
 - **Phase 4: Account extras.** Signup/invite toggles, SMTP + password reset, TOTP, then passkeys, quick-connect device pairing, device/session management.
 - **Phase 5: Full dashboard.** Every setting gets a schema-driven form (nothing to migrate, because the registry has existed since Phase 0), plus jobs/logs/sessions/devices/GPU views and settings audit log and export. Built as Track D5, following `DESIGN.md` §11.
 - **Phase 6: Plugin host v1.**

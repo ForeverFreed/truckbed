@@ -180,6 +180,16 @@
     "transcoding": {
       "additionalProperties": false,
       "properties": {
+        "abr_renditions": {
+          "default": 4,
+          "description": "Qualities offered per playback (adaptive bitrate), the best one included. Players\nstep down to a lower one when the connection or the encoder can't keep up; lower\nqualities are only encoded while a player uses them. 1 turns this off.",
+          "format": "uint32",
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer",
+          "x-env": "NITRATE__TRANSCODING__ABR_RENDITIONS",
+          "x-restart": true
+        },
         "ffmpeg_path": {
           "default": "ffmpeg",
           "description": "The `ffmpeg` executable.",

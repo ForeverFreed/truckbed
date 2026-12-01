@@ -335,6 +335,11 @@ pub struct TranscodingSettings {
     /// is ideal.
     #[schemars(extend("x-restart" = true))]
     pub transcode_dir: Option<String>,
+    /// Qualities offered per playback (adaptive bitrate), the best one included. Players
+    /// step down to a lower one when the connection or the encoder can't keep up; lower
+    /// qualities are only encoded while a player uses them. 1 turns this off.
+    #[schemars(extend("x-restart" = true), range(min = 1, max = 5))]
+    pub abr_renditions: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -361,6 +366,7 @@ impl Default for TranscodingSettings {
             throttle_seconds: 90,
             idle_timeout_seconds: 300,
             transcode_dir: None,
+            abr_renditions: 4,
         }
     }
 }

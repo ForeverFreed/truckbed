@@ -93,6 +93,7 @@ fn spec(
         source_bit_depth: video.bit_depth.unwrap_or(8) as u32,
         frame_rate: video.frame_rate,
         source_bitrate: file.bitrate.map(|b| b as u64),
+        source_hdr: video.hdr.is_some(),
     }
 }
 
@@ -216,6 +217,59 @@ async fn remux_files_segments_by_keyframe() {
     }
     m.stop_all().await;
 }
+/// ABR on top of a remux: lower renditions are re-encoded with keyframes on the source's,
+/// so every rendition's segment N covers the same time and players can switch anywhere.
+#[tokio::test]
+async fn abr_renditions_align_with_the_remux() {
+    let Some(path) = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv") else {
+        eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
+        return;
+    };
+    let (file, streams, keyframes) = probe(&path).await;
+    let req = Request {
+        has_keyframes: true,
+        ..Default::default()
+    };
+    let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+    assert_eq!(d.mode, PlayMode::Remux);
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path());
+    let s = m.create(spec(&file, &streams, keyframes, d)).await.unwrap();
+    assert!(s.renditions().len() >= 2, "a ladder below the remux");
+
+    let master = s.master_playlist().await.unwrap();
+    assert_eq!(
+        master.matches("#EXT-X-STREAM-INF").count(),
+        s.renditions().len(),
+        "{master}"
+    );
+    for r in s.renditions() {
+        assert!(master.contains(&format!("{}/index.m3u8", r.id)), "{master}");
+        // One timeline for all.
+        assert_eq!(r.media_playlist(), s.media_playlist());
+    }
+
+    // Switch down mid-file: the lower rendition starts where the player is, on the same
+    // segment boundaries (md5 differs, times match).
+    let mid = s.plan.len() / 2;
+    let top_seg = s.segment(mid).await.unwrap();
+    let low = s.renditions()[1].clone();
+    let low_init = low.init_segment().await.unwrap();
+    for i in (mid..s.plan.len()).take(2) {
+        let seg = low.segment(i).await.unwrap();
+        assert_tracks_aligned(&low_init, &seg, s.plan.start_ms(i));
+    }
+    assert_ne!(
+        std::fs::read(&top_seg).unwrap(),
+        std::fs::read(low.segment(mid).await.unwrap()).unwrap()
+    );
+    let info = m.list().await;
+    // Its job may have finished already (short sample); it produced segments.
+    assert!(info[0].renditions[1].segments_ready >= 1);
+    assert_eq!(info[0].renditions[1].encoder, "software");
+    m.stop_all().await;
+}
+
 /// Share of bright pixels (luma > 200) in the lower-middle band of a segment's frame 1.5 s in.
 /// The subtitle test clip is a dark plain colour, so only burned-in subtitles are bright.
 fn bright_share(init: &Path, segment: &Path) -> f64 {

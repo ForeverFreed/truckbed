@@ -1225,6 +1225,32 @@ export interface components {
          * @enum {string}
          */
         Reason: "container_not_supported" | "video_codec_not_supported" | "video_bit_depth_not_supported" | "hdr_not_supported" | "resolution_too_high" | "bitrate_too_high" | "audio_codec_not_supported" | "too_many_audio_channels" | "audio_track_selected" | "subtitle_burn_in" | "no_keyframe_index" | "transcode_requested";
+        /** @description One rendition of a session. */
+        RenditionInfo: {
+            /** @description An encoder is running for it. */
+            active: boolean;
+            /**
+             * Format: int64
+             * @description Peak bits per second, as in the master playlist.
+             */
+            bandwidth: number;
+            encoder: string;
+            /** Format: int32 */
+            height: number;
+            /** @description Id, as in the master playlist's URIs (`{id}/index.m3u8`). */
+            id: string;
+            mode: components["schemas"]["PlayMode"];
+            segmentsReady: number;
+            /** @description The encoder can't keep up with playback: players should avoid this rendition. */
+            slow: boolean;
+            /**
+             * Format: double
+             * @description Encoding speed relative to realtime, when known.
+             */
+            speed?: number | null;
+            /** Format: int32 */
+            width: number;
+        };
         /**
          * @description Resolution class; width counts too (a 1920×800 film is `fhd`).
          * @enum {string}
@@ -1264,6 +1290,8 @@ export interface components {
             itemId: number;
             mode: components["schemas"]["PlayMode"];
             rendition: string;
+            /** @description Every rendition offered (best first), for players and the dashboard. */
+            renditions: components["schemas"]["RenditionInfo"][];
             segmentCount: number;
             segmentsReady: number;
             /**
