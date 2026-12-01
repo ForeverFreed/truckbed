@@ -29,6 +29,13 @@
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+/* Cached images load before paint: no visible fade. Reduced motion is handled globally. */
+.loaded {
+  opacity: 1;
 }
 
 .fallback {

@@ -252,3 +252,90 @@ async fn shows_seasons_and_episodes() {
         "TMDB fills what the NFO lacks"
     );
 }
+
+#[test]
+fn average_color_of_an_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.png");
+    let mut img = image::RgbaImage::from_pixel(40, 40, image::Rgba([200, 100, 0, 255]));
+    // A fully transparent half doesn't count.
+    for x in 0..20 {
+        for y in 0..40 {
+            img.put_pixel(x, y, image::Rgba([0, 0, 255, 0]));
+        }
+    }
+    img.save(&path).unwrap();
+    assert_eq!(average_color(&path).as_deref(), Some("#c86400"));
+    assert_eq!(average_color(&dir.path().join("missing.png")), None);
+    std::fs::write(dir.path().join("bad.jpg"), b"not an image").unwrap();
+    assert_eq!(average_color(&dir.path().join("bad.jpg")), None);
+}
+
+#[tokio::test]
+async fn image_colors_are_filled_and_unreadable_ones_marked() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("t.db")).await.unwrap();
+    let lib = libraries::create(&db, "M", LibraryKind::Movies, &[])
+        .await
+        .unwrap();
+    let (good, _) = items::upsert_scanned(
+        &db,
+        &items::ScannedItem {
+            library_id: lib,
+            parent_id: None,
+            kind: ItemKind::Movie,
+            identity: "m:1",
+            title: "One",
+            year: None,
+            index_number: None,
+            index_number_end: None,
+            path: None,
+        },
+    )
+    .await
+    .unwrap();
+    let png = dir.path().join("poster.png");
+    image::RgbImage::from_pixel(8, 8, image::Rgb([16, 32, 48]))
+        .save(&png)
+        .unwrap();
+    items::set_image(
+        &db,
+        good,
+        ImageKind::Poster,
+        &png.to_string_lossy(),
+        "local",
+    )
+    .await
+    .unwrap();
+    items::set_image(
+        &db,
+        good,
+        ImageKind::Backdrop,
+        "/does/not/exist.jpg",
+        "local",
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(fill_image_colors(&db).await.unwrap(), 2);
+    assert_eq!(
+        items::image(&db, good, ImageKind::Poster)
+            .await
+            .unwrap()
+            .unwrap()
+            .color
+            .as_deref(),
+        Some("#102030")
+    );
+    assert_eq!(
+        items::image(&db, good, ImageKind::Backdrop)
+            .await
+            .unwrap()
+            .unwrap()
+            .color
+            .as_deref(),
+        Some(""),
+        "unreadable image is marked, not retried"
+    );
+    assert_eq!(fill_image_colors(&db).await.unwrap(), 0);
+}

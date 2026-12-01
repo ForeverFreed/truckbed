@@ -684,6 +684,72 @@
         }
       }
     },
+    "/api/v1/items/{id}/similar": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Titles like this one (shared genres), for the details page's “More like this” row.",
+        "operationId": "similar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "libraryId",
+            "in": "query",
+            "description": "Only items from this library.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemSummaryDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/{id}/stream": {
       "get": {
         "tags": [
@@ -974,6 +1040,49 @@
         }
       }
     },
+    "/api/v1/libraries/{id}/filters": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "The values a library's filter menus can offer (only those present in it).",
+        "operationId": "filter_options",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Library id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFilterOptions"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/libraries/{id}/items": {
       "get": {
         "tags": [
@@ -1015,6 +1124,80 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "played",
+            "in": "query",
+            "description": "`true`: watched only; `false`: not yet watched.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "resolution",
+            "in": "query",
+            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "codec",
+            "in": "query",
+            "description": "Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hdr",
+            "in": "query",
+            "description": "`true`: HDR only; `false`: SDR only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "addedWithinDays",
+            "in": "query",
+            "description": "Added in the last N days.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "minSize",
+            "in": "query",
+            "description": "Total size on disk, bytes.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "maxSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "missingMetadata",
+            "in": "query",
+            "description": "`true`: items missing an overview or poster.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -1094,6 +1277,76 @@
             "description": "Scan queued"
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/preferences": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Your UI preferences (defaults until first saved).",
+        "operationId": "get_preferences",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Replaces your UI preferences.",
+        "operationId": "put_preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPreferences"
+                }
+              }
+            }
+          },
+          "400": {
             "description": "",
             "content": {
               "application/json": {
@@ -2017,6 +2270,13 @@
           }
         }
       },
+      "Density": {
+        "type": "string",
+        "enum": [
+          "comfortable",
+          "compact"
+        ]
+      },
       "DirectoryEntry": {
         "type": "object",
         "required": [
@@ -2513,6 +2773,13 @@
           "tag"
         ],
         "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`#rrggbb` average colour, to fill the box while the image loads (absent until the\nserver has computed it)."
+          },
           "kind": {
             "$ref": "#/components/schemas/ImageKind"
           },
@@ -2656,6 +2923,7 @@
           "kind",
           "title",
           "images",
+          "media",
           "childCount",
           "unplayedCount",
           "userData",
@@ -2709,6 +2977,10 @@
           "libraryId": {
             "type": "integer",
             "format": "int64"
+          },
+          "media": {
+            "$ref": "#/components/schemas/MediaFacts",
+            "description": "Technical facts for optional badges (DESIGN.md §6.2) and list columns."
           },
           "parentId": {
             "type": [
@@ -2819,6 +3091,81 @@
           }
         }
       },
+      "LibraryFilterOptions": {
+        "type": "object",
+        "description": "What a library's filter menus can offer: only values that occur in it.",
+        "required": [
+          "resolutions",
+          "videoCodecs",
+          "hdr"
+        ],
+        "properties": {
+          "hdr": {
+            "type": "boolean",
+            "description": "Any HDR video in the library."
+          },
+          "resolutions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Resolution"
+            }
+          },
+          "videoCodecs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "LibraryFilters": {
+        "type": "object",
+        "properties": {
+          "addedWithinDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "codecs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "hdr": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "missingMetadata": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "played": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "resolutions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Resolution"
+            },
+            "default": []
+          }
+        }
+      },
       "LibraryKind": {
         "type": "string",
         "description": "What a library contains. Decides how its folders are interpreted.",
@@ -2826,6 +3173,66 @@
           "movies",
           "shows"
         ]
+      },
+      "LibraryView": {
+        "type": "string",
+        "enum": [
+          "grid",
+          "list"
+        ]
+      },
+      "LibraryViewPrefs": {
+        "type": "object",
+        "description": "How one library is shown: remembered per user (DESIGN.md §5.2).",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Visible list-view columns, in order (empty: the defaults).",
+            "default": []
+          },
+          "filters": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFilters"
+              }
+            ],
+            "default": {
+              "addedWithinDays": null,
+              "codecs": [],
+              "hdr": null,
+              "missingMetadata": null,
+              "played": null,
+              "resolutions": []
+            }
+          },
+          "order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SortOrder"
+              }
+            ],
+            "default": "asc"
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SortField"
+              }
+            ],
+            "default": "title"
+          },
+          "view": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryView"
+              }
+            ],
+            "default": "grid"
+          }
+        }
       },
       "LoginRequest": {
         "type": "object",
@@ -2869,6 +3276,63 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserDto"
+          }
+        }
+      },
+      "MediaFacts": {
+        "type": "object",
+        "description": "The largest video among an item's files (for a series, any episode's), and its size.",
+        "required": [
+          "size",
+          "missingMetadata"
+        ],
+        "properties": {
+          "hdr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`hdr10` | `hlg` | `dolby_vision`."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "missingMetadata": {
+            "type": "boolean",
+            "description": "No overview, or no poster (movies, series)."
+          },
+          "resolution": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Resolution"
+              }
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes on disk (all files)."
+          },
+          "videoCodec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ffprobe codec name, e.g. `hevc`."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -3150,6 +3614,16 @@
           "transcode_requested"
         ]
       },
+      "Resolution": {
+        "type": "string",
+        "description": "Resolution class; width counts too (a 1920×800 film is `fhd`).",
+        "enum": [
+          "sd",
+          "hd",
+          "fhd",
+          "uhd"
+        ]
+      },
       "Role": {
         "type": "string",
         "description": "Account role.",
@@ -3329,7 +3803,9 @@
           "title",
           "date_added",
           "year",
-          "rating"
+          "rating",
+          "runtime",
+          "size"
         ]
       },
       "SortOrder": {
@@ -3469,6 +3945,14 @@
         "enum": [
           "text",
           "image"
+        ]
+      },
+      "SubtitleSize": {
+        "type": "string",
+        "enum": [
+          "small",
+          "medium",
+          "large"
         ]
       },
       "SubtitleTrack": {
@@ -3701,6 +4185,70 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "UserPreferences": {
+        "type": "object",
+        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. Missing fields take their defaults; unknown fields are dropped.",
+        "properties": {
+          "autoplayNext": {
+            "type": "boolean",
+            "description": "Start the next episode automatically, after a countdown.",
+            "default": true
+          },
+          "density": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Density"
+              }
+            ],
+            "default": "comfortable"
+          },
+          "disclosure": {
+            "type": "object",
+            "description": "Open/closed state of disclosure panels, by panel id (e.g. `techDetails`).",
+            "default": {},
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "keyboardShortcuts": {
+            "type": "boolean",
+            "description": "Single-letter keyboard shortcuts (DESIGN.md §10).",
+            "default": true
+          },
+          "libraries": {
+            "type": "object",
+            "description": "View settings per library, keyed by library id.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LibraryViewPrefs"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "showTechBadges": {
+            "type": "boolean",
+            "description": "Show 4K/HDR badges on cards.",
+            "default": false
+          },
+          "subtitleBackground": {
+            "type": "boolean",
+            "description": "Dark box behind subtitles.",
+            "default": true
+          },
+          "subtitleSize": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleSize"
+              }
+            ],
+            "default": "medium"
           }
         }
       },

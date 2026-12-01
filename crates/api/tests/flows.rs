@@ -146,6 +146,10 @@ impl Harness {
         self.send(Method::POST, uri, auth, Some(body), &[]).await
     }
 
+    async fn put(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
+        self.send(Method::PUT, uri, auth, Some(body), &[]).await
+    }
+
     /// Runs setup and returns the admin's token.
     async fn admin(&self) -> String {
         let r = self
@@ -475,6 +479,39 @@ async fn images_are_resized_and_cached() {
         .await
         .json();
     let tag = summary["images"][0]["tag"].as_i64().unwrap();
+    assert!(
+        summary["images"][0].get("color").is_none(),
+        "no colour until computed"
+    );
+    nitrate_db::items::set_image_color(
+        &h.state.db,
+        item,
+        nitrate_core::model::ImageKind::Poster,
+        "#6d28d9",
+    )
+    .await
+    .unwrap();
+    let summary = h
+        .get(&format!("/api/v1/items/{item}"), Some(&admin))
+        .await
+        .json();
+    assert_eq!(summary["images"][0]["color"], "#6d28d9");
+    nitrate_db::items::set_image_color(
+        &h.state.db,
+        item,
+        nitrate_core::model::ImageKind::Poster,
+        "",
+    )
+    .await
+    .unwrap();
+    let summary = h
+        .get(&format!("/api/v1/items/{item}"), Some(&admin))
+        .await
+        .json();
+    assert!(
+        summary["images"][0].get("color").is_none(),
+        "unreadable marker isn't exposed"
+    );
 
     let r = h
         .get(
@@ -918,4 +955,164 @@ async fn settings_are_viewed_validated_and_saved() {
         h.get("/api/v1/settings", Some(&user)).await.status,
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn preferences_round_trip_and_are_per_user() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let defaults = h.get("/api/v1/me/preferences", Some(&admin)).await;
+    assert_eq!(defaults.status, StatusCode::OK);
+    let d = defaults.json();
+    assert_eq!(d["showTechBadges"], false);
+    assert_eq!(d["autoplayNext"], true);
+    assert_eq!(d["density"], "comfortable");
+
+    let saved = h
+        .put(
+            "/api/v1/me/preferences",
+            Some(&admin),
+            json!({
+                "showTechBadges": true,
+                "libraries": {"3": {"view": "list", "sort": "date_added", "order": "desc",
+                                    "filters": {"played": false, "resolutions": ["uhd"]}}},
+                "unknownField": 1
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let got = h.get("/api/v1/me/preferences", Some(&admin)).await.json();
+    assert_eq!(got["showTechBadges"], true);
+    assert_eq!(got["autoplayNext"], true, "missing fields keep defaults");
+    assert_eq!(got["libraries"]["3"]["view"], "list");
+    assert_eq!(got["libraries"]["3"]["filters"]["resolutions"][0], "uhd");
+    assert!(
+        got.get("unknownField").is_none(),
+        "unknown fields are dropped"
+    );
+
+    let bad = h
+        .put(
+            "/api/v1/me/preferences",
+            Some(&admin),
+            json!({"libraries": {"movies": {}}}),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let bad = h
+        .put(
+            "/api/v1/me/preferences",
+            Some(&admin),
+            json!({"density": "huge"}),
+        )
+        .await;
+    assert!(bad.status.is_client_error());
+
+    // Another user starts from defaults.
+    let r = h
+        .post(
+            "/api/v1/users",
+            Some(&admin),
+            json!({"username": "kid", "password": "kid password 1", "role": "user"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json());
+    let kid = h.login("kid", "kid password 1").await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        h.get("/api/v1/me/preferences", Some(&kid)).await.json()["showTechBadges"],
+        false
+    );
+    assert_eq!(
+        h.get("/api/v1/me/preferences", None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn library_filters_similar_and_bad_params() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let lib = nitrate_db::libraries::create(
+        &h.state.db,
+        "Movies",
+        nitrate_core::model::LibraryKind::Movies,
+        &[h.media.path().to_string_lossy().into_owned()],
+    )
+    .await
+    .unwrap();
+    for title in ["Alien (1979)", "Aliens (1986)"] {
+        let dir = h.media.path().join(title);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{title}.mkv")), b"x").unwrap();
+    }
+    h.state.library.scan(lib, false).await.unwrap();
+    let movies =
+        nitrate_db::items::list_by_kind(&h.state.db, lib, nitrate_core::model::ItemKind::Movie)
+            .await
+            .unwrap();
+    for m in &movies {
+        let genres = if m.title.starts_with("Aliens") {
+            vec!["Action", "Science Fiction"]
+        } else {
+            vec!["Horror", "Science Fiction"]
+        };
+        nitrate_db::items::set_metadata(
+            &h.state.db,
+            m.id,
+            &nitrate_db::items::ItemMetadata {
+                genres: Some(genres.into_iter().map(Into::into).collect()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    let page = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?played=false&sort=size&order=desc"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{:?}", page.json());
+    assert_eq!(page.json()["total"], 2);
+    assert!(page.json()["items"][0]["media"]["size"].is_i64());
+    let none = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?resolution=uhd,fhd"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(none.json()["total"], 0, "unprobed files have no resolution");
+    let bad = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?resolution=8k"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad.json()["code"], "bad_request");
+
+    let options = h
+        .get(&format!("/api/v1/libraries/{lib}/filters"), Some(&admin))
+        .await;
+    assert_eq!(options.status, StatusCode::OK);
+    assert_eq!(options.json()["videoCodecs"], json!([]));
+    assert_eq!(
+        h.get("/api/v1/libraries/999/filters", Some(&admin))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    let alien = movies.iter().find(|m| m.title == "Alien").unwrap().id;
+    let similar = h
+        .get(&format!("/api/v1/items/{alien}/similar"), Some(&admin))
+        .await;
+    assert_eq!(similar.status, StatusCode::OK);
+    assert_eq!(similar.json().as_array().unwrap().len(), 1);
+    assert_eq!(similar.json()[0]["title"], "Aliens");
 }

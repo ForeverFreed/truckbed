@@ -15,9 +15,9 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::dto::{
-    ExternalId, HomeParams, ImageParams, ItemDetailDto, ItemPage, ItemSummaryDto, ListItemsParams,
-    MediaFileDto, ParentRef, ProgressRequest, SearchParams, SortField, SortOrder, StreamParams,
-    UserDataDto,
+    ExternalId, HomeParams, ImageParams, ItemDetailDto, ItemPage, ItemSummaryDto,
+    LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressRequest, Resolution,
+    SearchParams, SortField, SortOrder, StreamParams, UserDataDto,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
@@ -53,15 +53,41 @@ pub async fn list_items(
         return Err(ApiError::not_found("library"));
     }
     let limit = params.limit.unwrap_or(100).clamp(1, 500);
+    let list = |s: &Option<String>| -> Vec<String> {
+        s.as_deref()
+            .unwrap_or("")
+            .split(',')
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut resolutions = Vec::new();
+    for r in list(&params.resolution) {
+        let r = Resolution::parse(&r).ok_or_else(|| {
+            ApiError::bad_request(format!("unknown resolution {r:?} (sd, hd, fhd, uhd)"))
+        })?;
+        resolutions.push(r.to_db());
+    }
     let query = ListQuery {
         sort: match params.sort {
             SortField::Title => SortBy::Title,
             SortField::DateAdded => SortBy::DateAdded,
             SortField::Year => SortBy::Year,
             SortField::Rating => SortBy::Rating,
+            SortField::Runtime => SortBy::Runtime,
+            SortField::Size => SortBy::Size,
         },
         descending: matches!(params.order, SortOrder::Desc),
         search: params.search,
+        played: params.played,
+        resolutions,
+        video_codecs: list(&params.codec),
+        hdr: params.hdr,
+        added_within_days: params.added_within_days,
+        min_size: params.min_size,
+        max_size: params.max_size,
+        missing_metadata: params.missing_metadata,
         limit,
         offset: params.offset.max(0),
     };
@@ -73,6 +99,57 @@ pub async fn list_items(
         offset: query.offset,
         limit,
     }))
+}
+
+/// The values a library's filter menus can offer (only those present in it).
+#[utoipa::path(get, path = "/libraries/{id}/filters", tag = "items",
+    params(("id" = i64, Path, description = "Library id")),
+    responses((status = 200, body = LibraryFilterOptions), (status = 404, body = nitrate_core::ApiErrorBody)))]
+pub async fn filter_options(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(library_id): Path<i64>,
+) -> ApiResult<Json<LibraryFilterOptions>> {
+    if !current.user.can_access_library(library_id)
+        || nitrate_db::libraries::get(&state.db, library_id)
+            .await?
+            .is_none()
+    {
+        return Err(ApiError::not_found("library"));
+    }
+    let (video_codecs, resolutions, hdr) = items::filter_options(&state.db, library_id).await?;
+    Ok(Json(LibraryFilterOptions {
+        resolutions: resolutions.into_iter().map(Resolution::from_db).collect(),
+        video_codecs,
+        hdr,
+    }))
+}
+
+/// Titles like this one (shared genres), for the details page's “More like this” row.
+#[utoipa::path(get, path = "/items/{id}/similar", tag = "items",
+    params(("id" = i64, Path, description = "Item id"), HomeParams),
+    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = nitrate_core::ApiErrorBody)))]
+pub async fn similar(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+    Query(params): Query<HomeParams>,
+) -> ApiResult<Json<Vec<ItemSummaryDto>>> {
+    visible_item(&state, &current, id).await?;
+    let scope = library_scope(&current, params.library_id)?;
+    Ok(Json(
+        items::similar(
+            &state.db,
+            id,
+            current.user.id,
+            scope.as_deref(),
+            params.limit.unwrap_or(20),
+        )
+        .await?
+        .into_iter()
+        .map(Into::into)
+        .collect(),
+    ))
 }
 
 /// Everything about one item, including its files and streams.

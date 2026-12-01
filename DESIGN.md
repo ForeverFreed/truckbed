@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.3.
+> **Status:** Living document. Version 0.4.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -269,7 +269,9 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 
 - Title below artwork (1 line, truncated with ellipsis, full title in tooltip and `title` attr). Secondary line: year or "S2 · E5". Nothing else by default.
 - **Overlays on artwork** (only these): watched check (top-right), progress bar (bottom edge, 3px, `--accent`), unplayed-count badge for series (top-right, replaces check). Optional technical badges (4K/HDR) only when the user enables them.
-- **Hover/focus:** slight scale (1.03) + play button appears center + ⋯ menu appears top-right. On touch, no hover affordances. Tap opens details; long-press opens the menu.
+- **Hover/focus:** slight scale (1.03) + play button appears center + ⋯ menu appears top-right (it takes the watched check's place while shown). On touch, no hover affordances. Tap opens details; long-press (500 ms) opens the menu.
+- **Keys on a focused card:** `W` toggles watched (toast with Undo); `.`, the context-menu key or `Shift+F10` open the ⋯ menu. A card is one tab stop; arrow keys move between cards.
+- **Menu:** Play/Resume, From the beginning (when resumable), Mark watched/unwatched, Go to details, Go to season (episodes); admins also get Refresh metadata.
 - **MUST:** All cards in a row share one aspect ratio. Never mix poster and landscape in one row.
 - **MUST:** Reserve the artwork box before the image loads (no layout shift).
 
@@ -283,6 +285,9 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 - Sticky header, sortable columns (click header; arrow shows direction), resizable and toggleable columns (remembered), row hover `--surface-2`.
 - Numbers right-aligned, tabular. Paths and codecs in mono, middle-truncated (`/media/mov…/file.mkv`) with full value on hover and click-to-copy.
 - Virtualize anything that can exceed ~200 rows.
+- The first column (the name) takes the spare width; the others have fixed, draggable widths (also arrow keys on the focused edge handle). Widths are remembered per device (screens differ); the visible-column set is remembered per user, with the view.
+- Wide tables scroll sideways inside the page, never the page itself. The header stays outside that scroller so it can stick under the top bar.
+- Rows are one tab stop each: `↑`/`↓` move, `Enter` opens.
 
 ### 6.5 Inputs & forms
 - Label above field, always visible. No placeholder-as-label.
@@ -536,6 +541,7 @@ Smart TVs don't update their browser engine, so the oldest supported TV sets the
 - **Write** logical longhands (`margin-inline-start`, `padding-block-end`, `inline-size`), `inset`, and nesting freely: Chromium 85 has the longhands, and the build lowers the rest.
 - **MUST NOT** use the logical shorthands (`padding-inline`, `margin-block`, `inset-inline`, `scroll-padding-inline`…): they need Chromium 87, and the build can only lower them when the values are literals, never tokens. Write both longhands.
 - **MUST NOT** use direction-dependent offsets and radii (`inset-inline-start`/`-end`, `border-start-start-radius`…): the build lowers them to `:lang()` selectors Chromium 85 drops, so the rule silently does nothing. Write `left`/`right` (or the physical radius) with a `[dir="rtl"] &` override.
+- **MUST NOT** use the `lh`/`rlh` units (Chromium 109) or viewport/container units newer than `vh`/`vw`.
 - **MUST NOT** use `aspect-ratio` (Chromium 88; use the padding-box technique for reserved artwork boxes), `:is()`/`:where()`/`:has()`, container queries, or `:focus-visible` on its own. Focus styles go on `:focus`, and `:focus:not(:focus-visible)` removes them for mouse users on newer engines (on Chromium 85 that rule is dropped, so every focus shows, which is right for a remote).
 - **MUST NOT** rely on JS APIs newer than Chromium 85 without a polyfill in `apps/ui/src/polyfills.ts` (e.g. `Array.prototype.at`, `Object.hasOwn`, `structuredClone`).
 - Stylelint enforces the CSS bans, the budget script rejects built CSS that still contains a Chromium 87 shorthand or a `:lang()` fallback, and a Chromium 85 smoke test (layout, sign-in, menus, navigation) catches the rest.
@@ -588,3 +594,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-11-30 | Switched frontend from SvelteKit + Bits UI to React + Vite + Radix Primitives, CSS Modules | Larger contributor pool and better AI-agent familiarity; TV performance protected by the Section 16 budgets |
 | 2026-11-30 | v0.2: paths point at the real repo layout (`apps/ui/src`); added the Chromium 85 floor (locked decisions, Section 18.1, checklist); Section 16 defers to the stricter CI budget | Aligning with PLAN.md §0 (2022 TVs are the minimum) before the Track D rework |
 | 2026-11-30 | v0.3: Section 18.1 bans logical shorthands and direction-dependent offsets/radii; build-output guard and Chromium 85 layout checks added | The first real-app Chromium 85 run showed the sidebar off-screen and every gutter missing: Lightning CSS can't lower token-valued shorthands and lowers start/end offsets to selectors Chromium 85 rejects |
+| 2026-12-01 | v0.4: Section 6.2 spells out card keys (`W`, `.`/`Shift+F10`) and the card menu; Section 6.4 says how column widths, scrolling and row keys work; Section 18.1 bans `lh` units | Written down while building D3 (browse and details), so the TV, keyboard and table behaviour stays the same across screens |

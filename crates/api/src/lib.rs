@@ -85,6 +85,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::change_password))
         .routes(routes!(users::list_users, users::create_user))
         .routes(routes!(users::update_user, users::delete_user))
+        .routes(routes!(users::get_preferences, users::put_preferences))
         .routes(routes!(
             libraries::list_libraries,
             libraries::create_library
@@ -99,6 +100,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::activity))
         .routes(routes!(libraries::directories))
         .routes(routes!(items::list_items))
+        .routes(routes!(items::filter_options))
+        .routes(routes!(items::similar))
         .routes(routes!(items::get_item))
         .routes(routes!(items::children))
         .routes(routes!(items::resume))

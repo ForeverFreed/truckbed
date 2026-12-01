@@ -124,18 +124,102 @@ const ITEM_COLUMNS: &str =
     index_number, index_number_end, overview, tagline, premiere_date, runtime_ms, community_rating,
     official_rating, genres, studios, path, metadata_refreshed_at, created_at";
 
-/// Sort key derived from a title: case-folded, leading English articles dropped
-/// ("The Matrix" sorts under M).
+/// Version of the [`sort_title`] rules. Bump it when they change: [`upgrade_sort_titles`]
+/// then recomputes every stored key once at startup.
+pub const SORT_KEY_VERSION: i64 = 2;
+
+/// Sort key derived from a title (DESIGN.md §6, PLAN.md D3):
+/// - case-folded, with accents removed (“Élite” sorts with “Elite”);
+/// - leading English articles dropped (“The Matrix” sorts under M);
+/// - runs of digits zero-padded, so numbers sort naturally (“Part 2” before “Part 10”).
+///
+/// SQLite can only compare bytes (NOCASE is ASCII-only), so the locale-aware parts live in
+/// the key. Idempotent: applying it to a key gives the same key.
 pub fn sort_title(title: &str) -> String {
-    let lower = title.trim().to_lowercase();
+    use unicode_normalization::UnicodeNormalization;
+    use unicode_normalization::char::is_combining_mark;
+
+    let folded: String = title
+        .trim()
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect::<String>()
+        .to_lowercase();
+    let mut rest = folded.as_str();
     for article in ["the ", "a ", "an "] {
-        if let Some(rest) = lower.strip_prefix(article)
-            && !rest.is_empty()
+        if let Some(r) = rest.strip_prefix(article)
+            && !r.trim().is_empty()
         {
-            return rest.to_owned();
+            rest = r;
+            break;
         }
     }
-    lower
+    pad_numbers(rest.trim_start())
+}
+
+/// Zero-pads each run of ASCII digits to 8 places (leading zeros dropped first).
+fn pad_numbers(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut digits = String::new();
+    let flush = |digits: &mut String, out: &mut String| {
+        if digits.is_empty() {
+            return;
+        }
+        let trimmed = digits.trim_start_matches('0');
+        let n = if trimmed.is_empty() { "0" } else { trimmed };
+        for _ in n.len()..8 {
+            out.push('0');
+        }
+        out.push_str(n);
+        digits.clear();
+    };
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+        } else {
+            flush(&mut digits, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut digits, &mut out);
+    out
+}
+
+/// Recomputes stored sort keys if they were made by older rules. Keys are recomputed from
+/// the stored key itself, so sort titles that came from NFO files are kept.
+pub async fn upgrade_sort_titles(db: &Db) -> Result<u64> {
+    let current: Option<String> =
+        sqlx::query_scalar("SELECT value FROM meta WHERE key = 'sort_key_version'")
+            .fetch_optional(db.pool())
+            .await?;
+    if current.and_then(|v| v.parse::<i64>().ok()) == Some(SORT_KEY_VERSION) {
+        return Ok(0);
+    }
+    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, sort_title FROM items")
+        .fetch_all(db.pool())
+        .await?;
+    let mut tx = db.pool().begin().await?;
+    let mut changed = 0;
+    for (id, key) in rows {
+        let new = sort_title(&key);
+        if new != key {
+            sqlx::query("UPDATE items SET sort_title = ? WHERE id = ?")
+                .bind(new)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            changed += 1;
+        }
+    }
+    sqlx::query(
+        "INSERT INTO meta (key, value) VALUES ('sort_key_version', ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(SORT_KEY_VERSION.to_string())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(changed)
 }
 
 /// Inserts an item, or updates its file-system facts if `identity` already exists.
@@ -229,8 +313,9 @@ pub async fn needing_metadata(db: &Db, library_id: i64) -> Result<Vec<Item>> {
 pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
     let sort = m
         .sort_title
-        .clone()
-        .or_else(|| m.title.as_deref().map(sort_title));
+        .as_deref()
+        .or(m.title.as_deref())
+        .map(sort_title);
     sqlx::query(
         "UPDATE items SET
             title            = COALESCE(?, title),
@@ -359,6 +444,20 @@ pub struct ItemSummary {
     pub backdrop_tag: Option<i64>,
     pub thumb_tag: Option<i64>,
     pub logo_tag: Option<i64>,
+    /// `#rrggbb` placeholder colours of the poster/backdrop/thumb (DESIGN.md §7.1).
+    pub poster_color: Option<String>,
+    pub backdrop_color: Option<String>,
+    pub thumb_color: Option<String>,
+    /// Largest video stream among the item's files (for a series: any episode's).
+    pub video_width: Option<i64>,
+    pub video_height: Option<i64>,
+    pub video_codec: Option<String>,
+    /// `hdr10` | `hlg` | `dolby_vision`, if any video stream is HDR.
+    pub hdr: Option<String>,
+    /// Bytes on disk, all files of the item (and its seasons/episodes).
+    pub total_size: i64,
+    /// No overview, or no poster (movies/series).
+    pub missing_metadata: bool,
     pub child_count: i64,
     /// Unwatched episodes below a series/season; 0 for other kinds.
     pub unplayed_count: i64,
@@ -386,6 +485,35 @@ pub enum SortBy {
     DateAdded,
     Year,
     Rating,
+    Runtime,
+    Size,
+}
+
+/// Resolution classes for filtering. Width counts too, so a 1920×800 scope film is 1080p.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    Sd,
+    Hd,
+    FullHd,
+    Uhd,
+}
+
+impl Resolution {
+    /// SQL condition on `q.video_width`/`q.video_height` (the summary columns).
+    fn condition(self) -> &'static str {
+        match self {
+            Resolution::Uhd => "(q.video_width >= 3200 OR q.video_height >= 2000)",
+            Resolution::FullHd => {
+                "((q.video_width >= 1800 OR q.video_height >= 1000) AND NOT (q.video_width >= 3200 OR q.video_height >= 2000))"
+            }
+            Resolution::Hd => {
+                "((q.video_width >= 1200 OR q.video_height >= 700) AND NOT (q.video_width >= 1800 OR q.video_height >= 1000))"
+            }
+            Resolution::Sd => {
+                "(q.video_height IS NOT NULL AND q.video_width < 1200 AND q.video_height < 700)"
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -393,12 +521,85 @@ pub struct ListQuery {
     pub sort: SortBy,
     pub descending: bool,
     pub search: Option<String>,
+    /// Watched (`true`) or not yet watched (`false`); series count as watched when every
+    /// episode is.
+    pub played: Option<bool>,
+    /// Any of these classes.
+    pub resolutions: Vec<Resolution>,
+    /// Any of these video codecs (ffprobe names, e.g. `hevc`).
+    pub video_codecs: Vec<String>,
+    pub hdr: Option<bool>,
+    pub added_within_days: Option<i64>,
+    pub min_size: Option<i64>,
+    pub max_size: Option<i64>,
+    pub missing_metadata: Option<bool>,
     pub limit: i64,
     pub offset: i64,
 }
 
+impl ListQuery {
+    /// Appends ` AND ...` conditions on the summary columns (aliased `q`).
+    fn push_filters(&self, qb: &mut QueryBuilder<'_, Sqlite>) {
+        if let Some(played) = self.played {
+            qb.push(if played {
+                " AND ((q.kind IN ('series', 'season') AND q.child_count > 0 AND q.unplayed_count = 0)
+                       OR (q.kind NOT IN ('series', 'season') AND q.played = 1))"
+            } else {
+                " AND ((q.kind IN ('series', 'season') AND (q.unplayed_count > 0 OR q.child_count = 0))
+                       OR (q.kind NOT IN ('series', 'season') AND q.played = 0))"
+            });
+        }
+        if !self.resolutions.is_empty() {
+            let any: Vec<&str> = self.resolutions.iter().map(|r| r.condition()).collect();
+            qb.push(format!(" AND ({})", any.join(" OR ")));
+        }
+        if !self.video_codecs.is_empty() {
+            qb.push(" AND q.video_codec IN (");
+            let mut sep = qb.separated(", ");
+            for c in &self.video_codecs {
+                sep.push_bind(c.clone());
+            }
+            qb.push(")");
+        }
+        if let Some(hdr) = self.hdr {
+            qb.push(if hdr {
+                " AND q.hdr IS NOT NULL"
+            } else {
+                " AND q.hdr IS NULL"
+            });
+        }
+        if let Some(days) = self.added_within_days {
+            qb.push(" AND q.created_at >= ")
+                .push_bind(now_ms() - days.max(0) * 86_400_000);
+        }
+        if let Some(min) = self.min_size {
+            qb.push(" AND q.total_size >= ").push_bind(min);
+        }
+        if let Some(max) = self.max_size {
+            qb.push(" AND q.total_size <= ").push_bind(max);
+        }
+        if let Some(missing) = self.missing_metadata {
+            qb.push(" AND q.missing_metadata = ").push_bind(missing);
+        }
+    }
+}
+
+/// The item and every descendant (seasons, episodes), as a subquery on the outer `i`.
+const SUBTREE: &str = "(SELECT i.id UNION ALL SELECT c.id FROM items c WHERE c.parent_id = i.id
+    UNION ALL SELECT g.id FROM items g JOIN items c2 ON g.parent_id = c2.id WHERE c2.parent_id = i.id)";
+
 fn push_summary_select(qb: &mut QueryBuilder<'_, Sqlite>, user_id: i64) {
-    qb.push(
+    push_summary_select_with(qb, user_id, |_| {});
+}
+
+/// [`push_summary_select`] with extra columns, pushed (with their binds) by `extra` as
+/// `, expr AS name`.
+fn push_summary_select_with<'a>(
+    qb: &mut QueryBuilder<'a, Sqlite>,
+    user_id: i64,
+    extra: impl FnOnce(&mut QueryBuilder<'a, Sqlite>),
+) {
+    qb.push(format!(
         "SELECT i.id, i.library_id, i.parent_id, i.kind, i.title, i.year, i.index_number,
             i.index_number_end, i.premiere_date,
             COALESCE(i.runtime_ms, (SELECT MAX(f.duration_ms) FROM media_files f WHERE f.item_id = i.id)) AS runtime_ms,
@@ -407,22 +608,40 @@ fn push_summary_select(qb: &mut QueryBuilder<'_, Sqlite>, user_id: i64) {
             (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'backdrop') AS backdrop_tag,
             (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'thumb') AS thumb_tag,
             (SELECT m.updated_at FROM item_images m WHERE m.item_id = i.id AND m.kind = 'logo') AS logo_tag,
+            (SELECT m.color FROM item_images m WHERE m.item_id = i.id AND m.kind = 'poster') AS poster_color,
+            (SELECT m.color FROM item_images m WHERE m.item_id = i.id AND m.kind = 'backdrop') AS backdrop_color,
+            (SELECT m.color FROM item_images m WHERE m.item_id = i.id AND m.kind = 'thumb') AS thumb_color,
+            (SELECT MAX(s.width) FROM media_files f JOIN media_streams s ON s.file_id = f.id AND s.kind = 'video'
+               WHERE f.item_id IN {SUBTREE}) AS video_width,
+            (SELECT MAX(s.height) FROM media_files f JOIN media_streams s ON s.file_id = f.id AND s.kind = 'video'
+               WHERE f.item_id IN {SUBTREE}) AS video_height,
+            (SELECT s.codec FROM media_files f JOIN media_streams s ON s.file_id = f.id AND s.kind = 'video'
+               WHERE f.item_id IN {SUBTREE} ORDER BY s.height DESC, s.stream_index LIMIT 1) AS video_codec,
+            (SELECT MAX(s.hdr) FROM media_files f JOIN media_streams s ON s.file_id = f.id AND s.kind = 'video'
+               WHERE f.item_id IN {SUBTREE}) AS hdr,
+            (SELECT COALESCE(SUM(f.size), 0) FROM media_files f WHERE f.item_id IN {SUBTREE}) AS total_size,
+            (i.overview IS NULL OR (i.kind IN ('movie', 'series') AND NOT EXISTS
+               (SELECT 1 FROM item_images m WHERE m.item_id = i.id AND m.kind = 'poster'))) AS missing_metadata,
             (SELECT COUNT(*) FROM items c WHERE c.parent_id = i.id) AS child_count,
             CASE WHEN i.kind IN ('series', 'season') THEN (
                 SELECT COUNT(*) FROM items e
                 WHERE e.kind = 'episode'
                   AND (e.parent_id = i.id OR e.parent_id IN (SELECT s.id FROM items s WHERE s.parent_id = i.id))
                   AND NOT EXISTS (SELECT 1 FROM user_item_data d
-                                  WHERE d.item_id = e.id AND d.played = 1 AND d.user_id = ",
-    );
+                                  WHERE d.item_id = e.id AND d.played = 1 AND d.user_id = "
+    ));
     qb.push_bind(user_id);
     qb.push(
         "))
             ELSE 0 END AS unplayed_count,
             COALESCE(u.position_ms, 0) AS position_ms,
             COALESCE(u.played, 0) AS played,
-            i.created_at
-         FROM items i
+            i.created_at,
+            i.sort_title AS sort_key",
+    );
+    extra(qb);
+    qb.push(
+        " FROM items i
          LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = ",
     );
     qb.push_bind(user_id);
@@ -442,8 +661,8 @@ fn push_library_filter(qb: &mut QueryBuilder<'_, Sqlite>, libraries: Option<&[i6
     }
 }
 
-/// Top-level items (movies, series) of a library, sorted and paged. Returns the page
-/// and the total number of matches.
+/// Top-level items (movies, series) of a library, filtered, sorted and paged. Returns the
+/// page and the total number of matches.
 pub async fn list_top_level(
     db: &Db,
     library_id: i64,
@@ -456,43 +675,120 @@ pub async fn list_top_level(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", like_escape(s)));
+    // The summary columns are computed in a subquery, so the filters can use them.
+    let inner = |qb: &mut QueryBuilder<'_, Sqlite>| {
+        push_summary_select(qb, user_id);
+        qb.push(" WHERE i.parent_id IS NULL AND i.library_id = ");
+        qb.push_bind(library_id);
+        if let Some(p) = &pattern {
+            qb.push(" AND i.title LIKE ")
+                .push_bind(p.clone())
+                .push(" ESCAPE '\\'");
+        }
+    };
 
-    let mut count = QueryBuilder::<Sqlite>::new(
-        "SELECT COUNT(*) FROM items i WHERE i.parent_id IS NULL AND i.library_id = ",
-    );
-    count.push_bind(library_id);
-    if let Some(p) = &pattern {
-        count
-            .push(" AND i.title LIKE ")
-            .push_bind(p.clone())
-            .push(" ESCAPE '\\'");
-    }
+    let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM (");
+    inner(&mut count);
+    count.push(") q WHERE 1 = 1");
+    query.push_filters(&mut count);
     let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
 
-    let mut qb = QueryBuilder::<Sqlite>::new("");
-    push_summary_select(&mut qb, user_id);
-    qb.push(" WHERE i.parent_id IS NULL AND i.library_id = ");
-    qb.push_bind(library_id);
-    if let Some(p) = pattern {
-        qb.push(" AND i.title LIKE ")
-            .push_bind(p)
-            .push(" ESCAPE '\\'");
-    }
+    let mut qb = QueryBuilder::<Sqlite>::new("SELECT q.* FROM (");
+    inner(&mut qb);
+    qb.push(") q WHERE 1 = 1");
+    query.push_filters(&mut qb);
     let dir = if query.descending { "DESC" } else { "ASC" };
+    // Missing values sort last in either direction.
     let order = match query.sort {
-        SortBy::Title => format!("i.sort_title COLLATE NOCASE {dir}"),
-        SortBy::DateAdded => format!("i.created_at {dir}"),
-        SortBy::Year => format!("i.year {dir}, i.premiere_date {dir}"),
-        SortBy::Rating => format!("i.community_rating {dir}"),
+        SortBy::Title => format!("q.sort_key {dir}"),
+        SortBy::DateAdded => format!("q.created_at {dir}"),
+        SortBy::Year => format!("q.year IS NULL, q.year {dir}, q.premiere_date {dir}"),
+        SortBy::Rating => format!("q.community_rating IS NULL, q.community_rating {dir}"),
+        SortBy::Runtime => format!("q.runtime_ms IS NULL, q.runtime_ms {dir}"),
+        SortBy::Size => format!("q.total_size {dir}"),
     };
-    qb.push(format!(
-        " ORDER BY {order}, i.sort_title COLLATE NOCASE, i.id LIMIT "
-    ));
+    qb.push(format!(" ORDER BY {order}, q.sort_key, q.id LIMIT "));
     qb.push_bind(query.limit.clamp(1, 500));
     qb.push(" OFFSET ");
     qb.push_bind(query.offset.max(0));
     let items = qb.build_query_as().fetch_all(db.pool()).await?;
     Ok((items, total))
+}
+
+/// Video codecs and resolution classes present in a library, for its filter menus.
+pub async fn filter_options(
+    db: &Db,
+    library_id: i64,
+) -> Result<(Vec<String>, Vec<Resolution>, bool)> {
+    let codecs: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT s.codec FROM media_streams s
+         JOIN media_files f ON f.id = s.file_id JOIN items i ON i.id = f.item_id
+         WHERE i.library_id = ? AND s.kind = 'video' AND s.codec IS NOT NULL
+           AND s.codec NOT IN ('mjpeg', 'png', 'bmp')
+         ORDER BY s.codec",
+    )
+    .bind(library_id)
+    .fetch_all(db.pool())
+    .await?;
+    let sizes: Vec<(i64, i64, Option<String>)> = sqlx::query_as(
+        "SELECT MAX(s.width), MAX(s.height), MAX(s.hdr) FROM media_streams s
+         JOIN media_files f ON f.id = s.file_id JOIN items i ON i.id = f.item_id
+         WHERE i.library_id = ? AND s.kind = 'video' AND s.width IS NOT NULL
+         GROUP BY f.id",
+    )
+    .bind(library_id)
+    .fetch_all(db.pool())
+    .await?;
+    let mut classes = Vec::new();
+    let mut hdr = false;
+    for (w, h, file_hdr) in sizes {
+        hdr |= file_hdr.is_some();
+        let class = if w >= 3200 || h >= 2000 {
+            Resolution::Uhd
+        } else if w >= 1800 || h >= 1000 {
+            Resolution::FullHd
+        } else if w >= 1200 || h >= 700 {
+            Resolution::Hd
+        } else {
+            Resolution::Sd
+        };
+        if !classes.contains(&class) {
+            classes.push(class);
+        }
+    }
+    classes.sort_by_key(|c| *c as u8);
+    Ok((codecs, classes, hdr))
+}
+
+/// Top-level items of the same kind sharing genres with `id`, most shared genres first,
+/// then by rating. Limited to `libraries` when given.
+pub async fn similar(
+    db: &Db,
+    id: i64,
+    user_id: i64,
+    libraries: Option<&[i64]>,
+    limit: i64,
+) -> Result<Vec<ItemSummary>> {
+    let Some(item) = get(db, id).await? else {
+        return Ok(Vec::new());
+    };
+    if item.genres.is_empty() || item.parent_id.is_some() {
+        return Ok(Vec::new());
+    }
+    let genres = to_json_list(&item.genres);
+    let mut qb = QueryBuilder::<Sqlite>::new("SELECT q.* FROM (");
+    push_summary_select_with(&mut qb, user_id, |qb| {
+        qb.push(", (SELECT COUNT(*) FROM json_each(i.genres) a WHERE a.value IN (SELECT value FROM json_each(")
+            .push_bind(genres)
+            .push("))) AS shared, i.community_rating AS rating_key");
+    });
+    qb.push(" WHERE i.parent_id IS NULL AND i.id != ")
+        .push_bind(id);
+    qb.push(" AND i.kind = ").push_bind(item.kind.as_str());
+    push_library_filter(&mut qb, libraries);
+    qb.push(") q WHERE q.shared > 0 ORDER BY q.shared DESC, q.rating_key IS NULL, q.rating_key DESC, q.id LIMIT ");
+    qb.push_bind(limit.clamp(1, 50));
+    Ok(qb.build_query_as().fetch_all(db.pool()).await?)
 }
 
 /// Direct children (seasons of a series, episodes of a season), in order.
@@ -612,6 +908,8 @@ pub struct Image {
     pub path: String,
     pub source: String,
     pub updated_at: i64,
+    /// `#rrggbb` placeholder colour, once computed.
+    pub color: Option<String>,
 }
 
 pub async fn set_image(
@@ -624,7 +922,8 @@ pub async fn set_image(
     sqlx::query(
         "INSERT INTO item_images (item_id, kind, path, source, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (item_id, kind) DO UPDATE
-         SET path = excluded.path, source = excluded.source, updated_at = excluded.updated_at",
+         SET path = excluded.path, source = excluded.source, updated_at = excluded.updated_at,
+             color = NULL",
     )
     .bind(item_id)
     .bind(kind.as_str())
@@ -637,22 +936,48 @@ pub async fn set_image(
 }
 
 pub async fn images(db: &Db, item_id: i64) -> Result<Vec<Image>> {
-    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
-        "SELECT kind, path, source, updated_at FROM item_images WHERE item_id = ? ORDER BY kind",
+    let rows: Vec<(String, String, String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT kind, path, source, updated_at, color FROM item_images WHERE item_id = ? ORDER BY kind",
     )
     .bind(item_id)
     .fetch_all(db.pool())
     .await?;
     rows.into_iter()
-        .map(|(kind, path, source, updated_at)| {
+        .map(|(kind, path, source, updated_at, color)| {
             Ok(Image {
                 kind: parse_enum(&kind)?,
                 path,
                 source,
                 updated_at,
+                color,
             })
         })
         .collect()
+}
+
+/// Images whose placeholder colour hasn't been computed yet: `(item_id, kind, path)`.
+pub async fn images_without_color(db: &Db, limit: i64) -> Result<Vec<(i64, ImageKind, String)>> {
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT item_id, kind, path FROM item_images WHERE color IS NULL ORDER BY item_id LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(db.pool())
+    .await?;
+    rows.into_iter()
+        .map(|(id, kind, path)| Ok((id, parse_enum(&kind)?, path)))
+        .collect()
+}
+
+/// Stores an image's placeholder colour. An empty string marks an image that couldn't be
+/// read, so it isn't retried on every pass.
+pub async fn set_image_color(db: &Db, item_id: i64, kind: ImageKind, color: &str) -> Result<()> {
+    sqlx::query("UPDATE item_images SET color = ? WHERE item_id = ? AND kind = ?")
+        .bind(color)
+        .bind(item_id)
+        .bind(kind.as_str())
+        .execute(db.pool())
+        .await?;
+    Ok(())
 }
 
 pub async fn image(db: &Db, item_id: i64, kind: ImageKind) -> Result<Option<Image>> {
@@ -1105,6 +1430,287 @@ mod tests {
         assert_eq!(sort_title("Alien"), "alien");
     }
 
+    #[test]
+    fn sort_titles_fold_accents_and_sort_numbers_naturally() {
+        assert_eq!(sort_title("Élite"), "elite");
+        assert_eq!(sort_title("Amélie"), sort_title("Amelie"));
+        assert!(sort_title("Part 2") < sort_title("Part 10"));
+        assert!(sort_title("2001: A Space Odyssey") > sort_title("10 Things I Hate About You"));
+        assert_eq!(sort_title("Ocean's 008"), sort_title("Ocean's 8"));
+        // Idempotent: upgrade_sort_titles recomputes keys from keys.
+        for t in ["The Matrix", "Élite", "Part 10", "A", "The The"] {
+            assert_eq!(sort_title(&sort_title(t)), sort_title(t), "{t}");
+        }
+    }
+
+    #[tokio::test]
+    async fn sort_key_upgrade_runs_once() {
+        let db = test_support::db().await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        let (id, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, "m:1", "Part 2"))
+            .await
+            .unwrap();
+        // A key from the old rules.
+        sqlx::query("UPDATE items SET sort_title = 'part 2' WHERE id = ?")
+            .bind(id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(upgrade_sort_titles(&db).await.unwrap(), 1);
+        assert_eq!(
+            get(&db, id).await.unwrap().unwrap().sort_title,
+            "part 00000002"
+        );
+        assert_eq!(
+            upgrade_sort_titles(&db).await.unwrap(),
+            0,
+            "second run is a no-op"
+        );
+    }
+
+    async fn movie_with_video(
+        db: &Db,
+        lib: i64,
+        title: &str,
+        size: i64,
+        (width, height, codec, hdr): (i64, i64, &str, Option<&str>),
+    ) -> i64 {
+        let identity = format!("movie:{title}");
+        let (id, _) = upsert_scanned(db, &scanned(lib, ItemKind::Movie, &identity, title))
+            .await
+            .unwrap();
+        let (file, _) = upsert_file(db, id, &format!("/m/{title}.mkv"), size, 1)
+            .await
+            .unwrap();
+        set_probe(
+            db,
+            file,
+            &ProbeResult {
+                container: Some("matroska".into()),
+                duration_ms: Some(60_000),
+                bitrate: None,
+                streams: vec![MediaStream {
+                    index: 0,
+                    kind: Some(StreamKind::Video),
+                    codec: Some(codec.into()),
+                    width: Some(width as i32),
+                    height: Some(height as i32),
+                    hdr: hdr.map(Into::into),
+                    ..Default::default()
+                }],
+            },
+        )
+        .await
+        .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn library_filters_and_options() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", Role::User).await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        let scope = movie_with_video(&db, lib, "Scope", 4_000, (1920, 800, "h264", None)).await;
+        let uhd =
+            movie_with_video(&db, lib, "Uhd", 9_000, (3840, 2160, "hevc", Some("hdr10"))).await;
+        let sd = movie_with_video(&db, lib, "Sd", 1_000, (720, 480, "mpeg4", None)).await;
+        crate::user_data::set_played(&db, user, sd, true)
+            .await
+            .unwrap();
+
+        let ids = |q: ListQuery| {
+            let db = db.clone();
+            async move {
+                let (rows, total) = list_top_level(&db, lib, user, &ListQuery { limit: 50, ..q })
+                    .await
+                    .unwrap();
+                assert_eq!(rows.len() as i64, total);
+                rows.into_iter().map(|r| r.id).collect::<Vec<_>>()
+            }
+        };
+        assert_eq!(
+            ids(ListQuery {
+                resolutions: vec![Resolution::FullHd],
+                ..Default::default()
+            })
+            .await,
+            vec![scope],
+            "scope film is 1080p"
+        );
+        assert_eq!(
+            ids(ListQuery {
+                resolutions: vec![Resolution::Uhd, Resolution::Sd],
+                ..Default::default()
+            })
+            .await,
+            vec![sd, uhd]
+        );
+        assert_eq!(
+            ids(ListQuery {
+                video_codecs: vec!["hevc".into()],
+                ..Default::default()
+            })
+            .await,
+            vec![uhd]
+        );
+        assert_eq!(
+            ids(ListQuery {
+                hdr: Some(true),
+                ..Default::default()
+            })
+            .await,
+            vec![uhd]
+        );
+        assert_eq!(
+            ids(ListQuery {
+                played: Some(true),
+                ..Default::default()
+            })
+            .await,
+            vec![sd]
+        );
+        assert_eq!(
+            ids(ListQuery {
+                played: Some(false),
+                ..Default::default()
+            })
+            .await,
+            vec![scope, uhd]
+        );
+        assert_eq!(
+            ids(ListQuery {
+                min_size: Some(2_000),
+                max_size: Some(5_000),
+                ..Default::default()
+            })
+            .await,
+            vec![scope]
+        );
+        assert_eq!(
+            ids(ListQuery {
+                missing_metadata: Some(true),
+                ..Default::default()
+            })
+            .await
+            .len(),
+            3
+        );
+        assert_eq!(
+            ids(ListQuery {
+                added_within_days: Some(1),
+                ..Default::default()
+            })
+            .await
+            .len(),
+            3
+        );
+        assert_eq!(
+            ids(ListQuery {
+                sort: SortBy::Size,
+                descending: true,
+                ..Default::default()
+            })
+            .await,
+            vec![uhd, scope, sd]
+        );
+
+        let summary = summary(&db, uhd, user).await.unwrap().unwrap();
+        assert_eq!(
+            (summary.video_width, summary.video_height),
+            (Some(3840), Some(2160))
+        );
+        assert_eq!(summary.hdr.as_deref(), Some("hdr10"));
+        assert_eq!(summary.total_size, 9_000);
+
+        let (codecs, classes, hdr) = filter_options(&db, lib).await.unwrap();
+        assert_eq!(codecs, vec!["h264", "hevc", "mpeg4"]);
+        assert_eq!(
+            classes,
+            vec![Resolution::Sd, Resolution::FullHd, Resolution::Uhd]
+        );
+        assert!(hdr);
+    }
+
+    #[tokio::test]
+    async fn similar_by_shared_genres() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", Role::User).await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        let mut ids = vec![];
+        for (title, genres) in [
+            ("Alien", vec!["Horror", "Science Fiction"]),
+            ("Aliens", vec!["Action", "Science Fiction", "Horror"]),
+            ("Arrival", vec!["Science Fiction", "Drama"]),
+            ("Notting Hill", vec!["Romance"]),
+        ] {
+            let (id, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, title, title))
+                .await
+                .unwrap();
+            set_metadata(
+                &db,
+                id,
+                &ItemMetadata {
+                    genres: Some(genres.into_iter().map(Into::into).collect()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            ids.push(id);
+        }
+        let got: Vec<i64> = similar(&db, ids[0], user, None, 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(
+            got,
+            vec![ids[1], ids[2]],
+            "two shared genres first; no overlap excluded"
+        );
+        assert!(
+            similar(&db, ids[0], user, Some(&[]), 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn image_colors_reset_when_the_image_changes() {
+        let db = test_support::db().await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        let (id, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, "m", "M"))
+            .await
+            .unwrap();
+        set_image(&db, id, ImageKind::Poster, "/p.jpg", "local")
+            .await
+            .unwrap();
+        assert_eq!(images_without_color(&db, 10).await.unwrap().len(), 1);
+        set_image_color(&db, id, ImageKind::Poster, "#102030")
+            .await
+            .unwrap();
+        assert!(images_without_color(&db, 10).await.unwrap().is_empty());
+        assert_eq!(
+            image(&db, id, ImageKind::Poster)
+                .await
+                .unwrap()
+                .unwrap()
+                .color
+                .as_deref(),
+            Some("#102030")
+        );
+        set_image(&db, id, ImageKind::Poster, "/p.jpg", "tmdb")
+            .await
+            .unwrap();
+        assert_eq!(
+            images_without_color(&db, 10).await.unwrap().len(),
+            1,
+            "re-set image is recomputed"
+        );
+    }
+
     #[tokio::test]
     async fn upsert_is_idempotent_and_keeps_metadata_titles() {
         let db = test_support::db().await;
@@ -1241,7 +1847,7 @@ mod tests {
         crate::user_data::set_played(&db, user, episodes[0], true)
             .await
             .unwrap();
-        crate::user_data::set_progress(&db, user, episodes[1], 45_000, Some(600_000))
+        crate::user_data::set_progress(&db, user, episodes[1], 145_000, Some(600_000))
             .await
             .unwrap();
 
@@ -1268,7 +1874,7 @@ mod tests {
             vec![Some(1), Some(2)]
         );
         assert!(eps[1].played);
-        assert_eq!(eps[0].position_ms, 45_000);
+        assert_eq!(eps[0].position_ms, 145_000);
 
         let resume_all = resume(&db, user, None, 10).await.unwrap();
         assert_eq!(resume_all.len(), 1);

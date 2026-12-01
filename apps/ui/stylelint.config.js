@@ -13,7 +13,7 @@ const chromium85Bans = {
   ],
   "at-rule-disallowed-list": [["container", "layer"], { message: "Not in Chromium 85 (DESIGN.md §18.1)" }],
   "function-disallowed-list": [["color-mix", "oklch", "oklab", "lch", "lab"], { message: "Not in Chromium 85 (DESIGN.md §18.1)" }],
-  "unit-disallowed-list": [["dvh", "svh", "lvh", "dvw", "svw", "lvw", "cqw", "cqh", "cqi"], { message: "Not in Chromium 85 (DESIGN.md §18.1)" }],
+  "unit-disallowed-list": [["dvh", "svh", "lvh", "dvw", "svw", "lvw", "cqw", "cqh", "cqi", "lh", "rlh"], { message: "Not in Chromium 85 (DESIGN.md §18.1)" }],
 };
 
 /** @type {import('stylelint').Config} */

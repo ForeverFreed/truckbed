@@ -16,7 +16,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
-import { useLibraries, usePlaybackSessions } from "@/api/queries";
+import { useLibraries, usePlaybackSessions, usePreferences } from "@/api/queries";
 import { cx } from "@/lib/cx";
 import { useCurrentPage } from "@/lib/pageTitle";
 import { useIsAdmin } from "@/lib/session";
@@ -36,6 +36,8 @@ import { Tooltip } from "./Tooltip";
 const SIDEBAR_KEY = "nitrate.sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
+  // Loaded once for the session: library views, cards and the details page all read them.
+  usePreferences();
   const { t } = useTranslation();
   const phone = !useMediaQuery("(min-width: 900px)");
   const large = useMediaQuery("(min-width: 1200px)");

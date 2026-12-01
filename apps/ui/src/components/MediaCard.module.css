@@ -1,38 +1,51 @@
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-inline-size: 0;
-  color: inherit;
-  text-decoration: none;
-  border-radius: var(--radius-md);
-}
-
-/* The ring goes on the artwork, not around the caption. */
-.card:focus {
-  outline: none;
 }
 
 .media {
   position: relative;
-  display: block;
   margin-block-end: var(--space-1);
   border-radius: var(--radius-md);
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .card:hover .media,
-.card:focus .media {
+.card:focus-within .media,
+.active .media {
   transform: scale(1.03);
 }
 
-.card:focus .media {
+.link {
+  display: block;
+  color: inherit;
+  border-radius: var(--radius-md);
+}
+
+/* The focus ring goes around the artwork (the card's one tab stop). */
+.art {
+  display: block;
+}
+
+.link:focus {
   outline: var(--focus-ring) solid var(--accent);
   outline-offset: var(--focus-ring);
 }
 
-.card:focus:not(:focus-visible) .media {
+.link:focus:not(:focus-visible) {
   outline: none;
+}
+
+.caption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  color: inherit;
+  text-decoration: none;
 }
 
 .title {
@@ -54,7 +67,7 @@
 .check,
 .count {
   position: absolute;
-  inset-block-start: var(--space-2);
+  top: var(--space-2);
   right: var(--space-2);
   display: inline-flex;
   align-items: center;
@@ -68,6 +81,7 @@
   color: var(--text-1);
   font: var(--text-micro);
   font-variant-numeric: tabular-nums;
+  transition: opacity var(--dur-fast) var(--ease-out);
 
   [dir="rtl"] & {
     right: auto;
@@ -75,11 +89,34 @@
   }
 }
 
+.badges {
+  position: absolute;
+  bottom: var(--space-2);
+  left: var(--space-2);
+  display: flex;
+  gap: var(--space-1);
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--space-2);
+  }
+}
+
+.badge {
+  padding-inline-start: var(--space-1);
+  padding-inline-end: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--scrim);
+  color: var(--text-1);
+  font: var(--text-micro);
+  letter-spacing: var(--tracking-micro);
+}
+
 .progress {
   position: absolute;
   left: 0;
   right: 0;
-  inset-block-end: 0;
+  bottom: 0;
   block-size: var(--progress-h);
   overflow: hidden;
   border-bottom-left-radius: var(--radius-md);
@@ -98,37 +135,95 @@
   transform-origin: right;
 }
 
-.play {
+/* Play (centre) and ⋯ (top right) appear on hover/focus (DESIGN.md §6.2). */
+.play,
+.playHint {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: 50%;
   display: flex;
-  align-items: center;
-  justify-content: center;
   color: var(--text-1);
+  border-radius: var(--radius-full);
+  background: var(--scrim);
+  padding: var(--space-3);
   opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-.play svg {
-  box-sizing: content-box;
-  padding: var(--space-3);
+.more {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--control-sm);
+  block-size: var(--control-sm);
+  border: 0;
   border-radius: var(--radius-full);
   background: var(--scrim);
+  color: var(--text-1);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+
+  [dir="rtl"] & {
+    right: auto;
+    left: var(--space-2);
+  }
+}
+
+.more:hover,
+.play:hover {
+  background: var(--surface-3);
 }
 
 .card:hover .play,
-.card:focus .play {
+.card:hover .playHint,
+.card:hover .more,
+.card:focus-within .play,
+.card:focus-within .playHint,
+.card:focus-within .more,
+.active .more {
   opacity: 1;
 }
 
-/* Touch: no hover affordances (DESIGN.md §6.2). */
+/* The hint is decoration: clicks fall through to the card's link. */
+.card:hover .play,
+.card:hover .more,
+.card:focus-within .play,
+.card:focus-within .more,
+.active .more {
+  pointer-events: auto;
+}
+
+/* The ⋯ button takes the watched check's place while shown. */
+.card:hover .check,
+.card:hover .count,
+.card:focus-within .check,
+.card:focus-within .count,
+.active .check,
+.active .count {
+  opacity: 0;
+}
+
+/* Touch: no hover affordances; tap opens, long-press opens the menu (DESIGN.md §6.2). */
 @media (hover: none) {
-  .card:hover .media {
+  .card:hover:not(:focus-within) .media {
     transform: none;
   }
 
-  .card:hover .play {
+  .card:hover:not(:focus-within) .play,
+  .card:hover:not(:focus-within) .more {
     opacity: 0;
+    pointer-events: none;
+  }
+
+  .card:hover:not(:focus-within) .check,
+  .card:hover:not(:focus-within) .count {
+    opacity: 1;
   }
 }
 

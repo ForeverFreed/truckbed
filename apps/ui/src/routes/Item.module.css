@@ -240,3 +240,70 @@
   inline-size: 60%;
   block-size: var(--space-7);
 }
+
+.logoTitle {
+  margin: 0;
+}
+
+.logo {
+  display: block;
+  max-inline-size: min(480px, 100%);
+  max-block-size: 140px;
+  object-fit: contain;
+  object-position: left bottom;
+}
+
+[dir="rtl"] .logo {
+  object-position: right bottom;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-block-start: var(--space-4);
+}
+
+/* Play ▾: the two halves read as one button (DESIGN.md §7.2). */
+.split {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.splitMain {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+
+  [dir="rtl"] & {
+    border-radius: var(--radius-md);
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+}
+
+.splitMore {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+
+  [dir="rtl"] & {
+    border-radius: var(--radius-md);
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
+
+.versionItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.versionCheck {
+  display: inline-flex;
+  inline-size: var(--icon-sm);
+}
+
+.versionHint {
+  color: var(--text-2);
+  font: var(--text-small);
+}

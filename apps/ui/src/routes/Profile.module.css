@@ -42,3 +42,16 @@
 .link:hover {
   background: var(--surface-2);
 }
+
+.prefs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-inline-size: var(--measure);
+}
+
+.saved {
+  min-block-size: var(--space-5);
+  color: var(--text-2);
+  font: var(--text-small);
+}

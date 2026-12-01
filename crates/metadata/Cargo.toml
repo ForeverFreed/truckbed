@@ -14,6 +14,7 @@ nitrate-core.workspace = true
 nitrate-db.workspace = true
 nitrate-events.workspace = true
 nitrate-library.workspace = true
+image.workspace = true
 quick-xml.workspace = true
 regex = "1"
 reqwest.workspace = true

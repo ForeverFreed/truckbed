@@ -227,6 +227,10 @@ pub struct ImageRef {
     pub kind: ImageKind,
     /// Changes whenever the image changes; pass it as `?tag=` for long-lived caching.
     pub tag: i64,
+    /// `#rrggbb` average colour, to fill the box while the image loads (absent until the
+    /// server has computed it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -253,6 +257,8 @@ pub struct ItemSummaryDto {
     pub runtime_ms: Option<i64>,
     pub community_rating: Option<f64>,
     pub images: Vec<ImageRef>,
+    /// Technical facts for optional badges (DESIGN.md §6.2) and list columns.
+    pub media: MediaFacts,
     pub child_count: i64,
     /// Unwatched episodes (series and seasons).
     pub unplayed_count: i64,
@@ -260,9 +266,87 @@ pub struct ItemSummaryDto {
     pub created_at: i64,
 }
 
-pub fn image_refs(tags: [(ImageKind, Option<i64>); 4]) -> Vec<ImageRef> {
-    tags.into_iter()
-        .filter_map(|(kind, tag)| tag.map(|tag| ImageRef { kind, tag }))
+/// The largest video among an item's files (for a series, any episode's), and its size.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaFacts {
+    pub resolution: Option<Resolution>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    /// ffprobe codec name, e.g. `hevc`.
+    pub video_codec: Option<String>,
+    /// `hdr10` | `hlg` | `dolby_vision`.
+    pub hdr: Option<String>,
+    /// Bytes on disk (all files).
+    pub size: i64,
+    /// No overview, or no poster (movies, series).
+    pub missing_metadata: bool,
+}
+
+/// Resolution class; width counts too (a 1920×800 film is `fhd`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    Sd,
+    Hd,
+    Fhd,
+    Uhd,
+}
+
+impl Resolution {
+    pub fn of(width: Option<i64>, height: Option<i64>) -> Option<Self> {
+        let (w, h) = (width.unwrap_or(0), height?);
+        Some(if w >= 3200 || h >= 2000 {
+            Self::Uhd
+        } else if w >= 1800 || h >= 1000 {
+            Self::Fhd
+        } else if w >= 1200 || h >= 700 {
+            Self::Hd
+        } else {
+            Self::Sd
+        })
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "sd" => Some(Self::Sd),
+            "hd" => Some(Self::Hd),
+            "fhd" => Some(Self::Fhd),
+            "uhd" => Some(Self::Uhd),
+            _ => None,
+        }
+    }
+
+    pub fn to_db(self) -> nitrate_db::items::Resolution {
+        match self {
+            Self::Sd => nitrate_db::items::Resolution::Sd,
+            Self::Hd => nitrate_db::items::Resolution::Hd,
+            Self::Fhd => nitrate_db::items::Resolution::FullHd,
+            Self::Uhd => nitrate_db::items::Resolution::Uhd,
+        }
+    }
+
+    pub fn from_db(r: nitrate_db::items::Resolution) -> Self {
+        match r {
+            nitrate_db::items::Resolution::Sd => Self::Sd,
+            nitrate_db::items::Resolution::Hd => Self::Hd,
+            nitrate_db::items::Resolution::FullHd => Self::Fhd,
+            nitrate_db::items::Resolution::Uhd => Self::Uhd,
+        }
+    }
+}
+
+pub fn image_refs(images: [(ImageKind, Option<i64>, Option<String>); 4]) -> Vec<ImageRef> {
+    images
+        .into_iter()
+        .filter_map(|(kind, tag, color)| {
+            tag.map(|tag| ImageRef {
+                kind,
+                tag,
+                // "" marks an image whose colour couldn't be computed.
+                color: color.filter(|c| !c.is_empty()),
+            })
+        })
         .collect()
 }
 
@@ -281,11 +365,20 @@ impl From<ItemSummary> for ItemSummaryDto {
             runtime_ms: s.runtime_ms,
             community_rating: s.community_rating,
             images: image_refs([
-                (ImageKind::Poster, s.poster_tag),
-                (ImageKind::Backdrop, s.backdrop_tag),
-                (ImageKind::Thumb, s.thumb_tag),
-                (ImageKind::Logo, s.logo_tag),
+                (ImageKind::Poster, s.poster_tag, s.poster_color),
+                (ImageKind::Backdrop, s.backdrop_tag, s.backdrop_color),
+                (ImageKind::Thumb, s.thumb_tag, s.thumb_color),
+                (ImageKind::Logo, s.logo_tag, None),
             ]),
+            media: MediaFacts {
+                resolution: Resolution::of(s.video_width, s.video_height),
+                width: s.video_width,
+                height: s.video_height,
+                video_codec: s.video_codec,
+                hdr: s.hdr,
+                size: s.total_size,
+                missing_metadata: s.missing_metadata,
+            },
             child_count: s.child_count,
             unplayed_count: s.unplayed_count,
             user_data: UserDataDto {
@@ -297,7 +390,7 @@ impl From<ItemSummary> for ItemSummaryDto {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SortField {
     #[default]
@@ -305,9 +398,11 @@ pub enum SortField {
     DateAdded,
     Year,
     Rating,
+    Runtime,
+    Size,
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SortOrder {
     #[default]
@@ -325,10 +420,35 @@ pub struct ListItemsParams {
     pub order: SortOrder,
     /// Case-insensitive title search.
     pub search: Option<String>,
+    /// `true`: watched only; `false`: not yet watched.
+    pub played: Option<bool>,
+    /// Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.
+    pub resolution: Option<String>,
+    /// Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches.
+    pub codec: Option<String>,
+    /// `true`: HDR only; `false`: SDR only.
+    pub hdr: Option<bool>,
+    /// Added in the last N days.
+    pub added_within_days: Option<i64>,
+    /// Total size on disk, bytes.
+    pub min_size: Option<i64>,
+    pub max_size: Option<i64>,
+    /// `true`: items missing an overview or poster.
+    pub missing_metadata: Option<bool>,
     /// Page size, 1–500 (default 100).
     pub limit: Option<i64>,
     #[serde(default)]
     pub offset: i64,
+}
+
+/// What a library's filter menus can offer: only values that occur in it.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryFilterOptions {
+    pub resolutions: Vec<Resolution>,
+    pub video_codecs: Vec<String>,
+    /// Any HDR video in the library.
+    pub hdr: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -534,4 +654,113 @@ pub struct ImageParams {
 pub struct StreamParams {
     /// Which file of the item (default: the first).
     pub file_id: Option<i64>,
+}
+
+// ---- preferences --------------------------------------------------------------------------
+
+/// Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
+/// to every device. Missing fields take their defaults; unknown fields are dropped.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UserPreferences {
+    /// Show 4K/HDR badges on cards.
+    pub show_tech_badges: bool,
+    pub density: Density,
+    /// Start the next episode automatically, after a countdown.
+    pub autoplay_next: bool,
+    pub subtitle_size: SubtitleSize,
+    /// Dark box behind subtitles.
+    pub subtitle_background: bool,
+    /// Single-letter keyboard shortcuts (DESIGN.md §10).
+    pub keyboard_shortcuts: bool,
+    /// Open/closed state of disclosure panels, by panel id (e.g. `techDetails`).
+    #[schema(value_type = std::collections::BTreeMap<String, bool>)]
+    pub disclosure: std::collections::BTreeMap<String, bool>,
+    /// View settings per library, keyed by library id.
+    #[schema(value_type = std::collections::BTreeMap<String, LibraryViewPrefs>)]
+    pub libraries: std::collections::BTreeMap<String, LibraryViewPrefs>,
+}
+
+impl Default for UserPreferences {
+    fn default() -> Self {
+        Self {
+            show_tech_badges: false,
+            density: Density::Comfortable,
+            autoplay_next: true,
+            subtitle_size: SubtitleSize::Medium,
+            subtitle_background: true,
+            keyboard_shortcuts: true,
+            disclosure: Default::default(),
+            libraries: Default::default(),
+        }
+    }
+}
+
+impl UserPreferences {
+    /// Bounds that keep one user's document small.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.disclosure.len() > 200 || self.disclosure.keys().any(|k| k.len() > 64) {
+            return Err("too many disclosure entries".into());
+        }
+        if self.libraries.len() > 500 || self.libraries.keys().any(|k| k.parse::<i64>().is_err()) {
+            return Err("libraries must be keyed by library id".into());
+        }
+        for lib in self.libraries.values() {
+            if lib.columns.len() > 30
+                || lib.filters.codecs.len() > 30
+                || lib.filters.resolutions.len() > 4
+            {
+                return Err("too many columns or filter values".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryView {
+    #[default]
+    Grid,
+    List,
+}
+
+/// How one library is shown: remembered per user (DESIGN.md §5.2).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LibraryViewPrefs {
+    pub view: LibraryView,
+    pub sort: SortField,
+    pub order: SortOrder,
+    pub filters: LibraryFilters,
+    /// Visible list-view columns, in order (empty: the defaults).
+    pub columns: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LibraryFilters {
+    pub played: Option<bool>,
+    pub resolutions: Vec<Resolution>,
+    pub codecs: Vec<String>,
+    pub hdr: Option<bool>,
+    pub added_within_days: Option<i64>,
+    pub missing_metadata: Option<bool>,
 }

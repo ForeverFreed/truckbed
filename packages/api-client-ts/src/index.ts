@@ -38,6 +38,13 @@ export type PlaybackReason = Schemas["Reason"];
 export type SubtitleTrack = Schemas["SubtitleTrack"];
 export type HardwareInfo = Schemas["HardwareInfo"];
 export type SettingsView = Schemas["SettingsView"];
+export type UserPreferences = Schemas["UserPreferences"];
+export type LibraryViewPrefs = Schemas["LibraryViewPrefs"];
+export type LibraryFilters = Schemas["LibraryFilters"];
+export type LibraryView = Schemas["LibraryView"];
+export type LibraryFilterOptions = Schemas["LibraryFilterOptions"];
+export type Resolution = Schemas["Resolution"];
+export type MediaFacts = Schemas["MediaFacts"];
 
 /** Create a client. `baseUrl` is the server origin, e.g. `https://media.example.com`; omit it in the browser to talk to the origin that served the UI. */
 export function createClient(options: ClientOptions = {}) {

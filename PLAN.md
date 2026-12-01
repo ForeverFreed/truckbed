@@ -335,7 +335,11 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - **Search:**
       - a page for titles and people;
       - server: a search endpoint (none exists yet).
-  - **D3. Browse and details (§6.2–6.4, §7).**
+  - **D3. Browse and details (§6.2–6.4, §7).** Done 2026-12-01. Notes:
+    - **Built:** cards with Play/⋯ on hover/focus, long-press and `W`/`.`/`Shift+F10`, colour fill then fade-in for artwork, opt-in 4K/HDR badges; the library grid/list toggle with filter chips (watched, resolution, HDR, codec, added, missing info) and six sorts, all URL-backed and remembered per library; the shared `DataTable` (sticky header, sortable/resizable/toggleable columns, virtualized); details page with logo title, "Play ▾" (from the beginning, version picker; the default version is the best one this device plays directly), `W` with Undo, "More like this", and Technical details whose open state is remembered, with admin actions inside. Preferences (badges, autoplay, single-key shortcuts) are on the Profile page until D5.
+    - **Server:** `GET/PUT /me/preferences`, `GET /libraries/{id}/filters`, `GET /items/{id}/similar`, filter params on library items, image colours, article-insensitive sort keys, `MIN_RESUME_MS` at 2 min.
+    - **Tests:** `tests/browse.spec.ts` (per-tier viewer accounts, so remembered views don't leak between runs).
+    - **Not done, moved:** square cards (no music libraries yet) and middle-truncated, click-to-copy paths in tables (with the admin file views, D5); Storybook and pixel baselines (D6, when the screens stop changing); a series-level "Play next episode" button (D4, with next-episode logic).
     - **Cards:** poster, landscape and square; artwork box reserved, fallbacks, blur-up/dominant colour; watched, progress and unplayed overlays; technical badges behind the user toggle. Hover/focus shows play and ⋯; long-press opens the menu.
     - **Rows and library views:** rows hide when empty and scroll by arrows, swipe or D-pad. The library grid is fluid and virtualized. A list view uses a shared table component (sticky header, sortable/resizable/toggleable columns, mono middle-truncated paths, click-to-copy). Filter chips and sort are URL-backed and remembered per library.
     - **Details page:** in the §7.4 order, with a collapsed ⓘ Technical details panel and admin actions. Multi-version items get a version picker and a "Play ▾" split button. Mark watched (`W` and the ⋯ menu) offers undo.

@@ -15,6 +15,7 @@ import { detectCapabilities, prefersNativeHls, screenHeight } from "@/lib/capabi
 import { errorDetail } from "@/lib/errors";
 import { channelsLabel, codecName, containerName, episodeLabel, joinMeta, languageName } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
+import { bestVersion } from "@/lib/versions";
 import s from "./Player.module.css";
 
 /** Progress is reported this often while playing (plus on pause, seek, end and page hide). */
@@ -106,7 +107,9 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   const [params] = useSearchParams();
   const next = useNextEpisode(item);
 
-  const file = item.files[0];
+  // `?file=` picks a version (details page "Play ▾"); otherwise the best for this device.
+  const wantedFile = Number(params.get("file"));
+  const file = item.files.find((f) => f.id === wantedFile) ?? bestVersion(item.files);
   const audios = file?.streams.filter((x) => x.kind === "audio") ?? [];
   const defaultAudio = audios.find((x) => x.isDefault) ?? audios[0];
   const tParam = params.get("t");

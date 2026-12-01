@@ -2,12 +2,13 @@ import { FolderCog, KeyRound, LogOut, Settings, Users } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { useLogout } from "@/api/queries";
+import { useLogout, usePreferences, useUpdatePreferences } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import ChangePasswordDialog from "@/components/ChangePasswordDialog";
 import { Avatar } from "@/components/ProfileMenu";
+import { Switch } from "@/components/Toggle";
 import { useUser } from "@/lib/session";
 import s from "./Profile.module.css";
 
@@ -38,6 +39,7 @@ export default function Profile() {
           {t("profile.signOut")}
         </Button>
       </div>
+      <Preferences />
       {user.role === "admin" && (
         <Section title={t("nav.server")}>
           <ul className={s.links}>
@@ -64,5 +66,43 @@ export default function Profile() {
       )}
       <ChangePasswordDialog open={changing} onOpenChange={setChanging} />
     </Page>
+  );
+}
+
+/**
+ * Your preferences: save as you change them (DESIGN.md §11) and follow you to every device.
+ * The full "My settings" area comes with Track D5.
+ */
+function Preferences() {
+  const { t } = useTranslation();
+  const prefs = usePreferences().data;
+  const { update, isSuccess } = useUpdatePreferences();
+  if (!prefs) return null;
+  return (
+    <Section title={t("profile.preferences")}>
+      <div className={s.prefs}>
+        <Switch
+          label={t("profile.techBadges")}
+          description={t("profile.techBadgesHelp")}
+          checked={prefs.showTechBadges}
+          onCheckedChange={(v) => update((p) => ({ ...p, showTechBadges: v }))}
+        />
+        <Switch
+          label={t("profile.autoplayNext")}
+          description={t("profile.autoplayNextHelp")}
+          checked={prefs.autoplayNext}
+          onCheckedChange={(v) => update((p) => ({ ...p, autoplayNext: v }))}
+        />
+        <Switch
+          label={t("profile.shortcuts")}
+          description={t("profile.shortcutsHelp")}
+          checked={prefs.keyboardShortcuts}
+          onCheckedChange={(v) => update((p) => ({ ...p, keyboardShortcuts: v }))}
+        />
+        <p className={s.saved} role="status">
+          {isSuccess ? t("profile.saved") : ""}
+        </p>
+      </div>
+    </Section>
   );
 }

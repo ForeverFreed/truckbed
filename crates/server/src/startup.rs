@@ -37,6 +37,21 @@ pub async fn start(dirs: &Dirs, settings: &Settings) -> anyhow::Result<Started> 
     let db = Db::open(&db_path)
         .await
         .with_context(|| format!("cannot open database {}", db_path.display()))?;
+    // One-off data upgrades whose rules live in Rust (not SQL migrations).
+    let resorted = nitrate_db::items::upgrade_sort_titles(&db)
+        .await
+        .context("cannot upgrade sort keys")?;
+    if resorted > 0 {
+        tracing::info!(items = resorted, "recomputed sort keys");
+    }
+    let color_db = db.clone();
+    tokio::spawn(async move {
+        match nitrate_metadata::fill_image_colors(&color_db).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(images = n, "computed image placeholder colours"),
+            Err(e) => tracing::warn!("computing image colours failed: {e}"),
+        }
+    });
     let bus = EventBus::default();
 
     let tmdb = if metadata.tmdb_enabled {

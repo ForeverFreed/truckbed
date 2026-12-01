@@ -531,9 +531,64 @@ impl MetadataService {
     }
 }
 
+/// Computes placeholder colours (DESIGN.md §7.1) for every image that lacks one. Runs at
+/// startup and after each metadata refresh; cheap when there's nothing to do.
+pub async fn fill_image_colors(db: &Db) -> Result<u64, MetadataError> {
+    let mut done = 0;
+    loop {
+        let batch = items::images_without_color(db, 64).await?;
+        if batch.is_empty() {
+            return Ok(done);
+        }
+        for (item_id, kind, path) in batch {
+            let color =
+                tokio::task::spawn_blocking(move || average_color(std::path::Path::new(&path)))
+                    .await
+                    .ok()
+                    .flatten();
+            // "" marks an unreadable image so it isn't retried every pass.
+            items::set_image_color(db, item_id, kind, color.as_deref().unwrap_or("")).await?;
+            done += 1;
+        }
+    }
+}
+
+/// Mean colour of an image as `#rrggbb` (decoded at a small size; alpha-weighted).
+pub fn average_color(path: &std::path::Path) -> Option<String> {
+    let img = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    let small = img.thumbnail(32, 32).to_rgba8();
+    let (mut r, mut g, mut b, mut w) = (0u64, 0u64, 0u64, 0u64);
+    for p in small.pixels() {
+        let a = u64::from(p[3]);
+        r += u64::from(p[0]) * a;
+        g += u64::from(p[1]) * a;
+        b += u64::from(p[2]) * a;
+        w += a;
+    }
+    if w == 0 {
+        return None;
+    }
+    Some(format!("#{:02x}{:02x}{:02x}", r / w, g / w, b / w))
+}
+
 #[async_trait::async_trait]
 impl MetadataRefresher for MetadataService {
     async fn refresh(&self, item_ids: &[i64]) -> u64 {
+        let failed = self.refresh_all(item_ids).await;
+        if let Err(e) = fill_image_colors(&self.db).await {
+            tracing::warn!("computing image colours failed: {e}");
+        }
+        failed
+    }
+}
+
+impl MetadataService {
+    async fn refresh_all(&self, item_ids: &[i64]) -> u64 {
         let mut failed = 0;
         for (n, id) in item_ids.iter().enumerate() {
             if let Err(e) = self.refresh_item(*id).await {

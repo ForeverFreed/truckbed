@@ -29,16 +29,20 @@ export function Artwork({
   className?: string;
 }) {
   const url = itemImageUrl(item, kind, Math.round(width * (window.devicePixelRatio || 1)));
+  const color = item.images.find((i) => i.kind === kind)?.color;
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   return (
-    <div className={cx(s.box, s[shape], className)}>
+    // The image's average colour fills the box until it loads (blur-up stand-in, §7.1).
+    <div className={cx(s.box, s[shape], className)} style={url && !failed && color ? { backgroundColor: color } : undefined}>
       {url && !failed ? (
         <img
-          className={s.img}
+          className={cx(s.img, loaded && s.loaded)}
           src={url}
           alt=""
           loading={eager ? "eager" : "lazy"}
           decoding="async"
+          onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
         />
       ) : (

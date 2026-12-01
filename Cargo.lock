@@ -1535,6 +1535,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1571,6 +1572,7 @@ name = "nitrate-metadata"
 version = "0.0.1"
 dependencies = [
  "async-trait",
+ "image",
  "nitrate-core",
  "nitrate-db",
  "nitrate-events",

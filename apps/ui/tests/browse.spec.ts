@@ -1,0 +1,126 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+
+/**
+ * Browse and details (DESIGN.md §6.2, §6.4, §7, PLAN.md Track D3): filter chips and sort in
+ * the URL, the grid/list toggle remembered per library, the list's sortable headers, card
+ * keys, and the details page. Each tier signs in as its own viewer (dev/scripts/ui-e2e.sh)
+ * and the tests run in order, because they change that user's remembered preferences.
+ */
+test.describe.configure({ mode: "serial" });
+
+async function signIn(page: Page, info: TestInfo) {
+  const res = await page.request.post("/api/v1/auth/login", {
+    data: { username: `viewer-${info.project.name}`, password: process.env.E2E_PASSWORD, client: "playwright" },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+async function libraryId(page: Page, name: string) {
+  const libs = (await (await page.request.get("/api/v1/libraries")).json()) as { id: number; name: string }[];
+  const lib = libs.find((l) => l.name === name);
+  expect(lib, `${name} library`).toBeTruthy();
+  return lib!.id;
+}
+
+/** Each card's main link (the caption link and the Play overlay are hidden from AT). */
+const cards = (page: Page) => page.locator("main a[href^='/item/'][title]");
+
+/** Open a card as a keyboard or remote user does (a click at its centre hits Play). */
+async function open(page: Page, index = 0) {
+  await cards(page).nth(index).focus();
+  await page.keyboard.press("Enter");
+}
+
+test.beforeEach(async ({ page }, info) => {
+  await signIn(page, info);
+  // Start from no remembered views.
+  const prefs = (await (await page.request.get("/api/v1/me/preferences")).json()) as Record<string, unknown>;
+  await page.request.put("/api/v1/me/preferences", { data: { ...prefs, libraries: {} } });
+});
+
+test("filter chips narrow the grid and live in the URL", async ({ page }) => {
+  const id = await libraryId(page, "Movies");
+  await page.goto(`/library/${id}`);
+  await expect(cards(page).first()).toBeVisible();
+  const all = await cards(page).count();
+  await page.getByRole("button", { name: "1080p", exact: true }).click();
+  await expect(page).toHaveURL(/res=fhd/);
+  await expect.poll(() => cards(page).count()).toBeLessThan(all);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "1080p", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page).not.toHaveURL(/res=/);
+  await expect.poll(() => cards(page).count()).toBe(all);
+});
+
+test("list view sorts by header and is remembered for the library", async ({ page }) => {
+  const id = await libraryId(page, "Catalog");
+  await page.goto(`/library/${id}`);
+  await page.getByRole("button", { name: "List" }).click();
+  await expect(page).toHaveURL(/view=list/);
+  const table = page.getByRole("table", { name: "Titles" });
+  await expect(table).toBeVisible();
+  // Virtualized: far fewer rows in the DOM than the 260 titles.
+  const rows = table.locator("[role=row][aria-rowindex]");
+  await expect(rows.first()).toBeVisible();
+  expect(await rows.count()).toBeLessThan(100);
+  await table.getByRole("button", { name: "Year" }).click();
+  await expect(page).toHaveURL(/sort=year/);
+  await expect(table.getByRole("columnheader", { name: /Year/ })).toHaveAttribute("aria-sort", "descending");
+  // Leaving and coming back without URL state restores the remembered view.
+  await page.goto("/");
+  await page.goto(`/library/${id}`);
+  await expect(page).toHaveURL(/view=list/);
+  await expect(page).toHaveURL(/sort=year/);
+  // Enter on a row opens the item.
+  await rows.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/item\/\d+/);
+});
+
+test("W on a focused card toggles watched, with Undo", async ({ page }) => {
+  const id = await libraryId(page, "Movies");
+  await page.goto(`/library/${id}?sort=year`);
+  const card = cards(page).first();
+  await expect(card).toBeVisible();
+  const title = (await card.getAttribute("title"))!;
+  const itemId = Number((await card.getAttribute("href"))!.split("/").pop());
+  const played = async () =>
+    ((await (await page.request.get(`/api/v1/items/${itemId}`)).json()) as { userData: { played: boolean } }).userData.played;
+  const before = await played();
+  await card.focus();
+  await page.keyboard.press("w");
+  await expect(page.getByText(new RegExp(`Marked .${title}. ${before ? "unwatched" : "watched"}`)).first()).toBeVisible();
+  await expect.poll(played).toBe(!before);
+  // Undo puts it back.
+  await page.getByRole("button", { name: "Undo" }).first().click();
+  await expect.poll(played).toBe(before);
+});
+
+test("card menu opens from the keyboard", async ({ page }) => {
+  const id = await libraryId(page, "Movies");
+  await page.goto(`/library/${id}`);
+  const card = cards(page).first();
+  await card.focus();
+  await page.keyboard.press("Shift+F10");
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /Mark (un)?watched/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+});
+
+test("details page: play, technical details remembered", async ({ page }) => {
+  const id = await libraryId(page, "Movies");
+  await page.goto(`/library/${id}`);
+  await open(page);
+  await expect(page).toHaveURL(/\/item\/\d+/);
+  await expect(page.getByRole("link", { name: /^(Play|Resume from)/ })).toBeVisible();
+  const details = page.getByRole("button", { name: "Technical details" });
+  await details.click();
+  await expect(page.getByText("Container")).toBeVisible();
+  await expect.poll(async () => ((await (await page.request.get("/api/v1/me/preferences")).json()) as { disclosure: { techDetails?: boolean } }).disclosure.techDetails).toBe(true);
+  await page.reload();
+  await expect(page.getByText("Container")).toBeVisible();
+  await details.click();
+});

@@ -252,6 +252,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{id}/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Titles like this one (shared genres), for the details page's “More like this” row. */
+        get: operations["similar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}/stream": {
         parameters: {
             query?: never;
@@ -338,6 +355,23 @@ export interface paths {
         patch: operations["update_library"];
         trace?: never;
     };
+    "/api/v1/libraries/{id}/filters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The values a library's filter menus can offer (only those present in it). */
+        get: operations["filter_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/libraries/{id}/items": {
         parameters: {
             query?: never;
@@ -366,6 +400,24 @@ export interface paths {
         put?: never;
         /** Queues a scan of one library. */
         post: operations["scan_library"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your UI preferences (defaults until first saved). */
+        get: operations["get_preferences"];
+        /** Replaces your UI preferences. */
+        put: operations["put_preferences"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -746,6 +798,8 @@ export interface components {
             role?: components["schemas"]["Role"];
             username: string;
         };
+        /** @enum {string} */
+        Density: "comfortable" | "compact";
         DirectoryEntry: {
             name: string;
             path: string;
@@ -883,6 +937,11 @@ export interface components {
          */
         ImageKind: "poster" | "backdrop" | "thumb" | "logo";
         ImageRef: {
+            /**
+             * @description `#rrggbb` average colour, to fill the box while the image loads (absent until the
+             *     server has computed it).
+             */
+            color?: string | null;
             kind: components["schemas"]["ImageKind"];
             /**
              * Format: int64
@@ -943,6 +1002,8 @@ export interface components {
             kind: components["schemas"]["ItemKind"];
             /** Format: int64 */
             libraryId: number;
+            /** @description Technical facts for optional badges (DESIGN.md §6.2) and list columns. */
+            media: components["schemas"]["MediaFacts"];
             /** Format: int64 */
             parentId?: number | null;
             premiereDate?: string | null;
@@ -975,11 +1036,62 @@ export interface components {
             /** @description Folders on the server. Only included for admins. */
             paths?: string[] | null;
         };
+        /** @description What a library's filter menus can offer: only values that occur in it. */
+        LibraryFilterOptions: {
+            /** @description Any HDR video in the library. */
+            hdr: boolean;
+            resolutions: components["schemas"]["Resolution"][];
+            videoCodecs: string[];
+        };
+        LibraryFilters: {
+            /**
+             * Format: int64
+             * @default null
+             */
+            addedWithinDays: number | null;
+            /** @default [] */
+            codecs: string[];
+            /** @default null */
+            hdr: boolean | null;
+            /** @default null */
+            missingMetadata: boolean | null;
+            /** @default null */
+            played: boolean | null;
+            /** @default [] */
+            resolutions: components["schemas"]["Resolution"][];
+        };
         /**
          * @description What a library contains. Decides how its folders are interpreted.
          * @enum {string}
          */
         LibraryKind: "movies" | "shows";
+        /** @enum {string} */
+        LibraryView: "grid" | "list";
+        /** @description How one library is shown: remembered per user (DESIGN.md §5.2). */
+        LibraryViewPrefs: {
+            /**
+             * @description Visible list-view columns, in order (empty: the defaults).
+             * @default []
+             */
+            columns: string[];
+            /**
+             * @default {
+             *       "addedWithinDays": null,
+             *       "codecs": [],
+             *       "hdr": null,
+             *       "missingMetadata": null,
+             *       "played": null,
+             *       "resolutions": []
+             *     }
+             */
+            filters: components["schemas"]["LibraryFilters"];
+            /** @default asc */
+            order: components["schemas"]["SortOrder"];
+            /** @default title */
+            sort: components["schemas"]["SortField"];
+            /** @default grid */
+            view: components["schemas"]["LibraryView"];
+        };
         LoginRequest: {
             /** @description Client app identifier, e.g. "nitrate-web". */
             client?: string | null;
@@ -992,6 +1104,25 @@ export interface components {
             /** @description Bearer token. Browsers also get it as an HttpOnly cookie. */
             token: string;
             user: components["schemas"]["UserDto"];
+        };
+        /** @description The largest video among an item's files (for a series, any episode's), and its size. */
+        MediaFacts: {
+            /** @description `hdr10` | `hlg` | `dolby_vision`. */
+            hdr?: string | null;
+            /** Format: int64 */
+            height?: number | null;
+            /** @description No overview, or no poster (movies, series). */
+            missingMetadata: boolean;
+            resolution?: null | components["schemas"]["Resolution"];
+            /**
+             * Format: int64
+             * @description Bytes on disk (all files).
+             */
+            size: number;
+            /** @description ffprobe codec name, e.g. `hevc`. */
+            videoCodec?: string | null;
+            /** Format: int64 */
+            width?: number | null;
         };
         MediaFileDto: {
             /** Format: int64 */
@@ -1095,6 +1226,11 @@ export interface components {
          */
         Reason: "container_not_supported" | "video_codec_not_supported" | "video_bit_depth_not_supported" | "hdr_not_supported" | "resolution_too_high" | "bitrate_too_high" | "audio_codec_not_supported" | "too_many_audio_channels" | "audio_track_selected" | "subtitle_burn_in" | "no_keyframe_index" | "transcode_requested";
         /**
+         * @description Resolution class; width counts too (a 1920×800 film is `fhd`).
+         * @enum {string}
+         */
+        Resolution: "sd" | "hd" | "fhd" | "uhd";
+        /**
          * @description Account role.
          * @enum {string}
          */
@@ -1165,7 +1301,7 @@ export interface components {
             setupRequired: boolean;
         };
         /** @enum {string} */
-        SortField: "title" | "date_added" | "year" | "rating";
+        SortField: "title" | "date_added" | "year" | "rating" | "runtime" | "size";
         /** @enum {string} */
         SortOrder: "asc" | "desc";
         StreamDto: {
@@ -1204,6 +1340,8 @@ export interface components {
         StreamKind: "video" | "audio" | "subtitle" | "attachment" | "data";
         /** @enum {string} */
         SubtitleFormat: "text" | "image";
+        /** @enum {string} */
+        SubtitleSize: "small" | "medium" | "large";
         /** @description A subtitle track as offered to a client. */
         SubtitleTrack: {
             codec: string;
@@ -1265,6 +1403,50 @@ export interface components {
             libraryIds: number[];
             role: components["schemas"]["Role"];
             username: string;
+        };
+        /**
+         * @description Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
+         *     to every device. Missing fields take their defaults; unknown fields are dropped.
+         */
+        UserPreferences: {
+            /**
+             * @description Start the next episode automatically, after a countdown.
+             * @default true
+             */
+            autoplayNext: boolean;
+            /** @default comfortable */
+            density: components["schemas"]["Density"];
+            /**
+             * @description Open/closed state of disclosure panels, by panel id (e.g. `techDetails`).
+             * @default {}
+             */
+            disclosure: {
+                [key: string]: boolean;
+            };
+            /**
+             * @description Single-letter keyboard shortcuts (DESIGN.md §10).
+             * @default true
+             */
+            keyboardShortcuts: boolean;
+            /**
+             * @description View settings per library, keyed by library id.
+             * @default {}
+             */
+            libraries: {
+                [key: string]: components["schemas"]["LibraryViewPrefs"];
+            };
+            /**
+             * @description Show 4K/HDR badges on cards.
+             * @default false
+             */
+            showTechBadges: boolean;
+            /**
+             * @description Dark box behind subtitles.
+             * @default true
+             */
+            subtitleBackground: boolean;
+            /** @default medium */
+            subtitleSize: components["schemas"]["SubtitleSize"];
         };
         /** @description What a VAAPI device supports, as far as Nitrate cares. */
         VaapiCaps: {
@@ -1774,6 +1956,41 @@ export interface operations {
             };
         };
     };
+    similar: {
+        parameters: {
+            query?: {
+                /** @description Only items from this library. */
+                libraryId?: number;
+                /** @description 1–100 (default 20). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSummaryDto"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     stream: {
         parameters: {
             query?: {
@@ -2000,6 +2217,36 @@ export interface operations {
             };
         };
     };
+    filter_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFilterOptions"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     list_items: {
         parameters: {
             query?: {
@@ -2007,6 +2254,21 @@ export interface operations {
                 order?: components["schemas"]["SortOrder"];
                 /** @description Case-insensitive title search. */
                 search?: string;
+                /** @description `true`: watched only; `false`: not yet watched. */
+                played?: boolean;
+                /** @description Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. */
+                resolution?: string;
+                /** @description Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches. */
+                codec?: string;
+                /** @description `true`: HDR only; `false`: SDR only. */
+                hdr?: boolean;
+                /** @description Added in the last N days. */
+                addedWithinDays?: number;
+                /** @description Total size on disk, bytes. */
+                minSize?: number;
+                maxSize?: number;
+                /** @description `true`: items missing an overview or poster. */
+                missingMetadata?: boolean;
                 /** @description Page size, 1–500 (default 100). */
                 limit?: number;
                 offset?: number;
@@ -2061,6 +2323,64 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPreferences"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    put_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserPreferences"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPreferences"];
+                };
+            };
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

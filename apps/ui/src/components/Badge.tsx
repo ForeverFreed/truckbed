@@ -1,5 +1,5 @@
-import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { Icon } from "./Icon";
 import s from "./Badge.module.css";
@@ -42,6 +42,19 @@ export function Chip({
     <button type="button" className={cx(s.chip, s.toggle)} aria-pressed={pressed} onClick={() => onPressedChange(!pressed)}>
       {children}
       {count !== undefined && <span className={s.count}>{count}</span>}
+    </button>
+  );
+}
+
+/**
+ * A chip that opens a menu of choices (e.g. "Video codec ▾"). Drawn like a pressed chip
+ * while a value is chosen. Use as a `Menu` trigger (props and ref pass through).
+ */
+export function MenuChip({ active, children, className, ...props }: ComponentProps<"button"> & { active?: boolean }) {
+  return (
+    <button type="button" {...props} className={cx(s.chip, s.toggle, active && s.active, className)}>
+      {children}
+      <Icon icon={ChevronDown} size="sm" />
     </button>
   );
 }

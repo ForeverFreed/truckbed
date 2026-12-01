@@ -1,0 +1,151 @@
+.table {
+  position: relative;
+}
+
+/* Wide tables scroll sideways inside the page, never the page itself. */
+.scroll {
+  overflow-x: auto;
+}
+
+.header {
+  position: sticky;
+  z-index: var(--z-sticky);
+  top: var(--topbar-h);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.headScroll {
+  overflow: hidden;
+}
+
+.row {
+  display: grid;
+  align-items: center;
+  min-inline-size: 100%;
+}
+
+.columnsMenu {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.headerCell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  block-size: var(--control-md);
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-3);
+  color: var(--text-2);
+  font: var(--text-small);
+  font-weight: 600;
+}
+
+.headerLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sortButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.sortButton:hover,
+.sorted {
+  color: var(--text-1);
+}
+
+.resize {
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  right: 0;
+  inline-size: var(--space-2);
+  cursor: col-resize;
+  touch-action: none;
+
+  [dir="rtl"] & {
+    right: auto;
+    left: 0;
+  }
+}
+
+.resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  inline-size: 1px;
+  background: var(--border);
+}
+
+.resize:hover::after,
+.resize:focus::after {
+  background: var(--accent);
+}
+
+.body {
+  position: relative;
+}
+
+.bodyRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.bodyRow:hover {
+  background: var(--surface-2);
+}
+
+.bodyRow:focus {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: calc(var(--focus-ring) * -1);
+}
+
+.bodyRow:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.cell {
+  overflow: hidden;
+  min-inline-size: 0;
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.end {
+  justify-content: flex-end;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font: var(--text-mono);
+}
+
+.skeleton {
+  grid-column: 1 / -1;
+  block-size: var(--space-4);
+  margin-inline-start: var(--space-3);
+  margin-inline-end: var(--space-3);
+}

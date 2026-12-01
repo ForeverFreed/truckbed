@@ -13,7 +13,7 @@ pub struct UserItemData {
 /// Fraction of the runtime after which an item counts as watched (credits).
 pub const PLAYED_THRESHOLD: f64 = 0.9;
 /// Positions this close to the start aren't worth resuming from.
-pub const MIN_RESUME_MS: i64 = 30_000;
+pub const MIN_RESUME_MS: i64 = 120_000;
 
 pub async fn get(db: &Db, user_id: i64, item_id: i64) -> Result<UserItemData> {
     let row: Option<(i64, bool, i64, Option<i64>)> = sqlx::query_as(
@@ -117,6 +117,31 @@ pub async fn set_played(db: &Db, user_id: i64, item_id: i64, played: bool) -> Re
     Ok(())
 }
 
+// ---- preferences --------------------------------------------------------------------------
+
+/// The user's stored preferences document (JSON), if any.
+pub async fn preferences(db: &Db, user_id: i64) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT data FROM user_preferences WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_optional(db.pool())
+            .await?,
+    )
+}
+
+pub async fn set_preferences(db: &Db, user_id: i64, data: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO user_preferences (user_id, data, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+    )
+    .bind(user_id)
+    .bind(data)
+    .bind(crate::now_ms())
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,7 +172,7 @@ mod tests {
         .unwrap();
 
         assert!(
-            !set_progress(&db, user, movie, 10_000, Some(100_000))
+            !set_progress(&db, user, movie, 100_000, Some(1_000_000))
                 .await
                 .unwrap()
         );
@@ -157,13 +182,13 @@ mod tests {
             "too early to resume"
         );
 
-        set_progress(&db, user, movie, 40_000, Some(100_000))
+        set_progress(&db, user, movie, 400_000, Some(1_000_000))
             .await
             .unwrap();
-        assert_eq!(get(&db, user, movie).await.unwrap().position_ms, 40_000);
+        assert_eq!(get(&db, user, movie).await.unwrap().position_ms, 400_000);
 
         assert!(
-            set_progress(&db, user, movie, 95_000, Some(100_000))
+            set_progress(&db, user, movie, 950_000, Some(1_000_000))
                 .await
                 .unwrap()
         );

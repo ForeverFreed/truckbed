@@ -94,14 +94,18 @@ test("navigation: layout tier matches the viewport", async ({ page }, info) => {
 
 test("URL state: library sort survives reload and Back", async ({ page }) => {
   await signIn(page);
-  await page.goto("/library/1");
+  // Explicit order: a URL that names the view wins over the remembered one (other tiers
+  // share this account and remember their own sort).
+  await page.goto("/library/1?order=asc");
   await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
   await page.getByRole("button", { name: /Ascending|Descending/ }).click();
   await expect(page).toHaveURL(/order=desc/);
   await page.reload();
   await expect(page).toHaveURL(/order=desc/);
   await expect(page.getByRole("button", { name: /Descending/ })).toBeVisible();
-  await page.locator("main a[href^='/item/']").first().click();
+  // Focus + Enter: a click at the card's centre would hit its Play button.
+  await page.locator("main a[href^='/item/'][title]").first().focus();
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/item\//);
   await page.goBack();
   await expect(page).toHaveURL(/order=desc/);

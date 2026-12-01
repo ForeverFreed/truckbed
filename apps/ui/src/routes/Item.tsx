@@ -1,16 +1,18 @@
-import type { ItemDetail, ItemSummary } from "@nitrate/api-client";
-import { Check, Ellipsis, Play, RotateCcw } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ItemDetail, ItemSummary, MediaFile } from "@nitrate/api-client";
+import { itemImageUrl } from "@nitrate/api-client";
+import { Check, ChevronDown, Ellipsis, Play } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { isApiError } from "@/api/client";
-import { useChildren, useEpisodeOverviews, useItem, useRefreshItem, useSetPlayed } from "@/api/queries";
+import { useChildren, useEpisodeOverviews, useItem, usePreferences, useRefreshItem, useSimilar, useUpdatePreferences } from "@/api/queries";
 import { Artwork } from "@/components/Artwork";
 import { Button, IconButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
-import { ProgressBar, progressOf } from "@/components/MediaCard";
-import { Menu, MenuItem } from "@/components/Menu";
+import { MediaCard, ProgressBar, progressOf } from "@/components/MediaCard";
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/Menu";
 import { Page } from "@/components/Page";
+import { Row, RowItem, ROW_WIDTH } from "@/components/Row";
 import { Delayed, Skeleton, SkeletonText } from "@/components/Skeleton";
 import { ErrorState, NotFound } from "@/components/States";
 import { Tabs } from "@/components/Tabs";
@@ -20,6 +22,9 @@ import { errorText } from "@/lib/errors";
 import { episodeLabel, formatCalendarDate, formatClock, formatRemaining, formatRuntime, joinMeta } from "@/lib/format";
 import type { Crumb } from "@/lib/pageTitle";
 import { useIsAdmin } from "@/lib/session";
+import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
+import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
+import { bestVersion, versionLabel } from "@/lib/versions";
 import s from "./Item.module.css";
 
 /** Details page (DESIGN.md §7.4): movie, series or episode. Seasons redirect to their series. */
@@ -79,6 +84,138 @@ function Hero({ item, children }: { item: ItemDetail; children: ReactNode }) {
   );
 }
 
+/** The title, or the clear-art logo in its place when there is one (DESIGN.md §7.1). */
+function Title({ item }: { item: ItemDetail }) {
+  const logo = itemImageUrl(item, "logo", Math.round(480 * (window.devicePixelRatio || 1)));
+  const [failed, setFailed] = useState(false);
+  if (!logo || failed) return <h1 className={s.title}>{item.title}</h1>;
+  return (
+    <h1 className={s.logoTitle}>
+      <img className={s.logo} src={logo} alt={item.title} onError={() => setFailed(true)} />
+    </h1>
+  );
+}
+
+/** `W` toggles watched on a details page (DESIGN.md §7.3), unless typing in a field. */
+function useWatchedKey(toggle: () => void) {
+  const enabled = useShortcutsEnabled();
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "w" && e.key !== "W") return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || isTyping(e.target)) return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+}
+
+/** Technical details, collapsed by default; open/closed is remembered (§7.4, §11). */
+function RememberedTechDetails({ item }: { item: ItemDetail }) {
+  const prefs = usePreferences().data;
+  const update = useUpdatePreferences();
+  const admin = useIsAdmin();
+  return (
+    <TechDetails
+      files={item.files}
+      open={prefs?.disclosure.techDetails ?? false}
+      onOpenChange={(open) => update.update((p) => ({ ...p, disclosure: { ...p.disclosure, techDetails: open } }))}
+      actions={admin ? <AdminActions item={item} /> : null}
+    />
+  );
+}
+
+function AdminActions({ item }: { item: ItemDetail }) {
+  const { t } = useTranslation();
+  const refresh = useRefreshItem();
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      loading={refresh.isPending}
+      onClick={() =>
+        refresh.mutate(item.id, {
+          onSuccess: () => toast({ title: t("item.refreshQueued") }),
+          onError: (e) => toast({ title: errorText(e), tone: "error" }),
+        })
+      }
+    >
+      {t("item.refreshMetadata")}
+    </Button>
+  );
+}
+
+/** "More like this" (§7.4): hidden when there's nothing to show. */
+function SimilarRow({ item }: { item: ItemDetail }) {
+  const { t } = useTranslation();
+  const similar = useSimilar(item.id);
+  if (!similar.data?.length) return null;
+  return (
+    <Row title={t("item.moreLikeThis")} shape="poster">
+      {similar.data.map((x) => (
+        <RowItem key={x.id}>
+          <MediaCard item={x} width={ROW_WIDTH.poster} />
+        </RowItem>
+      ))}
+    </Row>
+  );
+}
+
+/**
+ * Play / Resume (primary) with a "▾" for the rest: play from the start, and the version
+ * picker for items with several files (DESIGN.md §7.2).
+ */
+function PlayButtons({ item }: { item: ItemDetail }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const best = bestVersion(item.files);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const file: MediaFile | undefined = item.files.find((f) => f.id === chosen) ?? best;
+  if (!file) return null;
+  const resumeMs = item.userData.played ? 0 : item.userData.positionMs;
+  const fileParam = item.files.length > 1 ? `file=${file.id}` : "";
+  const url = (fromStart: boolean) => {
+    const q = [fileParam, fromStart ? "t=0" : ""].filter(Boolean).join("&");
+    return `/play/${item.id}${q ? `?${q}` : ""}`;
+  };
+  const more = resumeMs > 0 || item.files.length > 1;
+  return (
+    <div className={s.split}>
+      <Button asChild variant="primary" size="lg" className={more ? s.splitMain : undefined}>
+        <Link to={url(resumeMs === 0)}>
+          <Icon icon={Play} size="lg" />
+          {resumeMs > 0 ? t("item.resumeFrom", { time: formatClock(resumeMs) }) : t("item.play")}
+        </Link>
+      </Button>
+      {more && (
+        <Menu
+          label={t("item.playOptions")}
+          trigger={<IconButton icon={ChevronDown} label={t("item.playOptions")} variant="primary" size="lg" className={s.splitMore} />}
+        >
+          {resumeMs > 0 && <MenuItem onSelect={() => void navigate(url(true))}>{t("item.fromBeginning")}</MenuItem>}
+          {item.files.length > 1 && (
+            <>
+              {resumeMs > 0 && <MenuSeparator />}
+              <MenuLabel>{t("item.version")}</MenuLabel>
+              {item.files.map((f) => (
+                <MenuItem key={f.id} onSelect={() => setChosen(f.id)}>
+                  <span className={s.versionItem}>
+                    <span className={s.versionCheck}>{f.id === file.id && <Icon icon={Check} size="sm" />}</span>
+                    {versionLabel(f)}
+                    {f.id === best?.id && <span className={s.versionHint}>{t("item.bestVersion")}</span>}
+                  </span>
+                </MenuItem>
+              ))}
+            </>
+          )}
+        </Menu>
+      )}
+    </div>
+  );
+}
+
 function MetaLine({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
   const line = joinMeta([
@@ -110,33 +247,13 @@ function Synopsis({ text }: { text: string | null | undefined }) {
   );
 }
 
-/** Watched toggle: optimistic, with Undo in the toast (§6.7). */
-function useWatchedToggle(item: { id: number; title: string; userData: { played: boolean } }) {
-  const { t } = useTranslation();
-  const setPlayed = useSetPlayed();
-  return () => {
-    const played = !item.userData.played;
-    setPlayed.mutate(
-      { id: item.id, played },
-      {
-        onSuccess: () =>
-          toast({
-            title: played ? t("item.markedWatched", { title: item.title }) : t("item.markedUnwatched", { title: item.title }),
-            action: { label: t("common.undo"), onClick: () => setPlayed.mutate({ id: item.id, played: !played }) },
-          }),
-        onError: (e) => toast({ title: errorText(e), tone: "error" }),
-      },
-    );
-  };
-}
-
 function MoreMenu({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
   const admin = useIsAdmin();
   const refresh = useRefreshItem();
   if (!admin) return null;
   return (
-    <Menu trigger={<IconButton icon={Ellipsis} label={t("common.moreActions")} variant="secondary" />}>
+    <Menu trigger={<IconButton icon={Ellipsis} label={t("common.moreActions")} variant="secondary" size="lg" />}>
       <MenuItem
         onSelect={() =>
           refresh.mutate(item.id, {
@@ -154,6 +271,7 @@ function MoreMenu({ item }: { item: ItemDetail }) {
 function MediaView({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
   const toggleWatched = useWatchedToggle(item);
+  useWatchedKey(toggleWatched);
   const season = item.parents.find((p) => p.kind === "season");
   const resumeMs = item.userData.played ? 0 : item.userData.positionMs;
   const playable = item.files.length > 0;
@@ -161,34 +279,11 @@ function MediaView({ item }: { item: ItemDetail }) {
     <Page title={item.title} hideTitle wide crumbs={crumbsOf(item)}>
       <Hero item={item}>
         {item.kind === "episode" && <p className={s.kicker}>{episodeLabel(season?.indexNumber, item.indexNumber, item.indexNumberEnd)}</p>}
-        <h1 className={s.title}>{item.title}</h1>
+        <Title item={item} />
         {item.originalTitle && item.originalTitle !== item.title && <p className={s.original}>{item.originalTitle}</p>}
         <MetaLine item={item} />
         <div className={s.actions}>
-          {playable &&
-            (resumeMs > 0 ? (
-              <>
-                <Button asChild variant="primary" size="lg">
-                  <Link to={`/play/${item.id}`}>
-                    <Icon icon={Play} size="lg" />
-                    {t("item.resumeFrom", { time: formatClock(resumeMs) })}
-                  </Link>
-                </Button>
-                <Button asChild variant="secondary" size="lg">
-                  <Link to={`/play/${item.id}?t=0`}>
-                    <Icon icon={RotateCcw} size="md" />
-                    {t("item.fromBeginning")}
-                  </Link>
-                </Button>
-              </>
-            ) : (
-              <Button asChild variant="primary" size="lg">
-                <Link to={`/play/${item.id}?t=0`}>
-                  <Icon icon={Play} size="lg" />
-                  {t("item.play")}
-                </Link>
-              </Button>
-            ))}
+          {playable && <PlayButtons item={item} />}
           <IconButton
             icon={Check}
             label={item.userData.played ? t("item.markUnwatched") : t("item.markWatched")}
@@ -196,6 +291,7 @@ function MediaView({ item }: { item: ItemDetail }) {
             variant="secondary"
             size="lg"
             onClick={toggleWatched}
+            aria-keyshortcuts="W"
           />
           <MoreMenu item={item} />
         </div>
@@ -210,8 +306,13 @@ function MediaView({ item }: { item: ItemDetail }) {
         ) : null}
         <Synopsis text={item.overview} />
       </Hero>
+      {item.kind === "movie" && (
+        <div className={s.rows}>
+          <SimilarRow item={item} />
+        </div>
+      )}
       <div className={s.below}>
-        <TechDetails files={item.files} />
+        <RememberedTechDetails item={item} />
       </div>
     </Page>
   );
@@ -220,6 +321,7 @@ function MediaView({ item }: { item: ItemDetail }) {
 function SeriesView({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
   const toggleWatched = useWatchedToggle(item);
+  useWatchedKey(toggleWatched);
   const [params, setParams] = useSearchParams();
   const seasons = useChildren(item.id);
   const list = seasons.data ?? [];
@@ -229,14 +331,15 @@ function SeriesView({ item }: { item: ItemDetail }) {
   return (
     <Page title={item.title} hideTitle wide>
       <Hero item={item}>
-        <h1 className={s.title}>{item.title}</h1>
+        <Title item={item} />
         {item.originalTitle && item.originalTitle !== item.title && <p className={s.original}>{item.originalTitle}</p>}
         <MetaLine item={item} />
         <div className={s.actions}>
           <IconButton
             icon={Check}
-            label={item.userData.played ? t("item.markUnwatched") : t("item.markWatched")}
-            pressed={item.userData.played}
+            label={isWatched(item) ? t("item.markUnwatched") : t("item.markWatched")}
+            pressed={isWatched(item)}
+            aria-keyshortcuts="W"
             variant="secondary"
             size="lg"
             onClick={toggleWatched}
@@ -274,8 +377,8 @@ function SeriesView({ item }: { item: ItemDetail }) {
           </>
         )}
       </section>
-      <div className={s.below}>
-        <TechDetails files={item.files} />
+      <div className={s.rows}>
+        <SimilarRow item={item} />
       </div>
     </Page>
   );

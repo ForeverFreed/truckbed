@@ -48,6 +48,11 @@ api() { curl -sf -b "$JAR" -H 'content-type: application/json' "$@"; }
 api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Movies\",\"kind\":\"movies\",\"paths\":[\"$MEDIA/movies\"]}" >/dev/null
 api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Shows\",\"kind\":\"shows\",\"paths\":[\"$MEDIA/tv\"]}" >/dev/null
 api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Catalog\",\"kind\":\"movies\",\"paths\":[\"$MEDIA/many\"]}" >/dev/null
+# One viewer per tier for the browse tests (tests/browse.spec.ts): they change remembered
+# preferences, which must not leak into other tiers' runs.
+for tier in xs md lg tv; do
+    api -X POST "$BASE/api/v1/users" -d "{\"username\":\"viewer-$tier\",\"password\":\"$E2E_PASSWORD\"}" >/dev/null
+done
 for _ in $(seq 1 300); do
     activity="$(api "$BASE/api/v1/libraries/activity")"
     case "$activity" in *'"queued":[]'*) case "$activity" in *'"running":{'*) ;; *) break ;; esac ;; esac

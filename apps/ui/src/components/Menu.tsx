@@ -26,6 +26,7 @@ export function Menu({
   align = "end",
   side = "bottom",
   label,
+  open,
   onOpenChange,
 }: {
   trigger: ReactElement;
@@ -33,11 +34,13 @@ export function Menu({
   align?: "start" | "center" | "end";
   side?: "top" | "bottom";
   label?: string;
+  /** Controlled open state (e.g. a card's long-press opens its menu). */
+  open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
   const container = usePortalContainer();
   return (
-    <DM.Root modal={false} onOpenChange={onOpenChange}>
+    <DM.Root modal={false} open={open} onOpenChange={onOpenChange}>
       <DM.Trigger asChild>{trigger}</DM.Trigger>
       <DM.Portal container={container}>
         <DM.Content className={s.content} align={align} side={side} sideOffset={6} collisionPadding={8} aria-label={label}>
@@ -63,6 +66,34 @@ export function MenuLinkItem({ children }: { children: ReactElement }) {
     <DM.Item className={s.item} asChild>
       {children}
     </DM.Item>
+  );
+}
+
+/** A toggle in a menu (e.g. column visibility). Stays open on select. */
+export function MenuCheckboxItem({
+  checked,
+  onCheckedChange,
+  children,
+  disabled,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  children: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <DM.CheckboxItem
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      className={cx(s.item, s.checkable)}
+      onSelect={(e) => e.preventDefault()}
+    >
+      <DM.ItemIndicator className={s.indicator}>
+        <Icon icon={Check} size="sm" />
+      </DM.ItemIndicator>
+      <span className={s.text}>{children}</span>
+    </DM.CheckboxItem>
   );
 }
 

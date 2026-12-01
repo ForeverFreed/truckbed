@@ -1,12 +1,21 @@
 import type { ItemSummary } from "@nitrate/api-client";
-import { Check, Play } from "lucide-react";
+import { Check, Ellipsis, Play } from "lucide-react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
+import { usePreferences, useRefreshItem } from "@/api/queries";
 import { i18n } from "@/i18n";
-import { episodeLabel, formatRemaining, formatRuntime, joinMeta } from "@/lib/format";
+import { cx } from "@/lib/cx";
+import { errorText } from "@/lib/errors";
+import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta } from "@/lib/format";
+import { useIsAdmin } from "@/lib/session";
+import { useShortcutsEnabled } from "@/lib/shortcuts";
+import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { Artwork, type ArtShape } from "./Artwork";
 import { Icon } from "./Icon";
 import s from "./MediaCard.module.css";
+import { Menu, MenuItem, MenuSeparator } from "./Menu";
+import { toast } from "./Toast";
 
 /** Fraction watched, for the progress bar (0 when unstarted or finished). */
 export function progressOf(item: Pick<ItemSummary, "userData" | "runtimeMs">): number {
@@ -40,8 +49,8 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
     if (item.unplayedCount > 0)
       return (
         <span className={s.count}>
-          {item.unplayedCount}
-          <span className={s.srOnly}> {t("media.unwatched", { count: item.unplayedCount })}</span>
+          <span aria-hidden="true">{item.unplayedCount}</span>
+          <span className={s.srOnly}>{t("media.unwatched", { count: item.unplayedCount })}</span>
         </span>
       );
     if (item.childCount === 0) return null;
@@ -54,6 +63,20 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
   );
 }
 
+/** Optional 4K / HDR badges, bottom left (DESIGN.md §6.2: only when the user enables them). */
+function TechBadges({ item }: { item: ItemSummary }) {
+  const { media } = item;
+  const res = media.resolution === "uhd" ? "4K" : null;
+  const hdr = media.hdr ? hdrLabel(media.hdr) : null;
+  if (!res && !hdr) return null;
+  return (
+    <span className={s.badges} aria-hidden="true">
+      {res && <span className={s.badge}>{res}</span>}
+      {hdr && <span className={s.badge}>{hdr}</span>}
+    </span>
+  );
+}
+
 /** The secondary line under a card: year, or "S2 · E5", or a season's episode count. */
 export function cardSubtitle(item: ItemSummary): string {
   if (item.kind === "episode") return episodeLabel(null, item.indexNumber, item.indexNumberEnd);
@@ -61,10 +84,23 @@ export function cardSubtitle(item: ItemSummary): string {
   return item.year ? String(item.year) : "";
 }
 
+const playable = (item: ItemSummary) => item.kind === "movie" || item.kind === "episode";
+const resumable = (item: ItemSummary) => playable(item) && item.userData.positionMs > 0 && !item.userData.played;
+
+/** Where Play goes: resume where you left off, or from the start. */
+export function playUrl(item: ItemSummary) {
+  return resumable(item) ? `/play/${item.id}` : `/play/${item.id}?t=0`;
+}
+
+/** Long-press on touch opens the card menu (DESIGN.md §6.2). */
+const LONG_PRESS_MS = 500;
+
 /**
  * A media card (DESIGN.md §6.2): artwork, then the title on one line (full title in a
- * tooltip) and one secondary line. Overlays: watched/unplayed (top right) and progress.
- * Hover/focus scales it slightly and shows a play hint.
+ * tooltip) and one secondary line. Overlays: watched/unplayed (top right), progress, and
+ * optional 4K/HDR badges. Hover or focus scales it and shows Play (centre) and ⋯ (top
+ * right). Touch: tap opens, long-press opens the menu. Keys on a focused card: `W` toggles
+ * watched; `.`, the context-menu key or Shift+F10 open the menu (DESIGN.md §10).
  */
 export function MediaCard({
   item,
@@ -72,7 +108,7 @@ export function MediaCard({
   width,
   to,
   subtitle,
-  playHint,
+  playOnOpen,
 }: {
   item: ItemSummary;
   shape?: ArtShape;
@@ -80,26 +116,146 @@ export function MediaCard({
   width: number;
   to?: string;
   subtitle?: string;
-  /** Show the play button on hover (cards that start playback). */
-  playHint?: boolean;
+  /** The card itself starts playback ("Continue watching"). */
+  playOnOpen?: boolean;
 }) {
+  const prefs = usePreferences().data;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const press = useRef<number | null>(null);
+  const toggleWatched = useWatchedToggle(item);
+  const shortcuts = useShortcutsEnabled();
   const sub = subtitle ?? cardSubtitle(item);
   const imageKind = shape === "poster" ? "poster" : item.kind === "episode" ? "thumb" : "backdrop";
+  const href = to ?? (playOnOpen ? playUrl(item) : `/item/${item.id}`);
+  const label = joinMeta([item.title, sub]);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (shortcuts && (e.key === "w" || e.key === "W")) {
+      e.preventDefault();
+      toggleWatched();
+    } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || (shortcuts && e.key === ".")) {
+      e.preventDefault();
+      setMenuOpen(true);
+    }
+  };
+  const cancelPress = () => {
+    if (press.current !== null) window.clearTimeout(press.current);
+    press.current = null;
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    cancelPress();
+    press.current = window.setTimeout(() => {
+      press.current = null;
+      setMenuOpen(true);
+    }, LONG_PRESS_MS);
+  };
+
   return (
-    <Link to={to ?? `/item/${item.id}`} className={s.card} title={item.title}>
-      <span className={s.media}>
-        <Artwork item={item} kind={imageKind} shape={shape} width={width} />
-        <WatchOverlay item={item} />
-        <ProgressBar value={progressOf(item)} />
-        {playHint && (
-          <span className={s.play} aria-hidden="true">
+    <div
+      className={cx(s.card, menuOpen && s.active)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenuOpen(true);
+      }}
+      onPointerDown={onPointerDown}
+      onPointerUp={cancelPress}
+      onPointerCancel={cancelPress}
+      onPointerLeave={cancelPress}
+    >
+      <div className={s.media}>
+        {/* The name comes from the content (title, subtitle, then the watched state), so
+            voice-control users can say what they see. */}
+        <Link to={href} className={s.link} title={item.title} onKeyDown={onKeyDown} aria-keyshortcuts={shortcuts ? "W . Shift+F10" : "Shift+F10"}>
+          <span className={s.srOnly}>{label}</span>
+          <span className={s.art} aria-hidden="true">
+            <Artwork item={item} kind={imageKind} shape={shape} width={width} />
+          </span>
+          <WatchOverlay item={item} />
+          {prefs?.showTechBadges && <TechBadges item={item} />}
+          <ProgressBar value={progressOf(item)} />
+        </Link>
+        {playable(item) && !playOnOpen && <PlayButton item={item} />}
+        {playOnOpen && (
+          <span className={s.playHint} aria-hidden="true">
             <Icon icon={Play} size="lg" />
           </span>
         )}
-      </span>
-      <span className={s.title}>{item.title}</span>
-      <span className={s.sub}>{sub || "\u00a0"}</span>
+        <CardMenu item={item} open={menuOpen} onOpenChange={setMenuOpen} onToggleWatched={toggleWatched} />
+      </div>
+      <Link to={href} className={s.caption} tabIndex={-1} aria-hidden="true">
+        <span className={s.title}>{item.title}</span>
+        <span className={s.sub}>{sub || "\u00a0"}</span>
+      </Link>
+    </div>
+  );
+}
+
+function PlayButton({ item }: { item: ItemSummary }) {
+  const { t } = useTranslation();
+  return (
+    // A pointer shortcut only: keyboard and screen-reader users get Play from the menu.
+    <Link to={playUrl(item)} className={s.play} tabIndex={-1} aria-hidden="true" title={t("item.playTitle", { title: item.title })}>
+      <Icon icon={Play} size="lg" />
     </Link>
+  );
+}
+
+function CardMenu({
+  item,
+  open,
+  onOpenChange,
+  onToggleWatched,
+}: {
+  item: ItemSummary;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onToggleWatched: () => void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const admin = useIsAdmin();
+  const refresh = useRefreshItem();
+  const label = t("media.menuFor", { title: item.title });
+  return (
+    <Menu
+      open={open}
+      onOpenChange={onOpenChange}
+      label={label}
+      trigger={
+        <button type="button" className={s.more} tabIndex={-1} aria-label={label}>
+          <Icon icon={Ellipsis} size="sm" />
+        </button>
+      }
+    >
+      {playable(item) && (
+        <MenuItem onSelect={() => void navigate(playUrl(item))}>{resumable(item) ? t("item.resume") : t("item.play")}</MenuItem>
+      )}
+      {resumable(item) && <MenuItem onSelect={() => void navigate(`/play/${item.id}?t=0`)}>{t("item.fromBeginning")}</MenuItem>}
+      <MenuItem onSelect={onToggleWatched} shortcut="W">
+        {isWatched(item) ? t("item.markUnwatched") : t("item.markWatched")}
+      </MenuItem>
+      <MenuItem onSelect={() => void navigate(`/item/${item.id}`)}>{t("media.details")}</MenuItem>
+      {item.kind === "episode" && item.parentId != null && (
+        <MenuItem onSelect={() => void navigate(`/item/${item.parentId}`)}>{t("media.goToSeason")}</MenuItem>
+      )}
+      {admin && (
+        <>
+          <MenuSeparator />
+          <MenuItem
+            onSelect={() =>
+              refresh.mutate(item.id, {
+                onSuccess: () => toast({ title: t("item.refreshQueued") }),
+                onError: (e) => toast({ title: errorText(e), tone: "error" }),
+              })
+            }
+          >
+            {t("item.refreshMetadata")}
+          </MenuItem>
+        </>
+      )}
+    </Menu>
   );
 }
 
@@ -110,5 +266,5 @@ export function ResumeCard({ item, width }: { item: ItemSummary; width: number }
     item.kind === "episode"
       ? joinMeta([episodeLabel(null, item.indexNumber, item.indexNumberEnd), left])
       : joinMeta([item.year, left || formatRuntime(item.runtimeMs)]);
-  return <MediaCard item={item} shape="landscape" width={width} to={`/play/${item.id}`} subtitle={sub} playHint />;
+  return <MediaCard item={item} shape="landscape" width={width} subtitle={sub} playOnOpen />;
 }

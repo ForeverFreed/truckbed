@@ -1,4 +1,5 @@
 import type { MediaFile, MediaStream } from "@nitrate/api-client";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   channelsLabel,
@@ -21,15 +22,27 @@ import s from "./TechDetails.module.css";
  * "Technical details" (DESIGN.md §7.4): collapsed by default; file, container, streams,
  * bitrate, path. Technical values are mono; the path is click-to-copy (§10).
  */
-export function TechDetails({ files }: { files: MediaFile[] }) {
+export function TechDetails({
+  files,
+  open,
+  onOpenChange,
+  actions,
+}: {
+  files: MediaFile[];
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Admin actions shown inside the panel (§7.4: "Refresh metadata"). */
+  actions?: ReactNode;
+}) {
   const { t } = useTranslation();
-  if (files.length === 0) return null;
+  if (files.length === 0 && !actions) return null;
   return (
-    <Disclosure summary={t("tech.title")}>
+    <Disclosure summary={t("tech.title")} open={open} onOpenChange={onOpenChange}>
       <div className={s.files}>
         {files.map((file) => (
           <FileDetails key={file.id} file={file} multiple={files.length > 1} />
         ))}
+        {actions && <div className={s.actions}>{actions}</div>}
       </div>
     </Disclosure>
   );

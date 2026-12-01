@@ -1,12 +1,6 @@
-import type {
-  ItemSummary,
-  Library,
-  LibraryActivity,
-  SortField,
-  SortOrder,
-  User,
-} from "@nitrate/api-client";
+import type { ItemSummary, Library, LibraryActivity, User, UserPreferences } from "@nitrate/api-client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call } from "./client";
 
 /**
@@ -21,8 +15,10 @@ export const keys = {
   activity: ["libraries", "activity"] as const,
   resume: ["items", "resume"] as const,
   latest: (libraryId: number) => ["items", "latest", libraryId] as const,
-  libraryPage: (libraryId: number, sort: SortField, order: SortOrder, search: string, page: number) =>
-    ["items", "library", libraryId, sort, order, search, page] as const,
+  libraryPage: (libraryId: number, view: string, page: number) => ["items", "library", libraryId, view, page] as const,
+  filterOptions: (libraryId: number) => ["items", "filters", libraryId] as const,
+  similar: (id: number) => ["items", "similar", id] as const,
+  preferences: ["preferences"] as const,
   item: (id: number) => ["items", "detail", id] as const,
   children: (id: number) => ["items", "children", id] as const,
   search: (q: string) => ["items", "search", q] as const,
@@ -131,27 +127,39 @@ export function useLatest(libraryId: number) {
 
 export const LIBRARY_PAGE_SIZE = 100;
 
-/** Fetch options for one page of a library grid (used through `useQueries`/`fetchQuery`). */
-export function libraryPageQuery(libraryId: number, sort: SortField, order: SortOrder, search: string, page: number) {
+/** Fetch options for one page of a library grid or list (used through `useQueries`). */
+export function libraryPageQuery(libraryId: number, view: LibraryViewState, page: number) {
   return {
-    queryKey: keys.libraryPage(libraryId, sort, order, search, page),
+    queryKey: keys.libraryPage(libraryId, viewKey(view), page),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       call(
         api.GET("/api/v1/libraries/{id}/items", {
           params: {
             path: { id: libraryId },
-            query: {
-              sort,
-              order,
-              search: search || undefined,
-              limit: LIBRARY_PAGE_SIZE,
-              offset: page * LIBRARY_PAGE_SIZE,
-            },
+            query: { ...libraryQueryParams(view), limit: LIBRARY_PAGE_SIZE, offset: page * LIBRARY_PAGE_SIZE },
           },
           signal,
         }),
       ),
   };
+}
+
+/** Values the library's filter chips can offer. */
+export function useFilterOptions(libraryId: number) {
+  return useQuery({
+    queryKey: keys.filterOptions(libraryId),
+    queryFn: ({ signal }) => call(api.GET("/api/v1/libraries/{id}/filters", { params: { path: { id: libraryId } }, signal })),
+    staleTime: 60_000,
+  });
+}
+
+/** "More like this" on a details page. */
+export function useSimilar(id: number) {
+  return useQuery({
+    queryKey: keys.similar(id),
+    queryFn: ({ signal }) =>
+      call(api.GET("/api/v1/items/{id}/similar", { params: { path: { id }, query: { limit: 20 } }, signal })),
+  });
 }
 
 export function useItem(id: number) {
@@ -221,6 +229,38 @@ export function useRefreshItem() {
     mutationFn: (id: number) => call(api.POST("/api/v1/items/{id}/refresh", { params: { path: { id } } })),
     onSettled: (_d, _e, id) => qc.invalidateQueries({ queryKey: keys.item(id) }),
   });
+}
+
+// ---- preferences -----------------------------------------------------------------------
+
+/** The user's UI preferences, loaded once per session (server copy follows them around). */
+export function usePreferences() {
+  return useQuery({
+    queryKey: keys.preferences,
+    queryFn: ({ signal }) => call(api.GET("/api/v1/me/preferences", { signal })),
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * Change preferences: applied locally at once (DESIGN.md §11: user preferences auto-save),
+ * then saved; the server's copy wins if the save fails.
+ */
+export function useUpdatePreferences() {
+  const qc = useQueryClient();
+  const save = useMutation({
+    mutationFn: (body: UserPreferences) => call(api.PUT("/api/v1/me/preferences", { body })),
+    onSuccess: (saved) => qc.setQueryData(keys.preferences, saved),
+    onError: () => qc.invalidateQueries({ queryKey: keys.preferences }),
+  });
+  const update = (change: (p: UserPreferences) => UserPreferences) => {
+    const current = qc.getQueryData<UserPreferences>(keys.preferences);
+    if (!current) return;
+    const next = change(current);
+    qc.setQueryData(keys.preferences, next);
+    save.mutate(next);
+  };
+  return { update, isPending: save.isPending, isSuccess: save.isSuccess, error: save.error };
 }
 
 // ---- admin -----------------------------------------------------------------------------

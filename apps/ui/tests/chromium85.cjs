@@ -88,8 +88,11 @@ async function main() {
       await page.evaluate(() => (document.activeElement?.getAttribute("aria-label") || "").startsWith("Account")),
     );
 
-    // Item details, then Back restores the library URL.
-    await page.click("a[href^='/item/']");
+    // Item details (focus + Enter, as a remote does: a pointer click at the card's centre
+    // would hit its Play button), then Back restores the library URL.
+    await page.focus("main a[href^='/item/']");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => location.pathname.startsWith("/item/"), { timeout: 10000 });
     await page.waitForSelector("h1", { timeout: 10000 });
     check("item page renders", Boolean(await page.$("h1")));
     await page.goBack();

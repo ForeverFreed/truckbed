@@ -1,4 +1,4 @@
-//! User management (admins).
+//! User management (admins), and each user's own preferences.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -9,9 +9,9 @@ use nitrate_core::model::Role;
 use nitrate_db::sessions;
 use nitrate_db::users::{self, NewUser, UserUpdate};
 
-use crate::dto::{CreateUserRequest, UpdateUserRequest, UserDto};
+use crate::dto::{CreateUserRequest, UpdateUserRequest, UserDto, UserPreferences};
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState};
+use crate::state::{AdminUser, AppState, CurrentUser};
 
 /// Every account on the server.
 #[utoipa::path(get, path = "/users", tag = "users",
@@ -136,4 +136,34 @@ pub async fn delete_user(
     users::delete(&state.db, id).await?;
     state.bus.publish(Event::UserDeleted { user_id: id });
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Your UI preferences (defaults until first saved).
+#[utoipa::path(get, path = "/me/preferences", tag = "users",
+    responses((status = 200, body = UserPreferences), (status = 401, body = nitrate_core::ApiErrorBody)))]
+pub async fn get_preferences(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<UserPreferences>> {
+    let stored = nitrate_db::user_data::preferences(&state.db, current.user.id).await?;
+    // A document from an older version may not parse field-for-field: fall back to
+    // defaults rather than locking the user out of their settings.
+    let prefs = stored
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    Ok(Json(prefs))
+}
+
+/// Replaces your UI preferences.
+#[utoipa::path(put, path = "/me/preferences", tag = "users", request_body = UserPreferences,
+    responses((status = 200, body = UserPreferences), (status = 400, body = nitrate_core::ApiErrorBody)))]
+pub async fn put_preferences(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(prefs): Json<UserPreferences>,
+) -> ApiResult<Json<UserPreferences>> {
+    prefs.validate().map_err(ApiError::bad_request)?;
+    let data = serde_json::to_string(&prefs).map_err(ApiError::internal)?;
+    nitrate_db::user_data::set_preferences(&state.db, current.user.id, &data).await?;
+    Ok(Json(prefs))
 }
