@@ -7,15 +7,16 @@ import { signedOut, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
-import { Toaster } from "@/components/Toast";
 import { TooltipProvider } from "@/components/Tooltip";
 import { useIsAdmin, UserContext } from "@/lib/session";
-import { Home } from "@/routes/Home";
 import { Login } from "@/routes/Login";
 import s from "./App.module.css";
 
-// The shell, auth screens and Home are in the initial bundle; every other route is its own
-// chunk (JS budget, scripts/check-budget.mjs).
+// The shell and auth screens are in the initial bundle; every route is its own chunk.
+// Toast UI (Radix Toast) also loads after first paint; the toast store keeps early messages.
+// (JS budget, scripts/check-budget.mjs).
+const Toaster = lazy(() => import("@/components/Toast").then((m) => ({ default: m.Toaster })));
+const Home = lazy(() => import("./routes/Home").then((m) => ({ default: m.Home })));
 const Setup = lazy(() => import("./routes/Setup"));
 const Search = lazy(() => import("./routes/Search"));
 const Libraries = lazy(() => import("./routes/Libraries"));
@@ -47,7 +48,9 @@ export function App() {
           <TopProgress />
           <Boot />
         </BrowserRouter>
-        <Toaster />
+        <Suspense fallback={null}>
+          <Toaster />
+        </Suspense>
       </TooltipProvider>
     </QueryClientProvider>
   );

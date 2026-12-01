@@ -13,7 +13,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
 import { useLibraries, usePlaybackSessions, usePreferences } from "@/api/queries";
@@ -23,10 +23,13 @@ import { useIsAdmin } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { IconButton } from "./Button";
 import { Icon } from "./Icon";
-import { ProfileMenu } from "./ProfileMenu";
 import s from "./AppShell.module.css";
 import { OfflineBanner } from "./States";
 import { Tooltip } from "./Tooltip";
+
+// Menus (Radix + floating-ui) load after first paint; the account menu is the shell's
+// only one. Its trigger appears as soon as this small chunk arrives.
+const ProfileMenu = lazy(() => import("./ProfileMenu").then((m) => ({ default: m.ProfileMenu })));
 
 /**
  * The app shell (DESIGN.md §5.1). `lg`+: persistent sidebar, collapsible to icons
@@ -159,7 +162,11 @@ function TopBar({ phone }: { phone: boolean }) {
         {!phone && (
           <IconButton icon={Search} label={t("nav.search")} onClick={() => void navigate("/search")} />
         )}
-        {!phone && <ProfileMenu />}
+        {!phone && (
+          <Suspense fallback={null}>
+            <ProfileMenu />
+          </Suspense>
+        )}
       </div>
     </header>
   );
