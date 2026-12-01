@@ -1205,3 +1205,19 @@ impl TranscodeManager {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_needs_time_and_no_throttling() {
+        let ten = Duration::from_secs(10);
+        assert!(is_slow(Some(0.8), ten, false));
+        // Too early to judge, unknown speed, keeping up, or ever ahead of the player.
+        assert!(!is_slow(Some(0.8), Duration::from_secs(3), false));
+        assert!(!is_slow(None, ten, false));
+        assert!(!is_slow(Some(1.2), ten, false));
+        assert!(!is_slow(Some(0.8), ten, true));
+    }
+}

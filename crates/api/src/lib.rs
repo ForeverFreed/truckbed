@@ -116,7 +116,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::list_sessions))
         .routes(routes!(playback::master))
         .routes(routes!(playback::rendition_file))
-        .routes(routes!(playback::stop_playback))
+        .routes(routes!(playback::session_info, playback::stop_playback))
         .routes(routes!(playback::subtitle))
         .routes(routes!(playback::hardware))
         .routes(routes!(settings::get_settings))

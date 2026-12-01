@@ -277,6 +277,7 @@ export const en = {
     imageSubtitle: "image",
     originalStyling: "{{track}}, original styling",
     qualityAuto: "Auto",
+    qualityAutoAt: "Auto ({{height}}p)",
     qualityCap: "Up to {{height}}p",
     modeDirect: "Playing the original file.",
     modeRemux: "Repackaged by the server for this device; the picture isn't re-encoded.",

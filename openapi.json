@@ -1412,6 +1412,46 @@
       }
     },
     "/api/v1/playback/{session}": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "A session's state: each rendition's encoder, speed and whether it keeps up. Players use\n`slow` to stop picking renditions the server can't encode in time (ABR encoder feedback).",
+        "operationId": "session_info",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "description": "Playback session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "playback"

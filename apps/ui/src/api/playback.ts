@@ -1,4 +1,4 @@
-import type { PlaybackInfo, PlaybackRequest } from "@nitrate/api-client";
+import type { PlaybackInfo, PlaybackRequest, SessionInfo } from "@nitrate/api-client";
 import { api, call } from "./client";
 
 /**
@@ -18,4 +18,10 @@ export function reportProgress(itemId: number, positionMs: number, durationMs: n
   void api
     .POST("/api/v1/items/{id}/progress", { params: { path: { id: itemId } }, body: { positionMs, durationMs }, keepalive })
     .catch(() => {});
+}
+
+/** A session's renditions: encoder speed and which ones can't keep up. */
+export async function sessionInfo(sessionId: string): Promise<SessionInfo | null> {
+  const { data } = await api.GET("/api/v1/playback/{session}", { params: { path: { session: sessionId } } }).catch(() => ({ data: undefined }));
+  return data ?? null;
 }

@@ -465,7 +465,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * A session's state: each rendition's encoder, speed and whether it keeps up. Players use
+         *     `slow` to stop picking renditions the server can't encode in time (ABR encoder feedback).
+         */
+        get: operations["session_info"];
         put?: never;
         post?: never;
         /** Ends a playback session (stops its encoder and deletes its files). */
@@ -2456,6 +2460,36 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    session_info: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playback session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -291,6 +291,20 @@ pub async fn rendition_file(
     }
 }
 
+/// A session's state: each rendition's encoder, speed and whether it keeps up. Players use
+/// `slow` to stop picking renditions the server can't encode in time (ABR encoder feedback).
+#[utoipa::path(get, path = "/playback/{session}", tag = "playback",
+    params(("session" = String, Path, description = "Playback session id")),
+    responses((status = 200, body = SessionInfo), (status = 404, body = nitrate_core::ApiErrorBody)))]
+pub async fn session_info(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(session): Path<String>,
+) -> ApiResult<Json<SessionInfo>> {
+    let session = own_session(&state, &current, &session)?;
+    Ok(Json(session.info().await))
+}
+
 /// Ends a playback session (stops its encoder and deletes its files).
 #[utoipa::path(delete, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),

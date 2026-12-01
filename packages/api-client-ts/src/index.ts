@@ -39,6 +39,7 @@ export type SubtitleTrack = Schemas["SubtitleTrack"];
 export type HardwareInfo = Schemas["HardwareInfo"];
 export type SettingsView = Schemas["SettingsView"];
 export type UserPreferences = Schemas["UserPreferences"];
+export type SessionInfo = Schemas["SessionInfo"];
 export type LibraryViewPrefs = Schemas["LibraryViewPrefs"];
 export type LibraryFilters = Schemas["LibraryFilters"];
 export type LibraryView = Schemas["LibraryView"];

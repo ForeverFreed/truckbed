@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
-import { reportProgress, startPlayback, stopPlayback } from "@/api/playback";
+import { reportProgress, sessionInfo, startPlayback, stopPlayback } from "@/api/playback";
 import { useChildren, useItem } from "@/api/queries";
 import { Button, IconButton } from "@/components/Button";
 import { Menu, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "@/components/Menu";
@@ -68,7 +68,15 @@ function useNextEpisode(item: ItemDetail) {
 }
 
 /** The part of hls.js used outside the loader (it's fetched on demand). */
-type HlsInstance = { destroy(): void };
+type HlsInstance = {
+  destroy(): void;
+  levels: { height: number; bitrate: number }[];
+  autoLevelCapping: number;
+  autoLevelEnabled: boolean;
+};
+
+/** How often the player asks the server which renditions it can't encode in time. */
+const SPEED_CHECK_MS = 5000;
 
 function subtitleLabel(track: SubtitleTrack): string {
   const name = languageName(track.language);
@@ -99,6 +107,8 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   const rootRef = useRef<HTMLDivElement>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const hlsRef = useRef<HlsInstance | null>(null);
+  /** Height of the rendition hls.js is playing (ABR). */
+  const [levelHeight, setLevelHeight] = useState<number | null>(null);
   const sessionRef = useRef<string | null>(null);
   const lastSent = useRef(-1);
   const pendingSeek = useRef(0);
@@ -187,6 +197,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
           if (!data.fatal) return;
           setFailure({ kind: data.type === Hls.ErrorTypes.NETWORK_ERROR ? "network" : "unsupported", detail: data.details });
         });
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => setLevelHeight(hls.levels[data.level]?.height ?? null));
         hls.loadSource(started.url);
         hls.attachMedia(video);
         hlsRef.current = hls;
@@ -200,6 +211,29 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     // `startAt` is read when a restart happens; it doesn't cause one by itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id, file?.id, choice.audio, choice.quality, choice.forceTranscode, burnKey, attempt]);
+
+  // Encoder feedback (Phase 3): keep Auto off renditions the server can't encode in
+  // realtime. hls.js picks by bandwidth only; this caps it below the slow ones.
+  useEffect(() => {
+    const id = info?.sessionId;
+    if (!id) return;
+    const timer = window.setInterval(() => {
+      const hls = hlsRef.current;
+      if (!hls || !hls.autoLevelEnabled || document.visibilityState === "hidden") return;
+      void sessionInfo(id).then((s) => {
+        if (!s || hlsRef.current !== hls) return;
+        const slow = new Set(s.renditions.filter((r) => r.slow).map((r) => r.height));
+        // hls.js orders levels by bitrate, lowest first: cap at the best one that keeps up.
+        let cap = -1;
+        hls.levels.forEach((l, i) => {
+          if (!slow.has(l.height)) cap = i;
+        });
+        const next = slow.size === 0 || cap === hls.levels.length - 1 ? -1 : Math.max(0, cap);
+        if (hls.autoLevelCapping !== next) hls.autoLevelCapping = next;
+      });
+    }, SPEED_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [info?.sessionId]);
 
   // End the session when leaving the player.
   useEffect(
@@ -372,7 +406,11 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
       <MenuRadioGroup value={choice.quality} onValueChange={(v) => restart({ quality: v as QualityId })}>
         {QUALITIES.map((q) => (
           <MenuRadioItem key={q.id} value={q.id}>
-            {q.id === "auto" ? t("player.qualityAuto") : t("player.qualityCap", { height: q.maxHeight })}
+            {q.id === "auto"
+              ? levelHeight && choice.quality === "auto"
+                ? t("player.qualityAutoAt", { height: levelHeight })
+                : t("player.qualityAuto")
+              : t("player.qualityCap", { height: q.maxHeight })}
           </MenuRadioItem>
         ))}
       </MenuRadioGroup>
