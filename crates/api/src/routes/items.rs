@@ -172,7 +172,8 @@ pub async fn get_item(
     for file in items::files_for_item(&state.db, id).await? {
         let streams = items::streams(&state.db, file.id).await?;
         let subs = items::external_subtitles(&state.db, file.id).await?;
-        files.push(MediaFileDto::new(file, streams, subs, admin));
+        let chapters = items::chapters(&state.db, file.id).await?;
+        files.push(MediaFileDto::new(file, streams, subs, chapters, admin));
     }
     let parents = items::ancestors(&state.db, id)
         .await?

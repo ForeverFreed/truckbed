@@ -15,6 +15,8 @@ import {
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { formatClock } from "@/lib/format";
+import { chapterAt, neighborChapterStartSec, type ChapterMarker } from "@/lib/playerMedia";
+import { ChapterTicks } from "./ChapterTicks";
 import { Button, IconButton } from "./Button";
 import s from "./PlayerControls.module.css";
 import { Delayed } from "./Skeleton";
@@ -154,6 +156,7 @@ export function PlayerControls(props: {
   videoRef: RefObject<HTMLVideoElement | null>;
   rootRef: RefObject<HTMLDivElement | null>;
   durationMs: number | null;
+  chapters: readonly ChapterMarker[];
   /** The subtitles menu (a `Menu` whose trigger is the subtitles button). */
   subtitlesMenu: (trigger: ReactNode) => ReactNode;
   /** Separate audio and quality menus (DESIGN.md §8). */
@@ -206,10 +209,11 @@ export function PlayerControls(props: {
         className={s.seek}
         size="lg"
         label={t("player.seek")}
-        valueText={t("player.position", { time: formatClock(shown * 1000), total: formatClock(s0.duration * 1000) })}
+        valueText={joinChapter(t("player.position", { time: formatClock(shown * 1000), total: formatClock(s0.duration * 1000) }), chapterAt(props.chapters, shown)?.title)}
         value={Math.min(shown, s0.duration || 0)}
         max={s0.duration || 1}
         step={1}
+        trackOverlay={<ChapterTicks chapters={props.chapters} durationSec={s0.duration} />}
         buffered={s0.duration > 0 ? s0.buffered / s0.duration : 0}
         onValueChange={setScrub}
         onValueCommit={(v) => {
@@ -252,7 +256,7 @@ export function PlayerControls(props: {
         {props.subtitlesMenu(
           <IconButton icon={Captions} label={t("player.subtitles")} variant="overlay" size="lg" pressed={props.subtitlesOn} data-subtitles="" />,
         )}
-        {props.audioMenu(<IconButton icon={AudioLines} label={t("player.audio")} variant="overlay" size="lg" />)}
+        {props.audioMenu(<IconButton icon={AudioLines} label={t("player.audio")} variant="overlay" size="lg" data-audio="" />)}
         {props.qualityMenu(<IconButton icon={Gauge} label={t("player.quality")} variant="overlay" size="lg" />)}
         <IconButton
           icon={full ? Minimize : Maximize}
@@ -267,11 +271,31 @@ export function PlayerControls(props: {
   );
 }
 
+/** What the player's shortcuts act on besides the video element. */
+export type PlayerKeyActions = {
+  /** `C`: cycle subtitles (off → each track → off). */
+  cycleSubtitles: () => void;
+  /** `A`: cycle audio tracks. */
+  cycleAudio: () => void;
+  /** `N`: next episode, if any. */
+  next: () => void;
+  /** `Shift+←/→` jump between these, or ±60 s without chapters. */
+  chapters: readonly ChapterMarker[];
+};
+
+const LONG_SKIP_SECONDS = 60;
+
+/** Seek position for screen readers, with the chapter title when the file has one. */
+function joinChapter(position: string, chapter: string | null | undefined): string {
+  return chapter ? `${position}, ${chapter}` : position;
+}
+
 /**
  * Keyboard shortcuts (DESIGN.md §8.1), unless a control that uses the key is focused:
- * Space/K play-pause, ←/→ 10 s, ↑/↓ volume, F full screen, M mute, C subtitles menu.
+ * Space/K play-pause, ←/→ 10 s, Shift+←/→ chapter (or 60 s), ↑/↓ volume, F full screen,
+ * M mute, C subtitles cycle, A audio cycle, N next, 0–9 jump to 0–90 %.
  */
-export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null, root: HTMLElement | null, openSubtitles: () => void): boolean {
+export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null, root: HTMLElement | null, actions: PlayerKeyActions): boolean {
   if (!video || e.ctrlKey || e.metaKey || e.altKey) return false;
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName;
@@ -279,10 +303,22 @@ export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null
   const onSlider = target?.getAttribute("role") === "slider";
   const inMenu = Boolean(target?.closest("[role=menu]"));
   const key = e.key;
-  if (inMenu) return false;
+  if (inMenu || tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) return false;
+  if (e.shiftKey && (key === "ArrowLeft" || key === "ArrowRight")) {
+    const back = key === "ArrowLeft";
+    const chapter = neighborChapterStartSec(actions.chapters, video.currentTime, back ? -1 : 1);
+    const end = Number.isFinite(video.duration) ? video.duration : Infinity;
+    video.currentTime = chapter ?? Math.min(end, Math.max(0, video.currentTime + (back ? -LONG_SKIP_SECONDS : LONG_SKIP_SECONDS)));
+    return true;
+  }
   if ((key === " " || key === "Enter") && onButton) return false;
   if (onSlider && key.startsWith("Arrow")) return false;
-  switch (key) {
+  if (key.length === 1 && key >= "0" && key <= "9" && !onSlider) {
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return false;
+    video.currentTime = (video.duration * Number(key)) / 10;
+    return true;
+  }
+  switch (key.length === 1 ? key.toLowerCase() : key) {
     case " ":
     case "k":
     case "MediaPlayPause":
@@ -322,7 +358,14 @@ export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null
       video.muted = !video.muted;
       return true;
     case "c":
-      openSubtitles();
+      actions.cycleSubtitles();
+      return true;
+    case "a":
+      actions.cycleAudio();
+      return true;
+    case "n":
+    case "MediaTrackNext":
+      actions.next();
       return true;
     default:
       return false;

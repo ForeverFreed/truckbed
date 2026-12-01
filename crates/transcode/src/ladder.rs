@@ -134,6 +134,7 @@ mod tests {
             audio_index: Some(1),
             audio: Some(AudioPlan::Copy),
             burn: None,
+            subtitle_offset_ms: 0,
         }
     }
 

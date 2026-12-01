@@ -1,5 +1,5 @@
 import { Slider as S } from "radix-ui";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import s from "./Slider.module.css";
 
@@ -17,6 +17,7 @@ export function Slider({
   label,
   valueText,
   buffered,
+  trackOverlay,
   className,
   size = "md",
 }: {
@@ -28,6 +29,8 @@ export function Slider({
   label: string;
   valueText?: string;
   buffered?: number;
+  /** Optional overlay inside the track (e.g. chapter boundary ticks). */
+  trackOverlay?: ReactNode;
   className?: string;
   size?: "md" | "lg";
 }) {
@@ -45,6 +48,7 @@ export function Slider({
           <span className={s.buffered} style={{ "--buffered": `${Math.min(1, Math.max(0, buffered)) * 100}%` } as CSSProperties} />
         )}
         <S.Range className={s.range} />
+        {trackOverlay}
       </S.Track>
       <S.Thumb className={s.thumb} aria-label={label} aria-valuetext={valueText} />
     </S.Root>

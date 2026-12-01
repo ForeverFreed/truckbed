@@ -180,6 +180,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{id}/next-episode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** First unwatched episode of a series, or the episode following an episode, across seasons. */
+        get: operations["next_episode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}/playback": {
         parameters: {
             query?: never;
@@ -279,6 +296,24 @@ export interface paths {
         /** The original media file, for direct play. Supports HTTP range requests (seeking). */
         get: operations["stream"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/track-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read this user's remembered audio and subtitle choices for a series or episode. */
+        get: operations["get_track_preferences"];
+        /** Save track identities for this user and series; null subtitle means subtitles off. */
+        put: operations["put_track_preferences"];
         post?: never;
         delete?: never;
         options?: never;
@@ -728,9 +763,23 @@ export interface components {
             channels: number;
             codec: string;
         };
+        /** @description Track identity rather than stream index: indices can change between episodes. */
+        AudioPreference: {
+            /** Format: int32 */
+            channels?: number | null;
+            language?: string | null;
+            title?: string | null;
+        };
         ChangePasswordRequest: {
             currentPassword: string;
             newPassword: string;
+        };
+        ChapterDto: {
+            /** Format: int64 */
+            endMs: number;
+            /** Format: int64 */
+            startMs: number;
+            title?: string | null;
         };
         /** @description What a client can decode, as reported by the client itself. */
         ClientCapabilities: {
@@ -1131,6 +1180,7 @@ export interface components {
         MediaFileDto: {
             /** Format: int64 */
             bitrate?: number | null;
+            chapters: components["schemas"]["ChapterDto"][];
             container?: string | null;
             /** Format: int64 */
             durationMs?: number | null;
@@ -1145,6 +1195,9 @@ export interface components {
             /** Format: int64 */
             size: number;
             streams: components["schemas"]["StreamDto"][];
+        };
+        NextEpisodeResponse: {
+            episode?: null | components["schemas"]["ItemSummaryDto"];
         };
         ParentRef: {
             /** Format: int64 */
@@ -1162,6 +1215,8 @@ export interface components {
             audioStreamIndex?: number | null;
             /** @description Key of the subtitle drawn into the picture. */
             burnSubtitle?: string | null;
+            /** @description The file's chapters, in playback order. */
+            chapters: components["schemas"]["ChapterDto"][];
             /** Format: int64 */
             durationMs?: number | null;
             /** @description Encoder used for re-encoded video (`software`, `vaapi`, `nvenc`). */
@@ -1214,6 +1269,11 @@ export interface components {
              * @description Where to start, in ms.
              */
             startMs?: number;
+            /**
+             * Format: int64
+             * @description Burn-in timing adjustment in milliseconds, from -600000 to 600000. Positive delays subtitles.
+             */
+            subtitleOffsetMs?: number;
         };
         ProgressRequest: {
             /**
@@ -1265,6 +1325,11 @@ export interface components {
          * @enum {string}
          */
         Role: "admin" | "user";
+        /** @description A null subtitle is an explicit choice of Off. No saved document means use defaults. */
+        SeriesTrackPreferences: {
+            audio?: null | components["schemas"]["AudioPreference"];
+            subtitle?: null | components["schemas"]["SubtitlePreference"];
+        };
         /**
          * @description Public, unauthenticated information about a server. Clients use it to show which
          *     server they are connecting to before login (e.g. on a TV pairing screen).
@@ -1353,6 +1418,7 @@ export interface components {
             height?: number | null;
             /** Format: int32 */
             index: number;
+            isCommentary: boolean;
             isDefault: boolean;
             isForced: boolean;
             isHearingImpaired: boolean;
@@ -1372,6 +1438,13 @@ export interface components {
         StreamKind: "video" | "audio" | "subtitle" | "attachment" | "data";
         /** @enum {string} */
         SubtitleFormat: "text" | "image";
+        SubtitlePreference: {
+            burn: boolean;
+            isForced: boolean;
+            isHearingImpaired: boolean;
+            language?: string | null;
+            title?: string | null;
+        };
         /** @enum {string} */
         SubtitleSize: "small" | "medium" | "large";
         /** @description A subtitle track as offered to a client. */
@@ -1380,6 +1453,7 @@ export interface components {
             /** @description A separate file next to the video. */
             external: boolean;
             format: components["schemas"]["SubtitleFormat"];
+            isCommentary: boolean;
             isDefault: boolean;
             isForced: boolean;
             isHearingImpaired: boolean;
@@ -1404,6 +1478,9 @@ export interface components {
         };
         /** @enum {string} */
         TaskPhase: "scanning" | "probing" | "metadata" | "keyframes";
+        TrackPreferencesResponse: {
+            preferences?: null | components["schemas"]["SeriesTrackPreferences"];
+        };
         UpdateLibraryRequest: {
             name?: string | null;
             paths?: string[] | null;
@@ -1829,6 +1906,36 @@ export interface operations {
             };
         };
     };
+    next_episode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Series or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextEpisodeResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     start_playback: {
         parameters: {
             query?: never;
@@ -2054,6 +2161,70 @@ export interface operations {
                 };
                 content: {
                     "video/*": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_track_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Series or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackPreferencesResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    put_track_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Series or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesTrackPreferences"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackPreferencesResponse"];
                 };
             };
             404: {

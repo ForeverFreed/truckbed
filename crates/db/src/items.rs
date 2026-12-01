@@ -1113,11 +1113,12 @@ pub async fn delete_file(db: &Db, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Files that were never probed (or changed since), oldest first.
+/// Files that were never probed, changed, or need the D4 metadata refresh.
 pub async fn files_needing_probe(db: &Db, library_id: i64) -> Result<Vec<MediaFile>> {
     Ok(sqlx::query_as(&format!(
         "SELECT {FILE_COLUMNS} FROM media_files
-         WHERE probed_at IS NULL AND item_id IN (SELECT id FROM items WHERE library_id = ?)
+         WHERE (probed_at IS NULL OR (probe_metadata_at IS NULL AND probe_error IS NULL))
+           AND item_id IN (SELECT id FROM items WHERE library_id = ?)
          ORDER BY id"
     ))
     .bind(library_id)
@@ -1149,6 +1150,7 @@ pub struct MediaStream {
     pub is_default: bool,
     pub is_forced: bool,
     pub is_hearing_impaired: bool,
+    pub is_commentary: bool,
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub frame_rate: Option<f64>,
@@ -1163,24 +1165,33 @@ pub struct MediaStream {
     pub bitrate: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chapter {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub title: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProbeResult {
     pub container: Option<String>,
     pub duration_ms: Option<i64>,
     pub bitrate: Option<i64>,
     pub streams: Vec<MediaStream>,
+    pub chapters: Vec<Chapter>,
 }
 
-/// Stores a successful probe, replacing any previous streams.
+/// Stores a successful probe atomically, replacing streams and chapters.
 pub async fn set_probe(db: &Db, file_id: i64, probe: &ProbeResult) -> Result<()> {
     let mut tx = db.pool().begin().await?;
     sqlx::query(
         "UPDATE media_files SET container = ?, duration_ms = ?, bitrate = ?, probed_at = ?,
-            probe_error = NULL, updated_at = ? WHERE id = ?",
+            probe_error = NULL, updated_at = ?, probe_metadata_at = ? WHERE id = ?",
     )
     .bind(&probe.container)
     .bind(probe.duration_ms)
     .bind(probe.bitrate)
+    .bind(now_ms())
     .bind(now_ms())
     .bind(now_ms())
     .bind(file_id)
@@ -1195,8 +1206,8 @@ pub async fn set_probe(db: &Db, file_id: i64, probe: &ProbeResult) -> Result<()>
             "INSERT INTO media_streams (file_id, stream_index, kind, codec, profile, language, title,
                 is_default, is_forced, is_hearing_impaired, width, height, frame_rate, pix_fmt,
                 bit_depth, color_primaries, color_transfer, hdr, channels, channel_layout,
-                sample_rate, bitrate)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                sample_rate, bitrate, is_commentary)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(file_id)
         .bind(s.index)
@@ -1220,8 +1231,18 @@ pub async fn set_probe(db: &Db, file_id: i64, probe: &ProbeResult) -> Result<()>
         .bind(&s.channel_layout)
         .bind(s.sample_rate)
         .bind(s.bitrate)
+        .bind(s.is_commentary)
         .execute(&mut *tx)
         .await?;
+    }
+    sqlx::query("DELETE FROM media_chapters WHERE file_id = ?")
+        .bind(file_id)
+        .execute(&mut *tx)
+        .await?;
+    for (order, chapter) in probe.chapters.iter().enumerate() {
+        sqlx::query("INSERT INTO media_chapters (file_id, chapter_order, start_ms, end_ms, title) VALUES (?, ?, ?, ?, ?)")
+            .bind(file_id).bind(order as i64).bind(chapter.start_ms).bind(chapter.end_ms)
+            .bind(&chapter.title).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -1252,6 +1273,7 @@ struct StreamRow {
     is_default: bool,
     is_forced: bool,
     is_hearing_impaired: bool,
+    is_commentary: bool,
     width: Option<i32>,
     height: Option<i32>,
     frame_rate: Option<f64>,
@@ -1269,7 +1291,7 @@ struct StreamRow {
 pub async fn streams(db: &Db, file_id: i64) -> Result<Vec<MediaStream>> {
     let rows: Vec<StreamRow> = sqlx::query_as(
         "SELECT stream_index, kind, codec, profile, language, title, is_default, is_forced,
-            is_hearing_impaired, width, height, frame_rate, pix_fmt, bit_depth, color_primaries,
+            is_hearing_impaired, is_commentary, width, height, frame_rate, pix_fmt, bit_depth, color_primaries,
             color_transfer, hdr, channels, channel_layout, sample_rate, bitrate
          FROM media_streams WHERE file_id = ? ORDER BY stream_index",
     )
@@ -1288,6 +1310,7 @@ pub async fn streams(db: &Db, file_id: i64) -> Result<Vec<MediaStream>> {
                 is_default: r.is_default,
                 is_forced: r.is_forced,
                 is_hearing_impaired: r.is_hearing_impaired,
+                is_commentary: r.is_commentary,
                 width: r.width,
                 height: r.height,
                 frame_rate: r.frame_rate,
@@ -1303,6 +1326,24 @@ pub async fn streams(db: &Db, file_id: i64) -> Result<Vec<MediaStream>> {
             })
         })
         .collect()
+}
+
+/// Chapters of a file, in playback order.
+pub async fn chapters(db: &Db, file_id: i64) -> Result<Vec<Chapter>> {
+    let rows: Vec<(i64, i64, Option<String>)> = sqlx::query_as(
+        "SELECT start_ms, end_ms, title FROM media_chapters WHERE file_id = ? ORDER BY chapter_order",
+    )
+    .bind(file_id)
+    .fetch_all(db.pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(start_ms, end_ms, title)| Chapter {
+            start_ms,
+            end_ms,
+            title,
+        })
+        .collect())
 }
 
 /// Stores a keyframe index (presentation times in ms, ascending).
@@ -1498,6 +1539,7 @@ mod tests {
                     hdr: hdr.map(Into::into),
                     ..Default::default()
                 }],
+                chapters: vec![],
             },
         )
         .await
@@ -1773,15 +1815,38 @@ mod tests {
                         kind: Some(StreamKind::Audio),
                         language: Some("eng".into()),
                         channels: Some(2),
+                        is_commentary: true,
                         ..Default::default()
                     },
                 ],
+                chapters: vec![Chapter {
+                    start_ms: 1000,
+                    end_ms: 5000,
+                    title: Some("Opening".into()),
+                }],
             },
         )
         .await
         .unwrap();
         assert!(files_needing_probe(&db, lib).await.unwrap().is_empty());
-        assert_eq!(streams(&db, file).await.unwrap().len(), 2);
+        let saved = streams(&db, file).await.unwrap();
+        assert_eq!(saved.len(), 2);
+        assert!(saved[1].is_commentary);
+        assert_eq!(
+            chapters(&db, file).await.unwrap(),
+            vec![Chapter {
+                start_ms: 1000,
+                end_ms: 5000,
+                title: Some("Opening".into()),
+            }]
+        );
+        // Existing pre-D4 probes (`probe_metadata_at IS NULL`) queue for one refresh.
+        sqlx::query("UPDATE media_files SET probe_metadata_at = NULL WHERE id = ?")
+            .bind(file)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(files_needing_probe(&db, lib).await.unwrap().len(), 1);
 
         set_keyframes(&db, file, &[0, 2002, 4004]).await.unwrap();
         assert_eq!(

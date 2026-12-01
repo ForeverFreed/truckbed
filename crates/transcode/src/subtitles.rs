@@ -83,6 +83,7 @@ pub struct SubtitleTrack {
     pub is_default: bool,
     pub is_forced: bool,
     pub is_hearing_impaired: bool,
+    pub is_commentary: bool,
     /// A separate file next to the video.
     pub external: bool,
     /// Has styling (fonts, positions) that only survives burn-in.
@@ -125,6 +126,7 @@ pub fn tracks(
                 is_default: s.is_default,
                 is_forced: s.is_forced,
                 is_hearing_impaired: s.is_hearing_impaired,
+                is_commentary: s.is_commentary,
                 external: false,
             })
         });
@@ -142,6 +144,7 @@ pub fn tracks(
                 is_default: false,
                 is_forced: x.is_forced,
                 is_hearing_impaired: x.is_hearing_impaired,
+                is_commentary: false,
                 external: true,
                 styled: is_styled_subtitle(&x.codec),
                 url: Some(url(key)),
@@ -307,6 +310,7 @@ mod tests {
             is_default: index == 2,
             is_forced: false,
             is_hearing_impaired: false,
+            is_commentary: false,
             width: None,
             height: None,
             frame_rate: None,

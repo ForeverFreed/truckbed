@@ -424,7 +424,10 @@ vainfo: Supported profile and entrypoints
         // Burn-in at the output size, between download and upload.
         let g = v.filter_graph(
             "[0:0]",
-            Some(Overlay::Image("[0:3]")),
+            Some(Overlay::Image {
+                label: "[0:3]",
+                offset_ms: 0,
+            }),
             &target("h264", 8, false),
         );
         assert!(

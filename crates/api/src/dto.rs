@@ -2,7 +2,7 @@
 //! rows never leave the server directly.
 
 use nitrate_core::model::{ImageKind, ItemKind, LibraryKind, Role, StreamKind};
-use nitrate_db::items::{ExternalSubtitle, ItemSummary, MediaFile, MediaStream};
+use nitrate_db::items::{Chapter, ExternalSubtitle, ItemSummary, MediaFile, MediaStream};
 use nitrate_db::libraries::Library;
 use nitrate_db::users::User;
 use serde::{Deserialize, Serialize};
@@ -508,6 +508,7 @@ pub struct StreamDto {
     pub is_default: bool,
     pub is_forced: bool,
     pub is_hearing_impaired: bool,
+    pub is_commentary: bool,
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub frame_rate: Option<f64>,
@@ -532,6 +533,7 @@ impl From<MediaStream> for StreamDto {
             is_default: s.is_default,
             is_forced: s.is_forced,
             is_hearing_impaired: s.is_hearing_impaired,
+            is_commentary: s.is_commentary,
             width: s.width,
             height: s.height,
             frame_rate: s.frame_rate,
@@ -569,6 +571,24 @@ impl From<ExternalSubtitle> for ExternalSubtitleDto {
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ChapterDto {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub title: Option<String>,
+}
+
+impl From<Chapter> for ChapterDto {
+    fn from(c: Chapter) -> Self {
+        Self {
+            start_ms: c.start_ms,
+            end_ms: c.end_ms,
+            title: c.title,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct MediaFileDto {
     pub id: i64,
     pub file_name: String,
@@ -583,6 +603,7 @@ pub struct MediaFileDto {
     pub probe_error: Option<String>,
     pub streams: Vec<StreamDto>,
     pub external_subtitles: Vec<ExternalSubtitleDto>,
+    pub chapters: Vec<ChapterDto>,
 }
 
 impl MediaFileDto {
@@ -590,6 +611,7 @@ impl MediaFileDto {
         f: MediaFile,
         streams: Vec<MediaStream>,
         subs: Vec<ExternalSubtitle>,
+        chapters: Vec<Chapter>,
         include_path: bool,
     ) -> Self {
         let file_name = std::path::Path::new(&f.path)
@@ -607,6 +629,7 @@ impl MediaFileDto {
             probe_error: f.probe_error,
             streams: streams.into_iter().map(Into::into).collect(),
             external_subtitles: subs.into_iter().map(Into::into).collect(),
+            chapters: chapters.into_iter().map(Into::into).collect(),
         }
     }
 }

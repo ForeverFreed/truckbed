@@ -18,8 +18,23 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::items::{serve_file, visible_item};
+use crate::dto::ChapterDto;
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
+
+#[cfg(test)]
+mod subtitle_offset_tests {
+    use super::PlaybackRequest;
+
+    #[test]
+    fn accepts_and_defaults_subtitle_offset() {
+        let explicit: PlaybackRequest =
+            serde_json::from_str(r#"{"subtitleOffsetMs":-1500}"#).unwrap();
+        assert_eq!(explicit.subtitle_offset_ms, -1500);
+        let default: PlaybackRequest = serde_json::from_str("{}").unwrap();
+        assert_eq!(default.subtitle_offset_ms, 0);
+    }
+}
 
 /// HDR shown on an SDR client without GPU tone-mapping is tone-mapped on the CPU: re-encode
 /// at most this high, or the encoder can't keep up with playback (1080p x264 on one core
@@ -37,6 +52,9 @@ pub struct PlaybackRequest {
     /// Needed for image subtitles; optional for text ones (keeps ASS styling). Forces a
     /// transcode.
     pub burn_subtitle: Option<String>,
+    /// Burn-in timing adjustment in milliseconds, from -600000 to 600000. Positive delays subtitles.
+    #[serde(default)]
+    pub subtitle_offset_ms: i64,
     /// Where to start, in ms.
     #[serde(default)]
     pub start_ms: i64,
@@ -71,6 +89,8 @@ pub struct PlaybackInfo {
     /// The file's subtitle tracks. Show text ones from their WebVTT `url` (they're on the
     /// source timeline, so they line up with any play mode); image ones need `burnSubtitle`.
     pub subtitles: Vec<SubtitleTrack>,
+    /// The file's chapters, in playback order.
+    pub chapters: Vec<ChapterDto>,
     /// Encoder used for re-encoded video (`software`, `vaapi`, `nvenc`).
     pub encoder: Option<String>,
 }
@@ -91,6 +111,11 @@ pub async fn start_playback(
     Path(id): Path<i64>,
     Json(req): Json<PlaybackRequest>,
 ) -> ApiResult<Json<PlaybackInfo>> {
+    if !(-600_000..=600_000).contains(&req.subtitle_offset_ms) {
+        return Err(ApiError::bad_request(
+            "subtitle offset must be between -600000 and 600000 ms",
+        ));
+    }
     let item = visible_item(&state, &current, id).await?;
     if !item.kind.is_playable() {
         return Err(ApiError::bad_request(
@@ -112,6 +137,7 @@ pub async fn start_playback(
     }
     let streams = items::streams(&state.db, file.id).await?;
     let externals = items::external_subtitles(&state.db, file.id).await?;
+    let chapters = items::chapters(&state.db, file.id).await?;
     let burn = match req.burn_subtitle.as_deref() {
         None | Some("") => None,
         Some(key) => Some(match SubtitleKey::parse(key) {
@@ -148,7 +174,7 @@ pub async fn start_playback(
     if source_hdr && !req.capabilities.hdr && !gpu_tonemap {
         height_cap = Some(height_cap.unwrap_or(u32::MAX).min(CPU_TONEMAP_MAX_HEIGHT));
     }
-    let d = decision::decide(
+    let mut d = decision::decide(
         &file,
         &streams,
         &req.capabilities,
@@ -160,6 +186,7 @@ pub async fn start_playback(
             max_transcode_height: height_cap,
         },
     )?;
+    d.subtitle_offset_ms = req.subtitle_offset_ms;
 
     let mut info = PlaybackInfo {
         mode: d.mode,
@@ -173,6 +200,7 @@ pub async fn start_playback(
         audio_stream_index: d.audio_index,
         burn_subtitle: d.burn.as_ref().map(|b| b.key().to_string()),
         subtitles: subtitles::tracks(id, file.id, &streams, &externals),
+        chapters: chapters.into_iter().map(Into::into).collect(),
         encoder: None,
     };
     if d.mode == PlayMode::Direct {

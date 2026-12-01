@@ -50,8 +50,12 @@ export function TechDetails({
 
 function FileDetails({ file, multiple }: { file: MediaFile; multiple: boolean }) {
   const { t } = useTranslation();
-  const flags = (x: { isDefault?: boolean; isForced: boolean; isHearingImpaired: boolean }) =>
-    [x.isDefault && t("tech.default"), x.isForced && t("tech.forced"), x.isHearingImpaired && t("tech.sdh")];
+  const flags = (x: { isDefault?: boolean; isForced: boolean; isHearingImpaired: boolean; isCommentary?: boolean }) => [
+    x.isDefault && t("tech.default"),
+    x.isForced && t("tech.forced"),
+    x.isHearingImpaired && t("tech.sdh"),
+    x.isCommentary && t("tech.commentary"),
+  ];
   const video = file.streams.filter((x) => x.kind === "video");
   const audio = file.streams.filter((x) => x.kind === "audio");
   const subs = file.streams.filter((x) => x.kind === "subtitle");

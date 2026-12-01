@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.4.
+> **Status:** Living document. Version 0.5.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -360,11 +360,13 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - **Simple by default:** Subtitle and audio menus list human names ("English", "English (SDH)", "Commentary"). Quality menu offers "Auto" + resolutions.
 - **Power user layer:** a "Playback info" overlay (`I` key or in ⋯ menu) shows direct play vs transcode and why, codecs, bitrate, buffer, dropped frames. A subtitle-offset control lives inside the subtitle menu under "Advanced".
 - Skip intro / skip credits / next episode: a single button bottom-right, appears only when markers exist, auto-dismisses. "Next episode" countdown is cancelable and respects a per-user autoplay setting.
-- Errors during playback: keep the last frame, show a plain message ("This video can't play on this device.") with one action ("Try a lower quality") and a "Details" link for the technical reason.
+- Errors during playback: keep the last frame, show a plain message ("This video can't play on this device.") with one action ("Try a lower quality"; "Retry" for connection or server errors) and a "Details" link for the technical reason.
+- Cast/output: the top-bar slot is empty unless the browser reports a device that can take this stream (Remote Playback API). Never show a cast button that can't work.
+- Subtitle timing (Advanced): "Earlier"/"Later" in 0.25 s steps plus Reset; the menu stays open while stepping and shows the current offset. Burned-in subtitles apply after the user stops stepping, because each change restarts the stream.
 - **MUST:** Remember position, subtitle and audio choice per series (and per user).
 
 ### 8.1 Keyboard (player)
-`Space`/`K` play-pause · `←/→` ±10s · `Shift+←/→` ±60s (or chapter) · `↑/↓` volume · `M` mute · `F` fullscreen · `C` subtitles cycle · `A` audio cycle · `N` next · `I` playback info · `0–9` jump to 0–90% · `Esc` exit fullscreen, then exit player.
+`Space`/`K` play-pause · `←/→` ±10s · `Shift+←/→` previous/next chapter (±60s without chapters) · `↑/↓` volume · `M` mute · `F` fullscreen · `C` subtitles cycle · `A` audio cycle · `N` next · `I` playback info · `0–9` jump to 0–90% · `Esc` exit fullscreen, then exit player.
 
 ---
 
@@ -595,3 +597,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-11-30 | v0.2: paths point at the real repo layout (`apps/ui/src`); added the Chromium 85 floor (locked decisions, Section 18.1, checklist); Section 16 defers to the stricter CI budget | Aligning with PLAN.md §0 (2022 TVs are the minimum) before the Track D rework |
 | 2026-11-30 | v0.3: Section 18.1 bans logical shorthands and direction-dependent offsets/radii; build-output guard and Chromium 85 layout checks added | The first real-app Chromium 85 run showed the sidebar off-screen and every gutter missing: Lightning CSS can't lower token-valued shorthands and lowers start/end offsets to selectors Chromium 85 rejects |
 | 2026-12-01 | v0.4: Section 6.2 spells out card keys (`W`, `.`/`Shift+F10`) and the card menu; Section 6.4 says how column widths, scrolling and row keys work; Section 18.1 bans `lh` units | Written down while building D3 (browse and details), so the TV, keyboard and table behaviour stays the same across screens |
+| 2026-12-01 | v0.5: Section 8 says when the cast slot shows, how subtitle timing steps, and that connection errors offer Retry; Section 8.1 makes chapters the first meaning of `Shift+←/→` | Written down while finishing D4 (player) |

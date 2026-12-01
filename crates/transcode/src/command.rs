@@ -13,11 +13,11 @@ pub const BURN_FONTS: &str = "fonts";
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Overlay<'a> {
     /// An image subtitle stream, by filter-graph label (`[0:3]`).
-    Image(&'a str),
+    Image { label: &'a str, offset_ms: i64 },
     /// A text subtitle prepared as [`BURN_ASS`] in the working directory, rendered with
-    /// libass. `start_secs` is where the job's input starts on the source timeline: frames
-    /// after an input seek start at 0, but the subtitle file's times don't.
-    Text { start_secs: f64 },
+    /// libass. Frames after an input seek start at zero, but the subtitle file's times don't.
+    /// A positive offset makes subtitles appear later.
+    Text { start_secs: f64, offset_ms: i64 },
 }
 
 /// Builds `[video] → pre → subtitle → post → [vout]` for CPU frames. Subtitles are drawn at
@@ -35,20 +35,38 @@ pub fn burn_graph(video: &str, pre: &str, overlay: Option<Overlay<'_>>, post: &s
     match overlay {
         None => format!("{video}{}[vout]", chain(&[pre, post])),
         // The subtitle canvas can differ from the video size: scale it to match first.
-        Some(Overlay::Image(sub)) => format!(
-            "{video}{}[base0];{sub}[base0]scale2ref[subs][base];\
-             [base][subs]overlay=eof_action=pass:repeatlast=0{}[vout]",
-            if pre.is_empty() { "null" } else { pre },
-            if post.is_empty() {
+        Some(Overlay::Image { label, offset_ms }) => {
+            let shift = if offset_ms == 0 {
                 String::new()
             } else {
-                format!(",{post}")
-            },
-        ),
-        Some(Overlay::Text { start_secs }) => {
+                format!(
+                    "{label}setpts=PTS{:+.3}/TB[shifted];",
+                    offset_ms as f64 / 1000.0
+                )
+            };
+            let sub = if offset_ms == 0 { label } else { "[shifted]" };
+            format!(
+                "{shift}{video}{}[base0];{sub}[base0]scale2ref[subs][base];\
+                 [base][subs]overlay=eof_action=pass:repeatlast=0{}[vout]",
+                if pre.is_empty() { "null" } else { pre },
+                if post.is_empty() {
+                    String::new()
+                } else {
+                    format!(",{post}")
+                },
+            )
+        }
+        Some(Overlay::Text {
+            start_secs,
+            offset_ms,
+        }) => {
             let render = format!("subtitles={BURN_ASS}:fontsdir={BURN_FONTS}");
-            let render = if start_secs > 0.0 {
-                format!("setpts=PTS+{start_secs:.3}/TB,{render},setpts=PTS-{start_secs:.3}/TB")
+            let shift = start_secs - offset_ms as f64 / 1000.0;
+            let render = if shift != 0.0 {
+                format!(
+                    "setpts=PTS{shift:+.3}/TB,{render},setpts=PTS{:+.3}/TB",
+                    -shift
+                )
             } else {
                 render
             };
@@ -298,9 +316,13 @@ impl JobSpec<'_> {
                     _ => String::new(),
                 };
                 let overlay = d.burn.as_ref().map(|b| match b {
-                    Burn::Image { .. } => Overlay::Image(&image),
+                    Burn::Image { .. } => Overlay::Image {
+                        label: &image,
+                        offset_ms: d.subtitle_offset_ms,
+                    },
                     Burn::TextStream { .. } | Burn::TextFile { .. } => Overlay::Text {
                         start_secs: self.start_ms as f64 / 1000.0,
+                        offset_ms: d.subtitle_offset_ms,
                     },
                 });
                 let graph = self.encoder.filter_graph(&video, overlay, target);
@@ -396,11 +418,39 @@ mod tests {
             audio_index: Some(2),
             audio: Some(audio),
             burn: None,
+            subtitle_offset_ms: 0,
         }
     }
 
     fn joined(spec: &JobSpec) -> String {
         spec.args().join(" ")
+    }
+
+    #[test]
+    fn subtitle_offsets_shift_cues_without_shifting_video() {
+        let text = burn_graph(
+            "[v]",
+            "",
+            Some(Overlay::Text {
+                start_secs: 12.0,
+                offset_ms: 1500,
+            }),
+            "",
+        );
+        assert_eq!(
+            text,
+            "[v]setpts=PTS+10.500/TB,subtitles=burn.ass:fontsdir=fonts,setpts=PTS-10.500/TB[vout]"
+        );
+        let image = burn_graph(
+            "[v]",
+            "",
+            Some(Overlay::Image {
+                label: "[s]",
+                offset_ms: -1500,
+            }),
+            "",
+        );
+        assert!(image.contains("[s]setpts=PTS-1.500/TB[shifted]"), "{image}");
     }
 
     #[test]

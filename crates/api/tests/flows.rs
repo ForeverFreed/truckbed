@@ -9,7 +9,7 @@ use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use nitrate_api::{AppState, AppStateInner, AuthConfig};
 use nitrate_auth::LoginLimiter;
-use nitrate_db::Db;
+use nitrate_db::{Db, sqlx};
 use nitrate_events::EventBus;
 use nitrate_library::{LibraryManager, NoMetadata, ScanOptions};
 use serde_json::{Value, json};
@@ -171,6 +171,167 @@ impl Harness {
         )
         .await
     }
+}
+
+#[tokio::test]
+async fn series_next_episode_and_user_track_preferences() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let db = h.state.db.pool();
+    let library: i64 = sqlx::query_scalar("INSERT INTO libraries (name, kind, created_at, updated_at) VALUES ('Shows', 'shows', 0, 0) RETURNING id")
+        .fetch_one(db).await.unwrap();
+    async fn item(
+        db: &sqlx::SqlitePool,
+        lib: i64,
+        parent: Option<i64>,
+        kind: &str,
+        name: &str,
+        index: Option<i64>,
+    ) -> i64 {
+        sqlx::query_scalar("INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title, index_number, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0) RETURNING id")
+            .bind(lib).bind(parent).bind(kind).bind(name).bind(name).bind(name).bind(index).fetch_one(db).await.unwrap()
+    }
+    let series = item(db, library, None, "series", "Show", None).await;
+    let s1 = item(db, library, Some(series), "season", "One", Some(1)).await;
+    let s2 = item(db, library, Some(series), "season", "Two", Some(2)).await;
+    let e1 = item(db, library, Some(s1), "episode", "Episode one", Some(1)).await;
+    let e2 = item(db, library, Some(s2), "episode", "Episode two", Some(1)).await;
+    for (id, path) in [(e1, "/one.mkv"), (e2, "/two.mkv")] {
+        sqlx::query("INSERT INTO media_files (item_id, path, size, mtime_ms, created_at, updated_at) VALUES (?, ?, 1, 0, 0, 0)")
+            .bind(id).bind(path).execute(db).await.unwrap();
+    }
+    let next = |id| format!("/api/v1/items/{id}/next-episode");
+    assert_eq!(
+        h.get(&next(series), Some(&admin)).await.json()["episode"]["id"],
+        e1
+    );
+    assert_eq!(
+        h.get(&next(e1), Some(&admin)).await.json()["episode"]["id"],
+        e2,
+        "crosses seasons"
+    );
+    assert_eq!(
+        h.get(&next(e2), Some(&admin)).await.json()["episode"],
+        Value::Null
+    );
+    h.send(
+        Method::POST,
+        &format!("/api/v1/items/{e1}/played"),
+        Some(&admin),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(
+        h.get(&next(series), Some(&admin)).await.json()["episode"]["id"],
+        e2
+    );
+
+    let tracks = |id| format!("/api/v1/items/{id}/track-preferences");
+    assert_eq!(
+        h.get(&tracks(e1), Some(&admin)).await.json()["preferences"],
+        Value::Null
+    );
+    let choice =
+        json!({"audio": {"language": "eng", "title": null, "channels": 2}, "subtitle": null});
+    assert_eq!(
+        h.put(&tracks(e1), Some(&admin), choice.clone())
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        h.get(&tracks(e2), Some(&admin)).await.json()["preferences"],
+        choice
+    );
+
+    let created = h
+        .post(
+            "/api/v1/users",
+            Some(&admin),
+            json!({"username":"other", "password":"other password 1", "allLibraries":true}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    let other = h.login("other", "other password 1").await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        h.get(&tracks(e2), Some(&other)).await.json()["preferences"],
+        Value::Null
+    );
+    assert_eq!(
+        h.get(&next(series), Some(&other)).await.json()["episode"]["id"],
+        e1
+    );
+}
+
+#[tokio::test]
+async fn chapter_and_commentary_metadata_reaches_playback_and_item_detail() {
+    use nitrate_core::model::StreamKind;
+    use nitrate_db::items::{self, Chapter, MediaStream, ProbeResult};
+    let h = harness().await;
+    let admin = h.admin().await;
+    let db = h.state.db.pool();
+    let lib: i64 = sqlx::query_scalar("INSERT INTO libraries (name, kind, created_at, updated_at) VALUES ('Movies', 'movies', 0, 0) RETURNING id").fetch_one(db).await.unwrap();
+    let item: i64 = sqlx::query_scalar("INSERT INTO items (library_id, kind, identity, title, sort_title, created_at, updated_at) VALUES (?, 'movie', 'chapter-test', 'Movie', 'movie', 0, 0) RETURNING id").bind(lib).fetch_one(db).await.unwrap();
+    let file: i64 = sqlx::query_scalar("INSERT INTO media_files (item_id, path, size, mtime_ms, created_at, updated_at) VALUES (?, '/chapter.mp4', 1, 0, 0, 0) RETURNING id").bind(item).fetch_one(db).await.unwrap();
+    items::set_probe(
+        &h.state.db,
+        file,
+        &ProbeResult {
+            container: Some("mov,mp4,m4a,3gp,3g2,mj2".into()),
+            duration_ms: Some(10000),
+            streams: vec![
+                MediaStream {
+                    index: 0,
+                    kind: Some(StreamKind::Video),
+                    codec: Some("h264".into()),
+                    ..Default::default()
+                },
+                MediaStream {
+                    index: 1,
+                    kind: Some(StreamKind::Audio),
+                    codec: Some("aac".into()),
+                    is_commentary: true,
+                    ..Default::default()
+                },
+                MediaStream {
+                    index: 2,
+                    kind: Some(StreamKind::Subtitle),
+                    codec: Some("subrip".into()),
+                    language: Some("eng".into()),
+                    is_forced: true,
+                    is_hearing_impaired: true,
+                    is_commentary: true,
+                    ..Default::default()
+                },
+            ],
+            chapters: vec![Chapter {
+                start_ms: 1000,
+                end_ms: 5000,
+                title: Some("Opening".into()),
+            }],
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let detail = h
+        .get(&format!("/api/v1/items/{item}"), Some(&admin))
+        .await
+        .json();
+    assert_eq!(detail["files"][0]["streams"][1]["isCommentary"], true);
+    let expected = json!([{"startMs": 1000, "endMs": 5000, "title": "Opening"}]);
+    assert_eq!(detail["files"][0]["chapters"], expected);
+    let playback = h.post(&format!("/api/v1/items/{item}/playback"), Some(&admin), json!({"capabilities": {"containers": ["mp4"], "videoCodecs": ["h264"], "audioCodecs": ["aac"]}})).await;
+    assert_eq!(playback.status, StatusCode::OK, "{:?}", playback.json());
+    let body = playback.json();
+    assert_eq!(body["chapters"], expected);
+    assert_eq!(body["subtitles"][0]["isForced"], true);
+    assert_eq!(body["subtitles"][0]["isHearingImpaired"], true);
+    assert_eq!(body["subtitles"][0]["isCommentary"], true);
 }
 
 #[tokio::test]
@@ -807,7 +968,7 @@ async fn hls_playback_end_to_end() {
             .post(
                 &format!("/api/v1/items/{st}/playback"),
                 Some(&guest),
-                json!({"capabilities": browser, "burnSubtitle": key}),
+                json!({"capabilities": browser, "burnSubtitle": key, "subtitleOffsetMs": 1500}),
             )
             .await
             .json();
@@ -822,6 +983,14 @@ async fn hls_playback_end_to_end() {
         let master = h.get(info["url"].as_str().unwrap(), Some(&guest)).await;
         assert_eq!(master.status, StatusCode::OK, "{key}");
     }
+    let out_of_range = h
+        .post(
+            &format!("/api/v1/items/{st}/playback"),
+            Some(&guest),
+            json!({"capabilities": browser, "burnSubtitle": pgs["key"], "subtitleOffsetMs": 700_000}),
+        )
+        .await;
+    assert_eq!(out_of_range.status, StatusCode::BAD_REQUEST);
     for bad in ["x99999", "nope"] {
         let r = h
             .post(

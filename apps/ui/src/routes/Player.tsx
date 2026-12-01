@@ -1,13 +1,17 @@
 import type { ItemDetail, MediaStream, PlaybackInfo, PlaybackRequest, SessionInfo, SubtitleTrack } from "@nitrate/api-client";
-import { ArrowLeft, Info } from "lucide-react";
+import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { reportProgress, sessionInfo, startPlayback, stopPlayback } from "@/api/playback";
-import { useChildren, useItem } from "@/api/queries";
+import { useItem, usePreferences } from "@/api/queries";
+import { useNextEpisode, useSeriesTrackPreferences, useSaveSeriesTrackPreferences } from "@/api/seriesPlayback";
+import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
+import { pickAudioTrack, pickSubtitleTrack, toAudioPreference, toSubtitlePreference, type SeriesTrackPreferences } from "@/lib/seriesPlayback";
+import { clampOffset, formatOffset, OFFSET_STEP_MS, shiftSubtitleCues } from "@/lib/subtitleOffset";
 import { Button, IconButton } from "@/components/Button";
-import { Menu, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "@/components/Menu";
-import { handlePlayerKey, PlayerControls, toggleFullscreen } from "@/components/PlayerControls";
+import { Menu, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "@/components/Menu";
+import { handlePlayerKey, PlayerControls, toggleFullscreen, type PlayerKeyActions } from "@/components/PlayerControls";
 import { PortalContainer } from "@/components/portal";
 import { ErrorState } from "@/components/States";
 import { i18n } from "@/i18n";
@@ -20,6 +24,9 @@ import s from "./Player.module.css";
 
 /** Progress is reported this often while playing (plus on pause, seek, end and page hide). */
 const REPORT_EVERY_MS = 10_000;
+
+/** Burned-in subtitle timing restarts the stream this long after the last step. */
+const OFFSET_SETTLE_MS = 800;
 
 /** Quality caps offered in the menu. `auto`: the best this browser plays. */
 const QUALITIES = [
@@ -43,6 +50,36 @@ type Choice = {
 
 type Failure = { kind: "unsupported" | "network" | "server"; detail?: string };
 
+/**
+ * Whether the browser can hand this video to another screen (Remote Playback API: Chromium
+ * on Android, some TVs). `src` is the plain URL being played; streams fed through MSE can't
+ * be cast, so the slot stays empty for them.
+ */
+function useRemotePlaybackAvailable(videoRef: { current: HTMLVideoElement | null }, src: string | null): boolean {
+  // Keyed by source, so a new stream starts out unavailable until the browser says otherwise.
+  const [available, setAvailable] = useState<{ src: string; available: boolean } | null>(null);
+  useEffect(() => {
+    const remote = videoRef.current?.remote;
+    if (!remote || !src) return;
+    let id: number | null = null;
+    let cancelled = false;
+    remote
+      .watchAvailability((a) => {
+        if (!cancelled) setAvailable({ src, available: a });
+      })
+      .then((watch) => {
+        if (cancelled) void remote.cancelWatchAvailability(watch).catch(() => {});
+        else id = watch;
+      })
+      .catch(() => {}); // NotSupportedError: no casting on this device.
+    return () => {
+      cancelled = true;
+      if (id !== null) void remote.cancelWatchAvailability(id).catch(() => {});
+    };
+  }, [videoRef, src]);
+  return Boolean(src && available?.src === src && available.available);
+}
+
 export default function Player({ id }: { id: number }) {
   const navigate = useNavigate();
   const item = useItem(id);
@@ -57,14 +94,23 @@ export default function Player({ id }: { id: number }) {
       </div>
     );
   if (!item.data) return <div className={s.player} />;
-  return <PlayerView item={item.data} onBack={back} />;
+  return <PlayerSetup key={id} item={item.data} onBack={back} />;
 }
 
-function useNextEpisode(item: ItemDetail) {
-  const season = item.kind === "episode" ? item.parents.find((p) => p.kind === "season") : undefined;
-  const list = useChildren(season?.id).data ?? [];
-  const idx = list.findIndex((e) => e.id === item.id);
-  return idx >= 0 ? (list[idx + 1] ?? null) : null;
+/** Loads what the viewer chose for this series before the player picks its first tracks. */
+function PlayerSetup({ item, onBack }: { item: ItemDetail; onBack: () => void }) {
+  const series = item.parents.find((p) => p.kind === "series");
+  const prefs = useSeriesTrackPreferences(series?.id);
+  if (series && prefs.isPending) return <div className={s.player} />;
+  const p = prefs.data?.preferences;
+  // The generated type has optional fields; the matcher wants explicit nulls.
+  const normalized: SeriesTrackPreferences | null = p
+    ? {
+        audio: p.audio ? { language: p.audio.language ?? null, title: p.audio.title ?? null, channels: p.audio.channels ?? null } : null,
+        subtitle: p.subtitle ? { ...p.subtitle, language: p.subtitle.language ?? null, title: p.subtitle.title ?? null } : null,
+      }
+    : null;
+  return <PlayerView item={item} onBack={onBack} initialPreferences={normalized} />;
 }
 
 /** The part of hls.js used outside the loader (it's fetched on demand). */
@@ -79,12 +125,19 @@ type HlsInstance = {
 /** How often the player asks the server which renditions it can't encode in time. */
 const SPEED_CHECK_MS = 3000;
 
+/** A track title that only repeats a tag we print anyway ("Commentary") adds nothing. */
+function sameText(a: string | null | undefined, b: string): boolean {
+  return Boolean(a) && a!.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 function subtitleLabel(track: SubtitleTrack): string {
   const name = languageName(track.language);
-  const base = track.title && track.title !== name ? `${name} – ${track.title}` : name;
+  const commentary = i18n.t("tech.commentary");
+  const base = track.title && !sameText(track.title, name) && !(track.isCommentary && sameText(track.title, commentary)) ? `${name} – ${track.title}` : name;
   const tags = joinMeta([
     track.isForced && i18n.t("player.forced"),
     track.isHearingImpaired && i18n.t("tech.sdh"),
+    track.isCommentary && i18n.t("tech.commentary"),
     track.format === "image" && i18n.t("player.imageSubtitle"),
   ]);
   return tags ? `${base} (${tags})` : base;
@@ -93,8 +146,12 @@ function subtitleLabel(track: SubtitleTrack): string {
 function audioLabel(stream: MediaStream): string {
   const channels = channelsLabel(stream);
   // Files often name the track "Stereo" or "5.1": don't print that twice.
-  const title = stream.title && stream.title !== channels && stream.title !== languageName(stream.language) ? stream.title : null;
-  return joinMeta([languageName(stream.language), codecName(stream.codec), channels, title]);
+  const commentary = i18n.t("tech.commentary");
+  const title =
+    stream.title && !sameText(stream.title, channels ?? "") && !sameText(stream.title, languageName(stream.language)) && !(stream.isCommentary && sameText(stream.title, commentary))
+      ? stream.title
+      : null;
+  return joinMeta([languageName(stream.language), codecName(stream.codec), channels, title, stream.isCommentary && commentary]);
 }
 
 /** Plain-language "how this is playing", for the settings menu (the full overlay is D4). */
@@ -104,7 +161,7 @@ function modeText(info: PlaybackInfo): string {
   return info.encoder && info.encoder !== "software" ? i18n.t("player.modeTranscodeGpu") : i18n.t("player.modeTranscodeCpu");
 }
 
-function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) {
+function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; onBack: () => void; initialPreferences: SeriesTrackPreferences | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -122,8 +179,19 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   const pendingSeek = useRef(0);
   const triedTranscode = useRef(false);
   const lastInput = useRef<"pointer" | "key">("pointer");
+  /** Shortcut targets from the latest render (the key listener below is long-lived). */
+  const keyActionsRef = useRef<PlayerKeyActions>({ cycleSubtitles: () => {}, cycleAudio: () => {}, next: () => {}, chapters: [] });
   const [params] = useSearchParams();
-  const next = useNextEpisode(item);
+  const next = useNextEpisode(item.kind === "episode" ? item.id : undefined).data?.episode ?? null;
+  const userPreferences = usePreferences();
+  const savePreferences = useSaveSeriesTrackPreferences(item.parents.find((p) => p.kind === "series")?.id);
+  const saved = useRef<SeriesTrackPreferences>(initialPreferences ?? { audio: null, subtitle: null });
+  const initialSubtitle = useRef(initialPreferences?.subtitle);
+  const [promptCancelled, setPromptCancelled] = useState(false);
+  /** Subtitle timing (positive = later). WebVTT shifts at once; burn-in waits for the user to stop stepping. */
+  const [subtitleOffsetMs, setSubtitleOffsetMs] = useState(0);
+  const [burnOffsetMs, setBurnOffsetMs] = useState(0);
+  const [showDetails, setShowDetails] = useState(false);
 
   // `?file=` picks a version (details page "Play ▾"); otherwise the best for this device.
   const wantedFile = Number(params.get("file"));
@@ -135,7 +203,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   const durationMs = file?.durationMs ?? item.runtimeMs ?? null;
 
   const [choice, setChoice] = useState<Choice>({
-    audio: defaultAudio?.index ?? null,
+    audio: pickAudioTrack(initialPreferences?.audio, audios),
     quality: "auto",
     subtitle: null,
     burn: false,
@@ -158,6 +226,8 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
 
   const subtitleTrack = info?.subtitles.find((x) => x.key === choice.subtitle) ?? null;
   const burnKey = subtitleTrack && (subtitleTrack.format === "image" || choice.burn) ? subtitleTrack.key : null;
+  // Casting needs a plain URL: browsers refuse remote playback of MSE (hls.js) streams.
+  const castAvailable = useRemotePlaybackAvailable(videoRef, info?.mode === "direct" ? info.url : null);
 
   // Start (or restart) a playback session whenever something that shapes the stream changes.
   useEffect(() => {
@@ -170,11 +240,13 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
       startMs: Math.max(0, Math.round(startAt)),
       audioStreamIndex: choice.audio !== defaultAudio?.index ? choice.audio : null,
       burnSubtitle: burnKey,
+      subtitleOffsetMs: burnKey ? burnOffsetMs : 0,
       forceTranscode: choice.forceTranscode,
       preferredMaxHeight: screenHeight(),
       capabilities: { ...detectCapabilities(), maxHeight: quality.maxHeight, maxBitrate: quality.maxBitrate },
     };
     setFailure(null);
+    setShowDetails(false);
     void (async () => {
       let started: PlaybackInfo;
       try {
@@ -193,6 +265,14 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
       hlsRef.current = null;
       pendingSeek.current = startAt;
       setInfo(started);
+      if (initialSubtitle.current !== undefined) {
+        const selected = pickSubtitleTrack(initialSubtitle.current, started.subtitles);
+        initialSubtitle.current = undefined;
+        if (selected.key) {
+          setChoice((c) => ({ ...c, subtitle: selected.key, burn: selected.burn }));
+          if (selected.burn) return;
+        }
+      }
       if (started.mode === "direct" || prefersNativeHls()) {
         video.src = started.url;
         return;
@@ -222,7 +302,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     };
     // `startAt` is read when a restart happens; it doesn't cause one by itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, file?.id, choice.audio, choice.quality, choice.forceTranscode, burnKey, attempt]);
+  }, [item.id, file?.id, choice.audio, choice.quality, choice.forceTranscode, burnKey, burnKey ? burnOffsetMs : 0, attempt]);
 
   // Encoder feedback (Phase 3): keep Auto off renditions the server can't encode in
   // realtime. hls.js picks by bandwidth only; this caps it below the slow ones.
@@ -347,8 +427,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
         onBack();
         return;
       }
-      if (handlePlayerKey(e, videoRef.current, rootRef.current, () => rootRef.current?.querySelector<HTMLButtonElement>("[data-subtitles]")?.click()))
-        e.preventDefault();
+      if (handlePlayerKey(e, videoRef.current, rootRef.current, keyActionsRef.current)) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -380,6 +459,33 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     return () => video.textTracks.removeEventListener("addtrack", apply);
   }, [showKey, info]);
 
+  // Subtitle timing for WebVTT: shift the loaded cues (again once a track finishes loading).
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const elements = Array.from(video.querySelectorAll("track"));
+    const apply = () => {
+      for (const el of elements) shiftSubtitleCues(el.track, subtitleOffsetMs);
+    };
+    apply();
+    for (const el of elements) el.addEventListener("load", apply);
+    return () => {
+      for (const el of elements) el.removeEventListener("load", apply);
+    };
+  }, [subtitleOffsetMs, showKey, info]);
+
+  // Subtitle timing for burn-in: the server redraws the stream, so restart once the user
+  // stops stepping rather than on every step.
+  useEffect(() => {
+    if (!burnKey || subtitleOffsetMs === burnOffsetMs) return;
+    const timer = window.setTimeout(() => {
+      const video = videoRef.current;
+      if (video && video.currentTime > 0) setStartAt(video.currentTime * 1000);
+      setBurnOffsetMs(subtitleOffsetMs);
+    }, OFFSET_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [burnKey, subtitleOffsetMs, burnOffsetMs]);
+
   /** The browser couldn't play what it got: try once more with server conversion. */
   const unsupported = (detail?: string) => {
     if (!triedTranscode.current && info?.mode !== "transcode") {
@@ -394,6 +500,49 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   const goNext = () => {
     if (next) void navigate(`/play/${next.id}?t=0`, { replace: true });
   };
+  // The next episode may open the next season; its season number is only known if it's this one.
+  const nextLabel = next ? joinMeta([episodeLabel(next.parentId === season?.id ? season?.indexNumber : undefined, next.indexNumber, next.indexNumberEnd), next.title]) : "";
+
+  /** Choose a subtitle (`null` = off) and remember it for the series. */
+  const selectSubtitle = (key: string | null, burn: boolean) => {
+    const track = info?.subtitles.find((x) => x.key === key);
+    if (series) {
+      saved.current = { ...saved.current, subtitle: track ? toSubtitlePreference(track, burn) : null };
+      savePreferences.mutate(saved.current);
+    }
+    const willBurn = Boolean(track && (track.format === "image" || burn));
+    // The stream changes only when burn-in starts, stops or switches track.
+    if (willBurn || burnKey) restart({ subtitle: key, burn });
+    else setChoice((c) => ({ ...c, subtitle: key, burn }));
+  };
+
+  /** Choose an audio track and remember it for the series. */
+  const selectAudio = (index: number) => {
+    const track = audios.find((a) => a.index === index);
+    if (series && track) {
+      saved.current = { ...saved.current, audio: toAudioPreference(track) };
+      savePreferences.mutate(saved.current);
+    }
+    restart({ audio: index });
+  };
+
+  const keyActions: PlayerKeyActions = {
+    cycleSubtitles: () => {
+      const keys = [null, ...(info?.subtitles.map((x) => x.key) ?? [])];
+      const at = keys.indexOf(choice.subtitle);
+      selectSubtitle(keys[(at + 1) % keys.length] ?? null, false);
+    },
+    cycleAudio: () => {
+      if (audios.length < 2) return;
+      const at = audios.findIndex((a) => a.index === choice.audio);
+      selectAudio(audios[(at + 1) % audios.length]!.index);
+    },
+    next: goNext,
+    chapters: info?.chapters ?? file?.chapters ?? [],
+  };
+  useEffect(() => {
+    keyActionsRef.current = keyActions;
+  });
 
   const topBar = (
     <div className={s.top}>
@@ -402,6 +551,15 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
         <span className={s.title}>{heading}</span>
         {subheading && <span className={s.subtitle}>{subheading}</span>}
       </div>
+      {castAvailable && (
+        <IconButton
+          icon={Cast}
+          label={t("player.cast")}
+          onClick={() => void videoRef.current?.remote.prompt().catch(() => {})}
+          variant="overlay"
+          size="lg"
+        />
+      )}
       <IconButton icon={Info} label={t("player.playbackInfo")} pressed={showPlaybackInfo} onClick={() => setShowPlaybackInfo((v) => !v)} variant="overlay" size="lg" aria-keyshortcuts="I" />
     </div>
   );
@@ -413,12 +571,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
         value={choice.subtitle ? `${choice.subtitle}|${choice.burn ? "burn" : ""}` : "off"}
         onValueChange={(v) => {
           const [key, how] = v === "off" ? [null, ""] : (v.split("|") as [string, string]);
-          const burn = how === "burn";
-          const track = info?.subtitles.find((x) => x.key === key);
-          const willBurn = Boolean(track && (track.format === "image" || burn));
-          // The stream changes only when burn-in starts, stops or switches track.
-          if (willBurn || burnKey) restart({ subtitle: key, burn });
-          else setChoice((c) => ({ ...c, subtitle: key, burn }));
+          selectSubtitle(key, how === "burn");
         }}
       >
         <MenuRadioItem value="off">{t("player.off")}</MenuRadioItem>
@@ -435,13 +588,27 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
             </MenuRadioItem>
           ))}
       </MenuRadioGroup>
+      <MenuSeparator />
+      <MenuLabel>{t("player.advanced")}</MenuLabel>
+      <p className={s.mode} aria-live="polite">
+        {t("player.subtitleTiming", { offset: formatOffset(subtitleOffsetMs) })}
+      </p>
+      <MenuItem keepOpen disabled={!choice.subtitle} onSelect={() => setSubtitleOffsetMs((o) => clampOffset(o - OFFSET_STEP_MS))}>
+        {t("player.subtitlesEarlier", { step: formatOffset(OFFSET_STEP_MS, false) })}
+      </MenuItem>
+      <MenuItem keepOpen disabled={!choice.subtitle} onSelect={() => setSubtitleOffsetMs((o) => clampOffset(o + OFFSET_STEP_MS))}>
+        {t("player.subtitlesLater", { step: formatOffset(OFFSET_STEP_MS, false) })}
+      </MenuItem>
+      <MenuItem keepOpen disabled={subtitleOffsetMs === 0} onSelect={() => setSubtitleOffsetMs(0)}>
+        {t("player.subtitleTimingReset")}
+      </MenuItem>
     </Menu>
   );
 
   const audioMenu = (trigger: ReactNode) => (
     <Menu trigger={trigger as ReactElement} side="top" label={t("player.audio")} onOpenChange={setMenuOpen}>
       <MenuLabel>{t("player.audio")}</MenuLabel>
-      <MenuRadioGroup value={String(choice.audio ?? "")} onValueChange={(v) => restart({ audio: Number(v) })}>
+      <MenuRadioGroup value={String(choice.audio ?? "")} onValueChange={(v) => selectAudio(Number(v))}>
         {audios.map((a) => (
           <MenuRadioItem key={a.index} value={String(a.index)}>
             {audioLabel(a)}
@@ -545,8 +712,15 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
             setIdle(false);
             report();
           }}
-          onPlay={() => setEnded(false)}
+          onPlay={() => {
+            setEnded(false);
+            setPromptCancelled(false);
+          }}
           onSeeked={() => report()}
+          onSeeking={(e) => {
+            // Seeking back from the end dismisses the next-episode prompt.
+            if (e.currentTarget.currentTime < e.currentTarget.duration - 0.5) setEnded(false);
+          }}
           onEnded={() => {
             setEnded(true);
             setIdle(false);
@@ -573,11 +747,12 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
             videoRef={videoRef}
             rootRef={rootRef}
             durationMs={durationMs}
+            chapters={info?.chapters ?? file.chapters ?? []}
             subtitlesOn={Boolean(choice.subtitle)}
             subtitlesMenu={subtitlesMenu}
             audioMenu={audioMenu}
             qualityMenu={qualityMenu}
-            next={next ? { label: joinMeta([episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd), next.title]), onPlay: goNext, highlight: ended } : null}
+            next={next ? { label: nextLabel, onPlay: goNext, highlight: ended } : null}
           />
         )}
         {showPlaybackInfo && info && (
@@ -645,17 +820,24 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
                 {t("common.back")}
               </Button>
             </div>
-            {failure.detail && <p className={s.failureDetail}>{failure.detail}</p>}
+            {failure.detail && (
+              <>
+                <button type="button" className={s.detailsToggle} aria-expanded={showDetails} onClick={() => setShowDetails((v) => !v)}>
+                  {t("player.details")}
+                </button>
+                {showDetails && <p className={s.failureDetail}>{failure.detail}</p>}
+              </>
+            )}
           </div>
         )}
-        {ended && next && (
-          <div className={s.upNext}>
-            <span className={s.upNextLabel}>{t("player.upNext")}</span>
-            <strong>{joinMeta([episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd), next.title])}</strong>
-            <Button variant="primary" onClick={goNext} autoFocus>
-              {t("player.playNext")}
-            </Button>
-          </div>
+        {ended && next && !promptCancelled && (
+          <NextEpisodePrompt
+            episode={next}
+            label={nextLabel}
+            autoplayNext={userPreferences.data?.autoplayNext ?? false}
+            onPlay={goNext}
+            onCancel={() => setPromptCancelled(true)}
+          />
         )}
       </div>
     </PortalContainer.Provider>

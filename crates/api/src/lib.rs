@@ -27,7 +27,7 @@ pub mod state;
 pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig};
 
-use routes::{auth, items, libraries, playback, settings, users};
+use routes::{auth, items, libraries, playback, series, settings, users};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -104,6 +104,11 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(items::similar))
         .routes(routes!(items::get_item))
         .routes(routes!(items::children))
+        .routes(routes!(series::next_episode))
+        .routes(routes!(
+            series::get_track_preferences,
+            series::put_track_preferences
+        ))
         .routes(routes!(items::resume))
         .routes(routes!(items::latest))
         .routes(routes!(items::search))

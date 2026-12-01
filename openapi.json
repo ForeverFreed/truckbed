@@ -458,6 +458,49 @@
         }
       }
     },
+    "/api/v1/items/{id}/next-episode": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "First unwatched episode of a series, or the episode following an episode, across seasons.",
+        "operationId": "next_episode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Series or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextEpisodeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/{id}/playback": {
       "post": {
         "tags": [
@@ -790,6 +833,100 @@
             "description": "Partial content",
             "content": {
               "video/*": {}
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/{id}/track-preferences": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Read this user's remembered audio and subtitle choices for a series or episode.",
+        "operationId": "get_track_preferences",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Series or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackPreferencesResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Save track identities for this user and series; null subtitle means subtitles off.",
+        "operationId": "put_track_preferences",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Series or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesTrackPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackPreferencesResponse"
+                }
+              }
             }
           },
           "404": {
@@ -2146,6 +2283,32 @@
           }
         ]
       },
+      "AudioPreference": {
+        "type": "object",
+        "description": "Track identity rather than stream index: indices can change between episodes.",
+        "properties": {
+          "channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
@@ -2158,6 +2321,29 @@
           },
           "newPassword": {
             "type": "string"
+          }
+        }
+      },
+      "ChapterDto": {
+        "type": "object",
+        "required": [
+          "startMs",
+          "endMs"
+        ],
+        "properties": {
+          "endMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "startMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -3383,7 +3569,8 @@
           "fileName",
           "size",
           "streams",
-          "externalSubtitles"
+          "externalSubtitles",
+          "chapters"
         ],
         "properties": {
           "bitrate": {
@@ -3392,6 +3579,12 @@
               "null"
             ],
             "format": "int64"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterDto"
+            }
           },
           "container": {
             "type": [
@@ -3445,6 +3638,21 @@
           }
         }
       },
+      "NextEpisodeResponse": {
+        "type": "object",
+        "properties": {
+          "episode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemSummaryDto"
+              }
+            ]
+          }
+        }
+      },
       "ParentRef": {
         "type": "object",
         "required": [
@@ -3488,7 +3696,8 @@
           "url",
           "fileId",
           "video",
-          "subtitles"
+          "subtitles",
+          "chapters"
         ],
         "properties": {
           "audio": {
@@ -3514,6 +3723,13 @@
               "null"
             ],
             "description": "Key of the subtitle drawn into the picture."
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterDto"
+            },
+            "description": "The file's chapters, in playback order."
           },
           "durationMs": {
             "type": [
@@ -3613,6 +3829,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Where to start, in ms."
+          },
+          "subtitleOffsetMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Burn-in timing adjustment in milliseconds, from -600000 to 600000. Positive delays subtitles."
           }
         }
       },
@@ -3734,6 +3955,33 @@
           "admin",
           "user"
         ]
+      },
+      "SeriesTrackPreferences": {
+        "type": "object",
+        "description": "A null subtitle is an explicit choice of Off. No saved document means use defaults.",
+        "properties": {
+          "audio": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AudioPreference"
+              }
+            ]
+          },
+          "subtitle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SubtitlePreference"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "ServerInfo": {
         "type": "object",
@@ -3933,7 +4181,8 @@
           "kind",
           "isDefault",
           "isForced",
-          "isHearingImpaired"
+          "isHearingImpaired",
+          "isCommentary"
         ],
         "properties": {
           "bitDepth": {
@@ -3993,6 +4242,9 @@
           "index": {
             "type": "integer",
             "format": "int32"
+          },
+          "isCommentary": {
+            "type": "boolean"
           },
           "isDefault": {
             "type": "boolean"
@@ -4058,6 +4310,38 @@
           "image"
         ]
       },
+      "SubtitlePreference": {
+        "type": "object",
+        "required": [
+          "isForced",
+          "isHearingImpaired",
+          "burn"
+        ],
+        "properties": {
+          "burn": {
+            "type": "boolean"
+          },
+          "isForced": {
+            "type": "boolean"
+          },
+          "isHearingImpaired": {
+            "type": "boolean"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "SubtitleSize": {
         "type": "string",
         "enum": [
@@ -4076,6 +4360,7 @@
           "isDefault",
           "isForced",
           "isHearingImpaired",
+          "isCommentary",
           "external",
           "styled"
         ],
@@ -4089,6 +4374,9 @@
           },
           "format": {
             "$ref": "#/components/schemas/SubtitleFormat"
+          },
+          "isCommentary": {
+            "type": "boolean"
           },
           "isDefault": {
             "type": "boolean"
@@ -4165,6 +4453,21 @@
           "metadata",
           "keyframes"
         ]
+      },
+      "TrackPreferencesResponse": {
+        "type": "object",
+        "properties": {
+          "preferences": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SeriesTrackPreferences"
+              }
+            ]
+          }
+        }
       },
       "UpdateLibraryRequest": {
         "type": "object",

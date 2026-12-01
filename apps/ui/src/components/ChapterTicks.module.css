@@ -1,0 +1,24 @@
+.ticks {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--tick);
+  inline-size: var(--focus-ring);
+  background: var(--bg);
+  transform: translateX(-50%);
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--tick);
+    transform: translateX(50%);
+  }
+}

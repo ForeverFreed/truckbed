@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use nitrate_core::model::StreamKind;
-use nitrate_db::items::{MediaStream, ProbeResult};
+use nitrate_db::items::{Chapter, MediaStream, ProbeResult};
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -66,6 +66,7 @@ impl Prober {
                 "json",
                 "-show_format",
                 "-show_streams",
+                "-show_chapters",
             ])
             .arg(path)
             .stdin(Stdio::null())
@@ -151,7 +152,17 @@ impl Prober {
 struct FfprobeOutput {
     #[serde(default)]
     streams: Vec<FfStream>,
+    #[serde(default)]
+    chapters: Vec<FfChapter>,
     format: Option<FfFormat>,
+}
+
+#[derive(Deserialize)]
+struct FfChapter {
+    start_time: Option<String>,
+    end_time: Option<String>,
+    #[serde(default)]
+    tags: Tags,
 }
 
 #[derive(Deserialize)]
@@ -195,6 +206,8 @@ struct Disposition {
     forced: i32,
     #[serde(default)]
     hearing_impaired: i32,
+    #[serde(default)]
+    comment: i32,
 }
 
 #[derive(Deserialize, Default)]
@@ -278,6 +291,7 @@ fn parse_probe(json: &[u8]) -> Result<ProbeResult, ProbeError> {
                 is_default: s.disposition.default == 1,
                 is_forced: s.disposition.forced == 1,
                 is_hearing_impaired: s.disposition.hearing_impaired == 1,
+                is_commentary: s.disposition.comment == 1,
                 width: s.width,
                 height: s.height,
                 frame_rate: is_video
@@ -300,6 +314,28 @@ fn parse_probe(json: &[u8]) -> Result<ProbeResult, ProbeError> {
             }
         })
         .collect();
+    let mut chapters: Vec<_> = out
+        .chapters
+        .into_iter()
+        .filter_map(|chapter| {
+            let time = |s: Option<String>| {
+                let seconds: f64 = s?.parse().ok()?;
+                (seconds.is_finite() && seconds >= 0.0 && seconds < i64::MAX as f64 / 1000.0)
+                    .then(|| (seconds * 1000.0).round() as i64)
+            };
+            let start_ms = time(chapter.start_time)?;
+            let end_ms = time(chapter.end_time)?;
+            (end_ms > start_ms).then(|| Chapter {
+                start_ms,
+                end_ms,
+                title: chapter.tags.title.and_then(|s| {
+                    let s = s.trim();
+                    (!s.is_empty()).then(|| s.to_owned())
+                }),
+            })
+        })
+        .collect();
+    chapters.sort_by_key(|c| c.start_ms);
     let format = out.format;
     Ok(ProbeResult {
         container: format.as_ref().and_then(|f| f.format_name.clone()),
@@ -313,6 +349,7 @@ fn parse_probe(json: &[u8]) -> Result<ProbeResult, ProbeError> {
             .and_then(|f| f.bit_rate.as_deref())
             .and_then(|b| b.parse().ok()),
         streams,
+        chapters,
     })
 }
 
@@ -367,8 +404,117 @@ mod tests {
     }
 
     #[test]
+    fn probes_chapters_and_commentary_disposition() {
+        let probe = parse_probe(br#"{
+            "streams": [
+                {"index": 1, "codec_type": "audio", "disposition": {"comment": 1}},
+                {"index": 2, "codec_type": "subtitle", "disposition": {"comment": 1, "hearing_impaired": 1, "forced": 1}}
+            ],
+            "chapters": [
+                {"start_time": "12.500", "end_time": "20.000", "tags": {"title": "  "}},
+                {"start_time": "1.234", "end_time": "12.500", "tags": {"title": "Opening"}},
+                {"start_time": "5.000", "end_time": "5.000", "tags": {"title": "Zero length"}},
+                {"start_time": "-1.0", "end_time": "2.0", "tags": {"title": "Negative"}}
+            ]
+        }"#).unwrap();
+        assert!(probe.streams[0].is_commentary);
+        assert!(probe.streams[1].is_commentary);
+        assert!(probe.streams[1].is_hearing_impaired);
+        assert!(probe.streams[1].is_forced);
+        assert_eq!(
+            probe.chapters,
+            vec![
+                Chapter {
+                    start_ms: 1234,
+                    end_ms: 12500,
+                    title: Some("Opening".into())
+                },
+                Chapter {
+                    start_ms: 12500,
+                    end_ms: 20000,
+                    title: None
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn rejects_garbage() {
         assert!(parse_probe(b"not json").is_err());
+    }
+
+    #[tokio::test]
+    async fn real_ffprobe_reads_chapters_and_commentary_flags() {
+        let dir = tempfile::tempdir().unwrap();
+        let meta = dir.path().join("meta.txt");
+        std::fs::write(
+            &meta,
+            ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=Intro\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=2000\nEND=4000\ntitle=Main\n",
+        )
+        .unwrap();
+        let out = dir.path().join("chapters.mkv");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=64x64:d=4:r=10",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=48000:cl=stereo:d=4",
+                "-i",
+            ])
+            .arg(&meta)
+            .args([
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-map_metadata",
+                "2",
+                "-map_chapters",
+                "2",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-c:a",
+                "aac",
+                "-disposition:a:0",
+                "+comment",
+            ])
+            .arg(&out)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success(), "ffmpeg failed: {status}");
+        let probe = Prober::new("ffprobe").probe(&out).await.unwrap();
+        assert!(
+            probe
+                .streams
+                .iter()
+                .any(|s| s.kind == Some(StreamKind::Audio) && s.is_commentary)
+        );
+        assert_eq!(
+            probe.chapters,
+            vec![
+                Chapter {
+                    start_ms: 0,
+                    end_ms: 2000,
+                    title: Some("Intro".into()),
+                },
+                Chapter {
+                    start_ms: 2000,
+                    end_ms: 4000,
+                    title: Some("Main".into()),
+                },
+            ]
+        );
     }
 
     /// Runs real ffprobe against `dev/mf gen-media` output when `NITRATE_SAMPLE_MEDIA` points at

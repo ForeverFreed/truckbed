@@ -93,8 +93,9 @@ async function main() {
     await page.focus("main a[href^='/item/']");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => location.pathname.startsWith("/item/"), { timeout: 10000 });
-    await page.waitForSelector("h1", { timeout: 10000 });
-    check("item page renders", Boolean(await page.$("h1")));
+    // Check the element that was waited for: querying again can race a re-render.
+    const heading = await page.waitForSelector("h1", { timeout: 10000 });
+    check("item page renders", Boolean(heading));
     await page.goBack();
     await page.waitForSelector("a[href^='/item/']", { timeout: 10000 });
     check("Back returns to library", /\/library\//.test(page.url()), page.url());

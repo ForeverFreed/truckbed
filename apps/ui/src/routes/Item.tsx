@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { isApiError } from "@/api/client";
 import { useChildren, useEpisodeOverviews, useItem, usePreferences, useRefreshItem, useSimilar, useUpdatePreferences } from "@/api/queries";
+import { useNextEpisode } from "@/api/seriesPlayback";
 import { Artwork } from "@/components/Artwork";
 import { Button, IconButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
@@ -323,6 +324,7 @@ function SeriesView({ item }: { item: ItemDetail }) {
   const toggleWatched = useWatchedToggle(item);
   useWatchedKey(toggleWatched);
   const [params, setParams] = useSearchParams();
+  const nextEpisode = useNextEpisode(item.id, item.kind === "series").data?.episode ?? null;
   const seasons = useChildren(item.id);
   const list = seasons.data ?? [];
   const wanted = Number(params.get("season"));
@@ -335,6 +337,14 @@ function SeriesView({ item }: { item: ItemDetail }) {
         {item.originalTitle && item.originalTitle !== item.title && <p className={s.original}>{item.originalTitle}</p>}
         <MetaLine item={item} />
         <div className={s.actions}>
+          {nextEpisode && (
+            <Button asChild variant="primary" size="lg">
+              <Link to={`/play/${nextEpisode.id}`}>
+                <Icon icon={Play} size="lg" />
+                {t("player.playNext")}
+              </Link>
+            </Button>
+          )}
           <IconButton
             icon={Check}
             label={isWatched(item) ? t("item.markUnwatched") : t("item.markWatched")}
@@ -402,9 +412,9 @@ function Episodes({ season }: { season: ItemSummary }) {
     <div className={s.episodes}>
       {next && (
         <div>
-          <Button asChild variant="primary" size="lg">
+          <Button asChild variant="secondary" size="md">
             <Link to={next.userData.positionMs > 0 ? `/play/${next.id}` : `/play/${next.id}?t=0`}>
-              <Icon icon={Play} size="lg" />
+              <Icon icon={Play} size="md" />
               {next.userData.positionMs > 0
                 ? t("item.resumeEpisode", { episode: episodeLabel(season.indexNumber, next.indexNumber, next.indexNumberEnd) })
                 : t("item.playEpisode", { episode: episodeLabel(season.indexNumber, next.indexNumber, next.indexNumberEnd) })}

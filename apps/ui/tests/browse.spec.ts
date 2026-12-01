@@ -110,6 +110,15 @@ test("card menu opens from the keyboard", async ({ page }) => {
   await expect(menu).toBeHidden();
 });
 
+test("series details offers a next episode action", async ({ page }) => {
+  const id = await libraryId(page, "Shows");
+  const pageData = (await (await page.request.get(`/api/v1/libraries/${id}/items`)).json()) as { items: { id: number }[] };
+  const series = pageData.items[0]!.id;
+  const next = (await (await page.request.get(`/api/v1/items/${series}/next-episode`)).json()) as { episode: { id: number } };
+  await page.goto(`/item/${series}`);
+  await expect(page.getByRole("link", { name: "Play next episode" })).toHaveAttribute("href", `/play/${next.episode.id}`);
+});
+
 test("details page: play, technical details remembered", async ({ page }) => {
   const id = await libraryId(page, "Movies");
   await page.goto(`/library/${id}`);

@@ -127,6 +127,8 @@ pub struct Decision {
     pub audio: Option<AudioPlan>,
     /// A subtitle drawn into the picture.
     pub burn: Option<Burn>,
+    /// Subtitle timing adjustment in milliseconds; positive values delay captions.
+    pub subtitle_offset_ms: i64,
 }
 
 /// A subtitle drawn into the picture (forces a transcode).
@@ -368,6 +370,7 @@ pub fn decide(
             audio_index: audio.map(|a| a.index),
             audio: audio.map(|_| AudioPlan::Copy),
             burn: None,
+            subtitle_offset_ms: 0,
         });
     }
     if !caps.hls {
@@ -393,6 +396,7 @@ pub fn decide(
             audio_index: audio.map(|a| a.index),
             audio: audio_plan(&audio_reasons),
             burn: None,
+            subtitle_offset_ms: 0,
         });
     }
     if video_reasons.is_empty() && video_copyable {
@@ -438,6 +442,7 @@ pub fn decide(
         audio_index: audio.map(|a| a.index),
         audio: audio_plan(&audio_reasons),
         burn,
+        subtitle_offset_ms: 0,
     })
 }
 
@@ -456,6 +461,7 @@ mod tests {
             is_default: false,
             is_forced: false,
             is_hearing_impaired: false,
+            is_commentary: false,
             width: (kind == StreamKind::Video).then_some(1920),
             height: (kind == StreamKind::Video).then_some(1080),
             frame_rate: (kind == StreamKind::Video).then_some(23.976),

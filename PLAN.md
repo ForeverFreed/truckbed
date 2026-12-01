@@ -349,19 +349,15 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
       - "not started" goes from 30 s to 2 min (`MIN_RESUME_MS`), per §7.3;
       - article-insensitive sort keys and locale-aware collation;
       - filter fields: resolution, codec, added date, size, missing metadata.
-  - **D4. Player (§8).** In progress (2026-12-01).
-    - **Done:** separate Audio and Quality menus with cleaned-up track labels (no duplicate `"Stereo · Stereo"`); quality menu lists every HLS rendition with its bitrate and the live Auto level, switching in place without a new playback session; `I` and the top-bar info button open playback information (direct/remux/transcode and why, source and current stream, buffer, dropped/decoded frames, encoder speed); loading indicator (`PlayerControls`, delayed 300 ms, outside the idle-fading controls, `aria-busy` + polite live region, reduced-motion static ring + label) shown on startup, seeks and buffering; speed-aware ABR capping.
-    - **Controls remaining:** cast/output slot in the top bar; human track labels with commentary/SDH/forced tags.
-    - **Advanced layer:**
-      - Playback info overlay (`I`): done (see above).
-      - A subtitle offset under Advanced: shifting cues on the client for WebVTT, plus a server offset for burn-in.
-    - **Shortcuts:** the full §8.1 set (`Shift+←/→`, `A`, `N`, `I`, `0–9`, `C` cycles).
-    - **Errors:** keep the last frame, with "Try a lower quality" and a Details link.
-    - **Next episode:** a cancelable countdown that respects the autoplay setting.
-    - **Server:**
-      - audio and subtitle choices remembered per series per user;
-      - commentary/SDH/forced flags in the playback info (forced and hearing-impaired are already probed; commentary isn't);
-      - chapters from ffprobe, for scrub-bar ticks.
+  - **D4. Player (§8).** Done (2026-12-01).
+    - **Controls:** separate Audio and Quality menus with human track labels (language, codec, channels, title; Forced/SDH/Commentary/image tags, no duplicate `"Stereo · Stereo"` or `"Commentary (Commentary)"`); quality menu lists every HLS rendition with its bitrate and the live Auto level, switching in place without a new playback session; loading indicator (`PlayerControls`, delayed 300 ms, outside the idle-fading controls, `aria-busy` + polite live region, reduced-motion static ring + label) on startup, seeks and buffering; speed-aware ABR capping. A cast button appears in the top bar only when the browser's Remote Playback API reports a device for a direct-play URL (MSE/hls.js streams can't be cast; Chromium on Android and some TVs).
+    - **Scrub bar:** chapter ticks (`ChapterTicks` in the `Slider` track overlay); the slider's accessible value includes the current chapter title.
+    - **Advanced layer:** playback info overlay (`I` or the top-bar info button: direct/remux/transcode and why, source and current stream, buffer, dropped/decoded frames, encoder speed). Subtitle timing lives under "Advanced" in the subtitles menu (±0.25 s steps, reset): WebVTT cues shift on the client (`lib/subtitleOffset.ts`, absolute so steps never drift); burn-in sends `subtitleOffsetMs` (±10 min) and restarts at the current position 800 ms after the last step. Not remembered between titles.
+    - **Shortcuts:** the full §8.1 set in `handlePlayerKey`: `C` and `A` cycle subtitles (Off → each track) and audio, `N` next episode, `0–9` jump to 0–90 %, `Shift+←/→` previous/next chapter (back within 3 s of a chapter start goes to the one before), or ±60 s without chapters.
+    - **Errors:** the overlay keeps the last frame, says what happened in plain words, offers one action (Retry, or "Try a lower quality" for unsupported media) and hides the technical reason behind a "Details" toggle.
+    - **Next episode:** `GET /items/{id}/next-episode` (series → first unwatched; episode → the following one, across seasons, skipping missing files). The player shows a bottom-right prompt at the end that counts down 10 s when the "Play the next episode automatically" preference is on, waits otherwise, and is cancelable; the series details page gets a "Play next episode" button.
+    - **Remembered tracks:** `GET/PUT /items/{id}/track-preferences` stores audio and subtitle identity (language, title, channels / forced, SDH, burn) per user per series (`user_series_tracks`); the player matches them against each episode's tracks before starting, and an explicit "Off" is remembered too.
+    - **Probe:** commentary disposition (`isCommentary` on streams and subtitle tracks) and chapters (`media_chapters`, exposed on `MediaFileDto` and `PlaybackInfo`). Files probed before this refresh once on the next scan (`probe_metadata_at`).
 
       Intro/credit markers and thumbnail previews stay under Later.
   - **D5. Settings and admin (§11, §6.4–6.8). Merged with Phase 5.**

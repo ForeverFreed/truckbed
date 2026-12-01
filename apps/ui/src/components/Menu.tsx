@@ -18,6 +18,8 @@ type ItemProps = {
   shortcut?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Keep the menu open after selecting (for steppers like subtitle timing). */
+  keepOpen?: boolean;
 };
 
 export function Menu({
@@ -51,9 +53,16 @@ export function Menu({
   );
 }
 
-export function MenuItem({ children, onSelect, shortcut, danger, disabled }: ItemProps) {
+export function MenuItem({ children, onSelect, shortcut, danger, disabled, keepOpen }: ItemProps) {
   return (
-    <DM.Item className={cx(s.item, danger && s.danger)} onSelect={onSelect} disabled={disabled}>
+    <DM.Item
+      className={cx(s.item, danger && s.danger)}
+      onSelect={(e) => {
+        if (keepOpen) e.preventDefault();
+        onSelect?.();
+      }}
+      disabled={disabled}
+    >
       <span className={s.text}>{children}</span>
       {shortcut && <kbd className={s.shortcut}>{shortcut}</kbd>}
     </DM.Item>

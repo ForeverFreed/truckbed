@@ -1,0 +1,50 @@
+/* Above the controls' bottom row, like the player's other floating panels. */
+.prompt {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  right: var(--page-gutter);
+  bottom: calc(var(--space-9) + var(--space-5));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: min(360px, calc(100% - var(--page-gutter) - var(--page-gutter)));
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface-3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+
+[dir="rtl"] .prompt {
+  right: auto;
+  left: var(--page-gutter);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.kicker {
+  font: var(--text-micro);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.title {
+  margin: 0;
+  font: var(--text-h3);
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+}

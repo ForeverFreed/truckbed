@@ -339,6 +339,10 @@ async fn abr_switching_every_segment_stays_on_the_timeline() {
 /// Share of bright pixels (luma > 200) in the lower-middle band of a segment's frame 1.5 s in.
 /// The subtitle test clip is a dark plain colour, so only burned-in subtitles are bright.
 fn bright_share(init: &Path, segment: &Path) -> f64 {
+    bright_share_at(init, segment, 1.5)
+}
+
+fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
     let dir = tempfile::tempdir().unwrap();
     let joined = dir.path().join("seg.mp4");
     let mut bytes = std::fs::read(init).unwrap();
@@ -349,7 +353,7 @@ fn bright_share(init: &Path, segment: &Path) -> f64 {
         .arg(&joined)
         .args([
             "-ss",
-            "1.5",
+            &format!("{at_secs:.3}"),
             "-vf",
             "scale=1280:720,crop=640:100:320:570",
             "-frames:v",
@@ -423,6 +427,49 @@ async fn burn_in_image_and_text_subtitles() {
             }
             m.stop(&s.id).await;
         }
+    }
+}
+
+#[tokio::test]
+async fn burn_in_subtitle_offset_delays_image_and_text_captions() {
+    let Some(path) = sample("movies/Subtitle Test (2022)/Subtitle Test (2022).mkv") else {
+        eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
+        return;
+    };
+    let (file, streams, keyframes) = probe(&path).await;
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path());
+
+    // Without an offset captions start at t=1.0 s (bright at 1.5 s); a +3000 ms offset moves the
+    // first caption to t=4.0 s, leaving 1.5 s dark and 4.5 s bright.
+    for (name, burn) in [
+        ("pgs", BurnSource::Stream(3)),
+        ("ass", BurnSource::Stream(2)),
+    ] {
+        let req = Request {
+            has_keyframes: true,
+            force_transcode: true,
+            burn_subtitle: Some(burn),
+            ..Default::default()
+        };
+        let mut d =
+            decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+        d.subtitle_offset_ms = 3_000;
+        let s = m
+            .create(spec(&file, &streams, keyframes.clone(), d))
+            .await
+            .unwrap();
+        let init = s.init_segment().await.unwrap();
+        let seg = s.segment(0).await.unwrap();
+        assert!(
+            bright_share_at(&init, &seg, 1.5) < 0.001,
+            "{name}: caption should not show yet at 1.5 s"
+        );
+        assert!(
+            bright_share_at(&init, &seg, 4.5) > 0.02,
+            "{name}: delayed caption should show at 4.5 s"
+        );
+        m.stop(&s.id).await;
     }
 }
 #[tokio::test]
