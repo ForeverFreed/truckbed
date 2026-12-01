@@ -1,5 +1,5 @@
-import type { ItemDetail, MediaStream, PlaybackInfo, PlaybackRequest, SubtitleTrack } from "@nitrate/api-client";
-import { ArrowLeft } from "lucide-react";
+import type { ItemDetail, MediaStream, PlaybackInfo, PlaybackRequest, SessionInfo, SubtitleTrack } from "@nitrate/api-client";
+import { ArrowLeft, Info } from "lucide-react";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
@@ -13,7 +13,7 @@ import { ErrorState } from "@/components/States";
 import { i18n } from "@/i18n";
 import { detectCapabilities, prefersNativeHls, screenHeight } from "@/lib/capabilities";
 import { errorDetail } from "@/lib/errors";
-import { channelsLabel, codecName, containerName, episodeLabel, joinMeta, languageName } from "@/lib/format";
+import { channelsLabel, codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta, languageName } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
 import { bestVersion } from "@/lib/versions";
 import s from "./Player.module.css";
@@ -71,6 +71,7 @@ function useNextEpisode(item: ItemDetail) {
 type HlsInstance = {
   destroy(): void;
   levels: { height: number; bitrate: number }[];
+  currentLevel: number;
   autoLevelCapping: number;
   autoLevelEnabled: boolean;
 };
@@ -109,6 +110,10 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   const hlsRef = useRef<HlsInstance | null>(null);
   /** Height of the rendition hls.js is playing (ABR). */
   const [levelHeight, setLevelHeight] = useState<number | null>(null);
+  const [levels, setLevels] = useState<{ height: number; bitrate: number }[]>([]);
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [showPlaybackInfo, setShowPlaybackInfo] = useState(false);
+  const [stats, setStats] = useState({ buffered: 0, dropped: 0, decoded: 0 });
   const sessionRef = useRef<string | null>(null);
   const lastSent = useRef(-1);
   const pendingSeek = useRef(0);
@@ -200,6 +205,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
           if (!data.fatal) return;
           setFailure({ kind: data.type === Hls.ErrorTypes.NETWORK_ERROR ? "network" : "unsupported", detail: data.details });
         });
+        hls.on(Hls.Events.MANIFEST_PARSED, () => setLevels(hls.levels.map((l) => ({ height: l.height, bitrate: l.bitrate }))));
         hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => setLevelHeight(hls.levels[data.level]?.height ?? null));
         hls.loadSource(started.url);
         hls.attachMedia(video);
@@ -226,6 +232,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
       if (!hls || !hls.autoLevelEnabled || hls.levels.length === 0 || document.visibilityState === "hidden") return;
       void sessionInfo(id).then((s) => {
         if (!s || hlsRef.current !== hls) return;
+        setSession(s);
         const slow = new Set(s.renditions.filter((r) => r.slow).map((r) => r.height));
         // hls.js orders levels by bitrate, lowest first: cap at the best one that keeps up.
         let cap = -1;
@@ -242,6 +249,24 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     const timer = window.setInterval(check, SPEED_CHECK_MS);
     return () => window.clearInterval(timer);
   }, [info?.sessionId]);
+
+  // Playback information overlay (`I`): measurements from the video element itself.
+  useEffect(() => {
+    if (!showPlaybackInfo) return;
+    const update = () => {
+      const v = videoRef.current;
+      if (!v) return;
+      let buffered = 0;
+      for (let i = 0; i < v.buffered.length; i++) {
+        if (v.buffered.start(i) <= v.currentTime + 0.5) buffered = Math.max(buffered, v.buffered.end(i) - v.currentTime);
+      }
+      const q = v.getVideoPlaybackQuality?.();
+      setStats({ buffered, dropped: q?.droppedVideoFrames ?? 0, decoded: q?.totalVideoFrames ?? 0 });
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [showPlaybackInfo]);
 
   // End the session when leaving the player.
   useEffect(
@@ -303,7 +328,17 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
       lastInput.current = "key";
       setIdle(false);
       if (e.defaultPrevented) return;
+      if ((e.key === "i" || e.key === "I") && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setIdle(false);
+        setShowPlaybackInfo((v) => !v);
+        return;
+      }
       if (e.key === "Escape" || e.key === "GoBack" || e.key === "BrowserBack") {
+        if (showPlaybackInfo) {
+          setShowPlaybackInfo(false);
+          return;
+        }
         if (document.fullscreenElement || menuOpen) return;
         e.preventDefault();
         onBack();
@@ -314,7 +349,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onBack, menuOpen]);
+  }, [onBack, menuOpen, showPlaybackInfo]);
 
   // Hide the controls after 3 s without input while playing (DESIGN.md §8). Keyboard and
   // remote focus keeps them up; focus left behind by a mouse click doesn't.
@@ -364,6 +399,7 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
         <span className={s.title}>{heading}</span>
         {subheading && <span className={s.subtitle}>{subheading}</span>}
       </div>
+      <IconButton icon={Info} label={t("player.playbackInfo")} pressed={showPlaybackInfo} onClick={() => setShowPlaybackInfo((v) => !v)} variant="overlay" size="lg" aria-keyshortcuts="I" />
     </div>
   );
 
@@ -411,16 +447,33 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
       </MenuRadioGroup>
       <MenuSeparator />
       <MenuLabel>{t("player.quality")}</MenuLabel>
-      <MenuRadioGroup value={choice.quality} onValueChange={(v) => restart({ quality: v as QualityId })}>
-        {QUALITIES.map((q) => (
-          <MenuRadioItem key={q.id} value={q.id}>
-            {q.id === "auto"
-              ? levelHeight && choice.quality === "auto"
-                ? t("player.qualityAutoAt", { height: levelHeight })
-                : t("player.qualityAuto")
-              : t("player.qualityCap", { height: q.maxHeight })}
-          </MenuRadioItem>
-        ))}
+      <MenuRadioGroup
+        value={choice.quality === "auto" && hlsRef.current?.currentLevel === -1 ? "auto" : levels.length ? String(hlsRef.current?.currentLevel ?? -1) : choice.quality}
+        onValueChange={(v) => {
+          const hls = hlsRef.current;
+          if (hls && levels.length) {
+            // Renditions share one timeline: switch without restarting the session.
+            hls.currentLevel = v === "auto" ? -1 : Number(v);
+          } else restart({ quality: v as QualityId });
+        }}
+      >
+        <MenuRadioItem value="auto">
+          {levelHeight ? t("player.qualityAutoAt", { height: levelHeight }) : t("player.qualityAuto")}
+        </MenuRadioItem>
+        {levels.length
+          ? [...levels].reverse().map((q) => {
+              const index = levels.indexOf(q);
+              return (
+                <MenuRadioItem key={index} value={String(index)}>
+                  {t("player.qualityLevel", { height: q.height, bitrate: formatBitrate(q.bitrate) })}
+                </MenuRadioItem>
+              );
+            })
+          : QUALITIES.filter((q) => q.id !== "auto").map((q) => (
+              <MenuRadioItem key={q.id} value={q.id}>
+                {t("player.qualityCap", { height: q.maxHeight })}
+              </MenuRadioItem>
+            ))}
       </MenuRadioGroup>
       {info && (
         <>
@@ -518,6 +571,39 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
             settingsMenu={settingsMenu}
             next={next ? { label: joinMeta([episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd), next.title]), onPlay: goNext, highlight: ended } : null}
           />
+        )}
+        {showPlaybackInfo && info && (
+          <aside className={s.playbackInfo} aria-label={t("player.playbackInfo")}>
+            <h2>{t("player.playbackInfo")}</h2>
+            <dl>
+              <dt>{t("player.infoMode")}</dt>
+              <dd>{modeText(info)}</dd>
+              {info.reasons.length > 0 && (
+                <>
+                  <dt>{t("player.infoWhy")}</dt>
+                  <dd>
+                    {info.reasons.map((r) => (
+                      <div key={r}>{t(`player.reason.${r}`)}</div>
+                    ))}
+                  </dd>
+                </>
+              )}
+              <dt>{t("player.infoSource")}</dt>
+              <dd>{joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), videoStream && `${videoStream.width}×${videoStream.height}`, file.size ? formatBytes(file.size) : null])}</dd>
+              <dt>{t("player.infoPlaying")}</dt>
+              <dd>{joinMeta([levelHeight ? `${levelHeight}p` : null, levels.find((l) => l.height === levelHeight) && formatBitrate(levels.find((l) => l.height === levelHeight)!.bitrate), info.encoder])}</dd>
+              <dt>{t("player.infoBuffer")}</dt>
+              <dd>{t("player.infoSeconds", { count: Math.round(stats.buffered) })}</dd>
+              <dt>{t("player.infoFrames")}</dt>
+              <dd>{t("player.infoDropped", { dropped: stats.dropped, decoded: stats.decoded })}</dd>
+              {info.mode === "transcode" && session && (
+                <>
+                  <dt>{t("player.infoEncoderSpeed")}</dt>
+                  <dd>{session.renditions.find((r) => r.height === levelHeight)?.speed?.toFixed(2) ?? t("common.unknown")}×</dd>
+                </>
+              )}
+            </dl>
+          </aside>
         )}
         {failure && (
           <div className={s.failure} role="alert">
