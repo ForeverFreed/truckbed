@@ -230,16 +230,21 @@ function useScrollRestoration() {
       document.getElementById("main")?.focus({ preventScroll: true });
     }
     let timer = 0;
+    // The last position seen while this entry was current. The cleanup runs after the next
+    // page has rendered, when the browser may already have clamped `scrollY` to a shorter
+    // document, so `window.scrollY` there would be wrong.
+    let last = window.scrollY;
     const save = () => {
+      last = window.scrollY;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => sessionStorage.setItem(key, String(window.scrollY)), 100);
+      timer = window.setTimeout(() => sessionStorage.setItem(key, String(last)), 100);
     };
     window.addEventListener("scroll", save, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
       window.removeEventListener("scroll", save);
-      sessionStorage.setItem(key, String(window.scrollY));
+      sessionStorage.setItem(key, String(last));
     };
   }, [location.key, type, location.state]);
 }

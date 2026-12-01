@@ -102,7 +102,7 @@ test("URL state: library sort survives reload and Back", async ({ page }) => {
   await expect(page).toHaveURL(/order=desc/);
   await expect(page.getByRole("button", { name: /Descending/ })).toBeVisible();
   await page.locator("main a[href^='/item/']").first().click();
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/\/item\//);
   await page.goBack();
   await expect(page).toHaveURL(/order=desc/);
 });

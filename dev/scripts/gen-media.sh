@@ -6,6 +6,8 @@
 #            HEVC 10-bit 4K HDR10 (PQ/BT.2020 tagged)
 #            MPEG-4 Part 2 in AVI (needs transcoding everywhere)
 #   tv/      a 2-episode season, H.264 720p 25 fps, standard naming
+#   many/    260 one-second movies sharing one file (hard links): a library big enough to
+#            scroll, page and virtualize in UI tests
 set -euo pipefail
 
 OUT="${1:-/state/media}"
@@ -117,5 +119,24 @@ for ep in 1 2; do
        "$show/Test Pattern Show - S01E0$ep - Episode $ep.mkv"
 done
 
+# 260 titles: 26 words x 10 nouns, years 1980-2005. One 1 s clip, hard-linked (copied where
+# the file system can't link), so the folder costs one file's space.
+seed="$OUT/many-seed.mkv"
+ff -f lavfi -i "testsrc2=size=640x360:rate=25:duration=1" -f lavfi -i "sine=duration=1" \
+   -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -c:a aac -b:a 64k "$seed"
+rm -rf "$OUT/many"
+n=0
+for adj in Amber Azure Bronze Cedar Coral Crimson Dusk Ember Frost Golden Hollow Ivory Jade \
+           Lunar Maple Misty Onyx Pale Quiet Rust Silver Solar Tidal Umber Velvet Winter; do
+    for noun in Archive Atlas Canyon Harbor Meridian Orchard River Signal Voyage Garden; do
+        title="$adj $noun ($((1980 + n % 26)))"
+        mkdir -p "$OUT/many/$title"
+        ln "$seed" "$OUT/many/$title/$title.mkv" 2>/dev/null || cp "$seed" "$OUT/many/$title/$title.mkv"
+        n=$((n + 1))
+    done
+done
+rm "$seed"
+
 echo "sample media in $OUT:"
-find "$OUT" -type f | sort | sed "s|^$OUT/|  |"
+find "$OUT" -type f -not -path "$OUT/many/*" | sort | sed "s|^$OUT/|  |"
+echo "  many/: $n one-second titles"

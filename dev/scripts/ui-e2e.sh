@@ -17,7 +17,7 @@ TMP="$(mktemp -d /state/e2e.XXXXXX)"
 export E2E_BASE="$BASE" E2E_USER=admin E2E_PASSWORD="e2e-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @nitrate/ui build)" >&2; exit 1; }
-[ -d "$MEDIA/movies" ] || dev/scripts/gen-media.sh "$MEDIA"
+[ -d "$MEDIA/many" ] || dev/scripts/gen-media.sh "$MEDIA"
 
 cargo build -q -p nitrate-server --locked
 NITRATE__SERVER__BIND="127.0.0.1:$PORT" NITRATE__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
@@ -47,6 +47,7 @@ curl -sf -c "$JAR" -X POST "$BASE/api/v1/auth/login" -H 'content-type: applicati
 api() { curl -sf -b "$JAR" -H 'content-type: application/json' "$@"; }
 api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Movies\",\"kind\":\"movies\",\"paths\":[\"$MEDIA/movies\"]}" >/dev/null
 api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Shows\",\"kind\":\"shows\",\"paths\":[\"$MEDIA/tv\"]}" >/dev/null
+api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Catalog\",\"kind\":\"movies\",\"paths\":[\"$MEDIA/many\"]}" >/dev/null
 for _ in $(seq 1 300); do
     activity="$(api "$BASE/api/v1/libraries/activity")"
     case "$activity" in *'"queued":[]'*) case "$activity" in *'"running":{'*) ;; *) break ;; esac ;; esac

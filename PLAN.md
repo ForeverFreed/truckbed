@@ -322,7 +322,14 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
       - Storybook in the dev container, with every component in every state;
       - Playwright visual regression and axe at `xs`/`md`/`lg`/TV, plus the Chromium 85 run, all added to `dev/mf check`/CI;
       - AGENTS.md points UI work at `DESIGN.md`.
-  - **D2. App shell and navigation (§5).**
+  - **D2. App shell and navigation (§5).** Done 2026-11-30. The shell shipped with D1; D2 verified and fixed the §5 behaviour, covered by `apps/ui/tests/shell.spec.ts` at every tier:
+    - Back closes a dialog first, and closing with Esc leaves no stray history entry. Detection moved to `popstate`, because a fast Back right after opening was missed.
+    - Back restores list scroll. Fixed: the position was saved after the next page rendered, when the browser had already clamped it to the shorter page.
+    - The collapsed rail lost every style (NavLink's function `className` inside a Radix Slot); active links are now styled from `aria-current`.
+    - Sidebar state is remembered, search lives in the URL, deep virtualized pages load.
+    - `gen-media` now builds the 260-title `many/` library (hard links, ~50 KB) that these tests scroll through.
+
+    Original scope:
     - **Layouts:** a sidebar at `lg` (Home, libraries, Search, then admin items under a divider; collapsible, remembered). Icons only at `md`. On phones, a bottom tab bar: Home, Search, Libraries, Profile, with Downloads added when offline downloads exist. The top bar holds the title/breadcrumb, a search trigger, the admins' active-sessions indicator and the profile menu.
     - **URLs and navigation:** every view, filter, sort, tab and open panel lives in the URL. Back closes overlays first, and scroll position is restored.
     - **Search:**
