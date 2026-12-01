@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { extraCategories, settingFields, type SettingField } from "@/lib/settingsSchema";
-import { RestartNotice } from "./Restart";
+import { RefreshMetadataNotice, RestartNotice } from "./Restart";
 import { ServerPage } from "./ServerPage";
 import { SettingsArea, type AreaPage, type SearchEntry } from "./SettingsArea";
 import { SettingsForm } from "./SettingsForm";
@@ -64,7 +64,15 @@ export default function ServerSettings() {
     { page: "about", id: "import", title: t("about.import") },
     { page: "about", id: "history", title: t("about.historyTitle") },
   ];
-  return <SettingsArea title={t("nav.server")} backLabel={t("nav.serverSettings")} base="/admin" pages={pages} entries={entries} loading={settings.isLoading} notice={<RestartNotice />} />;
+  return (
+    <SettingsArea title={t("nav.server")} backLabel={t("nav.serverSettings")} base="/admin" pages={pages} entries={entries} loading={settings.isLoading} notice={
+        <>
+          <RestartNotice />
+          <RefreshMetadataNotice />
+        </>
+      }
+    />
+  );
 }
 
 function TranscodingPage() {

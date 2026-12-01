@@ -13,6 +13,8 @@ pub struct Library {
     pub paths: Vec<String>,
     pub created_at: i64,
     pub last_scan_at: Option<i64>,
+    /// Files the last scan couldn't read, analyse or look up.
+    pub last_scan_failures: u64,
 }
 
 #[derive(FromRow)]
@@ -22,6 +24,7 @@ struct LibraryRow {
     kind: String,
     created_at: i64,
     last_scan_at: Option<i64>,
+    last_scan_failures: i64,
 }
 
 async fn hydrate(db: &Db, row: LibraryRow) -> Result<Library> {
@@ -37,6 +40,7 @@ async fn hydrate(db: &Db, row: LibraryRow) -> Result<Library> {
         paths,
         created_at: row.created_at,
         last_scan_at: row.last_scan_at,
+        last_scan_failures: row.last_scan_failures.max(0) as u64,
     })
 }
 
@@ -65,7 +69,7 @@ pub async fn create(db: &Db, name: &str, kind: LibraryKind, paths: &[String]) ->
 
 pub async fn get(db: &Db, id: i64) -> Result<Option<Library>> {
     let row: Option<LibraryRow> = sqlx::query_as(
-        "SELECT id, name, kind, created_at, last_scan_at FROM libraries WHERE id = ?",
+        "SELECT id, name, kind, created_at, last_scan_at, last_scan_failures FROM libraries WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(db.pool())
@@ -78,7 +82,7 @@ pub async fn get(db: &Db, id: i64) -> Result<Option<Library>> {
 
 pub async fn list(db: &Db) -> Result<Vec<Library>> {
     let rows: Vec<LibraryRow> = sqlx::query_as(
-        "SELECT id, name, kind, created_at, last_scan_at FROM libraries ORDER BY name COLLATE NOCASE, id",
+        "SELECT id, name, kind, created_at, last_scan_at, last_scan_failures FROM libraries ORDER BY name COLLATE NOCASE, id",
     )
     .fetch_all(db.pool())
     .await?;
@@ -125,9 +129,11 @@ pub async fn update(
     Ok(true)
 }
 
-pub async fn set_scanned(db: &Db, id: i64) -> Result<()> {
-    sqlx::query("UPDATE libraries SET last_scan_at = ? WHERE id = ?")
+/// Records a finished scan and how many files it couldn't handle.
+pub async fn set_scanned(db: &Db, id: i64, failures: u64) -> Result<()> {
+    sqlx::query("UPDATE libraries SET last_scan_at = ?, last_scan_failures = ? WHERE id = ?")
         .bind(now_ms())
+        .bind(i64::try_from(failures).unwrap_or(i64::MAX))
         .bind(id)
         .execute(db.pool())
         .await?;
@@ -173,8 +179,10 @@ mod tests {
             ("Films", vec!["/c".to_owned()])
         );
 
-        set_scanned(&db, id).await.unwrap();
-        assert!(get(&db, id).await.unwrap().unwrap().last_scan_at.is_some());
+        set_scanned(&db, id, 3).await.unwrap();
+        let scanned = get(&db, id).await.unwrap().unwrap();
+        assert!(scanned.last_scan_at.is_some());
+        assert_eq!(scanned.last_scan_failures, 3);
         assert_eq!(list(&db).await.unwrap().len(), 1);
         assert!(delete(&db, id).await.unwrap());
         assert!(!update(&db, id, Some("x"), None).await.unwrap());

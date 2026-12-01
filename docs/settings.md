@@ -64,6 +64,15 @@ Nitrate ships with its own key for The Movie Database. If you have your own (fre
 themoviedb.org → Settings → API), set it here: either the v3 "API key" or the v4 "API read
 access token" works. The key is never shown again or included in settings exports.
 
+## Metadata settings and existing titles
+
+Fetch details from TMDB, Metadata language and Download artwork are used whenever Nitrate looks
+a title up. New titles get the new settings straight away; titles already in your libraries
+keep the details they were given until their metadata is refreshed. After you change one of
+these (and restart), the dashboard offers **Refresh all metadata**, which rescans every library
+and looks every title up again. On a big library that takes a while: it runs in the background
+and Activity shows its progress.
+
 ## Listen address
 
 `server.bind`: default `0.0.0.0:8420`.

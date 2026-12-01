@@ -4806,7 +4806,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`errors_logged`, `restart_required`. New codes may be added; show a generic text for\nunknown ones."
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `errors_logged`, `restart_required`. New codes may be added; show a\ngeneric text for unknown ones."
           },
           "detail": {
             "type": [
@@ -5154,7 +5154,8 @@
           "envOverrides",
           "restartRequired",
           "versions",
-          "canRestart"
+          "canRestart",
+          "metadataRefreshSuggested"
         ],
         "properties": {
           "canRestart": {
@@ -5168,13 +5169,17 @@
             },
             "description": "`section.key` of settings set by environment variables: they can't be changed here."
           },
+          "metadataRefreshSuggested": {
+            "type": "boolean",
+            "description": "A setting marked `x-rescan` changed since every library's metadata was last\nrefreshed: titles already in the libraries still show the old details. Cleared by\n`POST /libraries/scan?refreshMetadata=true`."
+          },
           "restartRequired": {
             "type": "boolean",
             "description": "Saved values differ from the ones the server is running with."
           },
           "schema": {
             "type": "object",
-            "description": "JSON Schema of every section: titles, help text (`title`, `description`), defaults,\ntypes, and the extensions `x-restart`, `x-secret`, `x-advanced`, `x-category`,\n`x-docs` and `x-env`."
+            "description": "JSON Schema of every section: titles, help text (`title`, `description`), defaults,\ntypes, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,\n`x-category`, `x-docs` and `x-env`."
           },
           "values": {
             "type": "object",
@@ -5382,6 +5387,27 @@
           "subtitle",
           "attachment",
           "data"
+        ]
+      },
+      "SubtitleColor": {
+        "type": "string",
+        "description": "Subtitle text colours: the usual caption palette, each readable on the dark box.",
+        "enum": [
+          "white",
+          "yellow",
+          "cyan",
+          "green"
+        ]
+      },
+      "SubtitleEdge": {
+        "type": "string",
+        "description": "How subtitle letters are edged (the usual caption edge styles).",
+        "enum": [
+          "none",
+          "outline",
+          "shadow",
+          "raised",
+          "depressed"
         ]
       },
       "SubtitleFormat": {
@@ -5757,6 +5783,24 @@
             "type": "boolean",
             "description": "Dark box behind subtitles.",
             "default": true
+          },
+          "subtitleColor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleColor",
+                "description": "Colour of subtitle text."
+              }
+            ],
+            "default": "white"
+          },
+          "subtitleEdge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleEdge",
+                "description": "Edge around subtitle letters, for contrast without (or with) the box."
+              }
+            ],
+            "default": "outline"
           },
           "subtitleSize": {
             "oneOf": [

@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.7.
+> **Status:** Living document. Version 0.8.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -123,7 +123,8 @@ All tokens are CSS custom properties defined in **one** file (`apps/ui/src/style
 | `--on-accent` | `#141414` | Text/icons on accent |
 | `--success` | `#4CAF7A` | Completed, healthy |
 | `--warning` | `#D9A441` | Degraded, needs attention |
-| `--danger` | `#E05A4F` | Destructive, failed |
+| `--danger` | `#E05A4F` | Destructive, failed: fills, borders, icons |
+| `--danger-text` | `#EC6E64` | Destructive or failed *text* (≥ 4.5:1 on `--bg` through `--surface-3`; `--danger` is only 3.9:1 on `--surface-3`) |
 | `--info` | `#5B9BD5` | Neutral notices |
 | `--scrim` | `rgba(0,0,0,0.6)` | Behind dialogs, over artwork for text |
 
@@ -253,7 +254,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 | Primary | `--accent` fill, `--on-accent` text | The single most important action (Play, Save). Max one per view. |
 | Secondary | `--surface-2` fill, `--text-1` | Other actions |
 | Ghost | No fill, `--text-2`, fills `--surface-2` on hover | Toolbars, low-emphasis actions |
-| Danger | `--danger` text on `--surface-2`; `--danger` fill only inside confirm dialogs | Destructive |
+| Danger | `--danger-text` on `--surface-2`; `--danger` fill only inside confirm dialogs | Destructive (Delete, Sign out, Stop) |
 
 - Heights: 32 (compact), 40 (default), 48 (TV / large touch).
 - **MUST:** Hit area ≥ 44×44 on touch, even if the visual is smaller.
@@ -291,7 +292,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 
 ### 6.5 Inputs & forms
 - Label above field, always visible. No placeholder-as-label.
-- Helper text below in `--text-2`; error text replaces it in `--danger` with an icon.
+- Helper text below in `--text-2`; error text replaces it in `--danger-text` with an icon.
 - Validate on blur and on submit, not on every keystroke (except for format hints).
 - **MUST:** Preserve user input on any error. Never clear a form on failure.
 - **MUST:** Settings save explicitly ("Save changes" sticky bar appears when dirty) **or** auto-save with a visible "Saved" confirmation. Choose one per page type and be consistent: *user preferences auto-save; server settings use explicit save.*
@@ -300,7 +301,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 - **Someone else saved meanwhile** (§17, last-write warning): a dialog "Someone else changed these settings" naming the sections, with **Load their changes** (drops your edits on the page and shows theirs) and **Save mine anyway** (overwrites).
 
 ### 6.6 Menus, popovers, tooltips
-- Context menus: max ~8 items, grouped with dividers, destructive items last and in `--danger`. Each item shows its keyboard shortcut right-aligned in mono `--text-3`. Shortcut hints are the one allowed use of `--text-3` for text, because the action is also reachable without them.
+- Context menus: max ~8 items, grouped with dividers, destructive items last and in `--danger-text`. Each item shows its keyboard shortcut right-aligned in mono `--text-3`. Shortcut hints are the one allowed use of `--text-3` for text, because the action is also reachable without them.
 - Tooltips: appear after 500ms hover or immediately on focus; plain text; never contain interactive content.
 
 ### 6.7 Dialogs & sheets
@@ -418,8 +419,9 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - **Field anatomy:** label (the schema title), one-line description, then a quiet line: "Default: X", "Applies after a restart", "Learn more" (new tab) and "Reset to default" when the value differs. A setting fixed by an environment variable is read-only and says "Set by NITRATE__…". Secrets are password fields that never show the saved value ("A value is saved; it isn't shown.").
 - **Advanced** options of a page sit in one collapsed section at the bottom, its open state remembered per page and user; a search hit inside it opens it.
 - **Search** covers every page of the area (titles, descriptions, keys, environment names) and lives in the URL (`?q=`). Results are grouped by page; picking one opens the page with the field scrolled into view, focused and outlined for a few seconds. No match: "No settings match "x"". Unsaved edits survive a search.
+- **Metadata refresh:** settings marked `x-rescan` (metadata language, TMDB, artwork downloads) add "Existing titles change after a metadata refresh" to their quiet line. Once one is saved (and libraries exist), every Server page shows an info notice: "Titles already in your libraries keep their old details until their metadata is refreshed." with **Refresh all metadata**. While a restart is still pending the notice only says to refresh after it (a refresh before the restart would use the old settings). The server remembers the suggestion until every library's metadata is refreshed.
 - **Restart:** while saved settings wait for one, every Server page shows a notice with **Restart now** (confirmation: "Playback in progress pauses for a few seconds while the server restarts; players reconnect on their own."). The button says "Restarting…" until the server answers again, then everything refetches. A server that can't restart itself says to restart its container or service.
-- **My settings** auto-save (§6.5) with a visible "Saved". Pages: Profile (profile picture: chosen from a file, shrunk in the browser, cropped to a square by the server, removable; display name, saved with an explicit "Save name" since it's typed text; then the account: username, role, change password, sign out), Playback, Subtitles (size and background, with a live sample; applied to captions in the player, §13), Display (technical badges, single-key shortcuts), Devices (each signed-in device with when it was last used, "This device" marked, Sign out per device, and "Sign out all other devices" behind a confirmation).
+- **My settings** auto-save (§6.5) with a visible "Saved". Pages: Profile (profile picture: chosen from a file, shrunk in the browser, cropped to a square by the server, removable; display name, saved with an explicit "Save name" since it's typed text; then the account: username, role, change password, sign out), Playback, Subtitles (size, background, colour and letter edges, with a live sample; applied to captions in the player, §13), Display (technical badges, single-key shortcuts), Devices (each signed-in device with when it was last used, "This device" marked, Sign out per device, and "Sign out all other devices" behind a confirmation).
 
 ---
 
@@ -451,7 +453,12 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 - All images: meaningful `alt` (title name for posters) or `alt=""` if decorative.
 - Live regions for toasts, async results, and player state changes.
 - Respect `prefers-reduced-motion`, `prefers-contrast`, OS font scaling. Layout survives 200% zoom without horizontal scrolling (except tables).
-- Captions/subtitles styling user-adjustable (size, color, background, edge). Size (small/medium/large: `--text-cue-small`, `--text-cue`, `--text-cue-large`) and background (box, or `--cue-outline` without it) are in My settings → Subtitles and styled through `::cue`; colour and edge choices are still to come.
+- Captions/subtitles styling user-adjustable (size, color, background, edge), in My settings → Subtitles and styled through `::cue`:
+  - size: small/medium/large (`--text-cue-small`, `--text-cue`, `--text-cue-large`);
+  - background: the `--scrim` box, on by default;
+  - colour: white (`--text-1`, default), yellow, cyan, green (`--cue-yellow`, `--cue-cyan`, `--cue-green`, all about as light as white);
+  - letter edges: outline (`--cue-outline`, default), drop shadow (`--cue-shadow`), raised (`--cue-raised`), depressed (`--cue-depressed`), none. Edges apply with or without the box.
+  Burned-in subtitles (image formats, "original styling" ASS) keep the file's own look.
 - Every interactive custom control has the right role, name, and state.
 
 ---
@@ -612,3 +619,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-01 | v0.5: Section 8 says when the cast slot shows, how subtitle timing steps, and that connection errors offer Retry; Section 8.1 makes chapters the first meaning of `Shift+←/→` | Written down while finishing D4 (player) |
 | 2026-12-01 | v0.6: Sections 5.1, 6.5, 10, 11, 13 and 16 describe the settings areas (sub-nav, phone page list, search, field anatomy, sticky save bar, leave guard, conflict dialog, restart flow), the logs and activity views, the problems indicator, subtitle size/background tokens, and a separate admin JS budget | Written down while building D5 (settings and admin); the admin dashboard would otherwise have eaten the everyday clients' total JS budget |
 | 2026-12-01 | v0.7: Sections 5.1 and 11: the sidebar is for watching only (Server settings and Activity moved to the profile menu); no breadcrumb in the settings areas (phones get a back link); Change password left the profile menu; Profile page gains picture and display name | Owner review of D5: the admin links and the "Server ›" crumb were confusing, and users couldn't change their own name or picture |
+| 2026-12-01 | v0.8: `--danger-text` token (Section 4.1) for destructive/failed text, used by the Danger button, menu items, badges, field errors and error toasts; Sections 11 and 13: metadata-refresh notice for `x-rescan` settings, subtitle colour and letter-edge choices with their tokens | D5 cleanup: `--danger` text was 3.9:1 on `--surface-3` (under AA); the §13 caption options and §11 "say so and offer to do it" for rescans were still open |

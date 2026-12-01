@@ -144,17 +144,29 @@ pub struct MetadataSettings {
     ///
     /// Get titles, descriptions, cast and artwork from The Movie Database. Off: only the
     /// files' own NFO files and images are used.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-rescan" = true,
+        "x-docs" = "settings.md#metadata-settings-and-existing-titles"
+    ))]
     pub tmdb_enabled: bool,
     /// Metadata language
     ///
     /// Language and region of titles, descriptions and age ratings, e.g. en-US or de-DE.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-rescan" = true,
+        "x-docs" = "settings.md#metadata-settings-and-existing-titles"
+    ))]
     pub language: String,
     /// Download artwork
     ///
     /// Download posters and backdrops for titles that have no images next to their files.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-rescan" = true,
+        "x-docs" = "settings.md#metadata-settings-and-existing-titles"
+    ))]
     pub download_images: bool,
 }
 

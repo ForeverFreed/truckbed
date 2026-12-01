@@ -73,6 +73,52 @@ test("save round trip on a harmless setting, then back to the default", async ({
   await expect(page.getByRole("table", { name: "Settings history" }).getByText("Libraries · Scan every").first()).toBeVisible();
 });
 
+test("a save that conflicts with someone else's offers their changes or mine", async ({ page }, info) => {
+  test.skip(info.project.name !== "lg", "the tiers share one server: one tier saves");
+  await signIn(page);
+  const throttle = async () =>
+    ((await (await page.request.get("/api/v1/settings")).json()) as { values: { transcoding: { throttle_seconds: number } } }).values.transcoding
+      .throttle_seconds;
+  // Another admin saving the same section, without looking first.
+  const elsewhere = async (value: number | null) => {
+    const res = await page.request.put("/api/v1/settings/transcoding", { data: { throttle_seconds: value }, headers: { "If-Match": "*" } });
+    expect(res.ok()).toBeTruthy();
+  };
+  const conflict = page.getByRole("dialog", { name: "Someone else changed these settings" });
+  const save = () => saveBar(page).getByRole("button", { name: "Save changes" }).click();
+
+  await page.goto("/admin/transcoding?field=transcoding.throttle_seconds");
+  const field = page.getByLabel("Convert ahead by");
+  await expect(field).toBeFocused();
+
+  // Load theirs: the edit is dropped and the form shows what they saved.
+  await field.fill("120");
+  await elsewhere(100);
+  await save();
+  await expect(conflict).toBeVisible();
+  await expect(conflict).toContainText("Transcoding changed since you opened this page.");
+  await conflict.getByRole("button", { name: "Load their changes" }).click();
+  await expect(conflict).toBeHidden();
+  await expect(saveBar(page)).toHaveCount(0);
+  await expect(field).toHaveValue("100");
+  expect(await throttle()).toBe(100);
+
+  // Save mine: the edit goes over theirs.
+  await field.fill("120");
+  await elsewhere(110);
+  await save();
+  await expect(conflict).toBeVisible();
+  await conflict.getByRole("button", { name: "Save mine anyway" }).click();
+  await expect(conflict).toBeHidden();
+  await expect(saveBar(page)).toHaveCount(0);
+  await expect.poll(throttle).toBe(120);
+  await expect(field).toHaveValue("120");
+
+  // Back to the default for the other tests.
+  await elsewhere(null);
+  await expect.poll(throttle).toBe(90);
+});
+
 test("leaving with unsaved changes asks first", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/general");
@@ -172,6 +218,37 @@ test("Server and Activity live in the profile menu, not the sidebar", async ({ p
   await expect(menu.getByRole("menuitem", { name: "Change password" })).toHaveCount(0);
   await menu.getByRole("menuitem", { name: "Activity" }).click();
   await expect(page).toHaveURL(/\/admin\/activity$/);
+});
+
+test("subtitle colour and edges save and show in the preview", async ({ page }, info) => {
+  // An account of its own: other tests rewrite the viewers' preferences in parallel.
+  await signIn(page);
+  const username = `subtitles-${info.project.name}`;
+  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD, allLibraries: true } });
+  expect(created.ok() || created.status() === 409).toBeTruthy();
+  await signIn(page, username);
+  await page.goto("/settings/subtitles");
+  const preview = page.getByText("This is how subtitles look.");
+  await expect(preview).toHaveAttribute("data-color", "white");
+  await expect(preview).toHaveAttribute("data-edge", "outline");
+  await page.getByRole("radio", { name: "Yellow" }).click();
+  await page.getByRole("radio", { name: "Raised" }).click();
+  await expect(preview).toHaveAttribute("data-color", "yellow");
+  await expect(preview).toHaveAttribute("data-edge", "raised");
+  const prefs = async () => (await (await page.request.get("/api/v1/me/preferences")).json()) as { subtitleColor: string; subtitleEdge: string };
+  await expect.poll(async () => `${(await prefs()).subtitleColor} ${(await prefs()).subtitleEdge}`).toBe("yellow raised");
+  // Back to the defaults for the other tests.
+  await page.getByRole("radio", { name: "White" }).click();
+  await page.getByRole("radio", { name: "Outline" }).click();
+  await expect.poll(async () => `${(await prefs()).subtitleColor} ${(await prefs()).subtitleEdge}`).toBe("white outline");
+});
+
+test("metadata settings say existing titles need a refresh", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/libraries");
+  const language = page.locator("#setting-metadata\\.language");
+  await expect(language).toContainText("Existing titles change after a metadata refresh");
+  await expect(page.locator("#setting-library\\.scan_interval_minutes")).not.toContainText("metadata refresh");
 });
 
 test("non-admins have no Server area", async ({ page }, info) => {

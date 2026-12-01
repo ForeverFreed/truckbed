@@ -1655,8 +1655,8 @@ export interface components {
         Problem: {
             /**
              * @description `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
-             *     `errors_logged`, `restart_required`. New codes may be added; show a generic text for
-             *     unknown ones.
+             *     `scan_failures`, `errors_logged`, `restart_required`. New codes may be added; show a
+             *     generic text for unknown ones.
              */
             code: string;
             detail?: string | null;
@@ -1792,12 +1792,18 @@ export interface components {
             canRestart: boolean;
             /** @description `section.key` of settings set by environment variables: they can't be changed here. */
             envOverrides: string[];
+            /**
+             * @description A setting marked `x-rescan` changed since every library's metadata was last
+             *     refreshed: titles already in the libraries still show the old details. Cleared by
+             *     `POST /libraries/scan?refreshMetadata=true`.
+             */
+            metadataRefreshSuggested: boolean;
             /** @description Saved values differ from the ones the server is running with. */
             restartRequired: boolean;
             /**
              * @description JSON Schema of every section: titles, help text (`title`, `description`), defaults,
-             *     types, and the extensions `x-restart`, `x-secret`, `x-advanced`, `x-category`,
-             *     `x-docs` and `x-env`.
+             *     types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,
+             *     `x-category`, `x-docs` and `x-env`.
              */
             schema: Record<string, never>;
             /** @description Saved values (config file and environment), by section. Secrets read `"********"`. */
@@ -1859,6 +1865,16 @@ export interface components {
          * @enum {string}
          */
         StreamKind: "video" | "audio" | "subtitle" | "attachment" | "data";
+        /**
+         * @description Subtitle text colours: the usual caption palette, each readable on the dark box.
+         * @enum {string}
+         */
+        SubtitleColor: "white" | "yellow" | "cyan" | "green";
+        /**
+         * @description How subtitle letters are edged (the usual caption edge styles).
+         * @enum {string}
+         */
+        SubtitleEdge: "none" | "outline" | "shadow" | "raised" | "depressed";
         /** @enum {string} */
         SubtitleFormat: "text" | "image";
         SubtitlePreference: {
@@ -1984,6 +2000,10 @@ export interface components {
              * @default true
              */
             subtitleBackground: boolean;
+            /** @default white */
+            subtitleColor: components["schemas"]["SubtitleColor"];
+            /** @default outline */
+            subtitleEdge: components["schemas"]["SubtitleEdge"];
             /** @default medium */
             subtitleSize: components["schemas"]["SubtitleSize"];
         };

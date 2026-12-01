@@ -65,6 +65,15 @@ pub async fn problems(
                 );
             }
         }
+        // Files the last scan couldn't read, analyse or look up; the next clean scan clears it.
+        if lib.last_scan_failures > 0 {
+            out.push(
+                Problem::new("scan_failures", Severity::Warning)
+                    .param("library", lib.name.clone())
+                    .param("libraryId", lib.id.to_string())
+                    .param("count", lib.last_scan_failures.to_string()),
+            );
+        }
     }
 
     let day_ago = nitrate_db::now_ms() - 24 * 3600 * 1000;

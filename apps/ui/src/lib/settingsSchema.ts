@@ -17,6 +17,7 @@ export type FieldSchema = {
   "x-category"?: string;
   "x-advanced"?: boolean;
   "x-restart"?: boolean;
+  "x-rescan"?: boolean;
   "x-secret"?: boolean;
   "x-docs"?: string;
   "x-env"?: string;
@@ -34,6 +35,8 @@ export type SettingField = {
   category: string;
   advanced: boolean;
   restart: boolean;
+  /** Titles already in the libraries pick the change up from a metadata refresh. */
+  rescan: boolean;
   secret: boolean;
   /** Set by an environment variable: read-only here. */
   fromEnv: boolean;
@@ -79,6 +82,7 @@ export function settingFields(view: SettingsView): SettingField[] {
         category: f["x-category"] ?? s["x-category"] ?? section,
         advanced: f["x-advanced"] === true,
         restart: f["x-restart"] === true,
+        rescan: f["x-rescan"] === true,
         secret: f["x-secret"] === true,
         fromEnv: view.envOverrides.includes(id),
       });

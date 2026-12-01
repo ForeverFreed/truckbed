@@ -19,6 +19,8 @@
 //!
 //! Known extensions:
 //! * `x-restart`: the change applies after a restart;
+//! * `x-rescan`: titles already in the libraries only pick the change up when their
+//!   metadata is refreshed (new titles get it straight away);
 //! * `x-secret`: never echo the value back (API keys, passwords);
 //! * `x-advanced`: shown under the collapsed "Advanced" section of its page;
 //! * `x-category`: the dashboard page the setting appears on (`general`, `libraries`, `users`,
@@ -388,6 +390,15 @@ impl SettingsRegistry {
         changes
     }
 
+    /// Whether any of `changes` is to a setting marked `x-rescan`.
+    pub fn needs_metadata_refresh(&self, changes: &[SettingChange]) -> bool {
+        changes.iter().any(|c| {
+            self.sections
+                .get(c.section.as_str())
+                .is_some_and(|entry| field_flag(&entry.schema, &c.key, "x-rescan"))
+        })
+    }
+
     /// The config file's settings as a `nitrate.toml` document, for backups: what an admin
     /// set, not the effective values. Defaults stay out (so a later version's better defaults
     /// still apply after an import), and so do settings that come from environment variables
@@ -599,10 +610,15 @@ fn join_lines(text: &str) -> String {
 }
 
 fn is_secret(schema: &Value, field: &str) -> bool {
+    field_flag(schema, field, "x-secret")
+}
+
+/// Whether a field of a section's schema carries `extension = true`.
+fn field_flag(schema: &Value, field: &str, extension: &str) -> bool {
     schema
         .get("properties")
         .and_then(|p| p.get(field))
-        .and_then(|p| p.get("x-secret"))
+        .and_then(|p| p.get(extension))
         == Some(&Value::Bool(true))
 }
 
@@ -629,6 +645,7 @@ mod tests {
         #[schemars(extend("x-restart" = true))]
         port: u16,
         /// Friendly name.
+        #[schemars(extend("x-rescan" = true))]
         name: String,
     }
 
@@ -903,6 +920,17 @@ mod tests {
             assert_eq!(keys, ["demo.port", "extras.key", "extras.speed"]);
             assert_eq!(diff[1].to, MASK, "secrets are masked");
             assert_eq!(diff[1].from, Value::Null);
+            assert!(
+                !reg.needs_metadata_refresh(&diff),
+                "no x-rescan setting changed"
+            );
+            let renamed = SettingChange {
+                section: "demo".into(),
+                key: "name".into(),
+                from: Value::Null,
+                to: json!("x"),
+            };
+            assert!(reg.needs_metadata_refresh(&[renamed]));
 
             let exported = reg.export_toml(&path).unwrap();
             assert!(exported.contains("port = 9000"), "{exported}");

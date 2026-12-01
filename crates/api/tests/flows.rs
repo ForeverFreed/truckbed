@@ -1015,6 +1015,9 @@ struct Demo {
     /// A password.
     #[schemars(extend("x-secret" = true))]
     secret: Option<String>,
+    /// Applies to existing titles after a metadata refresh.
+    #[schemars(extend("x-rescan" = true))]
+    language: String,
 }
 
 impl Default for Demo {
@@ -1022,6 +1025,7 @@ impl Default for Demo {
         Self {
             count: 3,
             secret: None,
+            language: "en-US".into(),
         }
     }
 }
@@ -1189,6 +1193,47 @@ async fn settings_are_viewed_validated_and_saved() {
         "import keeps secrets it doesn't mention"
     );
 
+    // An `x-rescan` setting: with libraries, existing titles need a metadata refresh, which
+    // clears the suggestion.
+    assert_eq!(imported.json()["metadataRefreshSuggested"], false);
+    let lang = put(json!({"language": "de-DE"})).await.json();
+    assert_eq!(lang["metadataRefreshSuggested"], false, "no libraries yet");
+    let folder = tempfile::tempdir().unwrap();
+    h.post(
+        "/api/v1/libraries",
+        Some(&admin),
+        json!({"name": "Films", "kind": "movies", "paths": [folder.path()]}),
+    )
+    .await;
+    assert_eq!(
+        put(json!({"count": 4})).await.json()["metadataRefreshSuggested"],
+        false,
+        "not an x-rescan setting"
+    );
+    assert_eq!(
+        put(json!({"language": "fr-FR"})).await.json()["metadataRefreshSuggested"],
+        true
+    );
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    assert_eq!(view["metadataRefreshSuggested"], true, "remembered");
+    let plain = h
+        .post("/api/v1/libraries/scan", Some(&admin), json!({}))
+        .await;
+    assert_eq!(plain.status, StatusCode::ACCEPTED);
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    assert_eq!(
+        view["metadataRefreshSuggested"], true,
+        "a plain scan keeps it"
+    );
+    h.post(
+        "/api/v1/libraries/scan?refreshMetadata=true",
+        Some(&admin),
+        json!({}),
+    )
+    .await;
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    assert_eq!(view["metadataRefreshSuggested"], false);
+
     // This harness can't restart itself.
     assert_eq!(
         h.post("/api/v1/system/restart", Some(&admin), json!({}))
@@ -1235,6 +1280,8 @@ async fn preferences_round_trip_and_are_per_user() {
     assert_eq!(d["showTechBadges"], false);
     assert_eq!(d["autoplayNext"], true);
     assert_eq!(d["density"], "comfortable");
+    assert_eq!(d["subtitleColor"], "white");
+    assert_eq!(d["subtitleEdge"], "outline");
 
     let saved = h
         .put(
@@ -1242,6 +1289,8 @@ async fn preferences_round_trip_and_are_per_user() {
             Some(&admin),
             json!({
                 "showTechBadges": true,
+                "subtitleColor": "yellow",
+                "subtitleEdge": "raised",
                 "libraries": {"3": {"view": "list", "sort": "date_added", "order": "desc",
                                     "filters": {"played": false, "resolutions": ["uhd"]}}},
                 "unknownField": 1
@@ -1251,6 +1300,10 @@ async fn preferences_round_trip_and_are_per_user() {
     assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
     let got = h.get("/api/v1/me/preferences", Some(&admin)).await.json();
     assert_eq!(got["showTechBadges"], true);
+    assert_eq!(
+        (&got["subtitleColor"], &got["subtitleEdge"]),
+        (&json!("yellow"), &json!("raised"))
+    );
     assert_eq!(got["autoplayNext"], true, "missing fields keep defaults");
     assert_eq!(got["libraries"]["3"]["view"], "list");
     assert_eq!(got["libraries"]["3"]["filters"]["resolutions"][0], "uhd");
@@ -1595,6 +1648,39 @@ async fn devices_logs_problems_bulk_and_live_events() {
         .fetch_one(h.state.db.pool())
         .await
         .unwrap();
+
+    // Files the last scan couldn't handle: a warning until a clean scan. (Wait for the scan
+    // that creating the library queued, so it doesn't overwrite the count.)
+    for _ in 0..100 {
+        let lib = nitrate_db::libraries::get(&h.state.db, library).await;
+        if lib.unwrap().unwrap().last_scan_at.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    nitrate_db::libraries::set_scanned(&h.state.db, library, 2)
+        .await
+        .unwrap();
+    let problems = h.get("/api/v1/system/problems", Some(&admin)).await.json();
+    let failures = problems
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["code"] == "scan_failures")
+        .unwrap_or_else(|| panic!("{problems}"));
+    assert_eq!(failures["severity"], "warning");
+    assert_eq!(failures["params"]["count"], "2");
+    assert_eq!(failures["params"]["library"], "Films");
+    assert_eq!(failures["params"]["libraryId"], library.to_string());
+    nitrate_db::libraries::set_scanned(&h.state.db, library, 0)
+        .await
+        .unwrap();
+    let problems = h.get("/api/v1/system/problems", Some(&admin)).await.json();
+    assert!(
+        !problems.to_string().contains("scan_failures"),
+        "{problems}"
+    );
+
     let movie: i64 = sqlx::query_scalar("INSERT INTO items (library_id, kind, identity, title, sort_title, created_at, updated_at) VALUES (?, 'movie', 'm', 'Movie', 'movie', 0, 0) RETURNING id")
         .bind(library)
         .fetch_one(h.state.db.pool())

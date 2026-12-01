@@ -690,6 +690,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           className={s.video}
           data-cue-size={userPreferences.data?.subtitleSize ?? "medium"}
           data-cue-box={userPreferences.data?.subtitleBackground === false ? "off" : "on"}
+          data-cue-color={userPreferences.data?.subtitleColor ?? "white"}
+          data-cue-edge={userPreferences.data?.subtitleEdge ?? "outline"}
           autoPlay
           playsInline
           preload="auto"

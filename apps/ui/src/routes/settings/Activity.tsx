@@ -106,6 +106,7 @@ export default function Activity() {
       render: (x) => (
         <Button
           size="sm"
+          variant="danger"
           icon={Square}
           onClick={(e) => {
             e.stopPropagation();

@@ -350,6 +350,12 @@ export function useLibraryMutations() {
       mutationFn: () => call(api.POST("/api/v1/libraries/scan")),
       onSuccess: () => qc.invalidateQueries({ queryKey: keys.activity }),
     }),
+    /** Rescans every library and re-fetches every title's metadata (clears the settings'
+     * `metadataRefreshSuggested`). */
+    refreshAll: useMutation({
+      mutationFn: () => call(api.POST("/api/v1/libraries/scan", { params: { query: { refreshMetadata: true } } })),
+      onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: keys.activity }), qc.invalidateQueries({ queryKey: keys.settings })]),
+    }),
   };
 }
 

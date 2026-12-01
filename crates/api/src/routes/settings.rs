@@ -20,8 +20,8 @@ use crate::state::{AdminUser, AppState, CurrentUser, SettingsAdmin};
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
     /// JSON Schema of every section: titles, help text (`title`, `description`), defaults,
-    /// types, and the extensions `x-restart`, `x-secret`, `x-advanced`, `x-category`,
-    /// `x-docs` and `x-env`.
+    /// types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,
+    /// `x-category`, `x-docs` and `x-env`.
     #[schema(value_type = Object)]
     pub schema: Value,
     /// Saved values (config file and environment), by section. Secrets read `"********"`.
@@ -35,6 +35,10 @@ pub struct SettingsView {
     pub versions: BTreeMap<String, String>,
     /// `POST /system/restart` works on this server.
     pub can_restart: bool,
+    /// A setting marked `x-rescan` changed since every library's metadata was last
+    /// refreshed: titles already in the libraries still show the old details. Cleared by
+    /// `POST /libraries/scan?refreshMetadata=true`.
+    pub metadata_refresh_suggested: bool,
 }
 
 /// One changed setting in the audit log.
@@ -89,16 +93,23 @@ fn admin(state: &AppState) -> ApiResult<&SettingsAdmin> {
     })
 }
 
-fn view(state: &AppState, s: &SettingsAdmin, saved: &nitrate_settings::Settings) -> SettingsView {
+async fn view(
+    state: &AppState,
+    s: &SettingsAdmin,
+    saved: &nitrate_settings::Settings,
+) -> ApiResult<SettingsView> {
     let values = saved.to_json();
-    SettingsView {
+    let metadata_refresh_suggested =
+        nitrate_db::meta::flag(&state.db, nitrate_db::meta::METADATA_REFRESH_SUGGESTED).await?;
+    Ok(SettingsView {
         schema: s.registry.json_schema(),
         restart_required: values != s.running,
         values: s.registry.redact(values),
         env_overrides: s.registry.env_overrides(),
         versions: s.registry.versions(saved),
         can_restart: state.lifecycle.can_restart,
-    }
+        metadata_refresh_suggested,
+    })
 }
 
 fn invalid(e: nitrate_settings::SettingsError) -> ApiError {
@@ -120,7 +131,8 @@ async fn load_saved(s: &SettingsAdmin) -> ApiResult<nitrate_settings::Settings> 
         .map_err(invalid)
 }
 
-/// Records what changed between `before` and `after`, if anything did.
+/// Records what changed between `before` and `after`, if anything did, and notes when
+/// existing titles need a metadata refresh to show the change.
 async fn audit(
     state: &AppState,
     s: &SettingsAdmin,
@@ -135,6 +147,11 @@ async fn audit(
     }
     let json = serde_json::to_string(&changes).map_err(ApiError::internal)?;
     nitrate_db::audit::record(&state.db, user.user.id, &user.user.username, action, &json).await?;
+    if s.registry.needs_metadata_refresh(&changes)
+        && !nitrate_db::libraries::list(&state.db).await?.is_empty()
+    {
+        nitrate_db::meta::set(&state.db, nitrate_db::meta::METADATA_REFRESH_SUGGESTED, "1").await?;
+    }
     for c in &changes {
         tracing::info!(user = %user.user.username, setting = %format!("{}.{}", c.section, c.key), "setting changed");
     }
@@ -150,7 +167,7 @@ pub async fn get_settings(
 ) -> ApiResult<Json<SettingsView>> {
     let s = admin(&state)?;
     let saved = load_saved(s).await?;
-    Ok(Json(view(&state, s, &saved)))
+    Ok(Json(view(&state, s, &saved).await?))
 }
 
 /// Changes settings of one section and saves them to the config file. Fields set to `null`
@@ -218,7 +235,7 @@ pub async fn put_section(
             .map_err(ApiError::internal)?
             .map_err(invalid)?;
     audit(&state, s, &user, "save", &before, &saved.settings).await?;
-    Ok(Json(view(&state, s, &saved.settings)))
+    Ok(Json(view(&state, s, &saved.settings).await?))
 }
 
 /// Recent changes to the server settings, newest first: who changed what, and when.
@@ -307,7 +324,7 @@ pub async fn import(
         .map_err(ApiError::internal)?
         .map_err(invalid)?;
     audit(&state, s, &user, "import", &before, &saved.settings).await?;
-    Ok(Json(view(&state, s, &saved.settings)))
+    Ok(Json(view(&state, s, &saved.settings).await?))
 }
 
 /// Restarts the server, to apply settings that need it. Open connections get the shutdown

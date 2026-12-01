@@ -17,6 +17,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 pub mod audit;
 pub mod items;
 pub mod libraries;
+pub mod meta;
 pub mod series;
 pub mod sessions;
 pub mod user_data;

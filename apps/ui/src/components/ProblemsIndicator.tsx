@@ -18,7 +18,7 @@ import s from "./ProblemsIndicator.module.css";
  * where it's fixed.
  */
 
-const KNOWN = ["gpu_unavailable", "ffmpeg_missing", "ffprobe_missing", "library_folder_missing", "errors_logged", "restart_required"] as const;
+const KNOWN = ["gpu_unavailable", "ffmpeg_missing", "ffprobe_missing", "library_folder_missing", "scan_failures", "errors_logged", "restart_required"] as const;
 type Known = (typeof KNOWN)[number];
 
 const FIX: Record<Known, string> = {
@@ -26,6 +26,7 @@ const FIX: Record<Known, string> = {
   ffmpeg_missing: "/admin/transcoding",
   ffprobe_missing: "/admin/libraries",
   library_folder_missing: "/admin/libraries",
+  scan_failures: "/admin/logs?level=warn",
   errors_logged: "/admin/logs?level=error",
   restart_required: "/admin/about",
 };
@@ -44,6 +45,8 @@ function problemText(p: Problem, t: TFunction): string {
       return t("problems.ffprobe_missing", { path: v.path ?? "" });
     case "library_folder_missing":
       return t("problems.library_folder_missing", { library: v.library ?? "", path: v.path ?? "" });
+    case "scan_failures":
+      return t("problems.scan_failures", { library: v.library ?? "", count: Number(v.count ?? 0) });
     case "errors_logged":
       return t("problems.errors_logged", { count: Number(v.count ?? 0) });
     case "restart_required":

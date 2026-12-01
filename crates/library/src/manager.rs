@@ -272,6 +272,9 @@ impl LibraryManager {
         }));
 
         let mut report = ScanReport::default();
+        // Folders that are gone are a problem of their own; they're left out of the count
+        // stored for the library.
+        let mut missing_roots = 0;
         let mut seen = HashSet::new();
         let mut available = Vec::new();
         for (n, root) in library.paths.iter().enumerate() {
@@ -283,6 +286,7 @@ impl LibraryManager {
             if !exists {
                 tracing::warn!(library_id, root = %root.display(), "library folder unavailable; keeping its items");
                 report.failed += 1;
+                missing_roots += 1;
                 continue;
             }
             let walk_root = root.clone();
@@ -304,7 +308,6 @@ impl LibraryManager {
             }));
         }
         scan::remove_missing(db, bus, library_id, &available, &seen, &mut report).await?;
-        libraries::set_scanned(db, library_id).await?;
 
         report.failed += self.probe_pending(library_id).await?;
 
@@ -325,6 +328,7 @@ impl LibraryManager {
             }));
             report.failed += self.inner.refresher.refresh(&pending).await;
         }
+        libraries::set_scanned(db, library_id, report.failed - missing_roots).await?;
 
         tracing::info!(
             library_id,
@@ -498,6 +502,12 @@ mod tests {
         assert_eq!(report.added, 1);
         // One unavailable root + one probe failure (no ffprobe here).
         assert_eq!(report.failed, 2);
+        let stored = libraries::get(&db, lib).await.unwrap().unwrap();
+        assert_eq!(
+            stored.last_scan_failures, 1,
+            "the missing folder is reported on its own"
+        );
+        assert!(stored.last_scan_at.is_some());
         assert_eq!(
             refresher.0.load(Ordering::SeqCst),
             1,

@@ -64,7 +64,7 @@
 }
 
 .error .title {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .text {

@@ -143,7 +143,9 @@
           "title": "Download artwork",
           "type": "boolean",
           "x-category": "libraries",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
           "x-env": "NITRATE__METADATA__DOWNLOAD_IMAGES",
+          "x-rescan": true,
           "x-restart": true
         },
         "language": {
@@ -152,7 +154,9 @@
           "title": "Metadata language",
           "type": "string",
           "x-category": "libraries",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
           "x-env": "NITRATE__METADATA__LANGUAGE",
+          "x-rescan": true,
           "x-restart": true
         },
         "tmdb_api_key": {
@@ -176,7 +180,9 @@
           "title": "Fetch details from TMDB",
           "type": "boolean",
           "x-category": "libraries",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
           "x-env": "NITRATE__METADATA__TMDB_ENABLED",
+          "x-rescan": true,
           "x-restart": true
         }
       },

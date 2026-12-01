@@ -352,6 +352,11 @@
   color: var(--warning);
 }
 
+.noticeIconInfo {
+  flex: none;
+  color: var(--info);
+}
+
 /* ---- My settings ---- */
 .muted {
   color: var(--text-2);
@@ -391,14 +396,40 @@
   padding: 0 var(--space-1);
   color: var(--text-1);
   text-align: center;
+  text-shadow: var(--cue-outline);
 }
 
-.cueBox {
+/* Same rules as the player's ::cue (Player.module.css). */
+.cue[data-box="on"] {
   background: var(--scrim);
 }
 
-.cueOutline {
-  text-shadow: var(--cue-outline);
+.cue[data-color="yellow"] {
+  color: var(--cue-yellow);
+}
+
+.cue[data-color="cyan"] {
+  color: var(--cue-cyan);
+}
+
+.cue[data-color="green"] {
+  color: var(--cue-green);
+}
+
+.cue[data-edge="none"] {
+  text-shadow: none;
+}
+
+.cue[data-edge="shadow"] {
+  text-shadow: var(--cue-shadow);
+}
+
+.cue[data-edge="raised"] {
+  text-shadow: var(--cue-raised);
+}
+
+.cue[data-edge="depressed"] {
+  text-shadow: var(--cue-depressed);
 }
 
 .cueSmall {

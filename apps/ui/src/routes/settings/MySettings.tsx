@@ -45,6 +45,8 @@ export default function MySettings() {
     { page: "playback", id: "autoplay", title: t("profile.autoplayNext"), description: t("profile.autoplayNextHelp") },
     { page: "subtitles", id: "subtitle-size", title: t("me.subtitleSize"), terms: [t("me.subtitles")] },
     { page: "subtitles", id: "subtitle-background", title: t("me.subtitleBackground"), description: t("me.subtitleBackgroundHelp") },
+    { page: "subtitles", id: "subtitle-color", title: t("me.subtitleColor"), terms: [t("me.subtitles")] },
+    { page: "subtitles", id: "subtitle-edge", title: t("me.subtitleEdge"), description: t("me.subtitleEdgeTerms"), terms: [t("me.subtitles")] },
     { page: "display", id: "badges", title: t("profile.techBadges"), description: t("profile.techBadgesHelp") },
     { page: "display", id: "shortcuts", title: t("profile.shortcuts"), description: t("profile.shortcutsHelp") },
     { page: "devices", id: "devices", title: t("me.devicesTitle"), description: t("me.devicesHelp") },
@@ -341,13 +343,39 @@ function SubtitlesPage() {
               onCheckedChange={(v) => update((p) => ({ ...p, subtitleBackground: v }))}
             />
           </div>
+          <div id="setting-subtitle-color">
+            <RadioGroup
+              label={t("me.subtitleColor")}
+              value={prefs.subtitleColor}
+              onValueChange={(v) => update((p) => ({ ...p, subtitleColor: v }))}
+              options={[
+                { value: "white", label: t("me.colorWhite") },
+                { value: "yellow", label: t("me.colorYellow") },
+                { value: "cyan", label: t("me.colorCyan") },
+                { value: "green", label: t("me.colorGreen") },
+              ]}
+            />
+          </div>
+          <div id="setting-subtitle-edge">
+            <RadioGroup
+              label={t("me.subtitleEdge")}
+              value={prefs.subtitleEdge}
+              onValueChange={(v) => update((p) => ({ ...p, subtitleEdge: v }))}
+              options={[
+                { value: "outline", label: t("me.edgeOutline") },
+                { value: "shadow", label: t("me.edgeShadow") },
+                { value: "raised", label: t("me.edgeRaised") },
+                { value: "depressed", label: t("me.edgeDepressed") },
+                { value: "none", label: t("me.edgeNone") },
+              ]}
+            />
+          </div>
           <div className={s.cuePreview} aria-hidden="true">
             <span
-              className={cx(
-                s.cue,
-                prefs.subtitleBackground ? s.cueBox : s.cueOutline,
-                prefs.subtitleSize === "small" ? s.cueSmall : prefs.subtitleSize === "large" ? s.cueLarge : s.cueMedium,
-              )}
+              className={cx(s.cue, prefs.subtitleSize === "small" ? s.cueSmall : prefs.subtitleSize === "large" ? s.cueLarge : s.cueMedium)}
+              data-box={prefs.subtitleBackground ? "on" : "off"}
+              data-color={prefs.subtitleColor}
+              data-edge={prefs.subtitleEdge}
             >
               {t("me.subtitlePreview")}
             </span>
@@ -415,7 +443,7 @@ function DevicesPage() {
             actions={
               others > 0 && (
                 <span id="setting-signout-others">
-                  <Button onClick={() => setConfirming(true)}>
+                  <Button variant="danger" onClick={() => setConfirming(true)}>
                     {t("me.signOutOthers")}
                   </Button>
                 </span>
@@ -438,6 +466,7 @@ function DevicesPage() {
                   {!d.current && (
                     <Button
                       size="sm"
+                      variant="danger"
                       loading={m.signOut.isPending && m.signOut.variables === d.id}
                       onClick={() =>
                         m.signOut.mutate(d.id, {

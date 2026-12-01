@@ -175,6 +175,14 @@ pub async fn scan_all(
     Query(params): Query<ScanParams>,
 ) -> StatusCode {
     state.library.queue_scan_all(params.refresh_metadata).await;
+    if params.refresh_metadata {
+        // Every title gets the current metadata settings: nothing left to suggest.
+        if let Err(e) =
+            nitrate_db::meta::delete(&state.db, nitrate_db::meta::METADATA_REFRESH_SUGGESTED).await
+        {
+            tracing::warn!("cannot clear the metadata refresh suggestion: {e}");
+        }
+    }
     StatusCode::ACCEPTED
 }
 

@@ -1,7 +1,7 @@
-import { RotateCw, TriangleAlert } from "lucide-react";
+import { Info, RefreshCw, RotateCw, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useRestartServer, useSettings } from "@/api/queries";
+import { useLibraryMutations, useRestartServer, useSettings } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/Dialog";
 import { FormError } from "@/components/Field";
@@ -65,6 +65,42 @@ export function RestartNotice() {
         <span>{view.canRestart ? t("restart.pending") : t("restart.pendingManual")}</span>
       </p>
       {view.canRestart && <RestartButton />}
+    </div>
+  );
+}
+
+/**
+ * Above every Server page after a setting marked `x-rescan` changed (metadata language,
+ * TMDB, artwork): titles already in the libraries keep their old details until their metadata
+ * is refreshed. While a restart is pending the refresh would still use the old settings, so
+ * the notice only says what to do afterwards.
+ */
+export function RefreshMetadataNotice() {
+  const { t } = useTranslation();
+  const view = useSettings().data;
+  const { refreshAll } = useLibraryMutations();
+  if (!view?.metadataRefreshSuggested) return null;
+  const waiting = view.restartRequired;
+  return (
+    <div className={s.notice} role="status">
+      <p className={s.noticeText}>
+        <Icon icon={Info} size="md" className={s.noticeIconInfo} />
+        <span>{waiting ? t("refresh.afterRestart") : t("refresh.suggested")}</span>
+      </p>
+      {!waiting && (
+        <Button
+          icon={RefreshCw}
+          loading={refreshAll.isPending}
+          onClick={() =>
+            refreshAll.mutate(undefined, {
+              onSuccess: () => toast({ title: t("refresh.started") }),
+              onError: (e) => toast({ title: errorText(e), tone: "error" }),
+            })
+          }
+        >
+          {t("admin.libraries.refreshMetadata")}
+        </Button>
+      )}
     </div>
   );
 }

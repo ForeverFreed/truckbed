@@ -490,6 +490,7 @@ function SettingRow({
           <span>{t("settings.default", { value: f.secret ? t("settings.notSet") : formatValue(def, t) })}</span>
         )}
         {f.restart && <span>{t("settings.appliesAfterRestart")}</span>}
+        {f.rescan && <span>{t("settings.appliesAfterRefresh")}</span>}
         {schema["x-docs"] && (
           <a className={s.metaLink} href={schema["x-docs"]} target="_blank" rel="noreferrer">
             {t("settings.learnMore")}

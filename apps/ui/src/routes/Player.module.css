@@ -17,9 +17,11 @@
   background: var(--scrim);
   color: var(--text-1);
   font: var(--text-cue);
+  text-shadow: var(--cue-outline);
 }
 
-/* The viewer's caption size and background (My settings → Subtitles, DESIGN.md §13). */
+/* The viewer's caption size, background, colour and edge (My settings → Subtitles,
+   DESIGN.md §13). */
 .video[data-cue-size="small"]::cue {
   font: var(--text-cue-small);
 }
@@ -30,7 +32,34 @@
 
 .video[data-cue-box="off"]::cue {
   background: none;
-  text-shadow: var(--cue-outline);
+}
+
+.video[data-cue-color="yellow"]::cue {
+  color: var(--cue-yellow);
+}
+
+.video[data-cue-color="cyan"]::cue {
+  color: var(--cue-cyan);
+}
+
+.video[data-cue-color="green"]::cue {
+  color: var(--cue-green);
+}
+
+.video[data-cue-edge="none"]::cue {
+  text-shadow: none;
+}
+
+.video[data-cue-edge="shadow"]::cue {
+  text-shadow: var(--cue-shadow);
+}
+
+.video[data-cue-edge="raised"]::cue {
+  text-shadow: var(--cue-raised);
+}
+
+.video[data-cue-edge="depressed"]::cue {
+  text-shadow: var(--cue-depressed);
 }
 
 .top {

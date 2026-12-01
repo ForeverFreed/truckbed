@@ -707,6 +707,10 @@ pub struct UserPreferences {
     pub subtitle_size: SubtitleSize,
     /// Dark box behind subtitles.
     pub subtitle_background: bool,
+    /// Colour of subtitle text.
+    pub subtitle_color: SubtitleColor,
+    /// Edge around subtitle letters, for contrast without (or with) the box.
+    pub subtitle_edge: SubtitleEdge,
     /// Single-letter keyboard shortcuts (DESIGN.md §10).
     pub keyboard_shortcuts: bool,
     /// Open/closed state of disclosure panels, by panel id (e.g. `techDetails`).
@@ -725,6 +729,8 @@ impl Default for UserPreferences {
             autoplay_next: true,
             subtitle_size: SubtitleSize::Medium,
             subtitle_background: true,
+            subtitle_color: SubtitleColor::White,
+            subtitle_edge: SubtitleEdge::Outline,
             keyboard_shortcuts: true,
             disclosure: Default::default(),
             libraries: Default::default(),
@@ -768,6 +774,33 @@ pub enum SubtitleSize {
     #[default]
     Medium,
     Large,
+}
+
+/// Subtitle text colours: the usual caption palette, each readable on the dark box.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleColor {
+    #[default]
+    White,
+    Yellow,
+    Cyan,
+    Green,
+}
+
+/// How subtitle letters are edged (the usual caption edge styles).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleEdge {
+    None,
+    /// A dark outline all round.
+    #[default]
+    Outline,
+    /// A soft shadow down and to the right.
+    Shadow,
+    /// Lit from above: a dark edge below.
+    Raised,
+    /// Pressed in: a dark edge above.
+    Depressed,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -818,8 +851,8 @@ pub enum Severity {
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     /// `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
-    /// `errors_logged`, `restart_required`. New codes may be added; show a generic text for
-    /// unknown ones.
+    /// `scan_failures`, `errors_logged`, `restart_required`. New codes may be added; show a
+    /// generic text for unknown ones.
     pub code: String,
     pub severity: Severity,
     /// Values for the message, e.g. `library` and `path`.
