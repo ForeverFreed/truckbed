@@ -91,7 +91,10 @@ function subtitleLabel(track: SubtitleTrack): string {
 }
 
 function audioLabel(stream: MediaStream): string {
-  return joinMeta([languageName(stream.language), codecName(stream.codec), channelsLabel(stream), stream.title]);
+  const channels = channelsLabel(stream);
+  // Files often name the track "Stereo" or "5.1": don't print that twice.
+  const title = stream.title && stream.title !== channels && stream.title !== languageName(stream.language) ? stream.title : null;
+  return joinMeta([languageName(stream.language), codecName(stream.codec), channels, title]);
 }
 
 /** Plain-language "how this is playing", for the settings menu (the full overlay is D4). */
@@ -435,8 +438,8 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
     </Menu>
   );
 
-  const settingsMenu = (trigger: ReactNode) => (
-    <Menu trigger={trigger as ReactElement} side="top" label={t("player.audioAndQuality")} onOpenChange={setMenuOpen}>
+  const audioMenu = (trigger: ReactNode) => (
+    <Menu trigger={trigger as ReactElement} side="top" label={t("player.audio")} onOpenChange={setMenuOpen}>
       <MenuLabel>{t("player.audio")}</MenuLabel>
       <MenuRadioGroup value={String(choice.audio ?? "")} onValueChange={(v) => restart({ audio: Number(v) })}>
         {audios.map((a) => (
@@ -445,7 +448,11 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
           </MenuRadioItem>
         ))}
       </MenuRadioGroup>
-      <MenuSeparator />
+    </Menu>
+  );
+
+  const qualityMenu = (trigger: ReactNode) => (
+    <Menu trigger={trigger as ReactElement} side="top" label={t("player.quality")} onOpenChange={setMenuOpen}>
       <MenuLabel>{t("player.quality")}</MenuLabel>
       <MenuRadioGroup
         value={choice.quality === "auto" && hlsRef.current?.currentLevel === -1 ? "auto" : levels.length ? String(hlsRef.current?.currentLevel ?? -1) : choice.quality}
@@ -568,7 +575,8 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
             durationMs={durationMs}
             subtitlesOn={Boolean(choice.subtitle)}
             subtitlesMenu={subtitlesMenu}
-            settingsMenu={settingsMenu}
+            audioMenu={audioMenu}
+            qualityMenu={qualityMenu}
             next={next ? { label: joinMeta([episodeLabel(season?.indexNumber, next.indexNumber, next.indexNumberEnd), next.title]), onPlay: goNext, highlight: ended } : null}
           />
         )}

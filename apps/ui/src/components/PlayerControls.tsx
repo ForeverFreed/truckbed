@@ -1,12 +1,13 @@
 import {
+  AudioLines,
   Captions,
+  Gauge,
   Maximize,
   Minimize,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
-  Settings2,
   SkipForward,
   Volume2,
   VolumeX,
@@ -155,8 +156,9 @@ export function PlayerControls(props: {
   durationMs: number | null;
   /** The subtitles menu (a `Menu` whose trigger is the subtitles button). */
   subtitlesMenu: (trigger: ReactNode) => ReactNode;
-  /** The audio and quality menu. */
-  settingsMenu: (trigger: ReactNode) => ReactNode;
+  /** Separate audio and quality menus (DESIGN.md §8). */
+  audioMenu: (trigger: ReactNode) => ReactNode;
+  qualityMenu: (trigger: ReactNode) => ReactNode;
   subtitlesOn: boolean;
   next?: { label: string; onPlay: () => void; highlight: boolean } | null;
 }) {
@@ -250,7 +252,8 @@ export function PlayerControls(props: {
         {props.subtitlesMenu(
           <IconButton icon={Captions} label={t("player.subtitles")} variant="overlay" size="lg" pressed={props.subtitlesOn} data-subtitles="" />,
         )}
-        {props.settingsMenu(<IconButton icon={Settings2} label={t("player.audioAndQuality")} variant="overlay" size="lg" />)}
+        {props.audioMenu(<IconButton icon={AudioLines} label={t("player.audio")} variant="overlay" size="lg" />)}
+        {props.qualityMenu(<IconButton icon={Gauge} label={t("player.quality")} variant="overlay" size="lg" />)}
         <IconButton
           icon={full ? Minimize : Maximize}
           label={full ? t("player.exitFullscreen") : t("player.fullscreen")}

@@ -97,6 +97,8 @@ test("sidebar collapse is remembered", async ({ page }) => {
   await expect.poll(async () => (await sidebar.boundingBox())!.width).not.toBe(before);
   const after = (await sidebar.boundingBox())!.width;
   await page.reload();
+  // Auth/bootstrap can briefly render nothing after the reload; wait for the shell first.
+  await expect(sidebar).toBeVisible();
   await expect.poll(async () => (await sidebar.boundingBox())!.width).toBe(after);
   // Put it back for other tests sharing this browser storage.
   await sidebar.getByRole("button", { name: /Collapse sidebar|Expand sidebar/ }).click();

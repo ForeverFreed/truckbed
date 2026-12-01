@@ -268,7 +268,6 @@ export const en = {
     subtitles: "Subtitles",
     audio: "Audio",
     quality: "Quality",
-    audioAndQuality: "Audio and quality",
     fullscreen: "Full screen",
     exitFullscreen: "Exit full screen",
     nextEpisode: "Next episode",

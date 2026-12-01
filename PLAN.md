@@ -349,7 +349,7 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
       - "not started" goes from 30 s to 2 min (`MIN_RESUME_MS`), per §7.3;
       - article-insensitive sort keys and locale-aware collation;
       - filter fields: resolution, codec, added date, size, missing metadata.
-  - **D4. Player (§8).** In progress. 2026-12-01: the quality menu lists every HLS rendition with its bitrate and the live Auto level; choosing one switches in place, without a new playback session. `I` and the top-bar info button open playback information: direct/remux/transcode and why, source and current stream, buffer, dropped/decoded frames and encoder speed.
+  - **D4. Player (§8).** In progress. 2026-12-01: the quality menu lists every HLS rendition with its bitrate and the live Auto level; choosing one switches in place, without a new playback session. `I` and the top-bar info button open playback information: direct/remux/transcode and why, source and current stream, buffer, dropped/decoded frames and encoder speed. Audio and quality now have separate menus, and duplicate track labels ("Stereo · Stereo") are removed.
     - **Controls:** the top bar holds back, title with "S1 · E4", and a cast/output slot. The bottom bar gets separate subtitle, audio and quality menus; "Auto" quality arrives with Phase 3. Track names are human ("English (SDH)", "Commentary"). The 3 s controls fade uses `--dur-slow`.
     - **Advanced layer:**
       - Playback info overlay (`I`): direct play vs transcode and why, codecs, bitrate, buffer, dropped frames.
