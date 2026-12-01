@@ -23,6 +23,8 @@ pub struct UserDto {
     pub library_ids: Vec<i64>,
     pub disabled: bool,
     pub created_at: i64,
+    /// The profile picture, when there is one. Changes whenever the picture does.
+    pub avatar_url: Option<String>,
 }
 
 impl From<User> for UserDto {
@@ -36,6 +38,9 @@ impl From<User> for UserDto {
             library_ids: u.library_ids,
             disabled: u.disabled,
             created_at: u.created_at,
+            avatar_url: u
+                .avatar_at
+                .map(|at| format!("/api/v1/users/{}/avatar?v={at}", u.id)),
         }
     }
 }
@@ -81,6 +86,14 @@ pub struct LoginResponse {
 pub struct ChangePasswordRequest {
     pub current_password: String,
     pub new_password: String,
+}
+
+/// Changes to your own profile; fields left out stay as they are.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateMeRequest {
+    /// The name other people see: 1-64 characters.
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

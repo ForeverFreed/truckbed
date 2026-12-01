@@ -92,9 +92,7 @@ pub async fn setup(
     let id = users::create(
         &state.db,
         &NewUser {
-            display_name: req
-                .display_name
-                .filter(|d| !d.trim().is_empty())
+            display_name: crate::routes::users::display_name(req.display_name)?
                 .unwrap_or_else(|| req.username.clone()),
             username: req.username,
             password_hash: hash,

@@ -1,17 +1,33 @@
 //! User management (admins), and each user's own preferences.
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use nitrate_auth::{check_password_policy, check_username};
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use nitrate_auth::{check_display_name, check_password_policy, check_username};
 use nitrate_core::events::Event;
 use nitrate_core::model::Role;
 use nitrate_db::sessions;
 use nitrate_db::users::{self, NewUser, UserUpdate};
 
-use crate::dto::{CreateUserRequest, DeviceDto, UpdateUserRequest, UserDto, UserPreferences};
+use crate::dto::{
+    CreateUserRequest, DeviceDto, UpdateMeRequest, UpdateUserRequest, UserDto, UserPreferences,
+};
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
+
+/// A display name from a request: blank means "not given"; anything else must pass
+/// [`check_display_name`].
+pub(crate) fn display_name(name: Option<String>) -> ApiResult<Option<String>> {
+    match name {
+        Some(name) if !name.trim().is_empty() => check_display_name(&name)
+            .map(Some)
+            .map_err(ApiError::bad_request),
+        _ => Ok(None),
+    }
+}
 
 /// Every account on the server.
 #[utoipa::path(get, path = "/users", tag = "users",
@@ -43,10 +59,7 @@ pub async fn create_user(
     let id = users::create(
         &state.db,
         &NewUser {
-            display_name: req
-                .display_name
-                .filter(|d| !d.trim().is_empty())
-                .unwrap_or_else(|| req.username.clone()),
+            display_name: display_name(req.display_name)?.unwrap_or_else(|| req.username.clone()),
             username: req.username,
             password_hash: hash,
             role: req.role,
@@ -95,7 +108,7 @@ pub async fn update_user(
         &state.db,
         id,
         &UserUpdate {
-            display_name: req.display_name.filter(|d| !d.trim().is_empty()),
+            display_name: display_name(req.display_name)?,
             password_hash,
             role: req.role,
             all_libraries: req.all_libraries,
@@ -249,4 +262,147 @@ pub async fn sign_out_user(
     let keep = (id == admin.user.id).then_some(admin.session_id);
     sessions::delete_for_user(&state.db, id, keep).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Changes your own profile: the name other people see.
+#[utoipa::path(patch, path = "/me", tag = "users", request_body = UpdateMeRequest,
+    responses((status = 200, body = UserDto), (status = 400, body = nitrate_core::ApiErrorBody)))]
+pub async fn update_me(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(req): Json<UpdateMeRequest>,
+) -> ApiResult<Json<UserDto>> {
+    let name = match req.display_name {
+        Some(name) => Some(check_display_name(&name).map_err(ApiError::bad_request)?),
+        None => None,
+    };
+    users::update(
+        &state.db,
+        current.user.id,
+        &UserUpdate {
+            display_name: name,
+            ..Default::default()
+        },
+    )
+    .await?;
+    state.bus.publish(Event::UserUpdated {
+        user_id: current.user.id,
+    });
+    let user = users::get(&state.db, current.user.id)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
+    Ok(Json(user.into()))
+}
+
+/// Pixel size of stored profile pictures (square). Shown at most ~96 CSS px, so 256 covers
+/// 2.5x screens.
+const AVATAR_PX: u32 = 256;
+
+/// Decodes an uploaded picture (PNG, JPEG or WebP; the content decides, not the header),
+/// turns it upright, crops it to the centre square and re-encodes it as a small JPEG. The
+/// original never reaches the disk, so its metadata (location, camera) doesn't either.
+fn avatar_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
+    use image::ImageDecoder;
+    let unreadable = |e: image::ImageError| format!("not a picture this server can read ({e})");
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    if !matches!(
+        reader.format(),
+        Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
+    ) {
+        return Err("use a PNG, JPEG or WebP picture".into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(12_000);
+    limits.max_image_height = Some(12_000);
+    limits.max_alloc = Some(256 << 20);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(unreadable)?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(unreadable)?;
+    img.apply_orientation(orientation);
+    let side = img.width().min(img.height());
+    let square = img.crop_imm(
+        (img.width() - side) / 2,
+        (img.height() - side) / 2,
+        side,
+        side,
+    );
+    let small = square
+        .resize_exact(AVATAR_PX, AVATAR_PX, image::imageops::FilterType::Lanczos3)
+        .into_rgb8();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)
+        .encode_image(&small)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// Sets your profile picture. Send the image itself as the body (PNG, JPEG or WebP, up to
+/// 2 MB); it's cropped to a square and stored small.
+#[utoipa::path(put, path = "/me/avatar", tag = "users",
+    request_body(content = Vec<u8>, content_type = "image/*", description = "The picture"),
+    responses((status = 200, body = UserDto), (status = 400, body = nitrate_core::ApiErrorBody)))]
+pub async fn put_avatar(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    body: Bytes,
+) -> ApiResult<Json<UserDto>> {
+    let jpeg = tokio::task::spawn_blocking(move || avatar_jpeg(&body))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(ApiError::bad_request)?;
+    users::set_avatar(&state.db, current.user.id, Some(&jpeg)).await?;
+    state.bus.publish(Event::UserUpdated {
+        user_id: current.user.id,
+    });
+    let user = users::get(&state.db, current.user.id)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
+    Ok(Json(user.into()))
+}
+
+/// Removes your profile picture (back to your initial).
+#[utoipa::path(delete, path = "/me/avatar", tag = "users",
+    responses((status = 200, body = UserDto)))]
+pub async fn delete_avatar(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<UserDto>> {
+    users::set_avatar(&state.db, current.user.id, None).await?;
+    state.bus.publish(Event::UserUpdated {
+        user_id: current.user.id,
+    });
+    let user = users::get(&state.db, current.user.id)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
+    Ok(Json(user.into()))
+}
+
+/// A user's profile picture (JPEG). Use the user's `avatarUrl`: it changes with the picture,
+/// so the response can be cached for good.
+#[utoipa::path(get, path = "/users/{id}/avatar", tag = "users",
+    params(("id" = i64, Path, description = "User id")),
+    responses(
+        (status = 200, description = "The picture", content_type = "image/jpeg"),
+        (status = 404, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn get_avatar(
+    State(state): State<AppState>,
+    _current: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    let (image, _) = users::avatar(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("profile picture"))?;
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=31536000, immutable"),
+    );
+    Ok((headers, image).into_response())
 }

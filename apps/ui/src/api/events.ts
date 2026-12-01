@@ -85,6 +85,8 @@ export function useLiveEvents(userId: number, admin: boolean) {
         case "user_created":
         case "user_updated":
         case "user_deleted":
+          // Your own name or picture, changed on another device.
+          if (ev.type === "user_updated" && ev.user_id === userId) later(keys.me);
           if (admin) later(keys.users);
           break;
         default:

@@ -1,12 +1,10 @@
 import type { ReactNode } from "react";
-import { useTranslation } from "react-i18next";
 import { Page } from "@/components/Page";
 
-/** A page of the Server area: breadcrumb back to the area (the page list on phones). */
+/** A page of the Server area. On phones, SettingsArea adds the way back to the page list. */
 export function ServerPage({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
-  const { t } = useTranslation();
   return (
-    <Page title={title} actions={actions} crumbs={[{ label: t("nav.server"), to: "/admin" }]}>
+    <Page title={title} actions={actions}>
       {children}
     </Page>
   );

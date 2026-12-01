@@ -36,7 +36,6 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
   return (
     <Page
       title={t("nav.adminUsers")}
-      crumbs={[{ label: t("nav.server"), to: "/admin" }]}
       actions={
         // Secondary: the settings' Save is the page's one primary action (DESIGN.md §6.1).
         <span id="setting-add-user">
@@ -58,7 +57,7 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
             const name = u.displayName || u.username;
             return (
               <li key={u.id} className={s.listItem}>
-                <Avatar name={name} />
+                <Avatar name={name} src={u.avatarUrl} />
                 <div className={s.listMain}>
                   <div className={s.listTitle}>
                     <h2 className={s.listName}>{name}</h2>

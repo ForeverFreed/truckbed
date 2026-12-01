@@ -58,6 +58,16 @@ pub fn check_username(username: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A display name: what other people see. Returns it trimmed; 1-64 characters, no control
+/// characters (they'd break layouts and logs).
+pub fn check_display_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+        return Err("display name must be 1-64 characters, without control characters".into());
+    }
+    Ok(name.to_owned())
+}
+
 pub async fn hash_password(password: String) -> Result<String, AuthError> {
     tokio::task::spawn_blocking(move || {
         let salt = SaltString::generate(&mut argon2::password_hash::rand_core::OsRng);
@@ -239,6 +249,19 @@ impl LoginLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_names_are_trimmed_and_bounded() {
+        assert_eq!(check_display_name("  Sam Q.  ").unwrap(), "Sam Q.");
+        assert_eq!(check_display_name("Zoë 🎬").unwrap(), "Zoë 🎬");
+        assert!(check_display_name("   ").is_err());
+        assert!(check_display_name("a\nb").is_err());
+        assert!(check_display_name(&"x".repeat(65)).is_err());
+        assert!(
+            check_display_name(&"é".repeat(64)).is_ok(),
+            "characters, not bytes"
+        );
+    }
     use nitrate_core::model::Role;
     use nitrate_db::users::NewUser;
 

@@ -100,6 +100,40 @@ export function useLogout() {
   });
 }
 
+/** Your own profile: the name others see. Updates the signed-in user everywhere. */
+export function useUpdateMe() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { displayName: string }) => call(api.PATCH("/api/v1/me", { body })),
+    onSuccess: (user) => {
+      qc.setQueryData(keys.me, user);
+      void qc.invalidateQueries({ queryKey: keys.users });
+    },
+  });
+}
+
+/** Sets (a JPEG/PNG/WebP blob) or removes (`null`) your profile picture. */
+export function useSetAvatar() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (picture: Blob | null) =>
+      picture
+        ? call(
+            api.PUT("/api/v1/me/avatar", {
+              // Sent as raw bytes; the generated type describes them as a byte array.
+              body: picture as unknown as number[],
+              bodySerializer: (b) => b as unknown as Blob,
+              headers: { "Content-Type": picture.type || "application/octet-stream" },
+            }),
+          )
+        : call(api.DELETE("/api/v1/me/avatar")),
+    onSuccess: (user) => {
+      qc.setQueryData(keys.me, user);
+      void qc.invalidateQueries({ queryKey: keys.users });
+    },
+  });
+}
+
 export function useChangePassword() {
   return useMutation({
     mutationFn: (body: { currentPassword: string; newPassword: string }) =>

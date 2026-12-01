@@ -1547,6 +1547,113 @@
         }
       }
     },
+    "/api/v1/me": {
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Changes your own profile: the name other people see.",
+        "operationId": "update_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/avatar": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Sets your profile picture. Send the image itself as the body (PNG, JPEG or WebP, up to\n2 MB); it's cropped to a square and stored small.",
+        "operationId": "put_avatar",
+        "requestBody": {
+          "description": "The picture",
+          "content": {
+            "image/*": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Removes your profile picture (back to your initial).",
+        "operationId": "delete_avatar",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/preferences": {
       "get": {
         "tags": [
@@ -2068,7 +2175,7 @@
         "operationId": "export",
         "responses": {
           "200": {
-            "description": "nitrate.toml",
+            "description": "nitrate-settings.toml",
             "content": {
               "application/toml": {}
             }
@@ -2670,6 +2777,45 @@
                   "$ref": "#/components/schemas/UserDto"
                 }
               }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/avatar": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "A user's profile picture (JPEG). Use the user's `avatarUrl`: it changes with the picture,\nso the response can be cached for good.",
+        "operationId": "get_avatar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/jpeg": {}
             }
           },
           "404": {
@@ -5424,6 +5570,20 @@
           }
         }
       },
+      "UpdateMeRequest": {
+        "type": "object",
+        "description": "Changes to your own profile; fields left out stay as they are.",
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name other people see: 1-64 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateUserRequest": {
         "type": "object",
         "properties": {
@@ -5506,6 +5666,13 @@
           "allLibraries": {
             "type": "boolean",
             "description": "Access to every library, including ones added later."
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The profile picture, when there is one. Changes whenever the picture does."
           },
           "createdAt": {
             "type": "integer",

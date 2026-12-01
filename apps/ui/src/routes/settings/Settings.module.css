@@ -353,16 +353,6 @@
 }
 
 /* ---- My settings ---- */
-.who {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.name {
-  font: var(--text-h3);
-}
-
 .muted {
   color: var(--text-2);
   font: var(--text-small);
@@ -491,4 +481,53 @@
 .facts dd {
   font: var(--text-mono);
   overflow-wrap: anywhere;
+}
+
+/* Phones: the way back to the area's page list (DESIGN.md §11). */
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--hit-min);
+  margin-block-end: var(--space-2);
+  color: var(--text-2);
+  font: var(--text-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.backLink:hover {
+  color: var(--text-1);
+}
+
+[dir="rtl"] .backIcon {
+  transform: scaleX(-1);
+}
+
+.profileForm {
+  max-inline-size: 480px;
+}
+
+.inlineControl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.inlineControl > :first-child {
+  flex: 1 1 200px;
+  min-inline-size: 0;
+}
+
+.picture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.pictureActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }

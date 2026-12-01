@@ -251,7 +251,7 @@ pub async fn audit_log(
 /// left out.
 #[utoipa::path(get, path = "/settings/export", tag = "settings",
     responses(
-        (status = 200, description = "nitrate.toml", content_type = "application/toml"),
+        (status = 200, description = "nitrate-settings.toml", content_type = "application/toml"),
         (status = 403, body = nitrate_core::ApiErrorBody),
     ))]
 pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<Response> {

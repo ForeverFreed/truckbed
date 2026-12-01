@@ -54,7 +54,6 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
   return (
     <Page
       title={t("nav.adminLibraries")}
-      crumbs={[{ label: t("nav.server"), to: "/admin" }]}
       actions={
         <>
           {list.length > 0 && (

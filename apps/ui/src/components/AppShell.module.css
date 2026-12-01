@@ -152,23 +152,6 @@
   text-overflow: ellipsis;
 }
 
-.divider {
-  inline-size: 100%;
-  margin: 0;
-  border: 0;
-  border-block-start: var(--hairline) solid var(--border);
-}
-
-.groupLabel {
-  margin-block-end: calc(var(--space-2) * -1);
-  padding-inline-start: var(--space-3);
-  padding-inline-end: var(--space-3);
-  color: var(--text-2);
-  font: var(--text-micro);
-  letter-spacing: var(--tracking-micro);
-  text-transform: uppercase;
-}
-
 .sideFoot {
   display: flex;
   padding-block-start: var(--space-3);

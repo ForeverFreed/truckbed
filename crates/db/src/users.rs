@@ -16,6 +16,8 @@ pub struct User {
     pub library_ids: Vec<i64>,
     pub disabled: bool,
     pub created_at: i64,
+    /// When the profile picture was last set; `None` without one. Doubles as its version.
+    pub avatar_at: Option<i64>,
 }
 
 impl User {
@@ -59,9 +61,11 @@ struct UserRow {
     all_libraries: bool,
     disabled: bool,
     created_at: i64,
+    avatar_at: Option<i64>,
 }
 
-const COLUMNS: &str = "id, username, display_name, role, all_libraries, disabled, created_at";
+const COLUMNS: &str = "id, username, display_name, role, all_libraries, disabled, created_at,
+    (SELECT updated_at FROM user_avatars a WHERE a.user_id = users.id) AS avatar_at";
 
 async fn hydrate(db: &Db, row: UserRow) -> Result<User> {
     let library_ids: Vec<i64> = sqlx::query_scalar(
@@ -79,6 +83,7 @@ async fn hydrate(db: &Db, row: UserRow) -> Result<User> {
         library_ids,
         disabled: row.disabled,
         created_at: row.created_at,
+        avatar_at: row.avatar_at,
     })
 }
 
@@ -221,6 +226,41 @@ pub async fn update(db: &Db, id: i64, update: &UserUpdate) -> Result<bool> {
     Ok(true)
 }
 
+/// A user's profile picture (JPEG) and when it was set.
+pub async fn avatar(db: &Db, id: i64) -> Result<Option<(Vec<u8>, i64)>> {
+    Ok(
+        sqlx::query_as("SELECT image, updated_at FROM user_avatars WHERE user_id = ?")
+            .bind(id)
+            .fetch_optional(db.pool())
+            .await?,
+    )
+}
+
+/// Sets (`Some`) or removes (`None`) a user's profile picture.
+pub async fn set_avatar(db: &Db, id: i64, image: Option<&[u8]>) -> Result<()> {
+    match image {
+        Some(image) => {
+            sqlx::query(
+                "INSERT INTO user_avatars (user_id, image, updated_at) VALUES (?, ?, ?)
+                 ON CONFLICT (user_id) DO UPDATE SET image = excluded.image,
+                     updated_at = excluded.updated_at",
+            )
+            .bind(id)
+            .bind(image)
+            .bind(now_ms())
+            .execute(db.pool())
+            .await?;
+        }
+        None => {
+            sqlx::query("DELETE FROM user_avatars WHERE user_id = ?")
+                .bind(id)
+                .execute(db.pool())
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn delete(db: &Db, id: i64) -> Result<bool> {
     let result = sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(id)
@@ -295,8 +335,21 @@ mod tests {
         assert!(user.library_ids.is_empty());
         assert_eq!(user.role, Role::User, "untouched field kept");
 
+        assert_eq!(user.avatar_at, None);
+        set_avatar(&db, id, Some(b"jpeg")).await.unwrap();
+        let (bytes, at) = avatar(&db, id).await.unwrap().unwrap();
+        assert_eq!(bytes, b"jpeg");
+        assert_eq!(get(&db, id).await.unwrap().unwrap().avatar_at, Some(at));
+        set_avatar(&db, id, None).await.unwrap();
+        assert!(avatar(&db, id).await.unwrap().is_none());
+        set_avatar(&db, id, Some(b"again")).await.unwrap();
+
         assert_eq!(count_active_admins(&db).await.unwrap(), 0);
         assert!(delete(&db, id).await.unwrap());
         assert!(get(&db, id).await.unwrap().is_none());
+        assert!(
+            avatar(&db, id).await.unwrap().is_none(),
+            "deleted with the user"
+        );
     }
 }

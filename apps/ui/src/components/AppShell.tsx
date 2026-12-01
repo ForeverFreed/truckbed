@@ -1,5 +1,4 @@
 import {
-  Activity,
   ChevronRight,
   Film,
   House,
@@ -7,7 +6,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Server,
   Tv,
   User as UserIcon,
   type LucideIcon,
@@ -34,8 +32,6 @@ const ProfileMenu = lazy(() => import("./ProfileMenu").then((m) => ({ default: m
 const ProblemsIndicator = lazy(() => import("./ProblemsIndicator").then((m) => ({ default: m.ProblemsIndicator })));
 const LiveEvents = lazy(() => import("./LiveEvents"));
 
-/** The Server area minus Activity, which has its own sidebar entry. */
-const inServerArea = (path: string) => path.startsWith("/admin") && !path.startsWith("/admin/activity");
 /** The phone Profile tab covers both settings areas (DESIGN.md §5.1: overflow goes in Profile). */
 const inSettings = (path: string) => path.startsWith("/settings") || path.startsWith("/admin");
 
@@ -133,7 +129,6 @@ function SideLink({
 
 function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
-  const admin = useIsAdmin();
   const libraries = useLibraries().data ?? [];
   return (
     <aside className={s.sidebar} aria-label={t("nav.sidebar")}>
@@ -149,18 +144,6 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
               <SideLink key={lib.id} to={`/library/${lib.id}`} icon={lib.kind === "movies" ? Film : Tv} label={lib.name} collapsed={collapsed} />
             ))}
           </ul>
-        )}
-        {admin && (
-          <>
-            <hr className={s.divider} />
-            {!collapsed && <p className={s.groupLabel}>{t("nav.server")}</p>}
-            <ul className={s.sideList} aria-label={t("nav.server")}>
-              {/* The whole Server area is one entry (its pages have their own sub-nav); Activity is
-                  the one admins check often, so it gets a direct link (DESIGN.md §5.1). */}
-              <SideLink to="/admin" icon={Server} label={t("nav.serverSettings")} collapsed={collapsed} match={inServerArea} />
-              <SideLink to="/admin/activity" icon={Activity} label={t("nav.activity")} collapsed={collapsed} />
-            </ul>
-          </>
         )}
       </nav>
       <div className={s.sideFoot}>

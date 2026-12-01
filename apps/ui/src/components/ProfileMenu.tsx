@@ -1,52 +1,58 @@
-import { KeyRound, LogOut, Server, Settings } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { Activity, LogOut, Server, Settings } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useLogout } from "@/api/queries";
+import { cx } from "@/lib/cx";
 import { useUser } from "@/lib/session";
 import { Icon } from "./Icon";
 import { Menu, MenuItem, MenuLabel, MenuLinkItem, MenuSeparator } from "./Menu";
 import s from "./ProfileMenu.module.css";
 
-// Loaded on first use: keeps Radix Dialog out of the initial bundle (DESIGN.md §16).
-const ChangePasswordDialog = lazy(() => import("./ChangePasswordDialog"));
-
-/** Avatar initial for a user. */
-export function Avatar({ name }: { name: string }) {
+/**
+ * A user's profile picture, or their initial without one (or while it fails to load).
+ * Decorative: the name is always written next to it or in the control's label.
+ */
+export function Avatar({ name, src, size = "sm" }: { name: string; src?: string | null; size?: "sm" | "lg" }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const showImage = Boolean(src) && failed !== src;
   return (
-    <span className={s.avatar} aria-hidden="true">
-      {name.charAt(0).toUpperCase()}
+    <span className={cx(s.avatar, size === "lg" && s.avatarLg)} aria-hidden="true">
+      {showImage ? <img className={s.avatarImg} src={src ?? undefined} alt="" onError={() => setFailed(src ?? null)} /> : name.charAt(0).toUpperCase()}
     </span>
   );
 }
 
-/** The account menu in the top bar (desktop/tablet). Phones use the Profile tab. */
+/**
+ * The account menu in the top bar (desktop/tablet): where My settings, and for admins the
+ * Server area and Activity, live (DESIGN.md §5.1). Phones use the Profile tab.
+ */
 export function ProfileMenu() {
   const { t } = useTranslation();
   const user = useUser();
   const name = user.displayName || user.username;
-  const [changing, setChanging] = useState(false);
   const logout = useLogout();
+  const admin = user.role === "admin";
   return (
-    <>
-      <Menu
-        label={t("profile.menu")}
-        trigger={
-          <button type="button" className={s.trigger} aria-label={t("profile.menuFor", { name })}>
-            <Avatar name={name} />
-          </button>
-        }
-      >
-        <MenuLabel>{name}</MenuLabel>
-        <MenuLinkItem>
-          <Link to="/settings">
-            <span className={s.item}>
-              <Icon icon={Settings} size="sm" />
-              {t("nav.mySettings")}
-            </span>
-          </Link>
-        </MenuLinkItem>
-        {user.role === "admin" && (
+    <Menu
+      label={t("profile.menu")}
+      trigger={
+        <button type="button" className={s.trigger} aria-label={t("profile.menuFor", { name })}>
+          <Avatar name={name} src={user.avatarUrl} />
+        </button>
+      }
+    >
+      <MenuLabel>{name}</MenuLabel>
+      <MenuLinkItem>
+        <Link to="/settings">
+          <span className={s.item}>
+            <Icon icon={Settings} size="sm" />
+            {t("nav.mySettings")}
+          </span>
+        </Link>
+      </MenuLinkItem>
+      {admin && (
+        <>
           <MenuLinkItem>
             <Link to="/admin">
               <span className={s.item}>
@@ -55,26 +61,23 @@ export function ProfileMenu() {
               </span>
             </Link>
           </MenuLinkItem>
-        )}
-        <MenuItem onSelect={() => setChanging(true)}>
-          <span className={s.item}>
-            <Icon icon={KeyRound} size="sm" />
-            {t("profile.changePassword")}
-          </span>
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem onSelect={() => logout.mutate()}>
-          <span className={s.item}>
-            <Icon icon={LogOut} size="sm" />
-            {t("profile.signOut")}
-          </span>
-        </MenuItem>
-      </Menu>
-      {changing && (
-        <Suspense fallback={null}>
-          <ChangePasswordDialog open onOpenChange={setChanging} />
-        </Suspense>
+          <MenuLinkItem>
+            <Link to="/admin/activity">
+              <span className={s.item}>
+                <Icon icon={Activity} size="sm" />
+                {t("nav.activity")}
+              </span>
+            </Link>
+          </MenuLinkItem>
+        </>
       )}
-    </>
+      <MenuSeparator />
+      <MenuItem onSelect={() => logout.mutate()}>
+        <span className={s.item}>
+          <Icon icon={LogOut} size="sm" />
+          {t("profile.signOut")}
+        </span>
+      </MenuItem>
+    </Menu>
   );
 }

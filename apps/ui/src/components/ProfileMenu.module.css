@@ -20,6 +20,22 @@
   background: var(--surface-3);
   color: var(--text-1);
   font: var(--text-h3);
+  overflow: hidden;
+  flex: none;
+}
+
+.avatarLg {
+  inline-size: var(--avatar-lg);
+  block-size: var(--avatar-lg);
+  font: var(--text-h1);
+}
+
+.avatarImg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: var(--radius-full);
+  object-fit: cover;
 }
 
 .trigger:hover .avatar,

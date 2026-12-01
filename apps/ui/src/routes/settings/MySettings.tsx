@@ -1,12 +1,12 @@
-import { Captions, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, User as UserIcon } from "lucide-react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { Captions, ImageUp, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, Trash2, User as UserIcon } from "lucide-react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
-import { useDeviceMutations, useDevices, useLogout, usePreferences, useUpdatePreferences } from "@/api/queries";
+import { useDeviceMutations, useDevices, useLogout, usePreferences, useSetAvatar, useUpdateMe, useUpdatePreferences } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/Dialog";
-import { FormError } from "@/components/Field";
+import { Field, FormError, TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { Avatar } from "@/components/ProfileMenu";
@@ -38,6 +38,8 @@ export default function MySettings() {
     { id: "devices", label: t("me.devices"), icon: MonitorSmartphone, content: <DevicesPage /> },
   ];
   const entries: SearchEntry[] = [
+    { page: "profile", id: "picture", title: t("me.picture"), terms: [t("me.pictureTerms")] },
+    { page: "profile", id: "display-name", title: t("me.displayName"), description: t("me.displayNameHelpShort") },
     { page: "profile", id: "password", title: t("profile.changePassword"), terms: [t("auth.password")] },
     { page: "profile", id: "signout", title: t("profile.signOut") },
     { page: "playback", id: "autoplay", title: t("profile.autoplayNext"), description: t("profile.autoplayNextHelp") },
@@ -74,12 +76,7 @@ export default function MySettings() {
 }
 
 function MyPage({ title, children }: { title: string; children: ReactNode }) {
-  const { t } = useTranslation();
-  return (
-    <Page title={title} crumbs={[{ label: t("nav.mySettings"), to: "/settings" }]}>
-      {children}
-    </Page>
-  );
+  return <Page title={title}>{children}</Page>;
 }
 
 /** The "Saved" confirmation for auto-saving preferences (§6.5). */
@@ -95,6 +92,40 @@ function usePrefs() {
   return { prefs, update, status };
 }
 
+/** Longest side of a picture before upload: the server keeps 256 px, this leaves it room to crop. */
+const PICTURE_MAX_PX = 1024;
+
+/**
+ * Shrinks a chosen picture in the browser before upload, so phone photos (often 5-10 MB) fit
+ * the upload limit and slow connections. Drawing an <img> applies its EXIF rotation.
+ */
+async function shrinkPicture(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("unreadable"));
+      el.src = url;
+    });
+    const scale = Math.min(1, PICTURE_MAX_PX / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("unreadable");
+    // Transparent areas become white rather than black in the JPEG.
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("unreadable"))), "image/jpeg", 0.9),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function ProfilePage() {
   const { t } = useTranslation();
   const user = useUser();
@@ -103,33 +134,161 @@ function ProfilePage() {
   const logout = useLogout();
   return (
     <MyPage title={t("me.profile")}>
-      <div className={s.who}>
-        <Avatar name={name} />
-        <div>
-          <p className={s.name}>{name}</p>
-          <p className={s.muted}>
-            {t("profile.handle", { username: user.username })} · {user.role === "admin" ? t("admin.users.roleAdmin") : t("admin.users.roleUser")}
-          </p>
+      <Section title={t("me.picture")}>
+        <PictureEditor name={name} src={user.avatarUrl} />
+      </Section>
+      <div id="setting-display-name">
+        <NameEditor current={name} username={user.username} />
+      </div>
+      <Section title={t("me.account")}>
+        <p className={s.muted}>
+          {t("profile.handle", { username: user.username })} · {user.role === "admin" ? t("admin.users.roleAdmin") : t("admin.users.roleUser")}
+        </p>
+        <div className={s.actions}>
+          <span id="setting-password">
+            <Button icon={KeyRound} onClick={() => setChanging(true)}>
+              {t("profile.changePassword")}
+            </Button>
+          </span>
+          <span id="setting-signout">
+            <Button icon={LogOut} variant="ghost" onClick={() => logout.mutate()} loading={logout.isPending}>
+              {t("profile.signOut")}
+            </Button>
+          </span>
         </div>
-      </div>
-      <div className={s.actions}>
-        <span id="setting-password">
-          <Button icon={KeyRound} onClick={() => setChanging(true)}>
-            {t("profile.changePassword")}
-          </Button>
-        </span>
-        <span id="setting-signout">
-          <Button icon={LogOut} variant="ghost" onClick={() => logout.mutate()} loading={logout.isPending}>
-            {t("profile.signOut")}
-          </Button>
-        </span>
-      </div>
+      </Section>
       {changing && (
         <Suspense fallback={null}>
           <ChangePasswordDialog open onOpenChange={setChanging} />
         </Suspense>
       )}
     </MyPage>
+  );
+}
+
+function PictureEditor({ name, src }: { name: string; src?: string | null }) {
+  const { t } = useTranslation();
+  const setAvatar = useSetAvatar();
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const choose = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setDone(null);
+    let picture: Blob;
+    try {
+      picture = await shrinkPicture(file);
+    } catch {
+      setError(t("me.pictureUnreadable"));
+      return;
+    }
+    setAvatar.mutate(picture, {
+      onSuccess: () => setDone(t("me.pictureSaved")),
+      onError: (e) => setError(errorText(e)),
+    });
+  };
+  const remove = () => {
+    setError(null);
+    setDone(null);
+    setAvatar.mutate(null, {
+      onSuccess: () => setDone(t("me.pictureRemoved")),
+      onError: (e) => setError(errorText(e)),
+    });
+  };
+  return (
+    <div className={s.picture} id="setting-picture">
+      <Avatar name={name} src={src} size="lg" />
+      <div>
+        <div className={s.pictureActions}>
+          <Button icon={ImageUp} onClick={() => input.current?.click()} loading={setAvatar.isPending && setAvatar.variables !== null}>
+            {src ? t("me.changePicture") : t("me.addPicture")}
+          </Button>
+          {src && (
+            <Button variant="ghost" icon={Trash2} onClick={remove} loading={setAvatar.isPending && setAvatar.variables === null}>
+              {t("me.removePicture")}
+            </Button>
+          )}
+        </div>
+        <p className={s.muted}>{t("me.pictureHelp")}</p>
+        <input
+          ref={input}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          aria-label={t("me.choosePicture")}
+          onChange={(e) => {
+            void choose(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        {error && <FormError>{error}</FormError>}
+        <p className={s.saved} role="status">
+          {done ?? ""}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function NameEditor({ current, username }: { current: string; username: string }) {
+  const { t } = useTranslation();
+  const update = useUpdateMe();
+  const [value, setValue] = useState(current);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Changed elsewhere (another device): follow it unless you're editing.
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    if (value === seen) setValue(current);
+  }
+  const trimmed = value.trim();
+  const invalid = trimmed.length === 0 ? t("me.displayNameEmpty") : [...trimmed].length > 64 ? t("me.displayNameLong") : null;
+  return (
+    <form
+      className={s.profileForm}
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        setSaved(false);
+        if (invalid) return setError(invalid);
+        setError(null);
+        update.mutate(
+          { displayName: trimmed },
+          {
+            onSuccess: (user) => {
+              setValue(user.displayName);
+              setSaved(true);
+            },
+            onError: (err) => setError(errorText(err)),
+          },
+        );
+      }}
+    >
+      <Field label={t("me.displayName")} helper={t("me.displayNameHelp", { username })} error={error}>
+        {(props) => (
+          <div className={s.inlineControl}>
+            <TextInput
+              {...props}
+              value={value}
+              maxLength={128}
+              autoComplete="nickname"
+              onChange={(e) => {
+                setValue(e.target.value);
+                setSaved(false);
+              }}
+            />
+            <Button type="submit" disabled={trimmed === current} loading={update.isPending}>
+              {t("me.saveName")}
+            </Button>
+          </div>
+        )}
+      </Field>
+      <p className={s.saved} role="status">
+        {saved ? t("profile.saved") : ""}
+      </p>
+    </form>
   );
 }
 

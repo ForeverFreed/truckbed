@@ -64,7 +64,7 @@ export default function ServerSettings() {
     { page: "about", id: "import", title: t("about.import") },
     { page: "about", id: "history", title: t("about.historyTitle") },
   ];
-  return <SettingsArea title={t("nav.server")} base="/admin" pages={pages} entries={entries} loading={settings.isLoading} notice={<RestartNotice />} />;
+  return <SettingsArea title={t("nav.server")} backLabel={t("nav.serverSettings")} base="/admin" pages={pages} entries={entries} loading={settings.isLoading} notice={<RestartNotice />} />;
 }
 
 function TranscodingPage() {

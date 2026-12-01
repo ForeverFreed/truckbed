@@ -1644,3 +1644,122 @@ async fn devices_logs_problems_bulk_and_live_events() {
     );
     h.state.transcoder.stop_all().await;
 }
+
+#[tokio::test]
+async fn own_profile_name_and_picture() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    h.post(
+        "/api/v1/users",
+        Some(&admin),
+        json!({"username": "sam", "password": "sam password 1"}),
+    )
+    .await;
+    let sam = h
+        .post(
+            "/api/v1/auth/login",
+            None,
+            json!({"username": "sam", "password": "sam password 1"}),
+        )
+        .await
+        .json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Display name: trimmed, validated.
+    let r = h
+        .send(
+            Method::PATCH,
+            "/api/v1/me",
+            Some(&sam),
+            Some(json!({"displayName": "  Sam Q.  "})),
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["displayName"], "Sam Q.");
+    assert_eq!(
+        h.get("/api/v1/auth/me", Some(&sam)).await.json()["displayName"],
+        "Sam Q."
+    );
+    for bad in [
+        json!({"displayName": "   "}),
+        json!({"displayName": "a\u{7}b"}),
+    ] {
+        let r = h
+            .send(Method::PATCH, "/api/v1/me", Some(&sam), Some(bad), &[])
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    }
+    let r = h
+        .send(
+            Method::PATCH,
+            "/api/v1/me",
+            Some(&sam),
+            Some(json!({"role": "admin"})),
+            &[],
+        )
+        .await;
+    assert!(r.status.is_client_error(), "can't change anything else");
+    assert_eq!(
+        h.get("/api/v1/auth/me", Some(&sam)).await.json()["role"],
+        "user"
+    );
+
+    // Picture: any shape in, a small upright square JPEG out.
+    let mut png = Vec::new();
+    image::RgbImage::from_pixel(900, 600, image::Rgb([200, 30, 30]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let upload = |body: Vec<u8>| {
+        let req = Request::builder()
+            .method(Method::PUT)
+            .uri("/api/v1/me/avatar")
+            .header(header::AUTHORIZATION, format!("Bearer {sam}"))
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(body))
+            .unwrap();
+        h.app.clone().oneshot(req)
+    };
+    let r = upload(png).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let me: Value =
+        serde_json::from_slice(&r.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let url = me["avatarUrl"].as_str().unwrap().to_owned();
+    assert!(
+        url.starts_with("/api/v1/users/") && url.contains("?v="),
+        "{url}"
+    );
+    let pic = h.get(&url, Some(&admin)).await;
+    assert_eq!(pic.status, StatusCode::OK, "others see it too");
+    let img = image::load_from_memory(&pic.body).unwrap();
+    assert_eq!((img.width(), img.height()), (256, 256));
+    assert_eq!(
+        image::guess_format(&pic.body).unwrap(),
+        image::ImageFormat::Jpeg
+    );
+    assert_eq!(h.get(&url, None).await.status, StatusCode::UNAUTHORIZED);
+
+    let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".to_vec();
+    let r = upload(svg).await.unwrap();
+    assert_eq!(
+        r.status(),
+        StatusCode::BAD_REQUEST,
+        "only real raster pictures"
+    );
+    let r = upload(b"\x89PNG\r\n\x1a\nnot really".to_vec())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    let r = h
+        .send(Method::DELETE, "/api/v1/me/avatar", Some(&sam), None, &[])
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["avatarUrl"], Value::Null);
+    assert_eq!(
+        h.get(&url, Some(&admin)).await.status,
+        StatusCode::NOT_FOUND
+    );
+}

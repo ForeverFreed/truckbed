@@ -62,7 +62,7 @@ export default function About() {
         <div className={s.panelActions}>
           <span id="setting-export">
             <Button asChild>
-              <a href={EXPORT_URL} download="nitrate.toml">
+              <a href={EXPORT_URL} download="nitrate-settings.toml">
                 <Icon icon={Download} size="md" />
                 {t("about.export")}
               </a>

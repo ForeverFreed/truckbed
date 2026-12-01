@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.6.
+> **Status:** Living document. Version 0.7.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -222,10 +222,10 @@ Grids are fluid: posters have a **min width** (e.g. 140px phone, 160px desktop) 
 ## 5. Layout & navigation
 
 ### 5.1 App shell
-- **Desktop (`lg`+):** Left sidebar (Home, each library, Search, then a divider, then admin items for admins) + content area. Sidebar collapsible to icons; state remembered. The admin items are **Server settings** (the whole Server area, §11; its pages have their own sub-nav) and **Activity** (the page admins check most); not one link per admin page.
+- **Desktop (`lg`+):** Left sidebar (Home, Search, each library) + content area. Sidebar collapsible to icons; state remembered. It's for watching only: settings and admin pages are reached from the profile menu, never the sidebar.
 - **Tablet (`md`):** Sidebar collapsed to icons by default.
 - **Phone (`xs`/`sm`):** Bottom tab bar with max 5 items (Home, Search, Libraries, Downloads/Queue, Profile). Overflow goes in Profile.
-- **Top bar:** page title / breadcrumb, search trigger, server-problems indicator (admins, only while there are problems, §2.4), active-sessions indicator (admins; links to Activity), profile menu. Nothing else. The profile menu leads to My settings (and Server settings for admins); on phones the Profile tab opens My settings, whose page list ends with a link to the Server area for admins.
+- **Top bar:** page title / breadcrumb, search trigger, server-problems indicator (admins, only while there are problems, §2.4), active-sessions indicator (admins; links to Activity), profile menu. Nothing else. The settings areas show no breadcrumb: their sub-nav already says where you are. The profile menu (showing your picture or initial) holds My settings, and for admins Server settings and Activity, then Sign out; nothing that's already a setting (no Change password). On phones the Profile tab opens My settings, whose page list ends with a link to the Server area for admins.
 
 ### 5.2 URLs & state
 - **MUST:** Every view, filter, sort, tab and opened item has a URL. Reload, share and back/forward all restore exact state.
@@ -413,13 +413,13 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - Every option has a one-line plain-language description. Technical options add a "Learn more" link to docs.
 - Show the effective default ("Default: Auto") and a per-field "Reset to default".
 - Changes that require restart/rescan say so before saving, and offer to do it.
-- **Layout:** the sub-nav (area name, search field, page list) sits left of the page from `md` up; the area's bare URL opens its first page. On phones the area's URL *is* the page list (with search), and each page leads back to it through the breadcrumb.
+- **Layout:** the sub-nav (area name, search field, page list) sits left of the page from `md` up; the area's bare URL opens its first page. On phones the area's URL *is* the page list (with search), and each page starts with a "‹ Area name" link back to it.
 - **Server pages** are generated from the settings schema: one page per `x-category` (General, Libraries, Users, Transcoding, Networking, Logs, plus Activity and About; a category the UI doesn't know gets its own page). A page that also manages things (libraries, users, the transcoding hardware, the live log) shows them first and its settings below.
 - **Field anatomy:** label (the schema title), one-line description, then a quiet line: "Default: X", "Applies after a restart", "Learn more" (new tab) and "Reset to default" when the value differs. A setting fixed by an environment variable is read-only and says "Set by NITRATE__…". Secrets are password fields that never show the saved value ("A value is saved; it isn't shown.").
 - **Advanced** options of a page sit in one collapsed section at the bottom, its open state remembered per page and user; a search hit inside it opens it.
 - **Search** covers every page of the area (titles, descriptions, keys, environment names) and lives in the URL (`?q=`). Results are grouped by page; picking one opens the page with the field scrolled into view, focused and outlined for a few seconds. No match: "No settings match "x"". Unsaved edits survive a search.
 - **Restart:** while saved settings wait for one, every Server page shows a notice with **Restart now** (confirmation: "Playback in progress pauses for a few seconds while the server restarts; players reconnect on their own."). The button says "Restarting…" until the server answers again, then everything refetches. A server that can't restart itself says to restart its container or service.
-- **My settings** auto-save (§6.5) with a visible "Saved". Pages: Profile (who you are, change password, sign out), Playback, Subtitles (size and background, with a live sample; applied to captions in the player, §13), Display (technical badges, single-key shortcuts), Devices (each signed-in device with when it was last used, "This device" marked, Sign out per device, and "Sign out all other devices" behind a confirmation).
+- **My settings** auto-save (§6.5) with a visible "Saved". Pages: Profile (profile picture: chosen from a file, shrunk in the browser, cropped to a square by the server, removable; display name, saved with an explicit "Save name" since it's typed text; then the account: username, role, change password, sign out), Playback, Subtitles (size and background, with a live sample; applied to captions in the player, §13), Display (technical badges, single-key shortcuts), Devices (each signed-in device with when it was last used, "This device" marked, Sign out per device, and "Sign out all other devices" behind a confirmation).
 
 ---
 
@@ -611,3 +611,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-01 | v0.4: Section 6.2 spells out card keys (`W`, `.`/`Shift+F10`) and the card menu; Section 6.4 says how column widths, scrolling and row keys work; Section 18.1 bans `lh` units | Written down while building D3 (browse and details), so the TV, keyboard and table behaviour stays the same across screens |
 | 2026-12-01 | v0.5: Section 8 says when the cast slot shows, how subtitle timing steps, and that connection errors offer Retry; Section 8.1 makes chapters the first meaning of `Shift+←/→` | Written down while finishing D4 (player) |
 | 2026-12-01 | v0.6: Sections 5.1, 6.5, 10, 11, 13 and 16 describe the settings areas (sub-nav, phone page list, search, field anatomy, sticky save bar, leave guard, conflict dialog, restart flow), the logs and activity views, the problems indicator, subtitle size/background tokens, and a separate admin JS budget | Written down while building D5 (settings and admin); the admin dashboard would otherwise have eaten the everyday clients' total JS budget |
+| 2026-12-01 | v0.7: Sections 5.1 and 11: the sidebar is for watching only (Server settings and Activity moved to the profile menu); no breadcrumb in the settings areas (phones get a back link); Change password left the profile menu; Profile page gains picture and display name | Owner review of D5: the admin links and the "Server ›" crumb were confusing, and users couldn't change their own name or picture |

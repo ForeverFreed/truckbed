@@ -127,6 +127,53 @@ test("activity page renders scans and playback", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Playing now" })).toBeVisible();
 });
 
+/** A 1×1 PNG: enough for the browser to shrink and the server to re-encode. */
+const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+
+test("you can change your display name and profile picture", async ({ page }, info) => {
+  const username = `viewer-${info.project.name}`;
+  await signIn(page, username);
+  await page.goto("/settings/profile");
+  const nameField = page.getByLabel("Display name", { exact: true });
+  await expect(nameField).toHaveValue(/.+/);
+  const original = await nameField.inputValue();
+  await nameField.fill("   ");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByText("Enter a name.")).toBeVisible();
+  await nameField.fill(`Viewer ${info.project.name}`);
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  const me = async () => (await (await page.request.get("/api/v1/auth/me")).json()) as { displayName: string; avatarUrl: string | null };
+  expect((await me()).displayName).toBe(`Viewer ${info.project.name}`);
+
+  await page.getByLabel("Choose a profile picture").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: PNG_1PX });
+  await expect(page.getByRole("status").filter({ hasText: "Picture saved" })).toBeVisible();
+  const url = (await me()).avatarUrl;
+  expect(url).toMatch(/^\/api\/v1\/users\/\d+\/avatar\?v=/);
+  await expect(page.locator(`img[src="${url}"]`).first()).toBeVisible();
+  await page.getByRole("button", { name: "Remove picture" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Picture removed" })).toBeVisible();
+  expect((await me()).avatarUrl).toBeNull();
+
+  // Put the name back for the other tests.
+  await nameField.fill(original);
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect.poll(async () => (await me()).displayName).toBe(original);
+});
+
+test("Server and Activity live in the profile menu, not the sidebar", async ({ page }) => {
+  test.skip(isPhone(page), "phones have the Profile tab instead of the menu");
+  await signIn(page);
+  await page.goto("/");
+  await expect(page.getByRole("complementary", { name: "Navigation" }).getByRole("link", { name: /Server settings|Activity/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Account: / }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "My settings" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Change password" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Activity" }).click();
+  await expect(page).toHaveURL(/\/admin\/activity$/);
+});
+
 test("non-admins have no Server area", async ({ page }, info) => {
   await signIn(page, `viewer-${info.project.name}`);
   await page.goto("/settings/display");

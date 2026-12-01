@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { ChevronRight, Search as SearchIcon, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search as SearchIcon, X } from "lucide-react";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useParams, useSearchParams } from "react-router";
@@ -17,7 +17,7 @@ import s from "./Settings.module.css";
 /**
  * A settings area (DESIGN.md §11): "My settings" or "Server". Left sub-nav with one page per
  * category and a search field on top; on phones the area's index is that list, and each page
- * leads back to it through the breadcrumb. Search lives in the URL (`?q=`) and covers every
+ * starts with a link back to it. Search lives in the URL (`?q=`) and covers every
  * page of the area; picking a result opens its page with `?field=` and focuses that field.
  */
 
@@ -26,6 +26,7 @@ export type SearchEntry = { page: string; id: string; title: string; description
 
 export function SettingsArea({
   title,
+  backLabel,
   base,
   pages,
   entries,
@@ -34,6 +35,8 @@ export function SettingsArea({
   phoneFooter,
 }: {
   title: string;
+  /** The phone back link's text, when the short area name ("Server") would be unclear. */
+  backLabel?: string;
   /** "/settings" or "/admin". */
   base: string;
   pages: AreaPage[];
@@ -56,7 +59,7 @@ export function SettingsArea({
 
   if (!page && !phone && pages[0]) return <Navigate to={`${base}/${pages[0].id}${q ? `?q=${encodeURIComponent(q)}` : ""}`} replace />;
 
-  const results = q.trim() ? <Results query={q} area={title} base={base} pages={pages} entries={entries} /> : null;
+  const results = q.trim() ? <Results query={q} base={base} pages={pages} entries={entries} /> : null;
 
   if (!page)
     // Phones: the area's index is its page list (with search).
@@ -94,6 +97,12 @@ export function SettingsArea({
         </aside>
       )}
       <div className={s.content}>
+        {phone && (
+          <Link to={base} className={s.backLink}>
+            <Icon icon={ChevronLeft} size="sm" className={s.backIcon} />
+            {backLabel ?? title}
+          </Link>
+        )}
         {results}
         {/* Kept mounted (hidden) while searching, so unsaved edits survive a search. */}
         <div hidden={Boolean(results)}>
@@ -160,11 +169,11 @@ function PageList({ pages, base, compact, label }: { pages: AreaPage[]; base: st
   );
 }
 
-function Results({ query, area, base, pages, entries }: { query: string; area: string; base: string; pages: AreaPage[]; entries: SearchEntry[] }) {
+function Results({ query, base, pages, entries }: { query: string; base: string; pages: AreaPage[]; entries: SearchEntry[] }) {
   const { t } = useTranslation();
   const [, setParams] = useSearchParams();
   const heading = t("settings.resultsTitle", { query: query.trim() });
-  usePageTitle(heading, [{ label: area, to: base }], { restore: true });
+  usePageTitle(heading, [], { restore: true });
   const found = entries.filter((e) => matches(query, [e.title, e.description, e.id, ...(e.terms ?? [])]));
   const groups = pages.map((p) => ({ page: p, items: found.filter((e) => e.page === p.id) })).filter((g) => g.items.length > 0);
   return (
