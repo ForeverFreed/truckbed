@@ -21,6 +21,11 @@ use super::items::{serve_file, visible_item};
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
 
+/// HDR shown on an SDR client without GPU tone-mapping is tone-mapped on the CPU: re-encode
+/// at most this high, or the encoder can't keep up with playback (1080p x264 on one core
+/// still runs ahead of realtime).
+const CPU_TONEMAP_MAX_HEIGHT: u32 = 1080;
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackRequest {
@@ -128,6 +133,21 @@ pub async fn start_playback(
         }),
     };
     let keyframes = items::keyframes(&state.db, file.id).await?;
+    let mut height_cap = match (state.max_transcode_height, req.preferred_max_height) {
+        (Some(a), Some(b)) => Some(a.min(b.max(144))),
+        (a, b) => a.or(b.map(|h| h.max(144))),
+    };
+    // Tone-mapping HDR on the CPU (all AMD GPUs, and NVIDIA without CUDA filters) costs
+    // several times a plain encode, so a 4K one can't keep up with playback. Cap it.
+    let source_hdr = streams
+        .iter()
+        .find(|s| s.kind == Some(StreamKind::Video))
+        .is_some_and(|s| s.hdr.is_some());
+    let gpu_tonemap = state.hardware.vaapi.as_ref().is_some_and(|c| c.tonemap)
+        && state.hardware.encoder == "vaapi";
+    if source_hdr && !req.capabilities.hdr && !gpu_tonemap {
+        height_cap = Some(height_cap.unwrap_or(u32::MAX).min(CPU_TONEMAP_MAX_HEIGHT));
+    }
     let d = decision::decide(
         &file,
         &streams,
@@ -137,10 +157,7 @@ pub async fn start_playback(
             burn_subtitle: burn,
             force_transcode: req.force_transcode,
             has_keyframes: keyframes.as_ref().is_some_and(|k| !k.is_empty()),
-            max_transcode_height: match (state.max_transcode_height, req.preferred_max_height) {
-                (Some(a), Some(b)) => Some(a.min(b.max(144))),
-                (a, b) => a.or(b.map(|h| h.max(144))),
-            },
+            max_transcode_height: height_cap,
         },
     )?;
 

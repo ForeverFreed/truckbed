@@ -234,7 +234,10 @@ async fn abr_renditions_align_with_the_remux() {
     assert_eq!(d.mode, PlayMode::Remux);
     let work = tempfile::tempdir().unwrap();
     let m = manager(work.path());
-    let s = m.create(spec(&file, &streams, keyframes, d)).await.unwrap();
+    let s = m
+        .create(spec(&file, &streams, keyframes.clone(), d))
+        .await
+        .unwrap();
     assert!(s.renditions().len() >= 2, "a ladder below the remux");
 
     let master = s.master_playlist().await.unwrap();

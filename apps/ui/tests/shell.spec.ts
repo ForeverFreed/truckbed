@@ -53,13 +53,20 @@ test("Back restores the library scroll position", async ({ page }) => {
   const before = await page.evaluate(() => window.scrollY);
   // Click a card inside the viewport, from the page: Playwright's click would first scroll
   // to its target, and virtualized overscan rows above the fold also count as "visible".
-  await page.evaluate(() => {
-    const card = [...document.querySelectorAll<HTMLAnchorElement>("main a[href^='/item/']")].find((a) => {
-      const r = a.getBoundingClientRect();
-      return r.top > 100 && r.bottom < window.innerHeight;
-    });
-    card!.click();
-  });
+  // Polled: after a programmatic scroll the virtual rows move on the next render.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        if (!location.pathname.startsWith("/library/")) return true;
+        const card = [...document.querySelectorAll<HTMLAnchorElement>("main a[href^='/item/']")].find((a) => {
+          const r = a.getBoundingClientRect();
+          return r.top > 100 && r.bottom < window.innerHeight;
+        });
+        card?.click();
+        return Boolean(card);
+      }),
+    )
+    .toBe(true);
   // (The library page has an h1 too: wait for the URL, not just a heading.)
   await expect(page).toHaveURL(/\/item\//);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

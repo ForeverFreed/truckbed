@@ -209,6 +209,9 @@ pub struct Rendition {
     position: Arc<AtomicUsize>,
     /// The session's last request (shared): idle sessions end.
     session_access: Arc<StdMutex<Instant>>,
+    /// Encoding speed measured for this exact output, kept across sessions (shared by the
+    /// manager): a 4K tone-mapped rendition known to run at 0.4x is flagged before it runs.
+    speeds: Arc<StdMutex<HashMap<String, f64>>>,
     input: PathBuf,
     dir: PathBuf,
     config: TranscodeConfig,
@@ -324,6 +327,14 @@ impl Rendition {
         let st = self.state.lock().await;
         let (width, height) = self.size();
         let job = st.job.as_ref().filter(|j| !j.exited);
+        // A running job knows best; otherwise the last measurement for this output stands.
+        let speed = st.speed.or_else(|| {
+            self.speeds
+                .lock()
+                .expect("not poisoned")
+                .get(&self.id)
+                .copied()
+        });
         RenditionInfo {
             id: self.id.clone(),
             mode: self.decision.mode,
@@ -335,11 +346,13 @@ impl Rendition {
                 VideoPlan::Encode { .. } => self.encoder().name().into(),
             },
             active: job.is_some(),
-            speed: st.speed,
-            slow: job.is_some_and(|j| {
-                matches!(self.decision.video, VideoPlan::Encode { .. })
-                    && is_slow(st.speed, j.started.elapsed(), j.ever_paused)
-            }),
+            speed,
+            slow: matches!(self.decision.video, VideoPlan::Encode { .. })
+                && is_slow(
+                    speed,
+                    job.map_or(Duration::MAX, |j| j.started.elapsed()),
+                    job.is_some_and(|j| j.ever_paused),
+                ),
             segments_ready: st.ready.len(),
         }
     }
@@ -531,6 +544,12 @@ impl Rendition {
                     };
                     let Some(s) = session.upgrade() else { break };
                     s.state.lock().await.speed = Some(speed);
+                    if matches!(s.decision.video, VideoPlan::Encode { .. }) {
+                        s.speeds
+                            .lock()
+                            .expect("not poisoned")
+                            .insert(s.id.clone(), speed);
+                    }
                 }
             });
         }
@@ -961,6 +980,8 @@ struct Inner {
     encoder: Arc<dyn VideoEncoder>,
     fallback: Option<Arc<dyn VideoEncoder>>,
     sessions: StdMutex<HashMap<String, Arc<Session>>>,
+    /// Encoding speed by rendition id, measured on this server, kept across sessions.
+    speeds: Arc<StdMutex<HashMap<String, f64>>>,
 }
 
 #[derive(Clone)]
@@ -991,6 +1012,7 @@ impl TranscodeManager {
             encoder,
             fallback,
             sessions: StdMutex::new(HashMap::new()),
+            speeds: Arc::new(StdMutex::new(HashMap::new())),
         }));
         let weak = Arc::downgrade(&manager.0);
         tokio::spawn(async move {
@@ -1117,6 +1139,7 @@ impl TranscodeManager {
                 },
                 position: position.clone(),
                 session_access: session_access.clone(),
+                speeds: self.0.speeds.clone(),
                 input: spec.input.clone(),
                 dir,
                 config: config.clone(),

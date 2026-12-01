@@ -76,7 +76,7 @@ type HlsInstance = {
 };
 
 /** How often the player asks the server which renditions it can't encode in time. */
-const SPEED_CHECK_MS = 5000;
+const SPEED_CHECK_MS = 3000;
 
 function subtitleLabel(track: SubtitleTrack): string {
   const name = languageName(track.language);
@@ -220,9 +220,10 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
   useEffect(() => {
     const id = info?.sessionId;
     if (!id) return;
-    const timer = window.setInterval(() => {
+    const check = () => {
       const hls = hlsRef.current;
-      if (!hls || !hls.autoLevelEnabled || document.visibilityState === "hidden") return;
+      // hls.js needs its manifest first; the next check catches it.
+      if (!hls || !hls.autoLevelEnabled || hls.levels.length === 0 || document.visibilityState === "hidden") return;
       void sessionInfo(id).then((s) => {
         if (!s || hlsRef.current !== hls) return;
         const slow = new Set(s.renditions.filter((r) => r.slow).map((r) => r.height));
@@ -234,7 +235,11 @@ function PlayerView({ item, onBack }: { item: ItemDetail; onBack: () => void }) 
         const next = slow.size === 0 || cap === hls.levels.length - 1 ? -1 : Math.max(0, cap);
         if (hls.autoLevelCapping !== next) hls.autoLevelCapping = next;
       });
-    }, SPEED_CHECK_MS);
+    };
+    // At once: speeds measured in earlier sessions already rule renditions out, so the
+    // first level picked isn't a 4K tone-mapped encode that runs at 0.4x.
+    check();
+    const timer = window.setInterval(check, SPEED_CHECK_MS);
     return () => window.clearInterval(timer);
   }, [info?.sessionId]);
 
