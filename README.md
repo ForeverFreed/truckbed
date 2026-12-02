@@ -82,7 +82,7 @@ docker run -d --name nitrate -p 8420:8420 \
 
 **GPU conversion (AMD/Intel):** pass the render node with `--device /dev/dri` (or the `devices:` block in the compose file); the entrypoint adds the right groups. Server → Transcoding shows what was found. NVIDIA support is planned; [`docker/compose.nvidia.yaml`](docker/compose.nvidia.yaml) already passes the GPU through for when it lands.
 
-**Metadata:** local `.nfo` files and artwork (`poster.jpg`, `fanart.jpg`, `<name>-poster.jpg`, …) always win; TMDB fills in the rest. Online lookups need a TMDB key: set your own in the dashboard (free from themoviedb.org → Settings → API), or bake one into the image with `--build-arg NITRATE_TMDB_API_KEY=<key>`.
+**Metadata:** local `.nfo` files and artwork (`poster.jpg`, `fanart.jpg`, `<name>-poster.jpg`, …) always win; TMDB fills in the rest, using the key Nitrate ships with; you can set your own in the dashboard (free from themoviedb.org → Settings → API). Turn TMDB off (`metadata.tmdb_enabled`) to use local files only.
 
 ### Configuration
 
@@ -97,7 +97,7 @@ public_url = "https://media.example.com"   # needed for links in emails
 scan_interval_minutes = 360   # periodic rescan; NFS/SMB shares don't report changes
 
 [metadata]
-tmdb_api_key = "..."          # v3 key or v4 read-access token
+tmdb_api_key = "..."          # optional: your own v3 key or v4 read-access token
 language = "en-US"
 
 [transcoding]

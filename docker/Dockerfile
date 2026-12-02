@@ -18,7 +18,8 @@ RUN pnpm --filter @nitrate/ui build
 # ---- server -------------------------------------------------------------------------------
 FROM rust:1.100-trixie AS server
 WORKDIR /src
-# Optional project TMDB key baked into the binary (--build-arg NITRATE_TMDB_API_KEY=...).
+# Nitrate ships with its project TMDB key; --build-arg NITRATE_TMDB_API_KEY=... replaces it
+# (e.g. for a fork with its own key).
 ARG NITRATE_TMDB_API_KEY=
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates

@@ -16,6 +16,7 @@ Turns `IDEA.md` into an architecture and a phased roadmap, and records what has 
   - the compat layer is written only from Jellyfin's published OpenAPI spec and observed client traffic;
   - "Jellyfin" is used only descriptively ("works with Jellyfin clients"), never in product names or branding.
 - **2026-11-29: Metadata default is TMDB.** Nitrate registers its own project TMDB API key and bundles it, so it works out of the box, the way Jellyfin does. Owners can override it with their own key. Local NFO/sidecar files always take priority.
+  - **2026-12-02: the project key is committed in the source** (`crates/metadata/src/lib.rs`), so every build includes it: source, Docker and CI alike. It's public once the repo is, as it would be in any shipped binary. `NITRATE_TMDB_API_KEY` at build time replaces it (forks), and an owner's own key wins over both. The e2e harness runs with `metadata.tmdb_enabled = false`, so CI never calls TMDB and the pixel baselines don't depend on its data.
 - **2026-11-29: Scope is movies and TV first.** Music and books come later but are designed for now. The schema uses a generic `items` table (with `kind` and `parent_id`), and kind-specific detail tables, so new media kinds can be added without migrating existing data. Provider, scanner and UI interfaces take a media kind rather than assuming video. Nothing music- or book-specific gets built until after v1.
 - **2026-11-29: Test hardware.**
   - NVIDIA (NVENC), AMD Radeon (VAAPI on Linux) and Intel (VAAPI/QSV).

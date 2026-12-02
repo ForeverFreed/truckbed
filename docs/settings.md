@@ -62,12 +62,10 @@ very slow network shares); such files are converted instead when repackaging wou
 
 `metadata.tmdb_api_key`: empty by default.
 
-Release builds of Nitrate are meant to ship with a project key for The Movie Database
-(baked in at build time with `NITRATE_TMDB_API_KEY`). A build made without one, such as a
-plain source build, finds no metadata online until you set a key here. If you have your own
-(free at themoviedb.org → Settings → API), set it here either way: the v3 "API key" or the
-v4 "API read access token" works. The key is never shown again or included in settings
-exports.
+Nitrate ships with its own key for The Movie Database, so metadata works out of the box. If
+you have your own (free at themoviedb.org → Settings → API), set it here and it's used
+instead: the v3 "API key" or the v4 "API read access token" works. The key is never shown
+again or included in settings exports.
 
 ## Metadata settings and existing titles
 

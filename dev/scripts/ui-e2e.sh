@@ -20,7 +20,10 @@ export E2E_BASE="$BASE" E2E_USER=admin E2E_PASSWORD="e2e-$(head -c 12 /dev/urand
 [ -d "$MEDIA/many" ] || dev/scripts/gen-media.sh "$MEDIA"
 
 cargo build -q -p nitrate-server --locked
+# TMDB off: the built-in project key would otherwise look up every synthetic title online,
+# making the run slow, rate-limited and the pixel baselines dependent on TMDB's data.
 NITRATE__SERVER__BIND="127.0.0.1:$PORT" NITRATE__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
+NITRATE__METADATA__TMDB_ENABLED=false \
     "${CARGO_TARGET_DIR:-target}/debug/nitrate-server" \
     --config-dir "$TMP/config" --data-dir "$TMP/data" --cache-dir "$TMP/cache" >"$TMP/server.log" 2>&1 &
 SERVER=$!

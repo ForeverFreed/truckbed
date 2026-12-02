@@ -23,12 +23,19 @@ pub mod tmdb;
 use nfo::Nfo;
 use tmdb::{SeasonDetails, TmdbClient, TmdbError};
 
-/// A TMDB key baked in at build time (`NITRATE_TMDB_API_KEY`), so metadata works out of the
-/// box. Owners can always set their own key in the settings.
+/// Nitrate's project key for The Movie Database (a v3 API key), shipped so metadata works out
+/// of the box, as PLAN.md §0 decided. It's public by nature: any shipped binary contains it.
+const PROJECT_TMDB_KEY: &str = "b9e63257c6feceb88b8e33bae7561474";
+
+/// The TMDB key built into this binary: `NITRATE_TMDB_API_KEY` at build time when it's set and
+/// not empty (e.g. a fork with its own key), otherwise the project key. Owners can always set
+/// their own key in the settings, which wins over this one.
 pub fn built_in_tmdb_key() -> Option<&'static str> {
-    option_env!("NITRATE_TMDB_API_KEY")
+    let key = option_env!("NITRATE_TMDB_API_KEY")
         .map(str::trim)
         .filter(|k| !k.is_empty())
+        .unwrap_or(PROJECT_TMDB_KEY);
+    Some(key)
 }
 
 #[derive(Debug, thiserror::Error)]
