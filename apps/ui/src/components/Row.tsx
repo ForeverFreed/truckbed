@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { IconButton } from "./Button";
@@ -23,6 +23,30 @@ export function Row({
 }) {
   const { t } = useTranslation();
   const list = useRef<HTMLUListElement>(null);
+  // Which way the shelf can still scroll; an arrow only shows when it has somewhere to go.
+  const [canScroll, setCanScroll] = useState({ prev: false, next: false });
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const update = () => {
+      // RTL scrollLeft runs 0 → negative (Chromium 85+), so measure distance from the start.
+      const from = Math.abs(el.scrollLeft);
+      const prev = from > 1;
+      const next = from + el.clientWidth < el.scrollWidth - 1;
+      setCanScroll((c) => (c.prev === prev && c.next === next ? c : { prev, next }));
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const resize = new ResizeObserver(update);
+    resize.observe(el);
+    const items = new MutationObserver(update);
+    items.observe(el, { childList: true });
+    return () => {
+      el.removeEventListener("scroll", update);
+      resize.disconnect();
+      items.disconnect();
+    };
+  }, []);
   const page = (dir: 1 | -1) => {
     const el = list.current;
     if (!el) return;
@@ -40,11 +64,15 @@ export function Row({
         )}
       </div>
       <div className={s.scroller}>
-        <IconButton icon={ChevronLeft} label={t("rows.previous")} variant="secondary" className={s.prev} onClick={() => page(-1)} tabIndex={-1} tooltip={false} />
+        {canScroll.prev && (
+          <IconButton icon={ChevronLeft} label={t("rows.previous")} variant="secondary" className={s.prev} onClick={() => page(-1)} tabIndex={-1} tooltip={false} />
+        )}
         <ul ref={list} className={shape === "poster" ? s.posters : s.landscapes}>
           {children}
         </ul>
-        <IconButton icon={ChevronRight} label={t("rows.next")} variant="secondary" className={s.next} onClick={() => page(1)} tabIndex={-1} tooltip={false} />
+        {canScroll.next && (
+          <IconButton icon={ChevronRight} label={t("rows.next")} variant="secondary" className={s.next} onClick={() => page(1)} tabIndex={-1} tooltip={false} />
+        )}
       </div>
     </section>
   );

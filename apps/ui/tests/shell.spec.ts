@@ -139,3 +139,23 @@ test("typing in a search box that updates the URL keeps focus", async ({ page })
   await expect(settings).toHaveValue("segm");
   await expect(page).toHaveURL(/q=segm/);
 });
+
+test("shelf arrows only show where the row can scroll", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/");
+  // The small Movies library fits on one line at most tiers; the 260-title Catalog never does.
+  const rows = page.locator("main section[aria-label]").filter({ has: page.locator("ul") });
+  await expect(rows.filter({ hasText: "Catalog" }).locator("ul li").first()).toBeVisible();
+  for (const row of await rows.all()) {
+    const list = row.locator("ul").first();
+    await expect(list.locator("li").first()).toBeVisible();
+    const overflows = await list.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    await expect(row.getByRole("button", { name: "Scroll back" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "Scroll forward" })).toHaveCount(overflows ? 1 : 0);
+  }
+  // Scrolled to its end, an overflowing row offers only the way back.
+  const catalog = rows.filter({ hasText: "Catalog" }).first();
+  await catalog.locator("ul").first().evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await expect(catalog.getByRole("button", { name: "Scroll back" })).toHaveCount(1);
+  await expect(catalog.getByRole("button", { name: "Scroll forward" })).toHaveCount(0);
+});
