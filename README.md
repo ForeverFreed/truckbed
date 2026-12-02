@@ -12,6 +12,10 @@ Adaptive streaming that converts only what's being watched, one UI for every scr
 > [!WARNING]
 > **Pre-alpha.** Nitrate is under active development and isn't ready to hold your library yet: there are no releases or published images, and the database schema still changes. Build it from source to try it.
 
+> [!NOTE]
+> **Built almost entirely with AI assistance.** I'll be honest. I'm a server owner who just wanted a better server than Jellyfin for my users, and none of the alternatives met all of my criteria. I have some experience in other programming languages, but I knew building something like this was going to be far beyond what I could do in any reasonable timeframe. I am doing my best to learn Rust and TypeScript along the way so I can continue to maintain it, but I will absolutely welcome any assistance as this project develops into something more.
+> — *[ForeverFreed](https://github.com/ForeverFreed)*
+
 ## Screenshots
 
 ![Home: continue watching and recently added rows over poster artwork](docs/screenshots/home.jpg)
