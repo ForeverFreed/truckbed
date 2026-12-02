@@ -29,6 +29,17 @@ pub(crate) fn display_name(name: Option<String>) -> ApiResult<Option<String>> {
     }
 }
 
+/// An email address from a request: `None` when not given, `Some(None)` for `""` (remove).
+fn email_change(email: Option<String>) -> ApiResult<Option<Option<String>>> {
+    match email.as_deref().map(str::trim) {
+        None => Ok(None),
+        Some("") => Ok(Some(None)),
+        Some(e) => nitrate_auth::mail::check_email(e)
+            .map(|e| Some(Some(e)))
+            .map_err(ApiError::bad_request),
+    }
+}
+
 /// Every account on the server.
 #[utoipa::path(get, path = "/users", tag = "users",
     responses((status = 200, body = [UserDto]), (status = 403, body = nitrate_core::ApiErrorBody)))]
@@ -55,6 +66,7 @@ pub async fn create_user(
 ) -> ApiResult<(StatusCode, Json<UserDto>)> {
     check_username(&req.username).map_err(ApiError::bad_request)?;
     check_password_policy(&req.password).map_err(ApiError::bad_request)?;
+    let email = email_change(req.email)?.flatten();
     let hash = nitrate_auth::hash_password(req.password).await?;
     let id = users::create(
         &state.db,
@@ -65,6 +77,8 @@ pub async fn create_user(
             role: req.role,
             all_libraries: req.all_libraries,
             library_ids: req.library_ids,
+            email_verified: email.is_some(),
+            email,
         },
     )
     .await?;
@@ -104,6 +118,13 @@ pub async fn update_user(
         None => None,
     };
     let sign_out = password_hash.is_some() || req.disabled == Some(true);
+    let email = email_change(req.email)?;
+    // An address an admin sets counts as confirmed.
+    let email_verified = match (&email, req.email_verified) {
+        (_, Some(v)) => Some(v),
+        (Some(Some(_)), None) => Some(true),
+        _ => None,
+    };
     users::update(
         &state.db,
         id,
@@ -114,9 +135,14 @@ pub async fn update_user(
             all_libraries: req.all_libraries,
             library_ids: req.library_ids,
             disabled: req.disabled,
+            email,
+            email_verified,
         },
     )
     .await?;
+    if email_verified == Some(true) {
+        users::set_awaiting_email(&state.db, id, false).await?;
+    }
     if sign_out {
         let keep = (id == admin.user.id).then_some(admin.session_id);
         sessions::delete_for_user(&state.db, id, keep).await?;
@@ -264,7 +290,9 @@ pub async fn sign_out_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Changes your own profile: the name other people see.
+/// Changes your own profile: the name other people see, and your email address. A new
+/// address gets a confirmation link (when email is set up); until it's confirmed, reset
+/// links don't go there.
 #[utoipa::path(patch, path = "/me", tag = "users", request_body = UpdateMeRequest,
     responses((status = 200, body = UserDto), (status = 400, body = nitrate_core::ApiErrorBody)))]
 pub async fn update_me(
@@ -276,22 +304,41 @@ pub async fn update_me(
         Some(name) => Some(check_display_name(&name).map_err(ApiError::bad_request)?),
         None => None,
     };
+    let email = email_change(req.email)?.filter(|new| {
+        // Unchanged (apart from case): keep its confirmation.
+        !matches!((new, &current.user.email), (Some(n), Some(o)) if n.eq_ignore_ascii_case(o))
+            && !(new.is_none() && current.user.email.is_none())
+    });
     users::update(
         &state.db,
         current.user.id,
         &UserUpdate {
             display_name: name,
+            email_verified: email.as_ref().map(|_| false),
+            email: email.clone(),
             ..Default::default()
         },
     )
     .await?;
+    if let Some(Some(address)) = &email
+        && state.accounts.policy().can_send_links()
+        && let Err(e) = crate::emails::send_verify_link(
+            &state,
+            current.user.id,
+            &current.user.display_name,
+            address,
+        )
+        .await
+    {
+        tracing::warn!("confirmation email failed: {}", e.message());
+    }
     state.bus.publish(Event::UserUpdated {
         user_id: current.user.id,
     });
     let user = users::get(&state.db, current.user.id)
         .await?
         .ok_or_else(ApiError::unauthorized)?;
-    Ok(Json(user.into()))
+    Ok(Json(super::auth::me_dto(&state, user)))
 }
 
 /// Pixel size of stored profile pictures (square). Shown at most ~96 CSS px, so 256 covers

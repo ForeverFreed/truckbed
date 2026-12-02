@@ -5,6 +5,12 @@
 //! * Sessions: 256-bit random bearer tokens. The database stores only their SHA-256, so a
 //!   leaked database doesn't leak usable tokens.
 //! * Login throttling: per-username and per-IP failure counters with lockout.
+//! * Account extras (Phase 4): outgoing email ([`mail`]), authenticator codes and recovery
+//!   codes ([`mfa`]), passkeys ([`passkeys`]).
+
+pub mod mail;
+pub mod mfa;
+pub mod passkeys;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -156,7 +162,7 @@ pub async fn authenticate(
     let Some(user) = users::get(db, session.user_id).await? else {
         return Ok(None);
     };
-    if user.disabled {
+    if user.disabled || user.awaiting_email {
         return Ok(None);
     }
     if now_ms() - session.last_seen_at > 60_000 {
@@ -321,6 +327,8 @@ mod tests {
                 role: Role::User,
                 all_libraries: true,
                 library_ids: vec![],
+                email: None,
+                email_verified: false,
             },
         )
         .await

@@ -25,6 +25,19 @@ pub struct UserDto {
     pub created_at: i64,
     /// The profile picture, when there is one. Changes whenever the picture does.
     pub avatar_url: Option<String>,
+    /// Address for password resets and invitations.
+    pub email: Option<String>,
+    /// The address's owner confirmed it (or an admin set it).
+    pub email_verified: bool,
+    /// Signed up and hasn't confirmed their email address yet: can't sign in.
+    pub awaiting_email: bool,
+    /// An authenticator app is set up.
+    pub totp_enabled: bool,
+    /// Registered passkeys.
+    pub passkeys: i64,
+    /// The server requires a second sign-in step this user hasn't set up yet; until then
+    /// only setting one up works. Only reported for the signed-in user.
+    pub mfa_setup_required: bool,
 }
 
 impl From<User> for UserDto {
@@ -41,6 +54,12 @@ impl From<User> for UserDto {
             avatar_url: u
                 .avatar_at
                 .map(|at| format!("/api/v1/users/{}/avatar?v={at}", u.id)),
+            email: u.email,
+            email_verified: u.email_verified,
+            awaiting_email: u.awaiting_email,
+            totp_enabled: u.totp_enabled,
+            passkeys: u.passkeys,
+            mfa_setup_required: false,
         }
     }
 }
@@ -94,6 +113,9 @@ pub struct ChangePasswordRequest {
 pub struct UpdateMeRequest {
     /// The name other people see: 1-64 characters.
     pub display_name: Option<String>,
+    /// Your email address; `""` removes it. A new address must be confirmed through the
+    /// link sent to it (when email is set up) before reset links go there.
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -108,6 +130,8 @@ pub struct CreateUserRequest {
     pub all_libraries: bool,
     #[serde(default)]
     pub library_ids: Vec<i64>,
+    /// Counts as confirmed: the admin vouches for it.
+    pub email: Option<String>,
 }
 
 fn default_role() -> Role {
@@ -128,6 +152,11 @@ pub struct UpdateUserRequest {
     pub all_libraries: Option<bool>,
     pub library_ids: Option<Vec<i64>>,
     pub disabled: Option<bool>,
+    /// A new address (confirmed, since an admin set it); `""` removes it.
+    pub email: Option<String>,
+    /// `true` confirms the address by hand, and lets an account that's waiting for its
+    /// email confirmation sign in.
+    pub email_verified: Option<bool>,
 }
 
 // ---- libraries ----------------------------------------------------------------------------

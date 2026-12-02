@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
+pub mod accounts;
 pub mod audit;
 pub mod items;
 pub mod libraries;
@@ -148,6 +149,8 @@ pub(crate) mod test_support {
                 role,
                 all_libraries: true,
                 library_ids: vec![],
+                email: None,
+                email_verified: false,
             },
         )
         .await

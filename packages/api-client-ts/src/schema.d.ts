@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/auth/invites/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Checks an invite link before showing the sign-up form. */
+        get: operations["invite_info"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -13,8 +30,33 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Signs in. Returns a bearer token and also sets the session cookie for browsers. */
+        /**
+         * Signs in. Returns a bearer token and also sets the session cookie for browsers.
+         * @description The username may also be the account's confirmed email address. When the account has
+         *     two-step sign-in, the answer is 202 with a challenge instead: finish with
+         *     `POST /auth/login/mfa` (a code) or `POST /auth/passkey/start` (a passkey).
+         */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finishes a sign-in with an authenticator code or a recovery code. After 5 wrong codes
+         *     the challenge ends: start again with the password.
+         */
+        post: operations["mfa_login"];
         delete?: never;
         options?: never;
         head?: never;
@@ -55,6 +97,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the sign-in page can offer: sign-up, password reset, quick connect. */
+        get: operations["options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkey/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finishes signing in with a passkey. */
+        post: operations["passkey_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkey/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts signing in with a passkey. */
+        post: operations["passkey_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/password": {
         parameters: {
             query?: never;
@@ -66,6 +159,121 @@ export interface paths {
         /** Changes your own password. Other sessions are signed out. */
         put: operations["change_password"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a password reset link to the account's confirmed email address. Always answers
+         *     202, whether or not the account exists, so it can't be used to find accounts.
+         */
+        post: operations["request_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sets a new password with a reset link. Every device is signed out; sign in again. */
+        post: operations["confirm_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/quick-connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts a quick-connect sign-in: the device shows the code and polls until someone
+         *     approves it on a signed-in device (`POST /me/quick-connect`).
+         */
+        post: operations["quick_connect_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/quick-connect/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Checks whether the code was approved: 200 signs the device in, 202 means not yet. */
+        post: operations["quick_connect_poll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in
+         *     (201), or, when new accounts must confirm their email address, sends the link and
+         *     answers 202.
+         */
+        post: operations["signup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirms an email address with the link sent to it. An account that was waiting for
+         *     this is signed in (200); otherwise the address is just marked confirmed (204).
+         */
+        post: operations["verify_email"];
         delete?: never;
         options?: never;
         head?: never;
@@ -95,6 +303,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every invite, newest first. */
+        get: operations["list_invites"];
+        put?: never;
+        /** Creates an invite link, and emails it when an address is given. */
+        post: operations["create_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revokes an invite: its link stops working. Accounts made with it stay. */
+        delete: operations["delete_invite"];
         options?: never;
         head?: never;
         patch?: never;
@@ -536,7 +779,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Changes your own profile: the name other people see. */
+        /**
+         * Changes your own profile: the name other people see, and your email address. A new
+         *     address gets a confirmation link (when email is set up); until it's confirmed, reset
+         *     links don't go there.
+         */
         patch: operations["update_me"];
         trace?: never;
     };
@@ -561,6 +808,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your passkeys. */
+        get: operations["list_passkeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/passkeys/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Saves the new passkey. */
+        post: operations["passkey_register_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/passkeys/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts adding a passkey: pass the options to `navigator.credentials.create()`, then
+         *     `POST /me/passkeys/finish`.
+         */
+        post: operations["passkey_register_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Removes one of your passkeys. */
+        delete: operations["delete_passkey"];
+        options?: never;
+        head?: never;
+        /** Renames one of your passkeys. */
+        patch: operations["rename_passkey"];
+        trace?: never;
+    };
     "/api/v1/me/preferences": {
         parameters: {
             query?: never;
@@ -573,6 +892,23 @@ export interface paths {
         /** Replaces your UI preferences. */
         put: operations["put_preferences"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/quick-connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approves a quick-connect code: the device showing it signs in as you. */
+        post: operations["quick_connect_approve"];
         delete?: never;
         options?: never;
         head?: never;
@@ -609,6 +945,78 @@ export interface paths {
         post?: never;
         /** Signs one of your devices out. */
         delete: operations["sign_out_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an authenticator app is set up, and how many recovery codes are left. */
+        get: operations["totp_status"];
+        put?: never;
+        /**
+         * Starts setting up an authenticator app: scan the QR code, then confirm with a code from
+         *     the app (`POST /me/totp/confirm`). Starting again replaces an unconfirmed setup.
+         */
+        post: operations["totp_begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/totp/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turns the authenticator app on with a first code from it. Returns recovery codes. */
+        post: operations["totp_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/totp/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turns the authenticator app off (and its recovery codes). */
+        post: operations["totp_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/totp/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replaces your recovery codes with new ones (the old ones stop working). */
+        post: operations["new_recovery_codes"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -901,6 +1309,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/email/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sends a test email with the saved email settings (admins). */
+        post: operations["test_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/info": {
         parameters: {
             query?: never;
@@ -1048,6 +1473,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes a user's authenticator app, recovery codes and passkeys, for someone who lost
+         *     their phone (admins). They sign in with just their password again.
+         */
+        delete: operations["reset_user_mfa"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/sessions": {
         parameters: {
             query?: never;
@@ -1119,6 +1564,14 @@ export interface components {
             /** @description Human-readable message. Not stable; don't match on it. */
             message: string;
         };
+        ApproveRequest: {
+            /** @description The code the other device shows (case, spaces and dashes don't matter). */
+            code: string;
+        };
+        ApprovedDevice: {
+            /** @description The device that's now being signed in as you. */
+            deviceName: string;
+        };
         AudioPlan: {
             /** @enum {string} */
             action: "copy";
@@ -1137,6 +1590,17 @@ export interface components {
             channels?: number | null;
             language?: string | null;
             title?: string | null;
+        };
+        /** @description What the sign-in page can offer. */
+        AuthOptions: {
+            /** @description Anyone can create an account ("Create account" on the sign-in page). */
+            openSignup: boolean;
+            /** @description "Forgot password?" works. */
+            passwordReset: boolean;
+            /** @description Devices can sign in with a code approved on another device. */
+            quickConnect: boolean;
+            /** @description New accounts confirm their email address before they can sign in. */
+            verifyEmail: boolean;
         };
         /** @description One item a bulk action couldn't handle. */
         BulkFailure: {
@@ -1222,10 +1686,36 @@ export interface components {
              */
             videoCodecs: string[];
         };
+        CodeRequest: {
+            /** @description A 6-digit code from the authenticator app. */
+            code: string;
+        };
         CodecDepth: {
             /** Format: int32 */
             bitDepth: number;
             codec: string;
+        };
+        CreateInviteRequest: {
+            /** @description Access to every library, including ones added later. Default: true. */
+            allLibraries?: boolean;
+            /**
+             * @description Email the link to this address (needs email set up). The account's address counts as
+             *     confirmed when it signs up with it.
+             */
+            email?: string | null;
+            /**
+             * Format: int32
+             * @description Days it works: 1-90. Default: 7.
+             */
+            expiresInDays?: number;
+            libraryIds?: number[];
+            /**
+             * Format: int64
+             * @description Accounts it can create: 1-100. Default: 1.
+             */
+            maxUses?: number;
+            /** @description For you, and quoted in the email: "for Sam". */
+            note?: string;
         };
         CreateLibraryRequest: {
             kind: components["schemas"]["LibraryKind"];
@@ -1236,6 +1726,8 @@ export interface components {
         CreateUserRequest: {
             allLibraries?: boolean;
             displayName?: string | null;
+            /** @description Counts as confirmed: the admin vouches for it. */
+            email?: string | null;
             libraryIds?: number[];
             password: string;
             role?: components["schemas"]["Role"];
@@ -1442,6 +1934,52 @@ export interface components {
         ImportSettingsRequest: {
             /** @description A `nitrate.toml` document, as from `GET /settings/export`. */
             toml: string;
+        };
+        InviteCreated: {
+            /** @description Why emailing it failed (the invite still works). */
+            emailError?: string | null;
+            /** @description The link was emailed to `invite.email`. */
+            emailed: boolean;
+            invite: components["schemas"]["InviteDto"];
+            /**
+             * @description The full link, when the server's public address is set (else build it from the
+             *     address you use: `/signup?invite=<token>`).
+             */
+            link?: string | null;
+            /** @description The link's token. Shown only now. */
+            token: string;
+        };
+        InviteDto: {
+            allLibraries: boolean;
+            /** Format: int64 */
+            createdAt: number;
+            /**
+             * Format: int64
+             * @description Who made it (`null` once their account is deleted).
+             */
+            createdBy?: number | null;
+            /** @description The address it was emailed to. */
+            email?: string | null;
+            /** Format: int64 */
+            expiresAt: number;
+            /** Format: int64 */
+            id: number;
+            libraryIds: number[];
+            /** Format: int64 */
+            maxUses: number;
+            note: string;
+            /** @description Can still create an account (not used up, not expired). */
+            usable: boolean;
+            /** Format: int64 */
+            uses: number;
+        };
+        /** @description What an invite link offers, for the sign-up page. */
+        InviteInfo: {
+            /** @description The address it was sent to, to prefill the form. */
+            email?: string | null;
+            /** Format: int64 */
+            expiresAt: number;
+            serverName: string;
         };
         ItemDetailDto: components["schemas"]["ItemSummaryDto"] & {
             externalIds: components["schemas"]["ExternalId"][];
@@ -1663,6 +2201,23 @@ export interface components {
             size: number;
             streams: components["schemas"]["StreamDto"][];
         };
+        /** @description The password was right; finish signing in with one of `methods`. */
+        MfaChallenge: {
+            methods: components["schemas"]["MfaMethod"][];
+            /** @description Send it with the code or passkey. Works for 5 minutes. */
+            mfaToken: string;
+        };
+        MfaLoginRequest: {
+            /** @description A 6-digit authenticator code, or a recovery code. */
+            code: string;
+            /** @description From the login answer. */
+            mfaToken: string;
+        };
+        /**
+         * @description A second sign-in step the account can use.
+         * @enum {string}
+         */
+        MfaMethod: "totp" | "recoveryCode" | "passkey";
         NextEpisodeResponse: {
             episode?: null | components["schemas"]["ItemSummaryDto"];
         };
@@ -1673,6 +2228,47 @@ export interface components {
             indexNumber?: number | null;
             kind: components["schemas"]["ItemKind"];
             title: string;
+        };
+        /** @description Options for `navigator.credentials.get()/create()`, and the ceremony to finish. */
+        PasskeyChallenge: {
+            ceremony: string;
+            /** @description WebAuthn options (`publicKey`), binary fields as base64url. */
+            options: Record<string, never>;
+        };
+        PasskeyDto: {
+            /** Format: int64 */
+            createdAt: number;
+            /** @description The address it works on. */
+            host: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            lastUsedAt?: number | null;
+            name: string;
+        };
+        PasskeyFinishRequest: {
+            ceremony: string;
+            /** @description The `PublicKeyCredential` from the browser, binary fields as base64url. */
+            credential: Record<string, never>;
+            deviceName?: string | null;
+        };
+        PasskeyRegisterFinish: {
+            ceremony: string;
+            /** @description The browser's `PublicKeyCredential`, binary fields as base64url. */
+            credential: Record<string, never>;
+            /** @description What to call it, e.g. "Phone". */
+            name?: string | null;
+        };
+        PasskeyStartRequest: {
+            /**
+             * @description From the login answer, to use a passkey as the second step. Without it, the browser
+             *     offers any passkey saved for this server (no username needed).
+             */
+            mfaToken?: string | null;
+        };
+        PasswordConfirm: {
+            /** @description Your current password: changes to how you sign in need it. */
+            password: string;
         };
         /** @enum {string} */
         PlayMode: "direct" | "remux" | "transcode";
@@ -1769,11 +2365,39 @@ export interface components {
             /** Format: int64 */
             positionMs: number;
         };
+        QuickConnectCode: {
+            /** @description Show this; someone signed in enters it on their device. 6 letters and digits. */
+            code: string;
+            /** Format: int64 */
+            expiresAt: number;
+            /** @description Keep this secret; poll with it. */
+            secret: string;
+        };
+        QuickConnectPoll: {
+            secret: string;
+        };
+        QuickConnectRequest: {
+            client?: string | null;
+            /** @description Shown to the person approving, and in the device list, e.g. "Living room TV". */
+            deviceName?: string | null;
+        };
+        /** @description Not approved yet: ask again in a couple of seconds. */
+        QuickConnectWaiting: {
+            /** @description Always `true`. */
+            waiting: boolean;
+        };
         /**
          * @description Why a file can't be played as-is.
          * @enum {string}
          */
         Reason: "container_not_supported" | "video_codec_not_supported" | "video_bit_depth_not_supported" | "hdr_not_supported" | "resolution_too_high" | "bitrate_too_high" | "audio_codec_not_supported" | "too_many_audio_channels" | "audio_track_selected" | "subtitle_burn_in" | "no_keyframe_index" | "transcode_requested";
+        RecoveryCodes: {
+            /** @description Each works once, instead of a code from the app. Shown only now. */
+            codes: string[];
+        };
+        RenamePasskey: {
+            name: string;
+        };
         /** @description One rendition of a session. */
         RenditionInfo: {
             /** @description An encoder is running for it. */
@@ -1799,6 +2423,14 @@ export interface components {
             speed?: number | null;
             /** Format: int32 */
             width: number;
+        };
+        ResetConfirmRequest: {
+            newPassword: string;
+            token: string;
+        };
+        ResetRequest: {
+            /** @description Username or email address. */
+            login: string;
         };
         /**
          * @description Resolution class; width counts too (a 1920×800 film is `fhd`).
@@ -1945,6 +2577,22 @@ export interface components {
         };
         /** @enum {string} */
         Severity: "error" | "warning";
+        /** @description The account exists, but its email address must be confirmed before signing in. */
+        SignupPending: {
+            /** @description Where the confirmation link went. */
+            email: string;
+        };
+        SignupRequest: {
+            client?: string | null;
+            deviceName?: string | null;
+            displayName?: string | null;
+            /** @description Required when new accounts must confirm their address. */
+            email?: string | null;
+            /** @description From an invite link. Needed unless sign-up is open to everyone. */
+            inviteToken?: string | null;
+            password: string;
+            username: string;
+        };
         /** @description A saved library view, listed in its owner's sidebar. */
         SmartViewDto: {
             /** Format: int64 */
@@ -2052,6 +2700,30 @@ export interface components {
         };
         /** @enum {string} */
         TaskPhase: "scanning" | "probing" | "metadata" | "keyframes";
+        TestEmailRequest: {
+            /** @description Where to send it; your own address when left out. */
+            to?: string | null;
+        };
+        TokenRequest: {
+            /** @description The token from the link. */
+            token: string;
+        };
+        TotpSetup: {
+            /** @description The link as a QR code (SVG, dark on white). */
+            qrSvg: string;
+            /** @description The secret for typing in by hand (base32). */
+            secret: string;
+            /** @description `otpauth://` link, also what the QR code holds. */
+            uri: string;
+        };
+        TotpStatus: {
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Unused recovery codes left.
+             */
+            recoveryCodesLeft: number;
+        };
         TrackPreferencesResponse: {
             preferences?: null | components["schemas"]["SeriesTrackPreferences"];
         };
@@ -2063,11 +2735,23 @@ export interface components {
         UpdateMeRequest: {
             /** @description The name other people see: 1-64 characters. */
             displayName?: string | null;
+            /**
+             * @description Your email address; `""` removes it. A new address must be confirmed through the
+             *     link sent to it (when email is set up) before reset links go there.
+             */
+            email?: string | null;
         };
         UpdateUserRequest: {
             allLibraries?: boolean | null;
             disabled?: boolean | null;
             displayName?: string | null;
+            /** @description A new address (confirmed, since an admin set it); `""` removes it. */
+            email?: string | null;
+            /**
+             * @description `true` confirms the address by hand, and lets an account that's waiting for its
+             *     email confirmation sign in.
+             */
+            emailVerified?: boolean | null;
             libraryIds?: number[] | null;
             /** @description Sets a new password (admin reset). Logs the user out everywhere. */
             password?: string | null;
@@ -2083,15 +2767,33 @@ export interface components {
             allLibraries: boolean;
             /** @description The profile picture, when there is one. Changes whenever the picture does. */
             avatarUrl?: string | null;
+            /** @description Signed up and hasn't confirmed their email address yet: can't sign in. */
+            awaitingEmail: boolean;
             /** Format: int64 */
             createdAt: number;
             disabled: boolean;
             displayName: string;
+            /** @description Address for password resets and invitations. */
+            email?: string | null;
+            /** @description The address's owner confirmed it (or an admin set it). */
+            emailVerified: boolean;
             /** Format: int64 */
             id: number;
             /** @description Explicit library grants (ignored when `allLibraries` or admin). */
             libraryIds: number[];
+            /**
+             * @description The server requires a second sign-in step this user hasn't set up yet; until then
+             *     only setting one up works. Only reported for the signed-in user.
+             */
+            mfaSetupRequired: boolean;
+            /**
+             * Format: int64
+             * @description Registered passkeys.
+             */
+            passkeys: number;
             role: components["schemas"]["Role"];
+            /** @description An authenticator app is set up. */
+            totpEnabled: boolean;
             username: string;
         };
         /**
@@ -2185,6 +2887,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    invite_info: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token from the invite link */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteInfo"];
+                };
+            };
+            /** @description `invite_invalid`: unknown, used up or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -2206,6 +2939,15 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
+            /** @description A second step is needed */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaChallenge"];
+                };
+            };
             /** @description Wrong username or password */
             401: {
                 headers: {
@@ -2215,7 +2957,56 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description `email_not_verified`: the account's email address isn't confirmed yet (a new link was sent) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             /** @description Too many failed attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    mfa_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaLoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description `invalid_code`, or `mfa_expired` (start again) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2271,6 +3062,98 @@ export interface operations {
             };
         };
     };
+    options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthOptions"];
+                };
+            };
+        };
+    };
+    passkey_finish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyFinishRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description `passkey_failed` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyStartRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallenge"];
+                };
+            };
+            /** @description `passkeys_unavailable`, `no_passkeys` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `mfa_expired` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     change_password: {
         parameters: {
             query?: never;
@@ -2292,6 +3175,279 @@ export interface operations {
                 content?: never;
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    request_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetRequest"];
+            };
+        };
+        responses: {
+            /** @description If the account has a confirmed address, a link is on its way */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `password_reset_unavailable` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `link_invalid` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    quick_connect_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickConnectRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuickConnectCode"];
+                };
+            };
+            /** @description `quick_connect_disabled` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    quick_connect_poll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickConnectPoll"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Waiting for approval */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuickConnectWaiting"];
+                };
+            };
+            /** @description `quick_connect_expired`: start again */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    signup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Check your email */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupPending"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `signup_closed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `invite_invalid` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Username or email address taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    verify_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Confirmed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `link_invalid`: unknown, used or expired */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2323,6 +3479,93 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_invites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteDto"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInviteRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCreated"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Invite id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3360,6 +4603,169 @@ export interface operations {
             };
         };
     };
+    list_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyDto"][];
+                };
+            };
+        };
+    };
+    passkey_register_finish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegisterFinish"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyDto"];
+                };
+            };
+            /** @description `passkey_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description That passkey is already registered */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_register_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallenge"];
+                };
+            };
+            /** @description `passkeys_unavailable`: not on this address */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `wrong_password` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Passkey id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    rename_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Passkey id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenamePasskey"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     get_preferences: {
         parameters: {
             query?: never;
@@ -3409,6 +4815,46 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    quick_connect_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovedDevice"];
+                };
+            };
+            /** @description `code_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3483,6 +4929,170 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    totp_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpStatus"];
+                };
+            };
+        };
+    };
+    totp_begin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpSetup"];
+                };
+            };
+            /** @description `wrong_password` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Already set up */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    totp_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description `invalid_code`, or no setup started */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    totp_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirm"];
+            };
+        };
+        responses: {
+            /** @description Turned off */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `wrong_password` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    new_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description `wrong_password` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No authenticator app set up */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4098,6 +5708,55 @@ export interface operations {
             };
         };
     };
+    test_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description Sent */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No address to send to */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `email_not_configured` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `email_failed`: the mail server refused or couldn't be reached */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     system_info: {
         parameters: {
             query?: never;
@@ -4385,6 +6044,35 @@ export interface operations {
                 content: {
                     "image/jpeg": unknown;
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    reset_user_mfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {

@@ -6,6 +6,56 @@
     "auth": {
       "additionalProperties": false,
       "properties": {
+        "open_signup": {
+          "default": false,
+          "description": "Shows \"Create account\" on the sign-in page to everyone who can reach the server. Off: only people with an invite link, or accounts you make, can sign in.",
+          "title": "Anyone can create an account",
+          "type": "boolean",
+          "x-category": "users",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#anyone-can-create-an-account",
+          "x-env": "NITRATE__AUTH__OPEN_SIGNUP"
+        },
+        "password_reset": {
+          "default": false,
+          "description": "\"Forgot password?\" on the sign-in page sends a reset link to the account's confirmed email address. Needs email to be set up.",
+          "title": "Password reset by email",
+          "type": "boolean",
+          "x-category": "users",
+          "x-env": "NITRATE__AUTH__PASSWORD_RESET"
+        },
+        "quick_connect": {
+          "default": true,
+          "description": "TVs and other devices can sign in by showing a code that someone signed in on another device approves, instead of typing a password with a remote.",
+          "title": "Sign in with a code",
+          "type": "boolean",
+          "x-category": "users",
+          "x-env": "NITRATE__AUTH__QUICK_CONNECT"
+        },
+        "require_mfa": {
+          "default": "off",
+          "description": "Who must add an authenticator app or a passkey. They're asked to right after signing in, and can't use the server until they have.",
+          "oneOf": [
+            {
+              "const": "off",
+              "description": "Nobody: it's optional.",
+              "type": "string"
+            },
+            {
+              "const": "admins",
+              "description": "Admins.",
+              "type": "string"
+            },
+            {
+              "const": "everyone",
+              "description": "Everyone.",
+              "type": "string"
+            }
+          ],
+          "title": "Require two-step sign-in",
+          "x-category": "users",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#require-two-step-sign-in",
+          "x-env": "NITRATE__AUTH__REQUIRE_MFA"
+        },
         "secure_cookies": {
           "default": false,
           "description": "Turn on when Nitrate is reached over HTTPS, e.g. behind a reverse proxy. Browsers then never send the sign-in cookie over plain HTTP.",
@@ -27,9 +77,115 @@
           "x-category": "users",
           "x-env": "NITRATE__AUTH__SESSION_DAYS",
           "x-restart": true
+        },
+        "signup_all_libraries": {
+          "default": false,
+          "description": "For accounts made through open sign-up. Off: they see no library until you give them access. Invite links say which libraries they give.",
+          "title": "New accounts see every library",
+          "type": "boolean",
+          "x-advanced": true,
+          "x-category": "users",
+          "x-env": "NITRATE__AUTH__SIGNUP_ALL_LIBRARIES"
+        },
+        "verify_email": {
+          "default": false,
+          "description": "People who sign up must open a link sent to their email address before they can sign in. Needs email to be set up.",
+          "title": "Confirm email addresses",
+          "type": "boolean",
+          "x-category": "users",
+          "x-env": "NITRATE__AUTH__VERIFY_EMAIL"
         }
       },
       "title": "Accounts & sign-in",
+      "type": "object",
+      "x-category": "users"
+    },
+    "email": {
+      "additionalProperties": false,
+      "properties": {
+        "from_address": {
+          "default": null,
+          "description": "Who the email comes from, e.g. Nitrate <nitrate@example.com>. Many mail servers only accept their own addresses here.",
+          "title": "Sender",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-category": "users",
+          "x-env": "NITRATE__EMAIL__FROM_ADDRESS"
+        },
+        "smtp_host": {
+          "default": null,
+          "description": "The SMTP server that sends Nitrate's email (password resets, confirmations, invitations), e.g. smtp.example.com. Empty: no email.",
+          "title": "Mail server",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-category": "users",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#email",
+          "x-env": "NITRATE__EMAIL__SMTP_HOST"
+        },
+        "smtp_password": {
+          "default": null,
+          "description": "For signing in to the mail server.",
+          "title": "Password",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-category": "users",
+          "x-env": "NITRATE__EMAIL__SMTP_PASSWORD",
+          "x-secret": true
+        },
+        "smtp_port": {
+          "default": 587,
+          "description": "Usually 587 with STARTTLS, or 465 with TLS.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer",
+          "x-category": "users",
+          "x-env": "NITRATE__EMAIL__SMTP_PORT"
+        },
+        "smtp_security": {
+          "default": "starttls",
+          "description": "How the connection to the mail server is encrypted.",
+          "oneOf": [
+            {
+              "const": "starttls",
+              "description": "STARTTLS (usually port 587).",
+              "type": "string"
+            },
+            {
+              "const": "tls",
+              "description": "TLS (usually port 465).",
+              "type": "string"
+            },
+            {
+              "const": "none",
+              "description": "None: only for a mail relay on the same machine or network.",
+              "type": "string"
+            }
+          ],
+          "title": "Connection security",
+          "x-category": "users",
+          "x-env": "NITRATE__EMAIL__SMTP_SECURITY"
+        },
+        "smtp_username": {
+          "default": null,
+          "description": "For signing in to the mail server. Empty if it doesn't need one.",
+          "title": "Username",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-category": "users",
+          "x-env": "NITRATE__EMAIL__SMTP_USERNAME"
+        }
+      },
+      "title": "Email",
       "type": "object",
       "x-category": "users"
     },
@@ -212,6 +368,18 @@
           "x-env": "NITRATE__SERVER__NAME",
           "x-restart": true
         },
+        "public_url": {
+          "default": null,
+          "description": "The address people use to reach Nitrate, e.g. https://media.example.com. Links in emails (password resets, invitations) point here.",
+          "title": "Public address",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-category": "networking",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#public-address",
+          "x-env": "NITRATE__SERVER__PUBLIC_URL"
+        },
         "shutdown_grace_secs": {
           "default": 10,
           "description": "Seconds to let open connections finish when the server stops or restarts.",
@@ -223,6 +391,26 @@
           "x-category": "general",
           "x-env": "NITRATE__SERVER__SHUTDOWN_GRACE_SECS",
           "x-restart": true
+        },
+        "trusted_proxies": {
+          "default": [
+            "127.0.0.0/8",
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "::1/128",
+            "fc00::/7"
+          ],
+          "description": "Reverse proxies (addresses or networks like 10.0.0.0/8) whose X-Forwarded-For header says who the real client is. Sign-in throttling uses it.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Trusted proxies",
+          "type": "array",
+          "x-advanced": true,
+          "x-category": "networking",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#trusted-proxies",
+          "x-env": "NITRATE__SERVER__TRUSTED_PROXIES"
         },
         "web_dir": {
           "default": null,

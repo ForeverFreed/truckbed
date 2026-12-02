@@ -19,6 +19,7 @@ nitrate-events.workspace = true
 nitrate-library.workspace = true
 nitrate-settings.workspace = true
 nitrate-transcode.workspace = true
+rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -29,6 +30,10 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
+p256.workspace = true
+serde_cbor_2.workspace = true
+sha2.workspace = true
 schemars.workspace = true
 http-body-util.workspace = true
 tempfile.workspace = true

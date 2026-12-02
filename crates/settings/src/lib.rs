@@ -390,6 +390,24 @@ impl SettingsRegistry {
         changes
     }
 
+    /// Whether saved values differ from the running ones in a setting marked `x-restart`
+    /// (both as from [`Settings::to_json`]). Settings without the mark apply when saved, so
+    /// a difference there doesn't need a restart.
+    pub fn restart_pending(&self, saved: &Value, running: &Value) -> bool {
+        self.sections.iter().any(|(key, entry)| {
+            let (old, new) = (&running[*key], &saved[*key]);
+            entry
+                .schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .is_some_and(|props| {
+                    props.keys().any(|field| {
+                        field_flag(&entry.schema, field, "x-restart") && old[field] != new[field]
+                    })
+                })
+        })
+    }
+
     /// Whether any of `changes` is to a setting marked `x-rescan`.
     pub fn needs_metadata_refresh(&self, changes: &[SettingChange]) -> bool {
         changes.iter().any(|c| {
@@ -674,6 +692,20 @@ mod tests {
         let mut registry = SettingsRegistry::new();
         registry.register::<Demo>();
         registry
+    }
+
+    #[test]
+    fn only_restart_settings_wait_for_a_restart() {
+        let running = serde_json::json!({"demo": {"port": 8420, "name": "demo"}});
+        let renamed = serde_json::json!({"demo": {"port": 8420, "name": "new"}});
+        let moved = serde_json::json!({"demo": {"port": 9000, "name": "demo"}});
+        let registry = registry();
+        assert!(!registry.restart_pending(&running, &running));
+        assert!(
+            !registry.restart_pending(&renamed, &running),
+            "applies when saved"
+        );
+        assert!(registry.restart_pending(&moved, &running));
     }
 
     #[test]

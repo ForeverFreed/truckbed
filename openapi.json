@@ -10,12 +10,56 @@
     "version": "0.0.1"
   },
   "paths": {
+    "/api/v1/auth/invites/{token}": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Checks an invite link before showing the sign-up form.",
+        "operationId": "invite_info",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The token from the invite link",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invite_invalid`: unknown, used up or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
           "auth"
         ],
         "summary": "Signs in. Returns a bearer token and also sets the session cookie for browsers.",
+        "description": "The username may also be the account's confirmed email address. When the account has\ntwo-step sign-in, the answer is 202 with a challenge instead: finish with\n`POST /auth/login/mfa` (a code) or `POST /auth/passkey/start` (a passkey).",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -38,8 +82,28 @@
               }
             }
           },
+          "202": {
+            "description": "A second step is needed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaChallenge"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Wrong username or password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)",
             "content": {
               "application/json": {
                 "schema": {
@@ -59,6 +123,58 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/auth/login/mfa": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finishes a sign-in with an authenticator code or a recovery code. After 5 wrong codes\nthe challenge ends: start again with the password.",
+        "operationId": "mfa_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_code`, or `mfa_expired` (start again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
       }
     },
     "/api/v1/auth/logout": {
@@ -106,6 +222,122 @@
         }
       }
     },
+    "/api/v1/auth/options": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "What the sign-in page can offer: sign-up, password reset, quick connect.",
+        "operationId": "options",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOptions"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/passkey/finish": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finishes signing in with a passkey.",
+        "operationId": "passkey_finish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`passkey_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/passkey/start": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Starts signing in with a passkey.",
+        "operationId": "passkey_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`passkeys_unavailable`, `no_passkeys`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`mfa_expired`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api/v1/auth/password": {
       "put": {
         "tags": [
@@ -140,6 +372,337 @@
         }
       }
     },
+    "/api/v1/auth/password-reset": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sends a password reset link to the account's confirmed email address. Always answers\n202, whether or not the account exists, so it can't be used to find accounts.",
+        "operationId": "request_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "If the account has a confirmed address, a link is on its way"
+          },
+          "403": {
+            "description": "`password_reset_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/password-reset/confirm": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sets a new password with a reset link. Every device is signed out; sign in again.",
+        "operationId": "confirm_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Password changed"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/quick-connect": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Starts a quick-connect sign-in: the device shows the code and polls until someone\napproves it on a signed-in device (`POST /me/quick-connect`).",
+        "operationId": "quick_connect_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuickConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickConnectCode"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`quick_connect_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/quick-connect/poll": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Checks whether the code was approved: 200 signs the device in, 202 means not yet.",
+        "operationId": "quick_connect_poll",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuickConnectPoll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Waiting for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickConnectWaiting"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`quick_connect_expired`: start again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/signup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in\n(201), or, when new accounts must confirm their email address, sends the link and\nanswers 202.",
+        "operationId": "signup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Check your email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupPending"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`signup_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invite_invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Username or email address taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Confirms an email address with the link sent to it. An account that was waiting for\nthis is signed in (200); otherwise the address is just marked confirmed (204).",
+        "operationId": "verify_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Confirmed"
+          },
+          "404": {
+            "description": "`link_invalid`: unknown, used or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -167,6 +730,115 @@
             }
           },
           "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invites": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Every invite, newest first.",
+        "operationId": "list_invites",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InviteDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Creates an invite link, and emails it when an address is given.",
+        "operationId": "create_invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInviteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invites/{id}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Revokes an invite: its link stops working. Accounts made with it stay.",
+        "operationId": "delete_invite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Invite id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "404": {
             "description": "",
             "content": {
               "application/json": {
@@ -1741,7 +2413,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Changes your own profile: the name other people see.",
+        "summary": "Changes your own profile: the name other people see, and your email address. A new\naddress gets a confirmation link (when email is set up); until it's confirmed, reset\nlinks don't go there.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -1843,6 +2515,212 @@
         }
       }
     },
+    "/api/v1/me/passkeys": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Your passkeys.",
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/passkeys/finish": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Saves the new passkey.",
+        "operationId": "passkey_register_finish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegisterFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`passkey_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "That passkey is already registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/passkeys/start": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Starts adding a passkey: pass the options to `navigator.credentials.create()`, then\n`POST /me/passkeys/finish`.",
+        "operationId": "passkey_register_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`passkeys_unavailable`: not on this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Removes one of your passkeys.",
+        "operationId": "delete_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Renames one of your passkeys.",
+        "operationId": "rename_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePasskey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Renamed"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/preferences": {
       "get": {
         "tags": [
@@ -1901,6 +2779,57 @@
             }
           },
           "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/quick-connect": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Approves a quick-connect code: the device showing it signs in as you.",
+        "operationId": "quick_connect_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovedDevice"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`code_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "",
             "content": {
               "application/json": {
@@ -1984,6 +2913,202 @@
           },
           "404": {
             "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Whether an authenticator app is set up, and how many recovery codes are left.",
+        "operationId": "totp_status",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Starts setting up an authenticator app: scan the QR code, then confirm with a code from\nthe app (`POST /me/totp/confirm`). Starting again replaces an unconfirmed setup.",
+        "operationId": "totp_begin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpSetup"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp/confirm": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Turns the authenticator app on with a first code from it. Returns recovery codes.",
+        "operationId": "totp_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_code`, or no setup started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp/disable": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Turns the authenticator app off (and its recovery codes).",
+        "operationId": "totp_disable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Turned off"
+          },
+          "403": {
+            "description": "`wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp/recovery-codes": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Replaces your recovery codes with new ones (the old ones stop working).",
+        "operationId": "new_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No authenticator app set up",
             "content": {
               "application/json": {
                 "schema": {
@@ -2805,6 +3930,60 @@
         }
       }
     },
+    "/api/v1/system/email/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Sends a test email with the saved email settings (admins).",
+        "operationId": "test_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Sent"
+          },
+          "400": {
+            "description": "No address to send to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`email_not_configured`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`email_failed`: the mail server refused or couldn't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/info": {
       "get": {
         "tags": [
@@ -3200,6 +4379,42 @@
         }
       }
     },
+    "/api/v1/users/{id}/mfa": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Removes a user's authenticator app, recovery codes and passkeys, for someone who lost\ntheir phone (admins). They sign in with just their password again.",
+        "operationId": "reset_user_mfa",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reset"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users/{id}/sessions": {
       "get": {
         "tags": [
@@ -3386,6 +4601,30 @@
           }
         }
       },
+      "ApproveRequest": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code the other device shows (case, spaces and dashes don't matter)."
+          }
+        }
+      },
+      "ApprovedDevice": {
+        "type": "object",
+        "required": [
+          "deviceName"
+        ],
+        "properties": {
+          "deviceName": {
+            "type": "string",
+            "description": "The device that's now being signed in as you."
+          }
+        }
+      },
       "AudioPlan": {
         "oneOf": [
           {
@@ -3459,6 +4698,34 @@
           }
         },
         "additionalProperties": false
+      },
+      "AuthOptions": {
+        "type": "object",
+        "description": "What the sign-in page can offer.",
+        "required": [
+          "openSignup",
+          "verifyEmail",
+          "passwordReset",
+          "quickConnect"
+        ],
+        "properties": {
+          "openSignup": {
+            "type": "boolean",
+            "description": "Anyone can create an account (\"Create account\" on the sign-in page)."
+          },
+          "passwordReset": {
+            "type": "boolean",
+            "description": "\"Forgot password?\" works."
+          },
+          "quickConnect": {
+            "type": "boolean",
+            "description": "Devices can sign in with a code approved on another device."
+          },
+          "verifyEmail": {
+            "type": "boolean",
+            "description": "New accounts confirm their email address before they can sign in."
+          }
+        }
       },
       "BulkFailure": {
         "type": "object",
@@ -3654,6 +4921,18 @@
           }
         }
       },
+      "CodeRequest": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A 6-digit code from the authenticator app."
+          }
+        }
+      },
       "CodecDepth": {
         "type": "object",
         "required": [
@@ -3668,6 +4947,44 @@
           },
           "codec": {
             "type": "string"
+          }
+        }
+      },
+      "CreateInviteRequest": {
+        "type": "object",
+        "properties": {
+          "allLibraries": {
+            "type": "boolean",
+            "description": "Access to every library, including ones added later. Default: true."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email the link to this address (needs email set up). The account's address counts as\nconfirmed when it signs up with it."
+          },
+          "expiresInDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days it works: 1-90. Default: 7.",
+            "minimum": 0
+          },
+          "libraryIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "maxUses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts it can create: 1-100. Default: 1."
+          },
+          "note": {
+            "type": "string",
+            "description": "For you, and quoted in the email: \"for Sam\"."
           }
         }
       },
@@ -3709,6 +5026,13 @@
               "string",
               "null"
             ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Counts as confirmed: the admin vouches for it."
           },
           "libraryIds": {
             "type": "array",
@@ -4372,6 +5696,133 @@
           "toml": {
             "type": "string",
             "description": "A `nitrate.toml` document, as from `GET /settings/export`."
+          }
+        }
+      },
+      "InviteCreated": {
+        "type": "object",
+        "required": [
+          "invite",
+          "token",
+          "emailed"
+        ],
+        "properties": {
+          "emailError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why emailing it failed (the invite still works)."
+          },
+          "emailed": {
+            "type": "boolean",
+            "description": "The link was emailed to `invite.email`."
+          },
+          "invite": {
+            "$ref": "#/components/schemas/InviteDto"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The full link, when the server's public address is set (else build it from the\naddress you use: `/signup?invite=<token>`)."
+          },
+          "token": {
+            "type": "string",
+            "description": "The link's token. Shown only now."
+          }
+        }
+      },
+      "InviteDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "note",
+          "allLibraries",
+          "libraryIds",
+          "maxUses",
+          "uses",
+          "createdAt",
+          "expiresAt",
+          "usable"
+        ],
+        "properties": {
+          "allLibraries": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdBy": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Who made it (`null` once their account is deleted)."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address it was emailed to."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "libraryIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "maxUses": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": "string"
+          },
+          "usable": {
+            "type": "boolean",
+            "description": "Can still create an account (not used up, not expired)."
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "InviteInfo": {
+        "type": "object",
+        "description": "What an invite link offers, for the sign-up page.",
+        "required": [
+          "serverName",
+          "expiresAt"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address it was sent to, to prefill the form."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "serverName": {
+            "type": "string"
           }
         }
       },
@@ -5066,6 +6517,52 @@
           }
         }
       },
+      "MfaChallenge": {
+        "type": "object",
+        "description": "The password was right; finish signing in with one of `methods`.",
+        "required": [
+          "mfaToken",
+          "methods"
+        ],
+        "properties": {
+          "methods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MfaMethod"
+            }
+          },
+          "mfaToken": {
+            "type": "string",
+            "description": "Send it with the code or passkey. Works for 5 minutes."
+          }
+        }
+      },
+      "MfaLoginRequest": {
+        "type": "object",
+        "required": [
+          "mfaToken",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A 6-digit authenticator code, or a recovery code."
+          },
+          "mfaToken": {
+            "type": "string",
+            "description": "From the login answer."
+          }
+        }
+      },
+      "MfaMethod": {
+        "type": "string",
+        "description": "A second sign-in step the account can use.",
+        "enum": [
+          "totp",
+          "recoveryCode",
+          "passkey"
+        ]
+      },
       "NextEpisodeResponse": {
         "type": "object",
         "properties": {
@@ -5105,6 +6602,125 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "PasskeyChallenge": {
+        "type": "object",
+        "description": "Options for `navigator.credentials.get()/create()`, and the ceremony to finish.",
+        "required": [
+          "ceremony",
+          "options"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object",
+            "description": "WebAuthn options (`publicKey`), binary fields as base64url."
+          }
+        }
+      },
+      "PasskeyDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "host",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "host": {
+            "type": "string",
+            "description": "The address it works on."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastUsedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PasskeyFinishRequest": {
+        "type": "object",
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string"
+          },
+          "credential": {
+            "type": "object",
+            "description": "The `PublicKeyCredential` from the browser, binary fields as base64url."
+          },
+          "deviceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PasskeyRegisterFinish": {
+        "type": "object",
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string"
+          },
+          "credential": {
+            "type": "object",
+            "description": "The browser's `PublicKeyCredential`, binary fields as base64url."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to call it, e.g. \"Phone\"."
+          }
+        }
+      },
+      "PasskeyStartRequest": {
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the login answer, to use a passkey as the second step. Without it, the browser\noffers any passkey saved for this server (no username needed)."
+          }
+        }
+      },
+      "PasswordConfirm": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Your current password: changes to how you sign in need it."
           }
         }
       },
@@ -5319,6 +6935,70 @@
           }
         }
       },
+      "QuickConnectCode": {
+        "type": "object",
+        "required": [
+          "code",
+          "secret",
+          "expiresAt"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Show this; someone signed in enters it on their device. 6 letters and digits."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Keep this secret; poll with it."
+          }
+        }
+      },
+      "QuickConnectPoll": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
+      "QuickConnectRequest": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deviceName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown to the person approving, and in the device list, e.g. \"Living room TV\"."
+          }
+        }
+      },
+      "QuickConnectWaiting": {
+        "type": "object",
+        "description": "Not approved yet: ask again in a couple of seconds.",
+        "required": [
+          "waiting"
+        ],
+        "properties": {
+          "waiting": {
+            "type": "boolean",
+            "description": "Always `true`."
+          }
+        }
+      },
       "Reason": {
         "type": "string",
         "description": "Why a file can't be played as-is.",
@@ -5336,6 +7016,32 @@
           "no_keyframe_index",
           "transcode_requested"
         ]
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "required": [
+          "codes"
+        ],
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each works once, instead of a code from the app. Shown only now."
+          }
+        }
+      },
+      "RenamePasskey": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "RenditionInfo": {
         "type": "object",
@@ -5397,6 +7103,33 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "ResetConfirmRequest": {
+        "type": "object",
+        "required": [
+          "token",
+          "newPassword"
+        ],
+        "properties": {
+          "newPassword": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "ResetRequest": {
+        "type": "object",
+        "required": [
+          "login"
+        ],
+        "properties": {
+          "login": {
+            "type": "string",
+            "description": "Username or email address."
           }
         }
       },
@@ -5768,6 +7501,66 @@
           "warning"
         ]
       },
+      "SignupPending": {
+        "type": "object",
+        "description": "The account exists, but its email address must be confirmed before signing in.",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Where the confirmation link went."
+          }
+        }
+      },
+      "SignupRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deviceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when new accounts must confirm their address."
+          },
+          "inviteToken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From an invite link. Needed unless sign-up is open to everyone."
+          },
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "SmartViewDto": {
         "type": "object",
         "description": "A saved library view, listed in its owner's sidebar.",
@@ -6134,6 +7927,69 @@
           "keyframes"
         ]
       },
+      "TestEmailRequest": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to send it; your own address when left out."
+          }
+        }
+      },
+      "TokenRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the link."
+          }
+        }
+      },
+      "TotpSetup": {
+        "type": "object",
+        "required": [
+          "secret",
+          "uri",
+          "qrSvg"
+        ],
+        "properties": {
+          "qrSvg": {
+            "type": "string",
+            "description": "The link as a QR code (SVG, dark on white)."
+          },
+          "secret": {
+            "type": "string",
+            "description": "The secret for typing in by hand (base32)."
+          },
+          "uri": {
+            "type": "string",
+            "description": "`otpauth://` link, also what the QR code holds."
+          }
+        }
+      },
+      "TotpStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "recoveryCodesLeft"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "recoveryCodesLeft": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unused recovery codes left."
+          }
+        }
+      },
       "TrackPreferencesResponse": {
         "type": "object",
         "properties": {
@@ -6179,6 +8035,13 @@
               "null"
             ],
             "description": "The name other people see: 1-64 characters."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your email address; `\"\"` removes it. A new address must be confirmed through the\nlink sent to it (when email is set up) before reset links go there."
           }
         },
         "additionalProperties": false
@@ -6203,6 +8066,20 @@
               "string",
               "null"
             ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new address (confirmed, since an admin set it); `\"\"` removes it."
+          },
+          "emailVerified": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` confirms the address by hand, and lets an account that's waiting for its\nemail confirmation sign in."
           },
           "libraryIds": {
             "type": [
@@ -6259,7 +8136,12 @@
           "allLibraries",
           "libraryIds",
           "disabled",
-          "createdAt"
+          "createdAt",
+          "emailVerified",
+          "awaitingEmail",
+          "totpEnabled",
+          "passkeys",
+          "mfaSetupRequired"
         ],
         "properties": {
           "allLibraries": {
@@ -6273,6 +8155,10 @@
             ],
             "description": "The profile picture, when there is one. Changes whenever the picture does."
           },
+          "awaitingEmail": {
+            "type": "boolean",
+            "description": "Signed up and hasn't confirmed their email address yet: can't sign in."
+          },
           "createdAt": {
             "type": "integer",
             "format": "int64"
@@ -6282,6 +8168,17 @@
           },
           "displayName": {
             "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Address for password resets and invitations."
+          },
+          "emailVerified": {
+            "type": "boolean",
+            "description": "The address's owner confirmed it (or an admin set it)."
           },
           "id": {
             "type": "integer",
@@ -6295,8 +8192,21 @@
             },
             "description": "Explicit library grants (ignored when `allLibraries` or admin)."
           },
+          "mfaSetupRequired": {
+            "type": "boolean",
+            "description": "The server requires a second sign-in step this user hasn't set up yet; until then\nonly setting one up works. Only reported for the signed-in user."
+          },
+          "passkeys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Registered passkeys."
+          },
           "role": {
             "$ref": "#/components/schemas/Role"
+          },
+          "totpEnabled": {
+            "type": "boolean",
+            "description": "An authenticator app is set up."
           },
           "username": {
             "type": "string"

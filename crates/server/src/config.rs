@@ -15,6 +15,7 @@ pub fn registry() -> SettingsRegistry {
         .register::<ServerSettings>()
         .register::<LoggingSettings>()
         .register::<AuthSettings>()
+        .register::<EmailSettings>()
         .register::<LibrarySettings>()
         .register::<MetadataSettings>()
         .register::<TranscodingSettings>();
@@ -40,6 +41,52 @@ pub struct AuthSettings {
         "x-docs" = "settings.md#https-only-sign-in-cookie"
     ))]
     pub secure_cookies: bool,
+    /// Anyone can create an account
+    ///
+    /// Shows "Create account" on the sign-in page to everyone who can reach the server.
+    /// Off: only people with an invite link, or accounts you make, can sign in.
+    #[schemars(extend("x-docs" = "settings.md#anyone-can-create-an-account"))]
+    pub open_signup: bool,
+    /// New accounts see every library
+    ///
+    /// For accounts made through open sign-up. Off: they see no library until you give
+    /// them access. Invite links say which libraries they give.
+    #[schemars(extend("x-advanced" = true))]
+    pub signup_all_libraries: bool,
+    /// Confirm email addresses
+    ///
+    /// People who sign up must open a link sent to their email address before they can
+    /// sign in. Needs email to be set up.
+    pub verify_email: bool,
+    /// Password reset by email
+    ///
+    /// "Forgot password?" on the sign-in page sends a reset link to the account's confirmed
+    /// email address. Needs email to be set up.
+    pub password_reset: bool,
+    /// Require two-step sign-in
+    ///
+    /// Who must add an authenticator app or a passkey. They're asked to right after signing
+    /// in, and can't use the server until they have.
+    #[schemars(extend("x-docs" = "settings.md#require-two-step-sign-in"))]
+    pub require_mfa: RequireMfa,
+    /// Sign in with a code
+    ///
+    /// TVs and other devices can sign in by showing a code that someone signed in on
+    /// another device approves, instead of typing a password with a remote.
+    pub quick_connect: bool,
+}
+
+/// Who must use a second sign-in step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RequireMfa {
+    /// Nobody: it's optional.
+    #[default]
+    Off,
+    /// Admins.
+    Admins,
+    /// Everyone.
+    Everyone,
 }
 
 impl Default for AuthSettings {
@@ -47,6 +94,12 @@ impl Default for AuthSettings {
         Self {
             session_days: 30,
             secure_cookies: false,
+            open_signup: false,
+            signup_all_libraries: false,
+            verify_email: false,
+            password_reset: false,
+            require_mfa: RequireMfa::Off,
+            quick_connect: true,
         }
     }
 }
@@ -62,6 +115,142 @@ impl SettingsSection for AuthSettings {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct EmailSettings {
+    /// Mail server
+    ///
+    /// The SMTP server that sends Nitrate's email (password resets, confirmations,
+    /// invitations), e.g. smtp.example.com. Empty: no email.
+    #[schemars(extend("x-docs" = "settings.md#email"))]
+    pub smtp_host: Option<String>,
+    /// Port
+    ///
+    /// Usually 587 with STARTTLS, or 465 with TLS.
+    #[schemars(range(min = 1, max = 65535))]
+    pub smtp_port: u16,
+    /// Connection security
+    ///
+    /// How the connection to the mail server is encrypted.
+    pub smtp_security: SmtpSecurity,
+    /// Username
+    ///
+    /// For signing in to the mail server. Empty if it doesn't need one.
+    pub smtp_username: Option<String>,
+    /// Password
+    ///
+    /// For signing in to the mail server.
+    #[schemars(extend("x-secret" = true))]
+    pub smtp_password: Option<String>,
+    /// Sender
+    ///
+    /// Who the email comes from, e.g. Nitrate <nitrate@example.com>. Many mail servers only
+    /// accept their own addresses here.
+    pub from_address: Option<String>,
+}
+
+/// How the connection to the mail server is protected.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SmtpSecurity {
+    /// STARTTLS (usually port 587).
+    #[default]
+    Starttls,
+    /// TLS (usually port 465).
+    Tls,
+    /// None: only for a mail relay on the same machine or network.
+    None,
+}
+
+impl Default for EmailSettings {
+    fn default() -> Self {
+        Self {
+            smtp_host: None,
+            smtp_port: 587,
+            smtp_security: SmtpSecurity::Starttls,
+            smtp_username: None,
+            smtp_password: None,
+            from_address: None,
+        }
+    }
+}
+
+impl EmailSettings {
+    /// The mail server to use; `None` when email isn't set up.
+    pub fn smtp(&self) -> Result<Option<nitrate_auth::mail::SmtpConfig>, String> {
+        let Some(host) = self
+            .smtp_host
+            .as_deref()
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+        else {
+            return Ok(None);
+        };
+        let from = self
+            .from_address
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .ok_or("email needs a sender address (from_address)")?;
+        let config = nitrate_auth::mail::SmtpConfig {
+            host: host.to_owned(),
+            port: self.smtp_port,
+            security: match self.smtp_security {
+                SmtpSecurity::Starttls => nitrate_auth::mail::SmtpSecurity::StartTls,
+                SmtpSecurity::Tls => nitrate_auth::mail::SmtpSecurity::Tls,
+                SmtpSecurity::None => nitrate_auth::mail::SmtpSecurity::None,
+            },
+            username: self.smtp_username.clone().filter(|u| !u.trim().is_empty()),
+            password: self.smtp_password.clone().filter(|p| !p.is_empty()),
+            from: from.to_owned(),
+        };
+        config.validate()?;
+        Ok(Some(config))
+    }
+}
+
+impl SettingsSection for EmailSettings {
+    const KEY: &'static str = "email";
+    const TITLE: &'static str = "Email";
+    const CATEGORY: &'static str = "users";
+
+    fn validate(&self) -> Result<(), String> {
+        if self.smtp_port == 0 {
+            return Err("smtp_port must be 1-65535".into());
+        }
+        self.smtp().map(|_| ())
+    }
+}
+
+/// The sign-in policy from saved settings: what the API applies without a restart.
+pub fn account_policy(
+    settings: &nitrate_settings::Settings,
+) -> Result<nitrate_api::accounts::AccountPolicy, String> {
+    use nitrate_api::accounts::{AccountPolicy, IpNet, MfaRequirement};
+    let auth: AuthSettings = settings.get();
+    let email: EmailSettings = settings.get();
+    let server: ServerSettings = settings.get();
+    Ok(AccountPolicy {
+        open_signup: auth.open_signup,
+        signup_all_libraries: auth.signup_all_libraries,
+        verify_email: auth.verify_email,
+        password_reset: auth.password_reset,
+        require_mfa: match auth.require_mfa {
+            RequireMfa::Off => MfaRequirement::Off,
+            RequireMfa::Admins => MfaRequirement::Admins,
+            RequireMfa::Everyone => MfaRequirement::Everyone,
+        },
+        quick_connect: auth.quick_connect,
+        public_url: server.public_url()?,
+        trusted_proxies: server
+            .trusted_proxies
+            .iter()
+            .map(|p| IpNet::parse(p))
+            .collect::<Result<_, _>>()?,
+        smtp: email.smtp()?,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -230,6 +419,22 @@ pub struct ServerSettings {
     /// Seconds to let open connections finish when the server stops or restarts.
     #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub shutdown_grace_secs: u64,
+    /// Public address
+    ///
+    /// The address people use to reach Nitrate, e.g. https://media.example.com. Links in
+    /// emails (password resets, invitations) point here.
+    #[schemars(extend("x-category" = "networking", "x-docs" = "settings.md#public-address"))]
+    pub public_url: Option<String>,
+    /// Trusted proxies
+    ///
+    /// Reverse proxies (addresses or networks like 10.0.0.0/8) whose X-Forwarded-For header
+    /// says who the real client is. Sign-in throttling uses it.
+    #[schemars(extend(
+        "x-category" = "networking",
+        "x-advanced" = true,
+        "x-docs" = "settings.md#trusted-proxies"
+    ))]
+    pub trusted_proxies: Vec<String>,
 }
 
 impl Default for ServerSettings {
@@ -239,11 +444,42 @@ impl Default for ServerSettings {
             bind: "0.0.0.0:8420".into(),
             web_dir: None,
             shutdown_grace_secs: 10,
+            public_url: None,
+            trusted_proxies: [
+                "127.0.0.0/8",
+                "10.0.0.0/8",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+                "::1/128",
+                "fc00::/7",
+            ]
+            .map(String::from)
+            .to_vec(),
         }
     }
 }
 
 impl ServerSettings {
+    /// `public_url` checked and without a trailing slash; `None` when empty.
+    pub fn public_url(&self) -> Result<Option<String>, String> {
+        let Some(url) = self
+            .public_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+        else {
+            return Ok(None);
+        };
+        let rest = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .ok_or_else(|| format!("public_url `{url}` must start with http:// or https://"))?;
+        if rest.is_empty() || rest.contains(char::is_whitespace) || rest.contains(['?', '#']) {
+            return Err(format!("public_url `{url}` isn't a web address"));
+        }
+        Ok(Some(url.trim_end_matches('/').to_owned()))
+    }
+
     pub fn bind_addr(&self) -> Result<SocketAddr, String> {
         self.bind
             .parse()
@@ -259,6 +495,10 @@ impl SettingsSection for ServerSettings {
         self.bind_addr()?;
         if self.name.trim().is_empty() {
             return Err("name must not be empty".into());
+        }
+        self.public_url()?;
+        for proxy in &self.trusted_proxies {
+            nitrate_api::accounts::IpNet::parse(proxy)?;
         }
         Ok(())
     }

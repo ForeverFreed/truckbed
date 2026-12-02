@@ -89,10 +89,27 @@ pub async fn problems(
         let path = s.config_file.clone();
         let saved = tokio::task::spawn_blocking(move || registry.load(Some(&path))).await;
         if let Ok(Ok(saved)) = saved
-            && saved.settings.to_json() != s.running
+            && s.registry
+                .restart_pending(&saved.settings.to_json(), &s.running)
         {
             out.push(Problem::new("restart_required", Severity::Warning));
         }
+    }
+
+    // Account features that send links are on, but email can't send them.
+    let policy = state.accounts.policy();
+    if (policy.password_reset || policy.verify_email) && !policy.can_send_links() {
+        let mut missing = Vec::new();
+        if policy.smtp.is_none() {
+            missing.push("smtp");
+        }
+        if policy.public_url.is_none() {
+            missing.push("publicUrl");
+        }
+        out.push(
+            Problem::new("email_links_unavailable", Severity::Warning)
+                .param("missing", missing.join(",")),
+        );
     }
 
     out.sort_by_key(|p| p.severity != Severity::Error);

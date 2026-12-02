@@ -55,6 +55,8 @@ pub struct AppStateInner {
     pub logs: nitrate_events::LogBuffer,
     /// Problems found while starting (missing ffmpeg, a GPU that doesn't work...).
     pub startup_problems: Vec<crate::dto::Problem>,
+    /// Sign-up, email, two-step sign-in and quick connect (Phase 4).
+    pub accounts: crate::accounts::Accounts,
 }
 
 /// Lets an admin restart the server from the dashboard. The binary's serve loop waits on
@@ -124,7 +126,14 @@ pub struct SettingsAdmin {
     pub running: serde_json::Value,
     /// One writer of the config file at a time.
     pub write_lock: tokio::sync::Mutex<()>,
+    /// Builds the sign-in policy from saved settings, so account settings apply as soon as
+    /// they're saved (the server binary owns the settings types).
+    pub account_policy: Option<AccountPolicyFn>,
 }
+
+/// See [`SettingsAdmin::account_policy`].
+pub type AccountPolicyFn =
+    fn(&nitrate_settings::Settings) -> Result<crate::accounts::AccountPolicy, String>;
 
 /// Shared state handed to every handler. Cheap to clone.
 #[derive(Clone)]
@@ -167,10 +176,23 @@ impl AppState {
 ///   elements and players that can't send headers.
 ///
 /// Cookie-authenticated state changes must come from the server's own origin (CSRF).
+///
+/// While the sign-in policy requires a second step the user hasn't set up, only the
+/// endpoints needed to set one up (and to sign out) answer; everything else is 403
+/// `mfa_setup_required`.
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
     pub user: User,
     pub session_id: i64,
+}
+
+/// Paths (below `/api/v1`) a user who must still set up two-step sign-in may use.
+fn allowed_before_mfa_setup(path: &str) -> bool {
+    let path = path.strip_prefix("/api/v1").unwrap_or(path);
+    path.starts_with("/auth/")
+        || path.starts_with("/me/totp")
+        || path.starts_with("/me/passkeys")
+        || path == "/me/preferences"
 }
 
 /// Like [`CurrentUser`], but the user must be an admin.
@@ -251,10 +273,21 @@ where
             return Err(ApiError::forbidden("cross-origin request rejected"));
         }
         match nitrate_auth::authenticate(&state.db, &token, state.auth.session_ttl).await? {
-            Some((user, session)) => Ok(CurrentUser {
-                user,
-                session_id: session.id,
-            }),
+            Some((user, session)) => {
+                if state.accounts.policy().mfa_setup_required(&user)
+                    && !allowed_before_mfa_setup(parts.uri.path())
+                {
+                    return Err(ApiError::new(
+                        axum::http::StatusCode::FORBIDDEN,
+                        "mfa_setup_required",
+                        "set up two-step sign-in first",
+                    ));
+                }
+                Ok(CurrentUser {
+                    user,
+                    session_id: session.id,
+                })
+            }
             None => Err(ApiError::unauthorized()),
         }
     }

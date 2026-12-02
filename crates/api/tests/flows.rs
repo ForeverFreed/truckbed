@@ -80,6 +80,7 @@ async fn harness_full(
         lifecycle: Default::default(),
         logs: Default::default(),
         startup_problems: vec![],
+        accounts: Default::default(),
     }));
     Harness {
         app: nitrate_api::router(state.clone()),
@@ -1056,6 +1057,7 @@ async fn settings_are_viewed_validated_and_saved() {
             config_file: config_file.clone(),
             running,
             write_lock: tokio::sync::Mutex::new(()),
+            account_policy: None,
         }),
     )
     .await;

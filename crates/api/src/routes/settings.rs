@@ -103,7 +103,7 @@ async fn view(
         nitrate_db::meta::flag(&state.db, nitrate_db::meta::METADATA_REFRESH_SUGGESTED).await?;
     Ok(SettingsView {
         schema: s.registry.json_schema(),
-        restart_required: values != s.running,
+        restart_required: s.registry.restart_pending(&values, &s.running),
         values: s.registry.redact(values),
         env_overrides: s.registry.env_overrides(),
         versions: s.registry.versions(saved),
@@ -129,6 +129,16 @@ async fn load_saved(s: &SettingsAdmin) -> ApiResult<nitrate_settings::Settings> 
         .map_err(ApiError::internal)?
         .map(|l| l.settings)
         .map_err(invalid)
+}
+
+/// Puts settings that apply without a restart into effect (the sign-in policy).
+fn apply_live(state: &AppState, s: &SettingsAdmin, saved: &nitrate_settings::Settings) {
+    if let Some(policy) = s.account_policy {
+        match policy(saved) {
+            Ok(policy) => state.accounts.set_policy(policy),
+            Err(e) => tracing::error!("saved account settings can't be applied: {e}"),
+        }
+    }
 }
 
 /// Records what changed between `before` and `after`, if anything did, and notes when
@@ -234,6 +244,7 @@ pub async fn put_section(
             .await
             .map_err(ApiError::internal)?
             .map_err(invalid)?;
+    apply_live(&state, s, &saved.settings);
     audit(&state, s, &user, "save", &before, &saved.settings).await?;
     Ok(Json(view(&state, s, &saved.settings).await?))
 }
@@ -323,6 +334,7 @@ pub async fn import(
         .await
         .map_err(ApiError::internal)?
         .map_err(invalid)?;
+    apply_live(&state, s, &saved.settings);
     audit(&state, s, &user, "import", &before, &saved.settings).await?;
     Ok(Json(view(&state, s, &saved.settings).await?))
 }

@@ -11,6 +11,13 @@ publish.workspace = true
 [dependencies]
 argon2.workspace = true
 base64.workspace = true
+lettre.workspace = true
+qrcodegen.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+totp-rs.workspace = true
+tracing.workspace = true
+webauthn-rs.workspace = true
 nitrate-db.workspace = true
 rand.workspace = true
 sha2.workspace = true

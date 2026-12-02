@@ -1,0 +1,1064 @@
+//! Signing up and getting back in (Phase 4): sign-in options, open and invite sign-up,
+//! email confirmation, password reset, the second sign-in step, quick connect (approving a
+//! TV from a phone), passkey sign-in, and the dashboard's test email.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use axum::Extension;
+use axum::Json;
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use nitrate_auth::mail::{OutgoingEmail, check_email};
+use nitrate_auth::passkeys::prelude::{Passkey, PublicKeyCredential};
+use nitrate_auth::{check_password_policy, check_username, mfa};
+use nitrate_core::events::Event;
+use nitrate_core::model::Role;
+use nitrate_db::accounts::{self, EmailPurpose};
+use nitrate_db::sessions;
+use nitrate_db::users::{self, NewUser, UserUpdate};
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use utoipa::ToSchema;
+
+use super::auth::{client_ip, device_name, sign_in};
+use crate::accounts::Pending;
+use crate::dto::LoginResponse;
+use crate::error::{ApiError, ApiResult};
+use crate::state::{AdminUser, AppState, CurrentUser};
+
+/// Quick-connect codes work this long.
+const QUICK_CONNECT_TTL: Duration = Duration::from_secs(10 * 60);
+/// Passkey prompts must be answered within this time.
+pub(crate) const CEREMONY_TTL: Duration = Duration::from_secs(5 * 60);
+/// Wrong codes before a second-step challenge is dropped (sign in again).
+const MAX_CODE_FAILURES: u32 = 5;
+
+fn too_many(wait: Duration) -> ApiError {
+    ApiError::too_many_requests(wait.as_secs().max(1))
+}
+
+/// Counts an unauthenticated action that costs something (an account, an email, a code)
+/// against the client's address.
+fn throttle_action(state: &AppState, action: &str, ip: Option<std::net::IpAddr>) -> ApiResult<()> {
+    let key = format!(
+        "{action}@{}",
+        ip.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
+    );
+    state
+        .accounts
+        .action_limiter
+        .check(&key, None)
+        .map_err(too_many)?;
+    state.accounts.action_limiter.record_failure(&key, None);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------
+// Options
+
+/// What the sign-in page can offer.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthOptions {
+    /// Anyone can create an account ("Create account" on the sign-in page).
+    pub open_signup: bool,
+    /// New accounts confirm their email address before they can sign in.
+    pub verify_email: bool,
+    /// "Forgot password?" works.
+    pub password_reset: bool,
+    /// Devices can sign in with a code approved on another device.
+    pub quick_connect: bool,
+}
+
+/// What the sign-in page can offer: sign-up, password reset, quick connect.
+#[utoipa::path(get, path = "/auth/options", tag = "auth", security(),
+    responses((status = 200, body = AuthOptions)))]
+pub async fn options(State(state): State<AppState>) -> Json<AuthOptions> {
+    let policy = state.accounts.policy();
+    Json(AuthOptions {
+        open_signup: policy.open_signup,
+        verify_email: policy.verification_required(),
+        password_reset: policy.password_reset_available(),
+        quick_connect: policy.quick_connect,
+    })
+}
+
+// ---------------------------------------------------------------------------------------
+// Sign-up
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SignupRequest {
+    pub username: String,
+    pub password: String,
+    pub display_name: Option<String>,
+    /// Required when new accounts must confirm their address.
+    pub email: Option<String>,
+    /// From an invite link. Needed unless sign-up is open to everyone.
+    pub invite_token: Option<String>,
+    pub device_name: Option<String>,
+    pub client: Option<String>,
+}
+
+/// The account exists, but its email address must be confirmed before signing in.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SignupPending {
+    /// Where the confirmation link went.
+    pub email: String,
+}
+
+/// What an invite link offers, for the sign-up page.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InviteInfo {
+    pub server_name: String,
+    /// The address it was sent to, to prefill the form.
+    pub email: Option<String>,
+    pub expires_at: i64,
+}
+
+/// Checks an invite link before showing the sign-up form.
+#[utoipa::path(get, path = "/auth/invites/{token}", tag = "auth", security(),
+    params(("token" = String, Path, description = "The token from the invite link")),
+    responses(
+        (status = 200, body = InviteInfo),
+        (status = 404, description = "`invite_invalid`: unknown, used up or expired", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn invite_info(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+) -> ApiResult<Json<InviteInfo>> {
+    let invite = accounts::find_invite(&state.db, &nitrate_auth::hash_token(&token))
+        .await?
+        .filter(accounts::Invite::usable)
+        .ok_or_else(invite_invalid)?;
+    Ok(Json(InviteInfo {
+        server_name: state.server_name.clone(),
+        email: invite.email,
+        expires_at: invite.expires_at,
+    }))
+}
+
+fn invite_invalid() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "invite_invalid",
+        "this invite link doesn't work any more: ask for a new one",
+    )
+}
+
+/// Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in
+/// (201), or, when new accounts must confirm their email address, sends the link and
+/// answers 202.
+#[utoipa::path(post, path = "/auth/signup", tag = "auth", security(), request_body = SignupRequest,
+    responses(
+        (status = 201, body = LoginResponse),
+        (status = 202, description = "Check your email", body = SignupPending),
+        (status = 400, body = nitrate_core::ApiErrorBody),
+        (status = 403, description = "`signup_closed`", body = nitrate_core::ApiErrorBody),
+        (status = 404, description = "`invite_invalid`", body = nitrate_core::ApiErrorBody),
+        (status = 409, description = "Username or email address taken", body = nitrate_core::ApiErrorBody),
+        (status = 429, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn signup(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    Json(req): Json<SignupRequest>,
+) -> ApiResult<Response> {
+    let ip = client_ip(&state, &headers, peer);
+    let policy = state.accounts.policy();
+    let invite = match req.invite_token.as_deref().filter(|t| !t.is_empty()) {
+        Some(token) => Some(
+            accounts::find_invite(&state.db, &nitrate_auth::hash_token(token))
+                .await?
+                .filter(accounts::Invite::usable)
+                .ok_or_else(invite_invalid)?,
+        ),
+        None if policy.open_signup => None,
+        None => {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "signup_closed",
+                "this server doesn't take sign-ups; ask its owner for an invite",
+            ));
+        }
+    };
+    throttle_action(&state, "signup", ip)?;
+    check_username(&req.username).map_err(ApiError::bad_request)?;
+    check_password_policy(&req.password).map_err(ApiError::bad_request)?;
+    let display_name =
+        super::users::display_name(req.display_name)?.unwrap_or_else(|| req.username.clone());
+    let email = match req
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+    {
+        Some(e) => Some(check_email(e).map_err(ApiError::bad_request)?),
+        None => None,
+    };
+    let verify = policy.verification_required();
+    if verify && email.is_none() {
+        return Err(ApiError::bad_request(
+            "an email address is needed to create an account here",
+        ));
+    }
+    // The invite went to this address, so following it proves the address.
+    let email_verified = match (&email, invite.as_ref().and_then(|i| i.email.as_ref())) {
+        (Some(email), Some(sent_to)) => email.eq_ignore_ascii_case(sent_to),
+        _ => false,
+    };
+    let (all_libraries, library_ids) = match &invite {
+        Some(invite) => (invite.all_libraries, invite.library_ids.clone()),
+        None => (policy.signup_all_libraries, vec![]),
+    };
+    if let Some(invite) = &invite
+        && !accounts::use_invite(&state.db, invite.id).await?
+    {
+        return Err(invite_invalid());
+    }
+    let hash = nitrate_auth::hash_password(req.password).await?;
+    let created = users::create(
+        &state.db,
+        &NewUser {
+            username: req.username,
+            display_name,
+            password_hash: hash,
+            role: Role::User,
+            all_libraries,
+            library_ids,
+            email: email.clone(),
+            email_verified,
+        },
+    )
+    .await;
+    let id = match created {
+        Ok(id) => id,
+        Err(e) => {
+            if let Some(invite) = &invite {
+                accounts::unuse_invite(&state.db, invite.id).await?;
+            }
+            return Err(e.into());
+        }
+    };
+    state.bus.publish(Event::UserCreated { user_id: id });
+    let user = users::get(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::internal("user vanished"))?;
+    tracing::info!(
+        user_id = id,
+        username = %user.username,
+        invite = invite.as_ref().map(|i| i.id),
+        "account created by sign-up"
+    );
+    if let Some(email) = &email
+        && !email_verified
+    {
+        if verify {
+            users::set_awaiting_email(&state.db, id, true).await?;
+            crate::emails::send_verify_link(&state, id, &user.display_name, email).await?;
+            return Ok((
+                StatusCode::ACCEPTED,
+                Json(SignupPending {
+                    email: email.clone(),
+                }),
+            )
+                .into_response());
+        }
+        // Confirmation isn't required, but reset links only go to confirmed addresses.
+        if policy.can_send_links()
+            && let Err(e) =
+                crate::emails::send_verify_link(&state, id, &user.display_name, email).await
+        {
+            tracing::warn!(
+                "confirmation email for a new account failed: {}",
+                e.message()
+            );
+        }
+    }
+    let device = device_name(&headers, req.device_name);
+    let client = req.client.unwrap_or_else(|| "unknown".into());
+    sign_in(&state, user, &device, &client, StatusCode::CREATED).await
+}
+
+// ---------------------------------------------------------------------------------------
+// Email links
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenRequest {
+    /// The token from the link.
+    pub token: String,
+}
+
+/// Confirms an email address with the link sent to it. An account that was waiting for
+/// this is signed in (200); otherwise the address is just marked confirmed (204).
+#[utoipa::path(post, path = "/auth/verify-email", tag = "auth", security(), request_body = TokenRequest,
+    responses(
+        (status = 200, body = LoginResponse),
+        (status = 204, description = "Confirmed"),
+        (status = 404, description = "`link_invalid`: unknown, used or expired", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn verify_email(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<TokenRequest>,
+) -> ApiResult<Response> {
+    let token = accounts::take_email_token(
+        &state.db,
+        EmailPurpose::VerifyEmail,
+        &nitrate_auth::hash_token(&req.token),
+    )
+    .await?
+    .ok_or_else(link_invalid)?;
+    let user = users::get(&state.db, token.user_id)
+        .await?
+        .ok_or_else(link_invalid)?;
+    // The address was changed since the link was sent: it confirms nothing now.
+    if !user
+        .email
+        .as_deref()
+        .is_some_and(|e| e.eq_ignore_ascii_case(&token.email))
+    {
+        return Err(link_invalid());
+    }
+    let was_waiting = user.awaiting_email;
+    users::update(
+        &state.db,
+        user.id,
+        &UserUpdate {
+            email_verified: Some(true),
+            ..Default::default()
+        },
+    )
+    .await?;
+    users::set_awaiting_email(&state.db, user.id, false).await?;
+    state.bus.publish(Event::UserUpdated { user_id: user.id });
+    let user = users::get(&state.db, user.id)
+        .await?
+        .ok_or_else(link_invalid)?;
+    if was_waiting && !user.disabled {
+        let device = device_name(&headers, None);
+        return sign_in(&state, user, &device, "web", StatusCode::OK).await;
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+fn link_invalid() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "link_invalid",
+        "this link doesn't work any more: it was used already or it expired",
+    )
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetRequest {
+    /// Username or email address.
+    pub login: String,
+}
+
+/// Sends a password reset link to the account's confirmed email address. Always answers
+/// 202, whether or not the account exists, so it can't be used to find accounts.
+#[utoipa::path(post, path = "/auth/password-reset", tag = "auth", security(), request_body = ResetRequest,
+    responses(
+        (status = 202, description = "If the account has a confirmed address, a link is on its way"),
+        (status = 403, description = "`password_reset_unavailable`", body = nitrate_core::ApiErrorBody),
+        (status = 429, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn request_reset(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    Json(req): Json<ResetRequest>,
+) -> ApiResult<StatusCode> {
+    if !state.accounts.policy().password_reset_available() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "password_reset_unavailable",
+            "this server can't send reset links; ask its owner to reset your password",
+        ));
+    }
+    let ip = client_ip(&state, &headers, peer);
+    throttle_action(&state, "reset", ip)?;
+    let login = req.login.trim();
+    let user = match users::get_for_login(&state.db, login).await? {
+        Some((user, _)) => Some(user),
+        None if login.contains('@') => users::find_by_email(&state.db, login).await?,
+        None => None,
+    };
+    if let Some(user) = user
+        && !user.disabled
+        && user.email_verified
+        && let Some(email) = &user.email
+    {
+        // At most one reset email per account every few minutes, whoever asks.
+        let recent = accounts::last_email_token_at(&state.db, user.id, EmailPurpose::ResetPassword)
+            .await?
+            .is_some_and(|at| {
+                nitrate_db::now_ms() - at < crate::emails::RESEND_AFTER.as_millis() as i64
+            });
+        if !recent
+            && let Err(e) =
+                crate::emails::send_reset_link(&state, user.id, &user.display_name, email).await
+        {
+            tracing::warn!(
+                user_id = user.id,
+                "password reset email failed: {}",
+                e.message()
+            );
+        }
+    }
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetConfirmRequest {
+    pub token: String,
+    pub new_password: String,
+}
+
+/// Sets a new password with a reset link. Every device is signed out; sign in again.
+#[utoipa::path(post, path = "/auth/password-reset/confirm", tag = "auth", security(), request_body = ResetConfirmRequest,
+    responses(
+        (status = 204, description = "Password changed"),
+        (status = 400, body = nitrate_core::ApiErrorBody),
+        (status = 404, description = "`link_invalid`", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn confirm_reset(
+    State(state): State<AppState>,
+    Json(req): Json<ResetConfirmRequest>,
+) -> ApiResult<StatusCode> {
+    check_password_policy(&req.new_password).map_err(ApiError::bad_request)?;
+    let token = accounts::take_email_token(
+        &state.db,
+        EmailPurpose::ResetPassword,
+        &nitrate_auth::hash_token(&req.token),
+    )
+    .await?
+    .ok_or_else(link_invalid)?;
+    let user = users::get(&state.db, token.user_id)
+        .await?
+        .ok_or_else(link_invalid)?;
+    let hash = nitrate_auth::hash_password(req.new_password).await?;
+    let same_address = user
+        .email
+        .as_deref()
+        .is_some_and(|e| e.eq_ignore_ascii_case(&token.email));
+    users::update(
+        &state.db,
+        user.id,
+        &UserUpdate {
+            password_hash: Some(hash),
+            email_verified: same_address.then_some(true),
+            ..Default::default()
+        },
+    )
+    .await?;
+    if same_address {
+        users::set_awaiting_email(&state.db, user.id, false).await?;
+    }
+    sessions::delete_for_user(&state.db, user.id, None).await?;
+    state.bus.publish(Event::UserUpdated { user_id: user.id });
+    tracing::info!(user_id = user.id, "password reset with an email link");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------------------
+// Second step
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaLoginRequest {
+    /// From the login answer.
+    pub mfa_token: String,
+    /// A 6-digit authenticator code, or a recovery code.
+    pub code: String,
+}
+
+/// Finishes a sign-in with an authenticator code or a recovery code. After 5 wrong codes
+/// the challenge ends: start again with the password.
+#[utoipa::path(post, path = "/auth/login/mfa", tag = "auth", security(), request_body = MfaLoginRequest,
+    responses(
+        (status = 200, body = LoginResponse),
+        (status = 401, description = "`invalid_code`, or `mfa_expired` (start again)", body = nitrate_core::ApiErrorBody),
+        (status = 429, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn mfa_login(
+    State(state): State<AppState>,
+    Json(req): Json<MfaLoginRequest>,
+) -> ApiResult<Response> {
+    let Some(Pending::Mfa {
+        user_id,
+        device,
+        client,
+        failures,
+    }) = state.accounts.pending.take(&req.mfa_token)
+    else {
+        return Err(mfa_expired());
+    };
+    let key = format!("mfa:{user_id}");
+    if let Err(wait) = state.accounts.code_limiter.check(&key, None) {
+        return Err(too_many(wait));
+    }
+    let user = users::get(&state.db, user_id)
+        .await?
+        .filter(|u| !u.disabled)
+        .ok_or_else(mfa_expired)?;
+    let valid = if mfa::is_recovery_code(&req.code) {
+        accounts::use_recovery_code(&state.db, user.id, &mfa::hash_recovery_code(&req.code)).await?
+    } else {
+        match accounts::totp(&state.db, user.id).await? {
+            Some(totp) if totp.enabled_at.is_some() => {
+                match mfa::check_totp(&totp.secret, &req.code, mfa::unix_secs()) {
+                    Some(step) => accounts::use_totp_step(&state.db, user.id, step as i64).await?,
+                    None => false,
+                }
+            }
+            _ => false,
+        }
+    };
+    if !valid {
+        state.accounts.code_limiter.record_failure(&key, None);
+        if failures + 1 < MAX_CODE_FAILURES {
+            state.accounts.pending.put_back(
+                req.mfa_token,
+                Pending::Mfa {
+                    user_id,
+                    device,
+                    client,
+                    failures: failures + 1,
+                },
+                super::auth::MFA_TTL,
+            );
+        }
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_code",
+            "that code isn't right",
+        ));
+    }
+    state.accounts.code_limiter.record_success(&key);
+    sign_in(&state, user, &device, &client, StatusCode::OK).await
+}
+
+fn mfa_expired() -> ApiError {
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "mfa_expired",
+        "the sign-in took too long; enter your password again",
+    )
+}
+
+// ---------------------------------------------------------------------------------------
+// Passkey sign-in
+
+/// The page's origin, which passkeys are bound to. It must be this server (the `Host` the
+/// request came to, or the configured public address).
+pub(crate) fn passkey_origin(state: &AppState, headers: &HeaderMap) -> ApiResult<String> {
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|o| o.to_str().ok())
+        .ok_or_else(|| ApiError::bad_request("passkeys need the request's Origin header"))?;
+    let origin_host = origin.split_once("://").map(|(_, rest)| rest);
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    let public = state.accounts.policy().public_url;
+    let same_host = matches!((origin_host, host), (Some(o), Some(h)) if o.eq_ignore_ascii_case(h));
+    let public_match = public
+        .as_deref()
+        .is_some_and(|p| p.trim_end_matches('/').eq_ignore_ascii_case(origin));
+    if !same_host && !public_match {
+        return Err(ApiError::forbidden("cross-origin request rejected"));
+    }
+    Ok(origin.to_owned())
+}
+
+pub(crate) fn relying_party(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> ApiResult<(nitrate_auth::passkeys::prelude::Webauthn, String)> {
+    let origin = passkey_origin(state, headers)?;
+    nitrate_auth::passkeys::relying_party(&origin, &state.server_name).map_err(|e| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "passkeys_unavailable",
+            format!("passkeys don't work on this address: {e}"),
+        )
+    })
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyStartRequest {
+    /// From the login answer, to use a passkey as the second step. Without it, the browser
+    /// offers any passkey saved for this server (no username needed).
+    pub mfa_token: Option<String>,
+}
+
+/// Options for `navigator.credentials.get()/create()`, and the ceremony to finish.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyChallenge {
+    pub ceremony: String,
+    /// WebAuthn options (`publicKey`), binary fields as base64url.
+    #[schema(value_type = Object)]
+    pub options: Value,
+}
+
+/// Starts signing in with a passkey.
+#[utoipa::path(post, path = "/auth/passkey/start", tag = "auth", security(), request_body = PasskeyStartRequest,
+    responses(
+        (status = 200, body = PasskeyChallenge),
+        (status = 400, description = "`passkeys_unavailable`, `no_passkeys`", body = nitrate_core::ApiErrorBody),
+        (status = 401, description = "`mfa_expired`", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn passkey_start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    Json(req): Json<PasskeyStartRequest>,
+) -> ApiResult<Json<PasskeyChallenge>> {
+    let (rp, rp_id) = relying_party(&state, &headers)?;
+    let failed = |e: nitrate_auth::passkeys::prelude::WebauthnError| ApiError::internal(e);
+    let (options, pending) = match req.mfa_token {
+        Some(mfa) => {
+            let user_id = state
+                .accounts
+                .pending
+                .with(&mfa, |p| match p {
+                    Pending::Mfa { user_id, .. } => Some(*user_id),
+                    _ => None,
+                })
+                .flatten()
+                .ok_or_else(mfa_expired)?;
+            let keys = stored_passkeys(&state, user_id, &rp_id).await?;
+            if keys.is_empty() {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "no_passkeys",
+                    "no passkey of this account works on this address",
+                ));
+            }
+            let creds: Vec<Passkey> = keys.into_iter().map(|(_, key)| key).collect();
+            let (options, state_) = rp.start_passkey_authentication(&creds).map_err(failed)?;
+            (
+                serde_json::to_value(&options).map_err(ApiError::internal)?,
+                Pending::PasskeySecondStep {
+                    mfa,
+                    rp_id,
+                    state: Box::new(state_),
+                },
+            )
+        }
+        None => {
+            throttle_action(&state, "passkey", client_ip(&state, &headers, peer))?;
+            let (mut options, state_) = rp.start_discoverable_authentication().map_err(failed)?;
+            // A button press, not the autofill-style conditional prompt.
+            options.mediation = None;
+            (
+                serde_json::to_value(&options).map_err(ApiError::internal)?,
+                Pending::PasskeyDiscoverable {
+                    rp_id,
+                    state: Box::new(state_),
+                    device: device_name(&headers, None),
+                    client: "web".into(),
+                },
+            )
+        }
+    };
+    let ceremony = state
+        .accounts
+        .pending
+        .insert(pending, CEREMONY_TTL)
+        .ok_or_else(|| ApiError::unavailable("too many sign-ins in progress", 60))?;
+    Ok(Json(PasskeyChallenge { ceremony, options }))
+}
+
+/// A user's passkeys registered on this relying party, with their row ids.
+pub(crate) async fn stored_passkeys(
+    state: &AppState,
+    user_id: i64,
+    rp_id: &str,
+) -> ApiResult<Vec<(i64, Passkey)>> {
+    Ok(accounts::passkeys(&state.db, user_id)
+        .await?
+        .into_iter()
+        .filter(|k| k.rp_id == rp_id)
+        .filter_map(|k| {
+            serde_json::from_str::<Passkey>(&k.credential)
+                .ok()
+                .map(|p| (k.id, p))
+        })
+        .collect())
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyFinishRequest {
+    pub ceremony: String,
+    /// The `PublicKeyCredential` from the browser, binary fields as base64url.
+    #[schema(value_type = Object)]
+    pub credential: Value,
+    pub device_name: Option<String>,
+}
+
+fn passkey_failed() -> ApiError {
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "passkey_failed",
+        "that passkey didn't sign you in",
+    )
+}
+
+/// Finishes signing in with a passkey.
+#[utoipa::path(post, path = "/auth/passkey/finish", tag = "auth", security(), request_body = PasskeyFinishRequest,
+    responses(
+        (status = 200, body = LoginResponse),
+        (status = 401, description = "`passkey_failed`", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn passkey_finish(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<PasskeyFinishRequest>,
+) -> ApiResult<Response> {
+    let credential: PublicKeyCredential =
+        serde_json::from_value(req.credential).map_err(|_| passkey_failed())?;
+    let (rp, rp_id) = relying_party(&state, &headers)?;
+    match state.accounts.pending.take(&req.ceremony) {
+        Some(Pending::PasskeyDiscoverable {
+            rp_id: started_on,
+            state: ceremony,
+            device,
+            client,
+        }) if started_on == rp_id => {
+            let (handle, cred_id) = rp
+                .identify_discoverable_authentication(&credential)
+                .map_err(|_| passkey_failed())?;
+            let stored = accounts::passkey_by_credential(&state.db, cred_id)
+                .await?
+                .filter(|k| k.rp_id == rp_id)
+                .ok_or_else(passkey_failed)?;
+            let user = users::find_by_webauthn_id(&state.db, &handle.to_string())
+                .await?
+                .filter(|u| u.id == stored.user_id && !u.disabled && !u.awaiting_email)
+                .ok_or_else(passkey_failed)?;
+            let mut key: Passkey =
+                serde_json::from_str(&stored.credential).map_err(ApiError::internal)?;
+            let result = rp
+                .finish_discoverable_authentication_v2(&credential, *ceremony, &key)
+                .map_err(|_| passkey_failed())?;
+            let updated = key.update_credential(&result) == Some(true);
+            let json = updated
+                .then(|| serde_json::to_string(&key))
+                .transpose()
+                .map_err(ApiError::internal)?;
+            accounts::passkey_used(&state.db, stored.id, json.as_deref()).await?;
+            let device = req
+                .device_name
+                .map(|d| device_name(&headers, Some(d)))
+                .unwrap_or(device);
+            sign_in(&state, user, &device, &client, StatusCode::OK).await
+        }
+        Some(Pending::PasskeySecondStep {
+            mfa,
+            rp_id: started_on,
+            state: ceremony,
+        }) if started_on == rp_id => {
+            let Some(Pending::Mfa {
+                user_id,
+                device,
+                client,
+                ..
+            }) = state.accounts.pending.take(&mfa)
+            else {
+                return Err(mfa_expired());
+            };
+            let user = users::get(&state.db, user_id)
+                .await?
+                .filter(|u| !u.disabled)
+                .ok_or_else(mfa_expired)?;
+            let result = rp
+                .finish_passkey_authentication(&credential, &ceremony)
+                .map_err(|_| passkey_failed())?;
+            for (id, mut key) in stored_passkeys(&state, user.id, &rp_id).await? {
+                if key.cred_id() == result.cred_id() {
+                    let updated = key.update_credential(&result) == Some(true);
+                    let json = updated
+                        .then(|| serde_json::to_string(&key))
+                        .transpose()
+                        .map_err(ApiError::internal)?;
+                    accounts::passkey_used(&state.db, id, json.as_deref()).await?;
+                }
+            }
+            sign_in(&state, user, &device, &client, StatusCode::OK).await
+        }
+        _ => Err(passkey_failed()),
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Quick connect
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickConnectRequest {
+    /// Shown to the person approving, and in the device list, e.g. "Living room TV".
+    pub device_name: Option<String>,
+    pub client: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickConnectCode {
+    /// Show this; someone signed in enters it on their device. 6 letters and digits.
+    pub code: String,
+    /// Keep this secret; poll with it.
+    pub secret: String,
+    pub expires_at: i64,
+}
+
+const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+fn normalize_code(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// Starts a quick-connect sign-in: the device shows the code and polls until someone
+/// approves it on a signed-in device (`POST /me/quick-connect`).
+#[utoipa::path(post, path = "/auth/quick-connect", tag = "auth", security(), request_body = QuickConnectRequest,
+    responses(
+        (status = 200, body = QuickConnectCode),
+        (status = 403, description = "`quick_connect_disabled`", body = nitrate_core::ApiErrorBody),
+        (status = 429, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn quick_connect_start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    Json(req): Json<QuickConnectRequest>,
+) -> ApiResult<Json<QuickConnectCode>> {
+    if !state.accounts.policy().quick_connect {
+        return Err(quick_connect_disabled());
+    }
+    throttle_action(&state, "quick-connect", client_ip(&state, &headers, peer))?;
+    let code = loop {
+        let mut rng = rand::rng();
+        let code: String = (0..6)
+            .map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char)
+            .collect();
+        let taken = state
+            .accounts
+            .pending
+            .find_mut(
+                |p| matches!(p, Pending::QuickConnect { code: c, .. } if *c == code),
+                |_| (),
+            )
+            .is_some();
+        if !taken {
+            break code;
+        }
+    };
+    let secret = state
+        .accounts
+        .pending
+        .insert(
+            Pending::QuickConnect {
+                code: code.clone(),
+                device: device_name(&headers, req.device_name),
+                client: req.client.unwrap_or_else(|| "unknown".into()),
+                approved_by: None,
+            },
+            QUICK_CONNECT_TTL,
+        )
+        .ok_or_else(|| ApiError::unavailable("too many sign-ins in progress", 60))?;
+    Ok(Json(QuickConnectCode {
+        code,
+        secret,
+        expires_at: nitrate_db::now_ms() + QUICK_CONNECT_TTL.as_millis() as i64,
+    }))
+}
+
+fn quick_connect_disabled() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "quick_connect_disabled",
+        "signing in with a code is turned off on this server",
+    )
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickConnectPoll {
+    pub secret: String,
+}
+
+/// Not approved yet: ask again in a couple of seconds.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickConnectWaiting {
+    /// Always `true`.
+    pub waiting: bool,
+}
+
+/// Checks whether the code was approved: 200 signs the device in, 202 means not yet.
+#[utoipa::path(post, path = "/auth/quick-connect/poll", tag = "auth", security(), request_body = QuickConnectPoll,
+    responses(
+        (status = 200, body = LoginResponse),
+        (status = 202, description = "Waiting for approval", body = QuickConnectWaiting),
+        (status = 404, description = "`quick_connect_expired`: start again", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn quick_connect_poll(
+    State(state): State<AppState>,
+    Json(req): Json<QuickConnectPoll>,
+) -> ApiResult<Response> {
+    let expired = || {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "quick_connect_expired",
+            "the code expired; get a new one",
+        )
+    };
+    let approved = state
+        .accounts
+        .pending
+        .with(&req.secret, |p| match p {
+            Pending::QuickConnect { approved_by, .. } => Some(*approved_by),
+            _ => None,
+        })
+        .flatten()
+        .ok_or_else(expired)?;
+    let Some(_) = approved else {
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(QuickConnectWaiting { waiting: true }),
+        )
+            .into_response());
+    };
+    let Some(Pending::QuickConnect {
+        device,
+        client,
+        approved_by: Some(user_id),
+        ..
+    }) = state.accounts.pending.take(&req.secret)
+    else {
+        return Err(expired());
+    };
+    let user = users::get(&state.db, user_id)
+        .await?
+        .filter(|u| !u.disabled)
+        .ok_or_else(expired)?;
+    tracing::info!(user_id, device = %device, "device signed in with quick connect");
+    sign_in(&state, user, &device, &client, StatusCode::OK).await
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApproveRequest {
+    /// The code the other device shows (case, spaces and dashes don't matter).
+    pub code: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovedDevice {
+    /// The device that's now being signed in as you.
+    pub device_name: String,
+}
+
+/// Approves a quick-connect code: the device showing it signs in as you.
+#[utoipa::path(post, path = "/me/quick-connect", tag = "users", request_body = ApproveRequest,
+    responses(
+        (status = 200, body = ApprovedDevice),
+        (status = 404, description = "`code_not_found`", body = nitrate_core::ApiErrorBody),
+        (status = 429, body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn quick_connect_approve(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(req): Json<ApproveRequest>,
+) -> ApiResult<Json<ApprovedDevice>> {
+    if !state.accounts.policy().quick_connect {
+        return Err(quick_connect_disabled());
+    }
+    let key = format!("qc:{}", current.user.id);
+    state
+        .accounts
+        .code_limiter
+        .check(&key, None)
+        .map_err(too_many)?;
+    let code = normalize_code(&req.code);
+    let user_id = current.user.id;
+    let device = state.accounts.pending.find_mut(
+        |p| matches!(p, Pending::QuickConnect { code: c, approved_by: None, .. } if *c == code),
+        |p| match p {
+            Pending::QuickConnect {
+                approved_by,
+                device,
+                ..
+            } => {
+                *approved_by = Some(user_id);
+                device.clone()
+            }
+            _ => unreachable!("matched a quick-connect entry"),
+        },
+    );
+    match device {
+        Some(device_name) => {
+            state.accounts.code_limiter.record_success(&key);
+            tracing::info!(user_id, device = %device_name, "quick connect approved");
+            Ok(Json(ApprovedDevice { device_name }))
+        }
+        None => {
+            state.accounts.code_limiter.record_failure(&key, None);
+            Err(ApiError::new(
+                StatusCode::NOT_FOUND,
+                "code_not_found",
+                "no device is waiting with that code; check it, or get a new one on the device",
+            ))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Test email
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TestEmailRequest {
+    /// Where to send it; your own address when left out.
+    pub to: Option<String>,
+}
+
+/// Sends a test email with the saved email settings (admins).
+#[utoipa::path(post, path = "/system/email/test", tag = "settings", request_body = TestEmailRequest,
+    responses(
+        (status = 204, description = "Sent"),
+        (status = 400, description = "No address to send to", body = nitrate_core::ApiErrorBody),
+        (status = 409, description = "`email_not_configured`", body = nitrate_core::ApiErrorBody),
+        (status = 502, description = "`email_failed`: the mail server refused or couldn't be reached", body = nitrate_core::ApiErrorBody),
+    ))]
+pub async fn test_email(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Json(req): Json<TestEmailRequest>,
+) -> ApiResult<StatusCode> {
+    let to = match req.to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(to) => check_email(to).map_err(ApiError::bad_request)?,
+        None => admin.user.email.clone().ok_or_else(|| {
+            ApiError::bad_request("add your email address to your profile, or enter one")
+        })?,
+    };
+    let (subject, body) = crate::emails::test_email(&state.server_name);
+    crate::emails::send(&state, OutgoingEmail { to, subject, body }).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

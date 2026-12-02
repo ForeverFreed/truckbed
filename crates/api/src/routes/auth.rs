@@ -11,15 +11,42 @@ use nitrate_auth::{check_password_policy, check_username};
 use nitrate_core::events::Event;
 use nitrate_core::model::Role;
 use nitrate_db::sessions;
-use nitrate_db::users::{self, NewUser, UserUpdate};
+use nitrate_db::users::{self, NewUser, User, UserUpdate};
+use serde::Serialize;
+use utoipa::ToSchema;
 
+use crate::accounts::Pending;
 use crate::dto::{
     ChangePasswordRequest, LoginRequest, LoginResponse, SetupRequest, SetupStatus, UserDto,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, SESSION_COOKIE};
 
-fn session_cookie(state: &AppState, token: &str) -> HeaderValue {
+/// How long a password sign-in waits for its second step.
+pub(crate) const MFA_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// A second sign-in step the account can use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum MfaMethod {
+    /// A 6-digit code from an authenticator app.
+    Totp,
+    /// One of the account's single-use recovery codes.
+    RecoveryCode,
+    /// A passkey on this device or a phone.
+    Passkey,
+}
+
+/// The password was right; finish signing in with one of `methods`.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaChallenge {
+    /// Send it with the code or passkey. Works for 5 minutes.
+    pub mfa_token: String,
+    pub methods: Vec<MfaMethod>,
+}
+
+pub(crate) fn session_cookie(state: &AppState, token: &str) -> HeaderValue {
     let secure = if state.auth.secure_cookies {
         "; Secure"
     } else {
@@ -42,15 +69,65 @@ fn with_cookie(body: LoginResponse, cookie: HeaderValue, status: StatusCode) -> 
     response
 }
 
-fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<std::net::IpAddr> {
-    // Behind a reverse proxy every request comes from the proxy; X-Forwarded-For lets
-    // throttling still tell clients apart. (Trusted-proxy configuration is Phase 4.)
-    headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .and_then(|ip| ip.trim().parse().ok())
-        .or(peer.map(|p| p.ip()))
+/// The client's address, through trusted reverse proxies (`server.trusted_proxies`).
+pub(crate) fn client_ip(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+) -> Option<std::net::IpAddr> {
+    let trusted = state.accounts.policy().trusted_proxies;
+    crate::accounts::client_ip(
+        headers,
+        peer.map(|Extension(ConnectInfo(addr))| addr),
+        &trusted,
+    )
+}
+
+/// The device name for the device list: what the client said, else its user agent.
+pub(crate) fn device_name(headers: &HeaderMap, given: Option<String>) -> String {
+    given
+        .map(|d| d.trim().chars().take(80).collect::<String>())
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| {
+            headers
+                .get(header::USER_AGENT)
+                .and_then(|v| v.to_str().ok())
+                .map(|ua| ua.chars().take(80).collect())
+                .unwrap_or_else(|| "Unknown device".into())
+        })
+}
+
+/// The user as the signed-in client sees themselves: with what the sign-in policy still
+/// asks of them.
+pub(crate) fn me_dto(state: &AppState, user: User) -> UserDto {
+    let setup = state.accounts.policy().mfa_setup_required(&user);
+    UserDto {
+        mfa_setup_required: setup,
+        ..user.into()
+    }
+}
+
+/// Starts a session for a user who proved who they are: the token in the body and the
+/// cookie for browsers.
+pub(crate) async fn sign_in(
+    state: &AppState,
+    user: User,
+    device: &str,
+    client: &str,
+    status: StatusCode,
+) -> ApiResult<Response> {
+    let (token, _) =
+        nitrate_auth::create_session(&state.db, user.id, device, client, state.auth.session_ttl)
+            .await?;
+    let cookie = session_cookie(state, &token);
+    Ok(with_cookie(
+        LoginResponse {
+            token,
+            user: me_dto(state, user),
+        },
+        cookie,
+        status,
+    ))
 }
 
 /// Whether the server still needs its first admin account.
@@ -99,6 +176,8 @@ pub async fn setup(
             role: Role::Admin,
             all_libraries: true,
             library_ids: vec![],
+            email: None,
+            email_verified: false,
         },
     )
     .await?;
@@ -109,27 +188,23 @@ pub async fn setup(
     state.bus.publish(Event::UserCreated { user_id: id });
     tracing::info!(user_id = id, "setup complete: first admin created");
 
-    let (token, _) =
-        nitrate_auth::create_session(&state.db, id, "Setup", "web", state.auth.session_ttl).await?;
     let user = users::get(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::internal("user vanished"))?;
-    let cookie = session_cookie(&state, &token);
-    Ok(with_cookie(
-        LoginResponse {
-            token,
-            user: user.into(),
-        },
-        cookie,
-        StatusCode::CREATED,
-    ))
+    sign_in(&state, user, "Setup", "web", StatusCode::CREATED).await
 }
 
 /// Signs in. Returns a bearer token and also sets the session cookie for browsers.
+///
+/// The username may also be the account's confirmed email address. When the account has
+/// two-step sign-in, the answer is 202 with a challenge instead: finish with
+/// `POST /auth/login/mfa` (a code) or `POST /auth/passkey/start` (a passkey).
 #[utoipa::path(post, path = "/auth/login", tag = "auth", request_body = LoginRequest,
     responses(
         (status = 200, body = LoginResponse),
+        (status = 202, description = "A second step is needed", body = MfaChallenge),
         (status = 401, description = "Wrong username or password", body = nitrate_core::ApiErrorBody),
+        (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)", body = nitrate_core::ApiErrorBody),
         (status = 429, description = "Too many failed attempts", body = nitrate_core::ApiErrorBody),
     ))]
 pub async fn login(
@@ -138,11 +213,19 @@ pub async fn login(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Response> {
-    let ip = client_ip(&headers, peer.map(|Extension(ConnectInfo(addr))| addr));
+    let ip = client_ip(&state, &headers, peer);
     if let Err(wait) = state.limiter.check(&req.username, ip) {
         return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
     }
-    let found = users::get_for_login(&state.db, &req.username).await?;
+    let mut found = users::get_for_login(&state.db, &req.username).await?;
+    if found.is_none()
+        && req.username.contains('@')
+        && let Some(user) = users::find_by_email(&state.db, req.username.trim()).await?
+        && user.email_verified
+        && let Some(hash) = users::password_hash(&state.db, user.id).await?
+    {
+        found = Some((user, hash));
+    }
     // Verify against a dummy hash for unknown users so timing doesn't reveal which
     // usernames exist.
     let hash = match &found {
@@ -163,29 +246,53 @@ pub async fn login(
     };
     state.limiter.record_success(&req.username);
 
-    let device = req
-        .device_name
-        .filter(|d| !d.trim().is_empty())
-        .unwrap_or_else(|| {
-            headers
-                .get(header::USER_AGENT)
-                .and_then(|v| v.to_str().ok())
-                .map(|ua| ua.chars().take(80).collect())
-                .unwrap_or_else(|| "Unknown device".into())
-        });
+    if user.awaiting_email {
+        if let Some(email) = &user.email {
+            crate::emails::send_verify_link(&state, user.id, &user.display_name, email)
+                .await
+                .ok();
+        }
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "email_not_verified",
+            "confirm your email address first: open the link we sent you",
+        ));
+    }
+
+    let device = device_name(&headers, req.device_name);
     let client = req.client.unwrap_or_else(|| "unknown".into());
-    let (token, _) =
-        nitrate_auth::create_session(&state.db, user.id, &device, &client, state.auth.session_ttl)
-            .await?;
-    let cookie = session_cookie(&state, &token);
-    Ok(with_cookie(
-        LoginResponse {
-            token,
-            user: user.into(),
-        },
-        cookie,
-        StatusCode::OK,
-    ))
+    if user.has_mfa() {
+        let mut methods = Vec::new();
+        if user.totp_enabled {
+            methods.push(MfaMethod::Totp);
+            methods.push(MfaMethod::RecoveryCode);
+        }
+        if user.passkeys > 0 {
+            methods.push(MfaMethod::Passkey);
+        }
+        let token = state
+            .accounts
+            .pending
+            .insert(
+                Pending::Mfa {
+                    user_id: user.id,
+                    device,
+                    client,
+                    failures: 0,
+                },
+                MFA_TTL,
+            )
+            .ok_or_else(|| ApiError::unavailable("too many sign-ins in progress", 60))?;
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(MfaChallenge {
+                mfa_token: token,
+                methods,
+            }),
+        )
+            .into_response());
+    }
+    sign_in(&state, user, &device, &client, StatusCode::OK).await
 }
 
 /// Ends the current session.
@@ -203,8 +310,8 @@ pub async fn logout(State(state): State<AppState>, current: CurrentUser) -> ApiR
 /// The signed-in user.
 #[utoipa::path(get, path = "/auth/me", tag = "auth",
     responses((status = 200, body = UserDto), (status = 401, body = nitrate_core::ApiErrorBody)))]
-pub async fn me(current: CurrentUser) -> Json<UserDto> {
-    Json(current.user.into())
+pub async fn me(State(state): State<AppState>, current: CurrentUser) -> Json<UserDto> {
+    Json(me_dto(&state, current.user))
 }
 
 /// Changes your own password. Other sessions are signed out.

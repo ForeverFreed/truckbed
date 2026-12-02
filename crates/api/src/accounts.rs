@@ -1,0 +1,417 @@
+//! Account extras (Phase 4) shared state: the live sign-in policy from the settings, the
+//! mailer, short-lived sign-in steps (two-step challenges, passkey ceremonies, quick
+//! connect), and who the client is behind a reverse proxy.
+
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use axum::http::HeaderMap;
+use nitrate_auth::LoginLimiter;
+use nitrate_auth::mail::{Mailer, SmtpConfig};
+use nitrate_auth::passkeys::prelude::{
+    DiscoverableAuthentication, PasskeyAuthentication, PasskeyRegistration,
+};
+use nitrate_db::users::User;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+/// Who must use a second sign-in step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum MfaRequirement {
+    /// Optional for everyone.
+    #[default]
+    Off,
+    /// Admins must set one up.
+    Admins,
+    /// Everyone must set one up.
+    Everyone,
+}
+
+/// The sign-in rules in effect. Built from the settings at startup and replaced whenever an
+/// admin saves them, so none of these need a restart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountPolicy {
+    /// Anyone who can reach the server may create an account.
+    pub open_signup: bool,
+    /// Accounts from open sign-up see every library (else none until an admin grants some).
+    pub signup_all_libraries: bool,
+    /// New accounts must confirm their email address before signing in.
+    pub verify_email: bool,
+    /// "Forgot password?" sends reset links.
+    pub password_reset: bool,
+    pub require_mfa: MfaRequirement,
+    /// TVs and other devices can sign in with a code approved on a signed-in device.
+    pub quick_connect: bool,
+    /// The address people use to reach the server, for links in emails.
+    pub public_url: Option<String>,
+    /// Reverse proxies whose `X-Forwarded-For` is believed.
+    pub trusted_proxies: Vec<IpNet>,
+    /// Outgoing mail; `None` when it isn't set up.
+    pub smtp: Option<SmtpConfig>,
+}
+
+impl Default for AccountPolicy {
+    fn default() -> Self {
+        Self {
+            open_signup: false,
+            signup_all_libraries: false,
+            verify_email: false,
+            password_reset: false,
+            require_mfa: MfaRequirement::Off,
+            quick_connect: true,
+            public_url: None,
+            trusted_proxies: IpNet::private_networks(),
+            smtp: None,
+        }
+    }
+}
+
+impl AccountPolicy {
+    /// Emails with links can be sent: mail is set up and the server knows its own address.
+    pub fn can_send_links(&self) -> bool {
+        self.smtp.is_some() && self.public_url.is_some()
+    }
+
+    /// Reset links are offered on the sign-in page.
+    pub fn password_reset_available(&self) -> bool {
+        self.password_reset && self.can_send_links()
+    }
+
+    /// Sign-ups have to confirm their address (and can, because mail works).
+    pub fn verification_required(&self) -> bool {
+        self.verify_email && self.can_send_links()
+    }
+
+    /// The user must set up a second step before using the server.
+    pub fn mfa_setup_required(&self, user: &User) -> bool {
+        let applies = match self.require_mfa {
+            MfaRequirement::Off => false,
+            MfaRequirement::Admins => user.is_admin(),
+            MfaRequirement::Everyone => true,
+        };
+        applies && !user.has_mfa()
+    }
+
+    /// A link into the web UI, e.g. `/reset-password?token=...`.
+    pub fn link(&self, path_and_query: &str) -> Option<String> {
+        let base = self.public_url.as_deref()?.trim_end_matches('/');
+        Some(format!("{base}{path_and_query}"))
+    }
+}
+
+/// An IP network (`10.0.0.0/8`, `fd00::/8`) or a single address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IpNet {
+    addr: IpAddr,
+    prefix: u8,
+}
+
+impl IpNet {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let s = s.trim();
+        let (addr, prefix) = match s.split_once('/') {
+            Some((addr, prefix)) => (addr, Some(prefix)),
+            None => (s, None),
+        };
+        let addr: IpAddr = addr
+            .parse()
+            .map_err(|_| format!("`{s}` isn't an IP address or network"))?;
+        let max = if addr.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            Some(p) => p
+                .parse::<u8>()
+                .ok()
+                .filter(|p| *p <= max)
+                .ok_or_else(|| format!("`{s}`: the prefix must be 0-{max}"))?,
+            None => max,
+        };
+        Ok(Self { addr, prefix })
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        let ip = match ip {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+            v4 => v4,
+        };
+        match (self.addr, ip) {
+            (IpAddr::V4(net), IpAddr::V4(ip)) => {
+                let mask = u32::MAX
+                    .checked_shl(32 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u32::from(net) & mask == u32::from(ip) & mask
+            }
+            (IpAddr::V6(net), IpAddr::V6(ip)) => {
+                let mask = u128::MAX
+                    .checked_shl(128 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u128::from(net) & mask == u128::from(ip) & mask
+            }
+            _ => false,
+        }
+    }
+
+    /// Loopback and private networks: where a reverse proxy in front of Nitrate usually is.
+    pub fn private_networks() -> Vec<Self> {
+        [
+            "127.0.0.0/8",
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "::1/128",
+            "fc00::/7",
+        ]
+        .iter()
+        .map(|s| Self::parse(s).expect("valid network"))
+        .collect()
+    }
+}
+
+/// The client's address. `X-Forwarded-For` is followed only through trusted proxies: from
+/// the right, each hop added by a trusted proxy is skipped, and the first address that
+/// isn't one is the client. Without connection info (tests), the header is taken as is.
+pub fn client_ip(
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    trusted: &[IpNet],
+) -> Option<IpAddr> {
+    let forwarded: Vec<IpAddr> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .filter_map(|ip| ip.trim().parse().ok())
+        .collect();
+    let Some(peer) = peer.map(|p| p.ip()) else {
+        return forwarded.first().copied();
+    };
+    let is_trusted = |ip: IpAddr| trusted.iter().any(|net| net.contains(ip));
+    if !is_trusted(peer) {
+        return Some(peer);
+    }
+    let mut client = peer;
+    for ip in forwarded.into_iter().rev() {
+        client = ip;
+        if !is_trusted(ip) {
+            break;
+        }
+    }
+    Some(client)
+}
+
+/// What a pending sign-in step remembers.
+pub enum Pending {
+    /// Password accepted; waiting for the second step.
+    Mfa {
+        user_id: i64,
+        device: String,
+        client: String,
+        /// Wrong codes so far.
+        failures: u32,
+    },
+    /// A device showing a quick-connect code, waiting for someone to approve it.
+    QuickConnect {
+        code: String,
+        device: String,
+        client: String,
+        approved_by: Option<i64>,
+    },
+    /// A passkey being added to an account.
+    PasskeyRegistration {
+        user_id: i64,
+        rp_id: String,
+        state: Box<PasskeyRegistration>,
+    },
+    /// Passwordless sign-in with a passkey the browser picks.
+    PasskeyDiscoverable {
+        rp_id: String,
+        state: Box<DiscoverableAuthentication>,
+        device: String,
+        client: String,
+    },
+    /// A passkey as the second step after the password (`mfa` is the challenge's token).
+    PasskeySecondStep {
+        mfa: String,
+        rp_id: String,
+        state: Box<PasskeyAuthentication>,
+    },
+}
+
+/// Short-lived sign-in state, in memory: a restart just means starting the step again.
+/// Entries are keyed by an unguessable token and expire.
+#[derive(Default)]
+pub struct PendingSteps {
+    entries: Mutex<HashMap<String, (Pending, Instant)>>,
+}
+
+/// More pending steps than this means someone is filling memory: refuse new ones.
+const MAX_PENDING: usize = 10_000;
+
+impl PendingSteps {
+    /// Stores a step for `ttl` under a new token. `None` when full.
+    pub fn insert(&self, pending: Pending, ttl: Duration) -> Option<String> {
+        let mut entries = self.entries.lock().expect("pending lock");
+        let now = Instant::now();
+        entries.retain(|_, (_, expires)| *expires > now);
+        if entries.len() >= MAX_PENDING {
+            return None;
+        }
+        let token = nitrate_auth::new_token();
+        entries.insert(token.clone(), (pending, now + ttl));
+        Some(token)
+    }
+
+    /// Takes a step out (it's used up or replaced).
+    pub fn take(&self, token: &str) -> Option<Pending> {
+        let mut entries = self.entries.lock().expect("pending lock");
+        let (pending, expires) = entries.remove(token)?;
+        (expires > Instant::now()).then_some(pending)
+    }
+
+    /// Puts a step back with its remaining time (e.g. a wrong code that may be retried).
+    pub fn put_back(&self, token: String, pending: Pending, ttl_left: Duration) {
+        let mut entries = self.entries.lock().expect("pending lock");
+        entries.insert(token, (pending, Instant::now() + ttl_left));
+    }
+
+    /// Runs `f` on a live step without taking it.
+    pub fn with<R>(&self, token: &str, f: impl FnOnce(&mut Pending) -> R) -> Option<R> {
+        let mut entries = self.entries.lock().expect("pending lock");
+        let (pending, expires) = entries.get_mut(token)?;
+        if *expires <= Instant::now() {
+            return None;
+        }
+        Some(f(pending))
+    }
+
+    /// Finds a live step by a predicate and runs `f` on it (quick-connect codes).
+    pub fn find_mut<R>(
+        &self,
+        mut matches: impl FnMut(&Pending) -> bool,
+        f: impl FnOnce(&mut Pending) -> R,
+    ) -> Option<R> {
+        let mut entries = self.entries.lock().expect("pending lock");
+        let now = Instant::now();
+        entries
+            .values_mut()
+            .find(|(pending, expires)| *expires > now && matches(pending))
+            .map(|(pending, _)| f(pending))
+    }
+}
+
+/// Everything Phase 4 adds to the app state.
+pub struct Accounts {
+    pub policy: RwLock<AccountPolicy>,
+    pub mailer: Mailer,
+    pub pending: PendingSteps,
+    /// Unauthenticated actions that cost something (sign-up, reset emails, new quick-connect
+    /// codes), per IP.
+    pub action_limiter: LoginLimiter,
+    /// Code guessing: second-step codes per challenge user, quick-connect codes per approver.
+    pub code_limiter: LoginLimiter,
+}
+
+impl Default for Accounts {
+    fn default() -> Self {
+        Self::new(AccountPolicy::default(), Mailer::Smtp)
+    }
+}
+
+impl Accounts {
+    pub fn new(policy: AccountPolicy, mailer: Mailer) -> Self {
+        Self {
+            policy: RwLock::new(policy),
+            mailer,
+            pending: PendingSteps::default(),
+            action_limiter: LoginLimiter::new(10, Duration::from_secs(15 * 60)),
+            code_limiter: LoginLimiter::new(5, Duration::from_secs(5 * 60)),
+        }
+    }
+
+    /// The policy in effect now.
+    pub fn policy(&self) -> AccountPolicy {
+        self.policy.read().expect("policy lock").clone()
+    }
+
+    pub fn set_policy(&self, policy: AccountPolicy) {
+        *self.policy.write().expect("policy lock") = policy;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn networks() {
+        let net = IpNet::parse("192.168.0.0/16").unwrap();
+        assert!(net.contains("192.168.4.5".parse().unwrap()));
+        assert!(!net.contains("192.169.0.1".parse().unwrap()));
+        assert!(
+            net.contains("::ffff:192.168.1.1".parse().unwrap()),
+            "IPv4-mapped IPv6"
+        );
+        let one = IpNet::parse("10.1.2.3").unwrap();
+        assert!(one.contains("10.1.2.3".parse().unwrap()));
+        assert!(!one.contains("10.1.2.4".parse().unwrap()));
+        assert!(
+            IpNet::parse("fc00::/7")
+                .unwrap()
+                .contains("fd12::1".parse().unwrap())
+        );
+        assert!(
+            IpNet::parse("0.0.0.0/0")
+                .unwrap()
+                .contains("8.8.8.8".parse().unwrap())
+        );
+        for bad in ["", "10.0.0.0/33", "nope", "::/129"] {
+            assert!(IpNet::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn forwarded_for_only_through_trusted_proxies() {
+        let trusted = IpNet::private_networks();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-forwarded-for",
+            "1.2.3.4, 9.9.9.9, 10.0.0.2".parse().unwrap(),
+        );
+        let proxy: SocketAddr = "10.0.0.1:5000".parse().unwrap();
+        let stranger: SocketAddr = "8.8.8.8:5000".parse().unwrap();
+        assert_eq!(
+            client_ip(&headers, Some(proxy), &trusted),
+            Some("9.9.9.9".parse().unwrap()),
+            "the first untrusted hop from the right, not the spoofable leftmost"
+        );
+        assert_eq!(
+            client_ip(&headers, Some(stranger), &trusted),
+            Some("8.8.8.8".parse().unwrap()),
+            "an untrusted peer can't claim another address"
+        );
+        assert_eq!(
+            client_ip(&HeaderMap::new(), Some(proxy), &trusted),
+            Some("10.0.0.1".parse().unwrap())
+        );
+        assert_eq!(client_ip(&headers, Some(proxy), &[]), Some(proxy.ip()));
+    }
+
+    #[test]
+    fn pending_steps_expire_and_are_taken_once() {
+        let steps = PendingSteps::default();
+        let pending = || Pending::Mfa {
+            user_id: 1,
+            device: "TV".into(),
+            client: "web".into(),
+            failures: 0,
+        };
+        let token = steps.insert(pending(), Duration::from_secs(60)).unwrap();
+        assert!(steps.with(&token, |_| ()).is_some());
+        assert!(steps.take(&token).is_some());
+        assert!(steps.take(&token).is_none(), "taken once");
+        let gone = steps.insert(pending(), Duration::ZERO).unwrap();
+        assert!(steps.take(&gone).is_none(), "expired");
+    }
+}

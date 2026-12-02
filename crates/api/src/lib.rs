@@ -19,7 +19,9 @@ use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+pub mod accounts;
 pub mod dto;
+pub mod emails;
 pub mod error;
 pub mod routes;
 pub mod state;
@@ -27,7 +29,10 @@ pub mod state;
 pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
-use routes::{auth, items, libraries, playback, series, settings, system, users, views};
+use routes::{
+    account, auth, invites, items, libraries, playback, security, series, settings, system, users,
+    views,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -91,6 +96,30 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::logout))
         .routes(routes!(auth::me))
         .routes(routes!(auth::change_password))
+        .routes(routes!(account::options))
+        .routes(routes!(account::signup))
+        .routes(routes!(account::invite_info))
+        .routes(routes!(account::verify_email))
+        .routes(routes!(account::request_reset))
+        .routes(routes!(account::confirm_reset))
+        .routes(routes!(account::mfa_login))
+        .routes(routes!(account::passkey_start))
+        .routes(routes!(account::passkey_finish))
+        .routes(routes!(account::quick_connect_start))
+        .routes(routes!(account::quick_connect_poll))
+        .routes(routes!(account::quick_connect_approve))
+        .routes(routes!(account::test_email))
+        .routes(routes!(security::totp_status, security::totp_begin))
+        .routes(routes!(security::totp_confirm))
+        .routes(routes!(security::totp_disable))
+        .routes(routes!(security::new_recovery_codes))
+        .routes(routes!(security::list_passkeys))
+        .routes(routes!(security::passkey_register_start))
+        .routes(routes!(security::passkey_register_finish))
+        .routes(routes!(security::rename_passkey, security::delete_passkey))
+        .routes(routes!(security::reset_user_mfa))
+        .routes(routes!(invites::list_invites, invites::create_invite))
+        .routes(routes!(invites::delete_invite))
         .routes(routes!(users::list_users, users::create_user))
         .routes(routes!(users::update_user, users::delete_user))
         .routes(routes!(users::get_preferences, users::put_preferences))

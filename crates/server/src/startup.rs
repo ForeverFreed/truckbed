@@ -192,6 +192,12 @@ pub async fn start(
         problems.push(Problem::new("gpu_unavailable", Severity::Warning).detail(problem.clone()));
     }
 
+    // The settings were validated when loaded, so this shouldn't fail; if it does, sign-in
+    // falls back to the defaults (no sign-up, no email) rather than refusing to start.
+    let account_policy = crate::config::account_policy(settings).unwrap_or_else(|e| {
+        tracing::error!("account settings can't be applied: {e}");
+        nitrate_api::accounts::AccountPolicy::default()
+    });
     let state = AppState(Arc::new(AppStateInner {
         server_name: server.name.clone(),
         db: db.clone(),
@@ -214,11 +220,16 @@ pub async fn start(
             config_file: dirs.config_file(),
             running: settings.to_json(),
             write_lock: tokio::sync::Mutex::new(()),
+            account_policy: Some(crate::config::account_policy),
         }),
         max_transcode_height: transcoding.max_height,
         lifecycle: nitrate_api::Lifecycle::restartable(),
         logs,
         startup_problems: problems,
+        accounts: nitrate_api::accounts::Accounts::new(
+            account_policy,
+            nitrate_auth::mail::Mailer::Smtp,
+        ),
     }));
     state.sync_watcher().await;
 
@@ -230,6 +241,9 @@ pub async fn start(
             ticker.tick().await;
             if let Err(e) = nitrate_db::sessions::delete_expired(&cleanup_db).await {
                 tracing::warn!("session cleanup failed: {e}");
+            }
+            if let Err(e) = nitrate_db::accounts::delete_expired_email_tokens(&cleanup_db).await {
+                tracing::warn!("email link cleanup failed: {e}");
             }
         }
     });

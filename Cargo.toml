@@ -27,14 +27,19 @@ async-trait = "0.1"
 base64 = "0.22"
 futures = "0.3"
 http-body-util = "0.1"
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1-rustls-tls"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 notify = "8"
+p256 = "0.14"
+qrcodegen = "1"
 quick-xml = { version = "0.38", features = ["serialize"] }
 rand = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "derive", "macros"] }
 tempfile = "3"
+totp-rs = "6"
+webauthn-rs = { version = "0.6", features = ["conditional-ui"] }
 walkdir = "2"
 wiremock = "0.6"
 axum = "0.8"
@@ -47,6 +52,7 @@ rust-embed = "8"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_cbor_2 = "0.13"
 thiserror = "2"
 toml_edit = "0.22"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time", "sync", "fs", "process"] }

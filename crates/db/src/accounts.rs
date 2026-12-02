@@ -1,0 +1,664 @@
+//! Account extras (Phase 4): invite links, one-time email links, authenticator-app (TOTP)
+//! secrets with recovery codes, and passkeys. Tokens and codes are stored as hashes only.
+
+use sqlx::FromRow;
+
+use crate::{Db, Result, now_ms};
+
+// ---------------------------------------------------------------------------------------
+// Invites
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Invite {
+    pub id: i64,
+    pub created_by: Option<i64>,
+    pub email: Option<String>,
+    pub note: String,
+    pub all_libraries: bool,
+    pub library_ids: Vec<i64>,
+    pub max_uses: i64,
+    pub uses: i64,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+impl Invite {
+    /// Can still be used to create an account.
+    pub fn usable(&self) -> bool {
+        self.uses < self.max_uses && self.expires_at > now_ms()
+    }
+}
+
+pub struct NewInvite<'a> {
+    pub token_hash: &'a [u8],
+    pub created_by: i64,
+    pub email: Option<&'a str>,
+    pub note: &'a str,
+    pub all_libraries: bool,
+    pub library_ids: &'a [i64],
+    pub max_uses: i64,
+    pub expires_at: i64,
+}
+
+#[derive(FromRow)]
+struct InviteRow {
+    id: i64,
+    created_by: Option<i64>,
+    email: Option<String>,
+    note: String,
+    all_libraries: bool,
+    library_ids: String,
+    max_uses: i64,
+    uses: i64,
+    created_at: i64,
+    expires_at: i64,
+}
+
+impl From<InviteRow> for Invite {
+    fn from(r: InviteRow) -> Self {
+        Self {
+            id: r.id,
+            created_by: r.created_by,
+            email: r.email,
+            note: r.note,
+            all_libraries: r.all_libraries,
+            library_ids: serde_json::from_str(&r.library_ids).unwrap_or_default(),
+            max_uses: r.max_uses,
+            uses: r.uses,
+            created_at: r.created_at,
+            expires_at: r.expires_at,
+        }
+    }
+}
+
+const INVITE_COLUMNS: &str = "id, created_by, email, note, all_libraries, library_ids, max_uses,
+    uses, created_at, expires_at";
+
+pub async fn create_invite(db: &Db, new: &NewInvite<'_>) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO invites (token_hash, created_by, email, note, all_libraries, library_ids,
+             max_uses, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(new.token_hash)
+    .bind(new.created_by)
+    .bind(new.email)
+    .bind(new.note)
+    .bind(new.all_libraries)
+    .bind(serde_json::to_string(new.library_ids).unwrap_or_else(|_| "[]".into()))
+    .bind(new.max_uses)
+    .bind(now_ms())
+    .bind(new.expires_at)
+    .fetch_one(db.pool())
+    .await?)
+}
+
+/// Every invite, newest first (used up and expired ones too, until deleted).
+pub async fn list_invites(db: &Db) -> Result<Vec<Invite>> {
+    let rows: Vec<InviteRow> = sqlx::query_as(&format!(
+        "SELECT {INVITE_COLUMNS} FROM invites ORDER BY created_at DESC, id DESC"
+    ))
+    .fetch_all(db.pool())
+    .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+pub async fn get_invite(db: &Db, id: i64) -> Result<Option<Invite>> {
+    let row: Option<InviteRow> = sqlx::query_as(&format!(
+        "SELECT {INVITE_COLUMNS} FROM invites WHERE id = ?"
+    ))
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?;
+    Ok(row.map(Into::into))
+}
+
+/// The invite for a link token, usable or not.
+pub async fn find_invite(db: &Db, token_hash: &[u8]) -> Result<Option<Invite>> {
+    let row: Option<InviteRow> = sqlx::query_as(&format!(
+        "SELECT {INVITE_COLUMNS} FROM invites WHERE token_hash = ?"
+    ))
+    .bind(token_hash)
+    .fetch_optional(db.pool())
+    .await?;
+    Ok(row.map(Into::into))
+}
+
+/// Counts one use of an invite, if it's still usable. `false` when it isn't (used up,
+/// expired, deleted): the caller must not create the account.
+pub async fn use_invite(db: &Db, id: i64) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE invites SET uses = uses + 1 WHERE id = ? AND uses < max_uses AND expires_at > ?",
+    )
+    .bind(id)
+    .bind(now_ms())
+    .execute(db.pool())
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Gives a use back (account creation failed after [`use_invite`]).
+pub async fn unuse_invite(db: &Db, id: i64) -> Result<()> {
+    sqlx::query("UPDATE invites SET uses = MAX(uses - 1, 0) WHERE id = ?")
+        .bind(id)
+        .execute(db.pool())
+        .await?;
+    Ok(())
+}
+
+pub async fn delete_invite(db: &Db, id: i64) -> Result<bool> {
+    let result = sqlx::query("DELETE FROM invites WHERE id = ?")
+        .bind(id)
+        .execute(db.pool())
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+// ---------------------------------------------------------------------------------------
+// One-time email links
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailPurpose {
+    VerifyEmail,
+    ResetPassword,
+}
+
+impl EmailPurpose {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::VerifyEmail => "verify_email",
+            Self::ResetPassword => "reset_password",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct EmailToken {
+    pub id: i64,
+    pub user_id: i64,
+    pub email: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+/// Stores a new link token. Earlier links of the same purpose for the user stop working.
+pub async fn create_email_token(
+    db: &Db,
+    user_id: i64,
+    purpose: EmailPurpose,
+    token_hash: &[u8],
+    email: &str,
+    expires_at: i64,
+) -> Result<i64> {
+    let mut tx = db.pool().begin().await?;
+    sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
+        .bind(user_id)
+        .bind(purpose.as_str())
+        .execute(&mut *tx)
+        .await?;
+    let id = sqlx::query_scalar(
+        "INSERT INTO email_tokens (user_id, purpose, token_hash, email, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(user_id)
+    .bind(purpose.as_str())
+    .bind(token_hash)
+    .bind(email)
+    .bind(now_ms())
+    .bind(expires_at)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// When the user's last link of this purpose was sent, if it's still valid.
+pub async fn last_email_token_at(
+    db: &Db,
+    user_id: i64,
+    purpose: EmailPurpose,
+) -> Result<Option<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT MAX(created_at) FROM email_tokens WHERE user_id = ? AND purpose = ? AND expires_at > ?",
+    )
+    .bind(user_id)
+    .bind(purpose.as_str())
+    .bind(now_ms())
+    .fetch_one(db.pool())
+    .await?)
+}
+
+/// Uses up a link token: returns it (and deletes it) when it's valid for this purpose.
+pub async fn take_email_token(
+    db: &Db,
+    purpose: EmailPurpose,
+    token_hash: &[u8],
+) -> Result<Option<EmailToken>> {
+    Ok(sqlx::query_as(
+        "DELETE FROM email_tokens WHERE token_hash = ? AND purpose = ? AND expires_at > ?
+         RETURNING id, user_id, email, created_at, expires_at",
+    )
+    .bind(token_hash)
+    .bind(purpose.as_str())
+    .bind(now_ms())
+    .fetch_optional(db.pool())
+    .await?)
+}
+
+pub async fn delete_expired_email_tokens(db: &Db) -> Result<u64> {
+    let result = sqlx::query("DELETE FROM email_tokens WHERE expires_at <= ?")
+        .bind(now_ms())
+        .execute(db.pool())
+        .await?;
+    Ok(result.rows_affected())
+}
+
+// ---------------------------------------------------------------------------------------
+// Authenticator app (TOTP) and recovery codes
+
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct Totp {
+    pub secret: Vec<u8>,
+    pub enabled_at: Option<i64>,
+    pub last_step: i64,
+}
+
+/// Starts (or restarts) setting up an authenticator: stores a new secret, not enabled yet.
+/// Refused (`false`) when one is already enabled.
+pub async fn begin_totp(db: &Db, user_id: i64, secret: &[u8]) -> Result<bool> {
+    let result = sqlx::query(
+        "INSERT INTO user_totp (user_id, secret, created_at) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET secret = excluded.secret,
+             created_at = excluded.created_at, last_step = 0
+         WHERE user_totp.enabled_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(secret)
+    .bind(now_ms())
+    .execute(db.pool())
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+pub async fn totp(db: &Db, user_id: i64) -> Result<Option<Totp>> {
+    Ok(
+        sqlx::query_as("SELECT secret, enabled_at, last_step FROM user_totp WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_optional(db.pool())
+            .await?,
+    )
+}
+
+/// Records that the code for `step` was used, so it can't be used again. `false` if that
+/// step (or a later one) was already used: a replay.
+pub async fn use_totp_step(db: &Db, user_id: i64, step: i64) -> Result<bool> {
+    let result =
+        sqlx::query("UPDATE user_totp SET last_step = ? WHERE user_id = ? AND last_step < ?")
+            .bind(step)
+            .bind(user_id)
+            .bind(step)
+            .execute(db.pool())
+            .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Turns on a pending authenticator and replaces the recovery codes.
+pub async fn enable_totp(db: &Db, user_id: i64, recovery_hashes: &[Vec<u8>]) -> Result<bool> {
+    let mut tx = db.pool().begin().await?;
+    let result =
+        sqlx::query("UPDATE user_totp SET enabled_at = ? WHERE user_id = ? AND enabled_at IS NULL")
+            .bind(now_ms())
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+    if result.rows_affected() == 0 {
+        return Ok(false);
+    }
+    replace_recovery_codes_tx(&mut tx, user_id, recovery_hashes).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Removes the authenticator and its recovery codes.
+pub async fn disable_totp(db: &Db, user_id: i64) -> Result<bool> {
+    let mut tx = db.pool().begin().await?;
+    let result = sqlx::query("DELETE FROM user_totp WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(result.rows_affected() > 0)
+}
+
+async fn replace_recovery_codes_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: i64,
+    hashes: &[Vec<u8>],
+) -> Result<()> {
+    sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    for hash in hashes {
+        sqlx::query("INSERT OR IGNORE INTO recovery_codes (user_id, code_hash) VALUES (?, ?)")
+            .bind(user_id)
+            .bind(hash)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+pub async fn replace_recovery_codes(db: &Db, user_id: i64, hashes: &[Vec<u8>]) -> Result<()> {
+    let mut tx = db.pool().begin().await?;
+    replace_recovery_codes_tx(&mut tx, user_id, hashes).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Uses up a recovery code. `false` if it isn't one of the user's unused codes.
+pub async fn use_recovery_code(db: &Db, user_id: i64, hash: &[u8]) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND used_at IS NULL",
+    )
+    .bind(now_ms())
+    .bind(user_id)
+    .bind(hash)
+    .execute(db.pool())
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Unused recovery codes left.
+pub async fn recovery_codes_left(db: &Db, user_id: i64) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COUNT(*) FROM recovery_codes WHERE user_id = ? AND used_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(db.pool())
+    .await?)
+}
+
+// ---------------------------------------------------------------------------------------
+// Passkeys
+
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct Passkey {
+    pub id: i64,
+    pub user_id: i64,
+    pub credential_id: Vec<u8>,
+    pub rp_id: String,
+    pub name: String,
+    /// The WebAuthn library's JSON for the credential.
+    pub credential: String,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+}
+
+const PASSKEY_COLUMNS: &str =
+    "id, user_id, credential_id, rp_id, name, credential, created_at, last_used_at";
+
+pub async fn add_passkey(
+    db: &Db,
+    user_id: i64,
+    credential_id: &[u8],
+    rp_id: &str,
+    name: &str,
+    credential: &str,
+) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO passkeys (user_id, credential_id, rp_id, name, credential, created_at)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(user_id)
+    .bind(credential_id)
+    .bind(rp_id)
+    .bind(name)
+    .bind(credential)
+    .bind(now_ms())
+    .fetch_one(db.pool())
+    .await?)
+}
+
+/// A user's passkeys, oldest first.
+pub async fn passkeys(db: &Db, user_id: i64) -> Result<Vec<Passkey>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {PASSKEY_COLUMNS} FROM passkeys WHERE user_id = ? ORDER BY created_at, id"
+    ))
+    .bind(user_id)
+    .fetch_all(db.pool())
+    .await?)
+}
+
+pub async fn passkey_by_credential(db: &Db, credential_id: &[u8]) -> Result<Option<Passkey>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {PASSKEY_COLUMNS} FROM passkeys WHERE credential_id = ?"
+    ))
+    .bind(credential_id)
+    .fetch_optional(db.pool())
+    .await?)
+}
+
+/// After a sign-in: the updated credential (counter) and when it was used.
+pub async fn passkey_used(db: &Db, id: i64, credential: Option<&str>) -> Result<()> {
+    sqlx::query(
+        "UPDATE passkeys SET last_used_at = ?, credential = COALESCE(?, credential) WHERE id = ?",
+    )
+    .bind(now_ms())
+    .bind(credential)
+    .bind(id)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+pub async fn rename_passkey(db: &Db, user_id: i64, id: i64, name: &str) -> Result<bool> {
+    let result = sqlx::query("UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?")
+        .bind(name)
+        .bind(id)
+        .bind(user_id)
+        .execute(db.pool())
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+pub async fn delete_passkey(db: &Db, user_id: i64, id: i64) -> Result<bool> {
+    let result = sqlx::query("DELETE FROM passkeys WHERE id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user_id)
+        .execute(db.pool())
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Removes every second sign-in step of a user (admin reset for a lost device).
+pub async fn reset_mfa(db: &Db, user_id: i64) -> Result<()> {
+    let mut tx = db.pool().begin().await?;
+    for sql in [
+        "DELETE FROM user_totp WHERE user_id = ?",
+        "DELETE FROM recovery_codes WHERE user_id = ?",
+        "DELETE FROM passkeys WHERE user_id = ?",
+    ] {
+        sqlx::query(sql).bind(user_id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support;
+    use crate::users;
+    use nitrate_core::model::Role;
+
+    #[tokio::test]
+    async fn invites_are_used_up_and_expire() {
+        let db = test_support::db().await;
+        let admin = test_support::user(&db, "admin", Role::Admin).await;
+        let id = create_invite(
+            &db,
+            &NewInvite {
+                token_hash: b"tok",
+                created_by: admin,
+                email: Some("friend@example.com"),
+                note: "for Sam",
+                all_libraries: false,
+                library_ids: &[3, 4],
+                max_uses: 2,
+                expires_at: now_ms() + 60_000,
+            },
+        )
+        .await
+        .unwrap();
+        let invite = find_invite(&db, b"tok").await.unwrap().unwrap();
+        assert_eq!(invite.library_ids, [3, 4]);
+        assert!(invite.usable());
+        assert!(use_invite(&db, id).await.unwrap());
+        assert!(use_invite(&db, id).await.unwrap());
+        assert!(!use_invite(&db, id).await.unwrap(), "used up");
+        unuse_invite(&db, id).await.unwrap();
+        assert!(get_invite(&db, id).await.unwrap().unwrap().usable());
+
+        let old = create_invite(
+            &db,
+            &NewInvite {
+                token_hash: b"old",
+                created_by: admin,
+                email: None,
+                note: "",
+                all_libraries: true,
+                library_ids: &[],
+                max_uses: 1,
+                expires_at: now_ms() - 1,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(!use_invite(&db, old).await.unwrap(), "expired");
+        assert_eq!(list_invites(&db).await.unwrap().len(), 2);
+        users::delete(&db, admin).await.unwrap();
+        assert_eq!(
+            get_invite(&db, id).await.unwrap().unwrap().created_by,
+            None,
+            "kept after its creator is deleted"
+        );
+        assert!(delete_invite(&db, id).await.unwrap());
+        assert!(find_invite(&db, b"tok").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn email_tokens_are_single_use_and_replace_older_ones() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "sam", Role::User).await;
+        let later = now_ms() + 60_000;
+        create_email_token(&db, user, EmailPurpose::ResetPassword, b"a", "s@x", later)
+            .await
+            .unwrap();
+        create_email_token(&db, user, EmailPurpose::ResetPassword, b"b", "s@x", later)
+            .await
+            .unwrap();
+        create_email_token(&db, user, EmailPurpose::VerifyEmail, b"v", "s@x", later)
+            .await
+            .unwrap();
+        assert!(
+            take_email_token(&db, EmailPurpose::ResetPassword, b"a")
+                .await
+                .unwrap()
+                .is_none(),
+            "replaced by the newer link"
+        );
+        assert!(
+            take_email_token(&db, EmailPurpose::VerifyEmail, b"b")
+                .await
+                .unwrap()
+                .is_none(),
+            "wrong purpose"
+        );
+        let token = take_email_token(&db, EmailPurpose::ResetPassword, b"b")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((token.user_id, token.email.as_str()), (user, "s@x"));
+        assert!(
+            take_email_token(&db, EmailPurpose::ResetPassword, b"b")
+                .await
+                .unwrap()
+                .is_none(),
+            "single use"
+        );
+        assert!(
+            last_email_token_at(&db, user, EmailPurpose::VerifyEmail)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        create_email_token(&db, user, EmailPurpose::VerifyEmail, b"gone", "s@x", 1)
+            .await
+            .unwrap();
+        assert_eq!(delete_expired_email_tokens(&db).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn totp_recovery_codes_and_passkeys() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "riley", Role::User).await;
+        assert!(begin_totp(&db, user, b"secret1").await.unwrap());
+        assert!(
+            begin_totp(&db, user, b"secret2").await.unwrap(),
+            "restart setup"
+        );
+        assert!(!users::get(&db, user).await.unwrap().unwrap().has_mfa());
+        assert!(
+            enable_totp(&db, user, &[b"c1".to_vec(), b"c2".to_vec()])
+                .await
+                .unwrap()
+        );
+        assert!(!enable_totp(&db, user, &[]).await.unwrap(), "already on");
+        assert!(
+            !begin_totp(&db, user, b"other").await.unwrap(),
+            "can't replace"
+        );
+        let totp = totp(&db, user).await.unwrap().unwrap();
+        assert_eq!(totp.secret, b"secret2");
+        assert!(users::get(&db, user).await.unwrap().unwrap().totp_enabled);
+
+        assert!(use_totp_step(&db, user, 100).await.unwrap());
+        assert!(!use_totp_step(&db, user, 100).await.unwrap(), "replay");
+        assert!(!use_totp_step(&db, user, 99).await.unwrap(), "older step");
+
+        assert_eq!(recovery_codes_left(&db, user).await.unwrap(), 2);
+        assert!(use_recovery_code(&db, user, b"c1").await.unwrap());
+        assert!(!use_recovery_code(&db, user, b"c1").await.unwrap());
+        assert_eq!(recovery_codes_left(&db, user).await.unwrap(), 1);
+
+        let id = add_passkey(&db, user, b"cred", "nitrate.example", "Phone", "{}")
+            .await
+            .unwrap();
+        assert!(
+            add_passkey(&db, user, b"cred", "nitrate.example", "Dup", "{}")
+                .await
+                .unwrap_err()
+                .is_unique_violation()
+        );
+        assert_eq!(users::get(&db, user).await.unwrap().unwrap().passkeys, 1);
+        passkey_used(&db, id, Some("{\"n\":1}")).await.unwrap();
+        let key = passkey_by_credential(&db, b"cred").await.unwrap().unwrap();
+        assert_eq!(key.credential, "{\"n\":1}");
+        assert!(key.last_used_at.is_some());
+        let other = test_support::user(&db, "eve", Role::User).await;
+        assert!(!rename_passkey(&db, other, id, "Mine").await.unwrap());
+        assert!(rename_passkey(&db, user, id, "Pixel").await.unwrap());
+        assert!(!delete_passkey(&db, other, id).await.unwrap(), "not eve's");
+
+        reset_mfa(&db, user).await.unwrap();
+        let after = users::get(&db, user).await.unwrap().unwrap();
+        assert!(!after.has_mfa());
+        assert_eq!(recovery_codes_left(&db, user).await.unwrap(), 0);
+        assert!(disable_totp(&db, user).await.is_ok());
+    }
+}

@@ -57,7 +57,10 @@ export function useLogin() {
   return useMutation({
     mutationFn: (body: { username: string; password: string; deviceName: string }) =>
       call(api.POST("/api/v1/auth/login", { body: { ...body, client: "nitrate-web" } })),
-    onSuccess: (res) => signedIn(qc, res.user),
+    // A 202 (second sign-in step needed) carries no user; the sign-in page handles it.
+    onSuccess: (res) => {
+      if ("user" in res) signedIn(qc, res.user);
+    },
   });
 }
 
