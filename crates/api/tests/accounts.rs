@@ -221,6 +221,7 @@ async fn invites_open_signup_and_email_confirmation() {
     assert_eq!(options.status, StatusCode::OK);
     assert_eq!(options.body["openSignup"], false);
     assert_eq!(options.body["quickConnect"], true);
+    assert_eq!(options.body["emailLinks"], true);
 
     let closed = h
         .post(
@@ -1020,6 +1021,10 @@ async fn passkeys_register_and_sign_in() {
         )
         .await;
     assert_eq!(start.status, StatusCode::OK, "{:?}", start.body);
+    assert_eq!(
+        start.body["options"]["publicKey"]["authenticatorSelection"]["residentKey"], "preferred",
+        "discoverable where possible, for passwordless sign-in"
+    );
     let mut authenticator = SoftAuthenticator::new();
     let credential = authenticator.create(&start.body["options"]);
     let finish = h

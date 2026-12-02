@@ -45,15 +45,11 @@ function publicKeyOf(options: object): Json {
 function creationOptions(options: object): PublicKeyCredentialCreationOptions {
   const pk = publicKeyOf(options);
   const user = pk.user as { id: string; name: string; displayName: string };
-  const selection = (pk.authenticatorSelection ?? {}) as AuthenticatorSelectionCriteria;
   return {
     ...(pk as unknown as PublicKeyCredentialCreationOptions),
     challenge: fromBase64Url(pk.challenge as string),
     user: { ...user, id: fromBase64Url(user.id) },
     excludeCredentials: descriptors(pk.excludeCredentials),
-    // "Sign in with a passkey" (no username) only finds discoverable credentials, but the
-    // server's options say `residentKey: "discouraged"`: ask for one where the device can.
-    authenticatorSelection: { ...selection, residentKey: selection.residentKey === "required" ? "required" : "preferred" },
   };
 }
 

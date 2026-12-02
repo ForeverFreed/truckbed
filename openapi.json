@@ -4706,9 +4706,14 @@
           "openSignup",
           "verifyEmail",
           "passwordReset",
-          "quickConnect"
+          "quickConnect",
+          "emailLinks"
         ],
         "properties": {
+          "emailLinks": {
+            "type": "boolean",
+            "description": "The server can email links (confirmation, reset): email is set up and it knows its\npublic address. When it's off, nobody gets a link to confirm a new email address."
+          },
           "openSignup": {
             "type": "boolean",
             "description": "Anyone can create an account (\"Create account\" on the sign-in page)."

@@ -288,10 +288,17 @@ pub async fn passkey_register_start(
             CEREMONY_TTL,
         )
         .ok_or_else(|| ApiError::unavailable("too many sign-ins in progress", 60))?;
-    Ok(Json(PasskeyChallenge {
-        ceremony,
-        options: serde_json::to_value(&options).map_err(ApiError::internal)?,
-    }))
+    let mut options = serde_json::to_value(&options).map_err(ApiError::internal)?;
+    // webauthn-rs asks for a non-discoverable credential ("discouraged"), but passwordless
+    // sign-in only finds discoverable ones. Ask for one where the device can make it; the
+    // finish step doesn't depend on it, and keys that can't still work as the second step.
+    if let Some(selection) = options
+        .pointer_mut("/publicKey/authenticatorSelection")
+        .and_then(Value::as_object_mut)
+    {
+        selection.insert("residentKey".into(), "preferred".into());
+    }
+    Ok(Json(PasskeyChallenge { ceremony, options }))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

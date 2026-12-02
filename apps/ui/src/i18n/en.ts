@@ -890,6 +890,7 @@ export const en = {
     emailRemoved: "Email address removed",
     notConfirmed: "Not confirmed",
     notConfirmedHelp: "We sent a confirmation link to this address. Reset links go here once you open it.",
+    notConfirmedNoEmail: "This server can't send email, so an admin needs to confirm this address. Until then, reset links don't go here.",
   },
   security: {
     title: "Security",

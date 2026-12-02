@@ -71,6 +71,9 @@ pub struct AuthOptions {
     pub password_reset: bool,
     /// Devices can sign in with a code approved on another device.
     pub quick_connect: bool,
+    /// The server can email links (confirmation, reset): email is set up and it knows its
+    /// public address. When it's off, nobody gets a link to confirm a new email address.
+    pub email_links: bool,
 }
 
 /// What the sign-in page can offer: sign-up, password reset, quick connect.
@@ -83,6 +86,7 @@ pub async fn options(State(state): State<AppState>) -> Json<AuthOptions> {
         verify_email: policy.verification_required(),
         password_reset: policy.password_reset_available(),
         quick_connect: policy.quick_connect,
+        email_links: policy.can_send_links(),
     })
 }
 

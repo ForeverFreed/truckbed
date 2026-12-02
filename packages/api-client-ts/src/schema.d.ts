@@ -1593,6 +1593,11 @@ export interface components {
         };
         /** @description What the sign-in page can offer. */
         AuthOptions: {
+            /**
+             * @description The server can email links (confirmation, reset): email is set up and it knows its
+             *     public address. When it's off, nobody gets a link to confirm a new email address.
+             */
+            emailLinks: boolean;
             /** @description Anyone can create an account ("Create account" on the sign-in page). */
             openSignup: boolean;
             /** @description "Forgot password?" works. */

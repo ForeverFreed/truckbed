@@ -6,6 +6,7 @@ import { hasCode, isApiError } from "@/api/client";
 import {
   useApproveDevice,
   useDeviceMutations,
+  useAuthOptions,
   useDevices,
   useLogout,
   usePreferences,
@@ -321,6 +322,8 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
   }
   const trimmed = value.trim();
   const pending = Boolean(current) && !verified && trimmed === current;
+  // Only say a link was sent when the server can send one; otherwise an admin confirms it.
+  const emailLinks = useAuthOptions().data?.emailLinks ?? false;
   return (
     <form
       className={s.profileForm}
@@ -349,7 +352,7 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
             {t("me.email")} {pending && <Badge tone="warning">{t("me.notConfirmed")}</Badge>}
           </>
         }
-        helper={pending ? t("me.notConfirmedHelp") : t("me.emailHelp")}
+        helper={pending ? t(emailLinks ? "me.notConfirmedHelp" : "me.notConfirmedNoEmail") : t("me.emailHelp")}
         error={error}
       >
         {(props) => (
