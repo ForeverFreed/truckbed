@@ -18,6 +18,7 @@ import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import d from "@/components/Dialog.module.css";
 import s from "./Admin.module.css";
+import "@/i18n/admin";
 
 /**
  * Invites (Server → Users, DESIGN.md §11): links that let people create their own account,

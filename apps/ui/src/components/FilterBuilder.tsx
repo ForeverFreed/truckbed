@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { codecName } from "@/lib/format";
 import { RESOLUTIONS } from "@/lib/libraryView";
+import { useDraft } from "@/lib/useDraft";
 import { Button, IconButton } from "./Button";
 import { TextInput } from "./Field";
 import s from "./FilterBuilder.module.css";
@@ -227,7 +228,7 @@ function RuleEditor({
         ) : sp.kind === "choice" ? (
           <Select aria-label={t("filters.value")} value={String(rule.value ?? "")} onValueChange={(v) => onChange({ ...rule, value: v })} options={choices(rule.field)} />
         ) : sp.kind === "text" ? (
-          <TextInput aria-label={t("filters.value")} maxLength={200} value={String(rule.value ?? "")} onChange={(e) => onChange({ ...rule, value: e.target.value })} />
+          <TextValue value={String(rule.value ?? "")} onChange={(v) => onChange({ ...rule, value: v })} />
         ) : (
           <NumberInput
             key={rule.field}
@@ -242,6 +243,13 @@ function RuleEditor({
       <IconButton icon={X} label={t("filters.removeRule", { n })} onClick={onRemove} size="sm" />
     </div>
   );
+}
+
+/** A text value. The rules live in the URL, which lags behind fast typing: keep a draft. */
+function TextValue({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation();
+  const [text, setText] = useDraft(value, onChange);
+  return <TextInput aria-label={t("filters.value")} maxLength={200} value={text} onChange={(e) => setText(e.target.value)} />;
 }
 
 /**

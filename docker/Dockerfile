@@ -30,11 +30,13 @@ RUN cargo build --release --locked -p nitrate-server --features embed-ui \
 # ---- runtime ------------------------------------------------------------------------------
 FROM debian:trixie-slim
 # ffmpeg/ffprobe: Debian's build (VAAPI, NVENC, libass, zscale), plus the VAAPI drivers (AMD:
-# Mesa, Intel: iHD). tini reaps child processes and forwards signals; setpriv (util-linux)
-# drops root to PUID/PGID in the entrypoint.
+# Mesa; Intel: iHD, which Debian builds for amd64 only). tini reaps child processes and forwards
+# signals; setpriv (util-linux) drops root to PUID/PGID in the entrypoint.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tini ffmpeg \
-        mesa-va-drivers vainfo intel-media-va-driver \
+        mesa-va-drivers vainfo \
+    && if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+        apt-get install -y --no-install-recommends intel-media-va-driver; fi \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 nitrate \
     && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin nitrate \

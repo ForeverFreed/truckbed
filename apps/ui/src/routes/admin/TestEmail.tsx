@@ -10,6 +10,7 @@ import { errorText } from "@/lib/errors";
 import { useUser } from "@/lib/session";
 import d from "@/components/Dialog.module.css";
 import s from "./Admin.module.css";
+import "@/i18n/admin";
 
 /**
  * "Send test email" beside the Email settings (Server → Users): sends one with the saved

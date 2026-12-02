@@ -443,8 +443,14 @@ mod tests {
         assert!(parse_probe(b"not json").is_err());
     }
 
+    /// Runs real ffmpeg and ffprobe, so it's gated like the other real-tool tests: skipped unless
+    /// `NITRATE_SAMPLE_MEDIA` is set (`dev/mf check` sets it; the Windows CI job has no ffmpeg).
     #[tokio::test]
     async fn real_ffprobe_reads_chapters_and_commentary_flags() {
+        if std::env::var_os("NITRATE_SAMPLE_MEDIA").is_none() {
+            eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         let meta = dir.path().join("meta.txt");
         std::fs::write(

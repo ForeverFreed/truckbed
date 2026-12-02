@@ -12,6 +12,7 @@ import { ServerPage } from "./ServerPage";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Settings.module.css";
+import "@/i18n/admin";
 
 const AdminLibraries = lazy(() => import("@/routes/admin/AdminLibraries"));
 const AdminUsers = lazy(() => import("@/routes/admin/AdminUsers"));

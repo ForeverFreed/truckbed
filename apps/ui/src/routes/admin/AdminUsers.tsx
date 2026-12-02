@@ -22,6 +22,7 @@ import { formatDate, joinMeta } from "@/lib/format";
 import { useUser } from "@/lib/session";
 import { InvitesSection } from "./Invites";
 import s from "./Admin.module.css";
+import "@/i18n/admin";
 
 /** Server → Users: accounts, and (as `children`) the account settings. */
 export default function AdminUsers({ children }: { children?: ReactNode }) {

@@ -12,16 +12,18 @@ RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack 
     && corepack enable --install-directory /usr/local/bin pnpm
 
 # IPv6 from build containers is unreliable on this host; force IPv4 for apt.
-# VAAPI drivers (AMD: Mesa, Intel: iHD) and vainfo: only used when a GPU is passed in
-# (MF_VAAPI=1). The X/GTK/NSS libraries are what headless Chromium needs: the UI's Chromium 85
-# smoke test (dev/scripts/chromium85.sh) and Playwright.
+# VAAPI drivers (AMD: Mesa; Intel: iHD, which Debian builds for amd64 only) and vainfo: only
+# used when a GPU is passed in (MF_VAAPI=1). The X/GTK/NSS libraries are what headless Chromium
+# needs: the UI's Chromium 85 smoke test (dev/scripts/chromium85.sh) and Playwright.
 RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4 \
     && apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg jq unzip \
-        mesa-va-drivers vainfo intel-media-va-driver \
+        mesa-va-drivers vainfo \
         libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libxcomposite1 libxdamage1 libxtst6 \
         libxrandr2 libxkbcommon0 libcups2t64 libatspi2.0-0t64 libgtk-3-0t64 libgbm1 \
         libasound2t64 fonts-dejavu-core \
+    && if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+        apt-get install -y --no-install-recommends intel-media-va-driver; fi \
     && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add rustfmt clippy

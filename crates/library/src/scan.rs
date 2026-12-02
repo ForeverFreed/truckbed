@@ -595,7 +595,9 @@ mod tests {
             ]
         );
         assert_eq!(movies[1].identity, "movie:/m/Alien (1979)");
-        assert_eq!(movies[2].identity, "movie:/m/Collection/Rocky (1976)");
+        // Built with the platform's separator, like the scanner (`\` on Windows).
+        let rocky = Path::new("/m/Collection").join("Rocky (1976)");
+        assert_eq!(movies[2].identity, format!("movie:{}", rocky.display()));
     }
 
     #[test]
@@ -628,7 +630,10 @@ mod tests {
             vec![0, 1, 2]
         );
         let s1 = &expanse.seasons[&1];
-        assert_eq!(s1.path.as_deref(), Some("/tv/The Expanse (2015)/Season 01"));
+        let s1_dir = Path::new("/tv")
+            .join("The Expanse (2015)")
+            .join("Season 01");
+        assert_eq!(s1.path.as_deref(), Some(&*s1_dir.to_string_lossy()));
         let titles: Vec<_> = s1
             .episodes
             .iter()

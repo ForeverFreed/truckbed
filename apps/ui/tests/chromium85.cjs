@@ -69,25 +69,40 @@ async function main() {
     check("page gutter applied", layout.headingLeft !== null && layout.headingLeft - layout.navRight >= 16, JSON.stringify(layout));
     await page.screenshot({ path: `${SHOTS}/c85-tv-home.png` });
 
-    // Library grid (virtualized).
+    // Library grid (virtualized). Wait for the library page itself: Home's cards match the same
+    // selector, and on a slow machine the page switch lands after them (and then moves focus).
     await page.click("nav a[href^='/library/']");
-    await page.waitForSelector("a[href^='/item/']", { timeout: 10000 });
-    const cards = await page.$$eval("a[href^='/item/']", (a) => a.length);
+    await page
+      .waitForFunction(() => location.pathname.startsWith("/library/") && document.querySelector("main [role=search]") && document.querySelector("main a[href^='/item/']"), { timeout: 10000 })
+      .catch(() => {});
+    const cards = await page.$$eval("main a[href^='/item/']", (a) => a.length);
     check("library grid renders cards", cards > 0, String(cards));
     await page.screenshot({ path: `${SHOTS}/c85-tv-library.png` });
 
     // Radix menu: opens from the keyboard, Esc closes it, focus goes back to the trigger.
+    const focused = () =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        return a ? `${a.tagName.toLowerCase()} ${a.getAttribute("aria-label") || a.getAttribute("href") || a.id || ""}`.trim() : "none";
+      });
     await page.waitForSelector("button[aria-label^='Account']", { timeout: 10000 });
     await page.focus("button[aria-label^='Account']");
+    const before = await focused();
     await page.keyboard.press("Enter");
     await page.waitForSelector("[role=menu]", { timeout: 3000 }).catch(() => {});
-    check("profile menu opens", Boolean(await page.$("[role=menu]")));
+    check("profile menu opens", Boolean(await page.$("[role=menu]")), `focus before Enter: ${before}; now: ${await focused()}`);
     await page.keyboard.press("Escape");
-    await sleep(300);
+    // Wait for the outcome, not a fixed time: on a busy 2-core CI runner Radix's focus
+    // restore can land later than 300 ms. A real regression still fails after 3 s.
+    await page.waitForFunction(() => !document.querySelector("[role=menu]"), { timeout: 3000 }).catch(() => {});
     check("Esc closes menu", !(await page.$("[role=menu]")));
+    await page
+      .waitForFunction(() => (document.activeElement?.getAttribute("aria-label") || "").startsWith("Account"), { timeout: 3000 })
+      .catch(() => {});
     check(
       "focus returns to trigger",
       await page.evaluate(() => (document.activeElement?.getAttribute("aria-label") || "").startsWith("Account")),
+      `focused: ${await focused()}`,
     );
 
     // Item details (focus + Enter, as a remote does: a pointer click at the card's centre

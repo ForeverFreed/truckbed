@@ -498,9 +498,13 @@ mod tests {
         assert!(s.contains("expr:gte(t,n_forced*6)"));
         assert!(s.contains("-map 0:2 -c:a aac -ac 2 -b:a 192000"));
         assert!(s.contains("-output_ts_offset 12.000 -f hls -hls_time 6 "));
-        assert!(
-            s.contains("-start_number 2 -hls_segment_filename /t/s/r/job3-%d.m4s /t/s/r/job3.m3u8")
-        );
+        // Output paths use the platform's separator (`\` on Windows).
+        let out = |name: &str| Path::new("/t/s/r").join(name).display().to_string();
+        assert!(s.contains(&format!(
+            "-start_number 2 -hls_segment_filename {} {}",
+            out("job3-%d.m4s"),
+            out("job3.m3u8")
+        )));
         assert!(s.contains("-hls_fmp4_init_filename job3-init.mp4"));
     }
 

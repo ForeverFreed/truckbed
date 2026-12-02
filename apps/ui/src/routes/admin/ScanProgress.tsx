@@ -2,6 +2,7 @@ import type { LibraryActivity } from "@nitrate/api-client";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "@/lib/format";
 import s from "./Admin.module.css";
+import "@/i18n/admin";
 
 /**
  * What the library worker is doing: the running scan with a determinate bar whenever the

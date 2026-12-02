@@ -12,6 +12,7 @@ import { EmptyState, NotFound } from "@/components/States";
 import type { SearchEntry } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
 import { usePageTitle } from "@/lib/pageTitle";
+import { useDraft } from "@/lib/useDraft";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./Settings.module.css";
 
@@ -130,25 +131,27 @@ function SearchBox({ label }: { label: string }) {
       },
       { replace: true },
     );
+  // The URL lags behind fast typing on slow devices; the draft keeps every keystroke.
+  const [text, setText] = useDraft(q, set);
   return (
     <div className={s.search} role="search">
       <Icon icon={SearchIcon} size="sm" className={s.searchIcon} />
       <TextInput
         type="search"
-        className={q ? `${s.searchInput} ${s.searchInputClear}` : s.searchInput}
+        className={text ? `${s.searchInput} ${s.searchInputClear}` : s.searchInput}
         aria-label={label}
         placeholder={t("settings.searchPlaceholder")}
         data-page-search
-        value={q}
-        onChange={(e) => set(e.target.value)}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Escape" && q) {
+          if (e.key === "Escape" && text) {
             e.preventDefault();
-            set("");
+            setText("");
           }
         }}
       />
-      {q && <IconButton icon={X} size="sm" label={t("search.clear")} className={s.searchClear} onClick={() => set("")} />}
+      {text && <IconButton icon={X} size="sm" label={t("search.clear")} className={s.searchClear} onClick={() => setText("")} />}
     </div>
   );
 }

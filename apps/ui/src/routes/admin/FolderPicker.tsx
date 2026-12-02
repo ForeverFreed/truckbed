@@ -10,6 +10,7 @@ import { Icon } from "@/components/Icon";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
 import s from "./Admin.module.css";
+import "@/i18n/admin";
 
 /** Browse the server's folders (GET /system/directories) and pick one. */
 export function FolderPicker({

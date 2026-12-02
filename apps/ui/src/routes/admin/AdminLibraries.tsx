@@ -21,6 +21,7 @@ import { formatDate } from "@/lib/format";
 import s from "./Admin.module.css";
 import { FolderPicker } from "./FolderPicker";
 import { ScanProgress } from "./ScanProgress";
+import "@/i18n/admin";
 
 /** A path, not prose: the same in every language. */
 const EXAMPLE_PATH = "/media/movies";
