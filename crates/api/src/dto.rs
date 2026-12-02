@@ -448,6 +448,8 @@ pub struct ListItemsParams {
     pub max_size: Option<i64>,
     /// `true`: items missing an overview or poster.
     pub missing_metadata: Option<bool>,
+    /// The filter builder's rules: a `FilterGroup` as JSON.
+    pub filter: Option<String>,
     /// Page size, 1–500 (default 100).
     pub limit: Option<i64>,
     #[serde(default)]
@@ -462,6 +464,8 @@ pub struct LibraryFilterOptions {
     pub video_codecs: Vec<String>,
     /// Any HDR video in the library.
     pub hdr: bool,
+    /// Genres of the library's titles (for the filter builder).
+    pub genres: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -832,6 +836,242 @@ pub struct LibraryFilters {
     pub hdr: Option<bool>,
     pub added_within_days: Option<i64>,
     pub missing_metadata: Option<bool>,
+}
+
+// ---- "More filters" and smart views (DESIGN.md §10) ---------------------------------------
+
+/// The filter builder's rules: every rule and nested group must match (`all`) or at least one
+/// (`any`). At most 50 rules in all, nested 3 deep. Sent to `GET /libraries/{id}/items` as
+/// the `filter` query parameter (JSON).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterGroup {
+    #[serde(rename = "match")]
+    pub match_: FilterMatch,
+    #[serde(default)]
+    pub rules: Vec<FilterRule>,
+    #[serde(default)]
+    #[schema(no_recursion)]
+    pub groups: Vec<FilterGroup>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FilterMatch {
+    All,
+    Any,
+}
+
+/// One rule. Which `op`s and which `value` type each field takes:
+/// - `title`: `contains`/`notContains`, text;
+/// - `genre`, `codec`: `is`/`isNot`, text (`codec`: an ffprobe name such as `hevc`);
+/// - `resolution`: `is`/`isNot`, `sd`/`hd`/`fhd`/`uhd`;
+/// - `year`: `is`/`isNot`/`gt`/`lt`, integer;
+/// - `rating`: `gt`/`lt`, number (0–10);
+/// - `runtime` (minutes), `size` (bytes): `gt`/`lt`, integer;
+/// - `added` (days ago): `lt` (within N days) / `gt` (longer ago), integer;
+/// - `hdr`, `played`, `missingMetadata`: `is`, boolean.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterRule {
+    pub field: FilterField,
+    pub op: FilterOp,
+    pub value: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FilterField {
+    Title,
+    Genre,
+    Year,
+    Rating,
+    Runtime,
+    Resolution,
+    Codec,
+    Hdr,
+    Added,
+    Size,
+    Played,
+    MissingMetadata,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FilterOp {
+    Is,
+    IsNot,
+    Contains,
+    NotContains,
+    Gt,
+    Lt,
+}
+
+const MAX_FILTER_RULES: usize = 50;
+const MAX_FILTER_DEPTH: usize = 3;
+
+impl FilterGroup {
+    /// Checks the rules and turns them into the database's filter (a message on bad input).
+    pub fn to_db(&self) -> Result<nitrate_db::items::FilterExpr, String> {
+        let mut rules = 0;
+        self.convert(1, &mut rules)
+    }
+
+    fn convert(
+        &self,
+        depth: usize,
+        rules: &mut usize,
+    ) -> Result<nitrate_db::items::FilterExpr, String> {
+        use nitrate_db::items::FilterExpr;
+        if depth > MAX_FILTER_DEPTH {
+            return Err(format!(
+                "filter groups nest at most {MAX_FILTER_DEPTH} deep"
+            ));
+        }
+        *rules += self.rules.len();
+        if *rules > MAX_FILTER_RULES {
+            return Err(format!("a filter has at most {MAX_FILTER_RULES} rules"));
+        }
+        let mut parts = self
+            .rules
+            .iter()
+            .map(|r| r.to_db().map(FilterExpr::Rule))
+            .collect::<Result<Vec<_>, _>>()?;
+        for g in &self.groups {
+            parts.push(g.convert(depth + 1, rules)?);
+        }
+        Ok(match self.match_ {
+            FilterMatch::All => FilterExpr::All(parts),
+            FilterMatch::Any => FilterExpr::Any(parts),
+        })
+    }
+}
+
+impl FilterRule {
+    fn to_db(&self) -> Result<nitrate_db::items::FilterRule, String> {
+        use nitrate_db::items::{Cmp, FilterRule as R};
+        let field = serde_json::to_value(self.field).unwrap_or_default();
+        let field = field.as_str().unwrap_or("?");
+        let bad_op = || format!("{field} can't use {:?}", self.op);
+        let text = || -> Result<String, String> {
+            match self.value.as_str().map(str::trim) {
+                Some(v) if !v.is_empty() && v.chars().count() <= 200 => Ok(v.to_owned()),
+                _ => Err(format!("{field} needs a text value (1–200 characters)")),
+            }
+        };
+        let int = || -> Result<i64, String> {
+            self.value
+                .as_i64()
+                .filter(|v| *v >= 0)
+                .ok_or_else(|| format!("{field} needs a whole number, 0 or more"))
+        };
+        let boolean = || {
+            self.value
+                .as_bool()
+                .ok_or_else(|| format!("{field} needs true or false"))
+        };
+        let negated = || match self.op {
+            FilterOp::Is => Ok(false),
+            FilterOp::IsNot => Ok(true),
+            _ => Err(bad_op()),
+        };
+        let compare = |allowed: &[FilterOp]| -> Result<Cmp, String> {
+            if !allowed.contains(&self.op) {
+                return Err(bad_op());
+            }
+            Ok(match self.op {
+                FilterOp::Is => Cmp::Eq,
+                FilterOp::IsNot => Cmp::Ne,
+                FilterOp::Gt => Cmp::Gt,
+                _ => Cmp::Lt,
+            })
+        };
+        let only_is = || {
+            if self.op == FilterOp::Is {
+                Ok(())
+            } else {
+                Err(bad_op())
+            }
+        };
+        use FilterOp::{Gt, Is, IsNot, Lt};
+        Ok(match self.field {
+            FilterField::Title => match self.op {
+                FilterOp::Contains => R::Title(text()?, false),
+                FilterOp::NotContains => R::Title(text()?, true),
+                _ => return Err(bad_op()),
+            },
+            FilterField::Genre => R::Genre(text()?, negated()?),
+            FilterField::Codec => R::Codec(text()?.to_lowercase(), negated()?),
+            FilterField::Resolution => {
+                let r = text()?;
+                let r = Resolution::parse(&r)
+                    .ok_or_else(|| format!("unknown resolution {r:?} (sd, hd, fhd, uhd)"))?;
+                R::Resolution(r.to_db(), negated()?)
+            }
+            FilterField::Year => R::Year(compare(&[Is, IsNot, Gt, Lt])?, int()?),
+            FilterField::Rating => {
+                let cmp = compare(&[Gt, Lt])?;
+                let v = self
+                    .value
+                    .as_f64()
+                    .filter(|v| (0.0..=10.0).contains(v))
+                    .ok_or_else(|| "rating needs a number from 0 to 10".to_owned())?;
+                R::Rating(cmp, v)
+            }
+            FilterField::Runtime => R::RuntimeMinutes(compare(&[Gt, Lt])?, int()?),
+            FilterField::Size => R::SizeBytes(compare(&[Gt, Lt])?, int()?),
+            FilterField::Added => R::AddedDays(compare(&[Gt, Lt])?, int()?),
+            FilterField::Hdr => {
+                only_is()?;
+                R::Hdr(boolean()?)
+            }
+            FilterField::Played => {
+                only_is()?;
+                R::Played(boolean()?)
+            }
+            FilterField::MissingMetadata => {
+                only_is()?;
+                R::MissingMetadata(boolean()?)
+            }
+        })
+    }
+}
+
+/// What a smart view shows: a library view's sort, search, chips and filter-builder rules.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SavedQuery {
+    pub sort: SortField,
+    pub order: SortOrder,
+    /// Title search.
+    pub search: Option<String>,
+    pub filters: LibraryFilters,
+    pub filter: Option<FilterGroup>,
+}
+
+/// A saved library view, listed in its owner's sidebar.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartViewDto {
+    pub id: i64,
+    pub library_id: i64,
+    pub name: String,
+    pub query: SavedQuery,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartViewRequest {
+    pub library_id: i64,
+    /// 1–80 characters.
+    pub name: String,
+    pub query: SavedQuery,
+}
+
+/// Every match of a library view, in its order (for selecting all).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ItemIds {
+    pub ids: Vec<i64>,
 }
 
 // ---- system: problems, devices, live events, bulk actions ----------------------------------

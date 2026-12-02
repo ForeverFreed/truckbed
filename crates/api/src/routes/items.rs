@@ -15,10 +15,10 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::dto::{
-    BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ExternalId, HomeParams,
-    ImageParams, ItemDetailDto, ItemPage, ItemSummaryDto, LibraryFilterOptions, ListItemsParams,
-    MediaFileDto, ParentRef, ProgressRequest, Resolution, SearchParams, SortField, SortOrder,
-    StreamParams, UserDataDto,
+    BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ExternalId, FilterGroup,
+    HomeParams, ImageParams, ItemDetailDto, ItemIds, ItemPage, ItemSummaryDto,
+    LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressRequest, Resolution,
+    SearchParams, SortField, SortOrder, StreamParams, UserDataDto,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
@@ -46,6 +46,41 @@ pub async fn list_items(
     Path(library_id): Path<i64>,
     Query(params): Query<ListItemsParams>,
 ) -> ApiResult<Json<ItemPage>> {
+    let query = library_query(&state, &current, library_id, params).await?;
+    let (rows, total) =
+        items::list_top_level(&state.db, library_id, current.user.id, &query).await?;
+    Ok(Json(ItemPage {
+        items: rows.into_iter().map(Into::into).collect(),
+        total,
+        offset: query.offset,
+        limit: query.limit,
+    }))
+}
+
+/// Ids of every match of a library view, in its order (selecting all for a bulk action).
+/// Takes the same parameters as the items list; `limit` and `offset` are ignored.
+#[utoipa::path(get, path = "/libraries/{id}/items/ids", tag = "items",
+    params(("id" = i64, Path, description = "Library id"), ListItemsParams),
+    responses((status = 200, body = ItemIds), (status = 400, body = nitrate_core::ApiErrorBody),
+        (status = 404, body = nitrate_core::ApiErrorBody)))]
+pub async fn list_item_ids(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(library_id): Path<i64>,
+    Query(params): Query<ListItemsParams>,
+) -> ApiResult<Json<ItemIds>> {
+    let query = library_query(&state, &current, library_id, params).await?;
+    let ids = items::list_top_level_ids(&state.db, library_id, current.user.id, &query).await?;
+    Ok(Json(ItemIds { ids }))
+}
+
+/// A library view's query from the request, after checking the library is the user's to see.
+async fn library_query(
+    state: &AppState,
+    current: &CurrentUser,
+    library_id: i64,
+    params: ListItemsParams,
+) -> ApiResult<ListQuery> {
     if !current.user.can_access_library(library_id)
         || nitrate_db::libraries::get(&state.db, library_id)
             .await?
@@ -53,7 +88,6 @@ pub async fn list_items(
     {
         return Err(ApiError::not_found("library"));
     }
-    let limit = params.limit.unwrap_or(100).clamp(1, 500);
     let list = |s: &Option<String>| -> Vec<String> {
         s.as_deref()
             .unwrap_or("")
@@ -70,15 +104,21 @@ pub async fn list_items(
         })?;
         resolutions.push(r.to_db());
     }
-    let query = ListQuery {
-        sort: match params.sort {
-            SortField::Title => SortBy::Title,
-            SortField::DateAdded => SortBy::DateAdded,
-            SortField::Year => SortBy::Year,
-            SortField::Rating => SortBy::Rating,
-            SortField::Runtime => SortBy::Runtime,
-            SortField::Size => SortBy::Size,
-        },
+    let expr = match params
+        .filter
+        .as_deref()
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+    {
+        Some(json) => {
+            let group: FilterGroup = serde_json::from_str(json)
+                .map_err(|e| ApiError::bad_request(format!("filter: {e}")))?;
+            Some(group.to_db().map_err(ApiError::bad_request)?)
+        }
+        None => None,
+    };
+    Ok(ListQuery {
+        sort: sort_by(params.sort),
         descending: matches!(params.order, SortOrder::Desc),
         search: params.search,
         played: params.played,
@@ -89,17 +129,21 @@ pub async fn list_items(
         min_size: params.min_size,
         max_size: params.max_size,
         missing_metadata: params.missing_metadata,
-        limit,
+        expr,
+        limit: params.limit.unwrap_or(100).clamp(1, 500),
         offset: params.offset.max(0),
-    };
-    let (rows, total) =
-        items::list_top_level(&state.db, library_id, current.user.id, &query).await?;
-    Ok(Json(ItemPage {
-        items: rows.into_iter().map(Into::into).collect(),
-        total,
-        offset: query.offset,
-        limit,
-    }))
+    })
+}
+
+fn sort_by(field: SortField) -> SortBy {
+    match field {
+        SortField::Title => SortBy::Title,
+        SortField::DateAdded => SortBy::DateAdded,
+        SortField::Year => SortBy::Year,
+        SortField::Rating => SortBy::Rating,
+        SortField::Runtime => SortBy::Runtime,
+        SortField::Size => SortBy::Size,
+    }
 }
 
 /// The values a library's filter menus can offer (only those present in it).
@@ -123,6 +167,7 @@ pub async fn filter_options(
         resolutions: resolutions.into_iter().map(Resolution::from_db).collect(),
         video_codecs,
         hdr,
+        genres: items::genres(&state.db, library_id).await?,
     }))
 }
 

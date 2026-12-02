@@ -53,6 +53,14 @@ export type LogLevel = Schemas["LogLevel"];
 export type Problem = Schemas["Problem"];
 export type SettingsAuditEntry = Schemas["SettingsAuditEntry"];
 export type ServerEvent = Schemas["Event"];
+export type FilterGroup = Schemas["FilterGroup"];
+export type FilterRule = Schemas["FilterRule"];
+export type FilterField = Schemas["FilterField"];
+export type FilterOp = Schemas["FilterOp"];
+export type FilterMatch = Schemas["FilterMatch"];
+export type SavedQuery = Schemas["SavedQuery"];
+export type SmartView = Schemas["SmartViewDto"];
+export type BulkResult = Schemas["BulkResult"];
 
 /** Create a client. `baseUrl` is the server origin, e.g. `https://media.example.com`; omit it in the browser to talk to the origin that served the UI. */
 export function createClient(options: ClientOptions = {}) {

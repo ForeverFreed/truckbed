@@ -1459,6 +1459,15 @@
             }
           },
           {
+            "name": "filter",
+            "in": "query",
+            "description": "The filter builder's rules: a `FilterGroup` as JSON.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "Page size, 1–500 (default 100).",
@@ -1485,6 +1494,186 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ItemPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries/{id}/items/ids": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Ids of every match of a library view, in its order (selecting all for a bulk action).\nTakes the same parameters as the items list; `limit` and `offset` are ignored.",
+        "operationId": "list_item_ids",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Library id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortField"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive title search.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "played",
+            "in": "query",
+            "description": "`true`: watched only; `false`: not yet watched.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "resolution",
+            "in": "query",
+            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "codec",
+            "in": "query",
+            "description": "Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hdr",
+            "in": "query",
+            "description": "`true`: HDR only; `false`: SDR only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "addedWithinDays",
+            "in": "query",
+            "description": "Added in the last N days.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "minSize",
+            "in": "query",
+            "description": "Total size on disk, bytes.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "maxSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "missingMetadata",
+            "in": "query",
+            "description": "`true`: items missing an overview or poster.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "The filter builder's rules: a `FilterGroup` as JSON.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–500 (default 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemIds"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -1792,6 +1981,186 @@
         "responses": {
           "204": {
             "description": "Signed out"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/views": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Your smart views, in sidebar order (only those of libraries you can still see).",
+        "operationId": "list_views",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SmartViewDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Saves a library view under a name; it's added at the end of your sidebar list.",
+        "operationId": "create_view",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartViewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/views/{id}": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Renames one of your views and replaces what it shows.",
+        "operationId": "update_view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "View id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartViewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Deletes one of your views.",
+        "operationId": "delete_view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "View id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
           },
           "404": {
             "description": "",
@@ -3819,6 +4188,83 @@
           }
         }
       },
+      "FilterField": {
+        "type": "string",
+        "enum": [
+          "title",
+          "genre",
+          "year",
+          "rating",
+          "runtime",
+          "resolution",
+          "codec",
+          "hdr",
+          "added",
+          "size",
+          "played",
+          "missingMetadata"
+        ]
+      },
+      "FilterGroup": {
+        "type": "object",
+        "description": "The filter builder's rules: every rule and nested group must match (`all`) or at least one\n(`any`). At most 50 rules in all, nested 3 deep. Sent to `GET /libraries/{id}/items` as\nthe `filter` query parameter (JSON).",
+        "required": [
+          "match"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilterGroup"
+            }
+          },
+          "match": {
+            "$ref": "#/components/schemas/FilterMatch"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilterRule"
+            }
+          }
+        }
+      },
+      "FilterMatch": {
+        "type": "string",
+        "enum": [
+          "all",
+          "any"
+        ]
+      },
+      "FilterOp": {
+        "type": "string",
+        "enum": [
+          "is",
+          "isNot",
+          "contains",
+          "notContains",
+          "gt",
+          "lt"
+        ]
+      },
+      "FilterRule": {
+        "type": "object",
+        "description": "One rule. Which `op`s and which `value` type each field takes:\n- `title`: `contains`/`notContains`, text;\n- `genre`, `codec`: `is`/`isNot`, text (`codec`: an ffprobe name such as `hevc`);\n- `resolution`: `is`/`isNot`, `sd`/`hd`/`fhd`/`uhd`;\n- `year`: `is`/`isNot`/`gt`/`lt`, integer;\n- `rating`: `gt`/`lt`, number (0–10);\n- `runtime` (minutes), `size` (bytes): `gt`/`lt`, integer;\n- `added` (days ago): `lt` (within N days) / `gt` (longer ago), integer;\n- `hdr`, `played`, `missingMetadata`: `is`, boolean.",
+        "required": [
+          "field",
+          "op",
+          "value"
+        ],
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/FilterField"
+          },
+          "op": {
+            "$ref": "#/components/schemas/FilterOp"
+          },
+          "value": {}
+        }
+      },
       "HardwareInfo": {
         "type": "object",
         "description": "The transcoding hardware in use, for the dashboard.",
@@ -4014,6 +4460,22 @@
             }
           }
         ]
+      },
+      "ItemIds": {
+        "type": "object",
+        "description": "Every match of a library view, in its order (for selecting all).",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
       },
       "ItemKind": {
         "type": "string",
@@ -4236,9 +4698,17 @@
         "required": [
           "resolutions",
           "videoCodecs",
-          "hdr"
+          "hdr",
+          "genres"
         ],
         "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Genres of the library's titles (for the filter builder)."
+          },
           "hdr": {
             "type": "boolean",
             "description": "Any HDR video in the library."
@@ -4948,6 +5418,62 @@
           "user"
         ]
       },
+      "SavedQuery": {
+        "type": "object",
+        "description": "What a smart view shows: a library view's sort, search, chips and filter-builder rules.",
+        "properties": {
+          "filter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FilterGroup"
+              }
+            ],
+            "default": null
+          },
+          "filters": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFilters"
+              }
+            ],
+            "default": {
+              "addedWithinDays": null,
+              "codecs": [],
+              "hdr": null,
+              "missingMetadata": null,
+              "played": null,
+              "resolutions": []
+            }
+          },
+          "order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SortOrder"
+              }
+            ],
+            "default": "asc"
+          },
+          "search": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title search.",
+            "default": null
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SortField"
+              }
+            ],
+            "default": "title"
+          }
+        }
+      },
       "SeriesTrackPreferences": {
         "type": "object",
         "description": "A null subtitle is an explicit choice of Off. No saved document means use defaults.",
@@ -5241,6 +5767,53 @@
           "error",
           "warning"
         ]
+      },
+      "SmartViewDto": {
+        "type": "object",
+        "description": "A saved library view, listed in its owner's sidebar.",
+        "required": [
+          "id",
+          "libraryId",
+          "name",
+          "query"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "libraryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "query": {
+            "$ref": "#/components/schemas/SavedQuery"
+          }
+        }
+      },
+      "SmartViewRequest": {
+        "type": "object",
+        "required": [
+          "libraryId",
+          "name",
+          "query"
+        ],
+        "properties": {
+          "libraryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "1–80 characters."
+          },
+          "query": {
+            "$ref": "#/components/schemas/SavedQuery"
+          }
+        }
       },
       "SortField": {
         "type": "string",

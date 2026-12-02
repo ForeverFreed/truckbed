@@ -6,3 +6,4 @@ pub mod series;
 pub mod settings;
 pub mod system;
 pub mod users;
+pub mod views;

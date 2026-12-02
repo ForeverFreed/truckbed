@@ -1436,6 +1436,146 @@ async fn library_filters_similar_and_bad_params() {
     assert_eq!(similar.status, StatusCode::OK);
     assert_eq!(similar.json().as_array().unwrap().len(), 1);
     assert_eq!(similar.json()[0]["title"], "Aliens");
+
+    // The filter builder (`filter`, JSON) on top of the chips, and ids for select-all.
+    let enc = |s: &str| -> String {
+        s.bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() {
+                    (b as char).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect()
+    };
+    let filter = json!({"match": "any", "rules": [
+        {"field": "genre", "op": "is", "value": "horror"},
+        {"field": "title", "op": "contains", "value": "nope"}
+    ]});
+    let filtered = h
+        .get(
+            &format!(
+                "/api/v1/libraries/{lib}/items?filter={}",
+                enc(&filter.to_string())
+            ),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(filtered.status, StatusCode::OK, "{:?}", filtered.json());
+    assert_eq!(filtered.json()["total"], 1);
+    assert_eq!(filtered.json()["items"][0]["title"], "Alien");
+    let ids = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items/ids?sort=title&order=desc"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(ids.status, StatusCode::OK);
+    let aliens = movies.iter().find(|m| m.title == "Aliens").unwrap().id;
+    assert_eq!(ids.json()["ids"], json!([aliens, alien]));
+    for bad in [
+        json!({"match": "all", "rules": [{"field": "year", "op": "contains", "value": 1}]}),
+        json!({"match": "all", "rules": [{"field": "year", "op": "gt", "value": "x"}]}),
+        json!({"match": "all", "rules": [{"field": "resolution", "op": "is", "value": "8k"}]}),
+        json!({"match": "all", "groups": [{"match": "all", "groups": [{"match": "all", "groups": [{"match": "all"}]}]}]}),
+        json!({"match": "maybe"}),
+    ] {
+        let r = h
+            .get(
+                &format!(
+                    "/api/v1/libraries/{lib}/items?filter={}",
+                    enc(&bad.to_string())
+                ),
+                Some(&admin),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(
+        options.json()["genres"],
+        json!(["Action", "Horror", "Science Fiction"])
+    );
+
+    // Smart views: saved per user, validated, deleted with you.
+    let view = json!({"libraryId": lib, "name": "  Horror  ", "query": {
+        "sort": "year", "order": "desc", "filters": {"played": false}, "filter": filter
+    }});
+    let created = h.post("/api/v1/me/views", Some(&admin), view.clone()).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json());
+    assert_eq!(created.json()["name"], "Horror");
+    assert_eq!(created.json()["query"]["filter"]["rules"], filter["rules"]);
+    assert_eq!(created.json()["query"]["filters"]["played"], false);
+    let id = created.json()["id"].as_i64().unwrap();
+    let mut bad_view = view.clone();
+    bad_view["query"]["filter"] =
+        json!({"match": "all", "rules": [{"field": "hdr", "op": "gt", "value": true}]});
+    assert_eq!(
+        h.post("/api/v1/me/views", Some(&admin), bad_view)
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    let mut no_name = view.clone();
+    no_name["name"] = json!(" ");
+    assert_eq!(
+        h.post("/api/v1/me/views", Some(&admin), no_name)
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    let mut renamed = view.clone();
+    renamed["name"] = json!("Scary");
+    let r = h
+        .put(&format!("/api/v1/me/views/{id}"), Some(&admin), renamed)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.json());
+    let list = h.get("/api/v1/me/views", Some(&admin)).await;
+    assert_eq!(list.json().as_array().unwrap().len(), 1);
+    assert_eq!(list.json()[0]["name"], "Scary");
+    // Someone else's view is invisible to you.
+    h.post(
+        "/api/v1/users",
+        Some(&admin),
+        json!({"username": "sam", "password": "sam password 1", "allLibraries": true}),
+    )
+    .await;
+    let sam = h.login("sam", "sam password 1").await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        h.get("/api/v1/me/views", Some(&sam)).await.json(),
+        json!([])
+    );
+    assert_eq!(
+        h.send(
+            Method::DELETE,
+            &format!("/api/v1/me/views/{id}"),
+            Some(&sam),
+            None,
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.send(
+            Method::DELETE,
+            &format!("/api/v1/me/views/{id}"),
+            Some(&admin),
+            None,
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        h.get("/api/v1/me/views", Some(&admin)).await.json(),
+        json!([])
+    );
 }
 
 #[tokio::test]

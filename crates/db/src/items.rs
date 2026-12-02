@@ -533,21 +533,193 @@ pub struct ListQuery {
     pub min_size: Option<i64>,
     pub max_size: Option<i64>,
     pub missing_metadata: Option<bool>,
+    /// The "More filters" builder's rules (DESIGN.md §10), on top of the chips above.
+    pub expr: Option<FilterExpr>,
     pub limit: i64,
     pub offset: i64,
+}
+
+/// Advanced filters (DESIGN.md §10): rules joined by AND or OR, groups nested inside groups.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FilterExpr {
+    /// Every part matches (an empty list matches everything).
+    All(Vec<FilterExpr>),
+    /// At least one part matches (an empty list matches everything too: no rule, no limit).
+    Any(Vec<FilterExpr>),
+    Rule(FilterRule),
+}
+
+/// Comparison of a number: equal, not equal, greater than, less than.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cmp {
+    Eq,
+    Ne,
+    Gt,
+    Lt,
+}
+
+impl Cmp {
+    fn sql(self) -> &'static str {
+        match self {
+            Cmp::Eq => " = ",
+            Cmp::Ne => " != ",
+            Cmp::Gt => " > ",
+            Cmp::Lt => " < ",
+        }
+    }
+}
+
+/// One rule of the filter builder. `bool`s on text rules mean "doesn't" (negated); a negated
+/// rule also matches items with no value at all (no codec, no year...).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FilterRule {
+    /// Title contains (case-insensitive).
+    Title(String, bool),
+    Year(Cmp, i64),
+    Rating(Cmp, f64),
+    RuntimeMinutes(Cmp, i64),
+    Resolution(Resolution, bool),
+    /// Video codec (ffprobe name).
+    Codec(String, bool),
+    Genre(String, bool),
+    Hdr(bool),
+    /// `Lt`: added less than N days ago; `Gt`: more than N days ago.
+    AddedDays(Cmp, i64),
+    SizeBytes(Cmp, i64),
+    Played(bool),
+    MissingMetadata(bool),
+}
+
+/// Watched (`true`) or not, on the summary columns: a series is watched when every episode is.
+fn played_condition(played: bool) -> &'static str {
+    if played {
+        "((q.kind IN ('series', 'season') AND q.child_count > 0 AND q.unplayed_count = 0)
+          OR (q.kind NOT IN ('series', 'season') AND q.played = 1))"
+    } else {
+        "((q.kind IN ('series', 'season') AND (q.unplayed_count > 0 OR q.child_count = 0))
+          OR (q.kind NOT IN ('series', 'season') AND q.played = 0))"
+    }
+}
+
+impl FilterExpr {
+    /// Pushes the expression as one parenthesised SQL condition on the summary columns.
+    fn push(&self, qb: &mut QueryBuilder<'_, Sqlite>) {
+        match self {
+            FilterExpr::All(parts) | FilterExpr::Any(parts) if parts.is_empty() => {
+                qb.push("1 = 1");
+            }
+            FilterExpr::All(parts) | FilterExpr::Any(parts) => {
+                let join = if matches!(self, FilterExpr::All(_)) {
+                    " AND "
+                } else {
+                    " OR "
+                };
+                qb.push("(");
+                for (i, p) in parts.iter().enumerate() {
+                    if i > 0 {
+                        qb.push(join);
+                    }
+                    p.push(qb);
+                }
+                qb.push(")");
+            }
+            FilterExpr::Rule(rule) => rule.push(qb),
+        }
+    }
+}
+
+impl FilterRule {
+    fn push(&self, qb: &mut QueryBuilder<'_, Sqlite>) {
+        // A number column compared; `!=` also matches items without a value.
+        fn number<'a, T>(qb: &mut QueryBuilder<'a, Sqlite>, column: &str, cmp: Cmp, value: T)
+        where
+            T: 'a + Send + sqlx::Encode<'a, Sqlite> + sqlx::Type<Sqlite>,
+        {
+            if cmp == Cmp::Ne {
+                qb.push(format!("({column} IS NULL OR {column} != "))
+                    .push_bind(value)
+                    .push(")");
+            } else {
+                qb.push(format!("({column}{}", cmp.sql()))
+                    .push_bind(value)
+                    .push(")");
+            }
+        }
+        // A text column equal (or, negated, not equal or missing).
+        fn text<'a>(qb: &mut QueryBuilder<'a, Sqlite>, column: &str, value: &str, not: bool) {
+            if not {
+                qb.push(format!("({column} IS NULL OR {column} != "))
+                    .push_bind(value.to_owned())
+                    .push(")");
+            } else {
+                qb.push(format!("({column} = "))
+                    .push_bind(value.to_owned())
+                    .push(")");
+            }
+        }
+        match self {
+            FilterRule::Title(t, not) => {
+                qb.push(if *not {
+                    "(q.title NOT LIKE "
+                } else {
+                    "(q.title LIKE "
+                })
+                .push_bind(format!("%{}%", like_escape(t.trim())))
+                .push(" ESCAPE '\\')");
+            }
+            FilterRule::Year(cmp, y) => number(qb, "q.year", *cmp, *y),
+            FilterRule::Rating(cmp, r) => number(qb, "q.community_rating", *cmp, *r),
+            FilterRule::RuntimeMinutes(cmp, m) => number(qb, "q.runtime_ms", *cmp, m * 60_000),
+            FilterRule::Resolution(r, not) => {
+                // Items without video have no class: they never match "is", always "is not".
+                qb.push(format!(
+                    "(COALESCE({}, 0) = {})",
+                    r.condition(),
+                    if *not { 0 } else { 1 }
+                ));
+            }
+            FilterRule::Codec(c, not) => text(qb, "q.video_codec", c, *not),
+            FilterRule::Genre(g, not) => {
+                qb.push(if *not { "(NOT EXISTS" } else { "(EXISTS" })
+                    .push(" (SELECT 1 FROM items gi, json_each(gi.genres) g WHERE gi.id = q.id AND g.value = ")
+                    .push_bind(g.clone())
+                    .push(" COLLATE NOCASE))");
+            }
+            FilterRule::Hdr(hdr) => {
+                qb.push(if *hdr {
+                    "(q.hdr IS NOT NULL)"
+                } else {
+                    "(q.hdr IS NULL)"
+                });
+            }
+            FilterRule::AddedDays(cmp, days) => {
+                let since = now_ms() - days.max(&0) * 86_400_000;
+                // Less than N days ago = added after the cut-off.
+                let cmp = match cmp {
+                    Cmp::Lt => Cmp::Gt,
+                    Cmp::Gt => Cmp::Lt,
+                    other => *other,
+                };
+                number(qb, "q.created_at", cmp, since);
+            }
+            FilterRule::SizeBytes(cmp, bytes) => number(qb, "q.total_size", *cmp, *bytes),
+            FilterRule::Played(played) => {
+                qb.push(played_condition(*played));
+            }
+            FilterRule::MissingMetadata(missing) => {
+                qb.push("(q.missing_metadata = ")
+                    .push_bind(*missing)
+                    .push(")");
+            }
+        }
+    }
 }
 
 impl ListQuery {
     /// Appends ` AND ...` conditions on the summary columns (aliased `q`).
     fn push_filters(&self, qb: &mut QueryBuilder<'_, Sqlite>) {
         if let Some(played) = self.played {
-            qb.push(if played {
-                " AND ((q.kind IN ('series', 'season') AND q.child_count > 0 AND q.unplayed_count = 0)
-                       OR (q.kind NOT IN ('series', 'season') AND q.played = 1))"
-            } else {
-                " AND ((q.kind IN ('series', 'season') AND (q.unplayed_count > 0 OR q.child_count = 0))
-                       OR (q.kind NOT IN ('series', 'season') AND q.played = 0))"
-            });
+            qb.push(" AND ").push(played_condition(played));
         }
         if !self.resolutions.is_empty() {
             let any: Vec<&str> = self.resolutions.iter().map(|r| r.condition()).collect();
@@ -581,6 +753,24 @@ impl ListQuery {
         if let Some(missing) = self.missing_metadata {
             qb.push(" AND q.missing_metadata = ").push_bind(missing);
         }
+        if let Some(expr) = &self.expr {
+            qb.push(" AND ");
+            expr.push(qb);
+        }
+    }
+
+    /// `ORDER BY` for the sort; missing values sort last in either direction.
+    fn order_by(&self) -> String {
+        let dir = if self.descending { "DESC" } else { "ASC" };
+        let order = match self.sort {
+            SortBy::Title => format!("q.sort_key {dir}"),
+            SortBy::DateAdded => format!("q.created_at {dir}"),
+            SortBy::Year => format!("q.year IS NULL, q.year {dir}, q.premiere_date {dir}"),
+            SortBy::Rating => format!("q.community_rating IS NULL, q.community_rating {dir}"),
+            SortBy::Runtime => format!("q.runtime_ms IS NULL, q.runtime_ms {dir}"),
+            SortBy::Size => format!("q.total_size {dir}"),
+        };
+        format!(" ORDER BY {order}, q.sort_key, q.id")
     }
 }
 
@@ -669,50 +859,75 @@ pub async fn list_top_level(
     user_id: i64,
     query: &ListQuery,
 ) -> Result<(Vec<ItemSummary>, i64)> {
-    let pattern = query
-        .search
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{}%", like_escape(s)));
-    // The summary columns are computed in a subquery, so the filters can use them.
-    let inner = |qb: &mut QueryBuilder<'_, Sqlite>| {
-        push_summary_select(qb, user_id);
-        qb.push(" WHERE i.parent_id IS NULL AND i.library_id = ");
-        qb.push_bind(library_id);
-        if let Some(p) = &pattern {
-            qb.push(" AND i.title LIKE ")
-                .push_bind(p.clone())
-                .push(" ESCAPE '\\'");
-        }
-    };
-
     let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM (");
-    inner(&mut count);
-    count.push(") q WHERE 1 = 1");
-    query.push_filters(&mut count);
+    push_top_level(&mut count, library_id, user_id, query);
     let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
 
     let mut qb = QueryBuilder::<Sqlite>::new("SELECT q.* FROM (");
-    inner(&mut qb);
-    qb.push(") q WHERE 1 = 1");
-    query.push_filters(&mut qb);
-    let dir = if query.descending { "DESC" } else { "ASC" };
-    // Missing values sort last in either direction.
-    let order = match query.sort {
-        SortBy::Title => format!("q.sort_key {dir}"),
-        SortBy::DateAdded => format!("q.created_at {dir}"),
-        SortBy::Year => format!("q.year IS NULL, q.year {dir}, q.premiere_date {dir}"),
-        SortBy::Rating => format!("q.community_rating IS NULL, q.community_rating {dir}"),
-        SortBy::Runtime => format!("q.runtime_ms IS NULL, q.runtime_ms {dir}"),
-        SortBy::Size => format!("q.total_size {dir}"),
-    };
-    qb.push(format!(" ORDER BY {order}, q.sort_key, q.id LIMIT "));
+    push_top_level(&mut qb, library_id, user_id, query);
+    qb.push(query.order_by());
+    qb.push(" LIMIT ");
     qb.push_bind(query.limit.clamp(1, 500));
     qb.push(" OFFSET ");
     qb.push_bind(query.offset.max(0));
     let items = qb.build_query_as().fetch_all(db.pool()).await?;
     Ok((items, total))
+}
+
+/// Every match of a library view, in its order: ids only (selecting all for a bulk action).
+/// `limit` and `offset` are ignored; at most [`MAX_IDS`].
+pub async fn list_top_level_ids(
+    db: &Db,
+    library_id: i64,
+    user_id: i64,
+    query: &ListQuery,
+) -> Result<Vec<i64>> {
+    let mut qb = QueryBuilder::<Sqlite>::new("SELECT q.id FROM (");
+    push_top_level(&mut qb, library_id, user_id, query);
+    qb.push(query.order_by());
+    qb.push(" LIMIT ");
+    qb.push_bind(MAX_IDS);
+    Ok(qb.build_query_scalar().fetch_all(db.pool()).await?)
+}
+
+/// The most ids [`list_top_level_ids`] returns.
+pub const MAX_IDS: i64 = 100_000;
+
+/// `<summary subquery>) q WHERE <filters>`: the top level of a library, the summary columns
+/// computed in a subquery so the filters can use them.
+fn push_top_level(
+    qb: &mut QueryBuilder<'_, Sqlite>,
+    library_id: i64,
+    user_id: i64,
+    query: &ListQuery,
+) {
+    push_summary_select(qb, user_id);
+    qb.push(" WHERE i.parent_id IS NULL AND i.library_id = ");
+    qb.push_bind(library_id);
+    if let Some(s) = query
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        qb.push(" AND i.title LIKE ")
+            .push_bind(format!("%{}%", like_escape(s)))
+            .push(" ESCAPE '\\'");
+    }
+    qb.push(") q WHERE 1 = 1");
+    query.push_filters(qb);
+}
+
+/// Genres used by a library's top-level titles, for the filter builder's genre values.
+pub async fn genres(db: &Db, library_id: i64) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT g.value FROM items i, json_each(i.genres) g
+         WHERE i.library_id = ? AND i.parent_id IS NULL
+         ORDER BY g.value COLLATE NOCASE",
+    )
+    .bind(library_id)
+    .fetch_all(db.pool())
+    .await?)
 }
 
 /// Video codecs and resolution classes present in a library, for its filter menus.
@@ -1655,6 +1870,115 @@ mod tests {
             .await,
             vec![uhd, scope, sd]
         );
+
+        // The "More filters" builder: AND/OR groups of rules, on top of the chips.
+        set_metadata(
+            &db,
+            scope,
+            &ItemMetadata {
+                year: Some(1999),
+                community_rating: Some(8.1),
+                genres: Some(vec!["Drama".into(), "Sci-Fi".into()]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        set_metadata(
+            &db,
+            uhd,
+            &ItemMetadata {
+                year: Some(2021),
+                genres: Some(vec!["Sci-Fi".into()]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let expr = |e: FilterExpr| ListQuery {
+            expr: Some(e),
+            ..Default::default()
+        };
+        use FilterRule as R;
+        let rule = FilterExpr::Rule;
+        assert_eq!(
+            ids(expr(rule(R::Genre("sci-fi".into(), false)))).await,
+            vec![scope, uhd],
+            "genre matches case-insensitively"
+        );
+        assert_eq!(
+            ids(expr(rule(R::Genre("Drama".into(), true)))).await,
+            vec![sd, uhd]
+        );
+        assert_eq!(
+            ids(expr(FilterExpr::All(vec![
+                rule(R::Genre("Sci-Fi".into(), false)),
+                rule(R::Year(Cmp::Lt, 2000)),
+            ])))
+            .await,
+            vec![scope]
+        );
+        assert_eq!(
+            ids(expr(FilterExpr::Any(vec![
+                rule(R::Resolution(Resolution::Sd, false)),
+                FilterExpr::All(vec![
+                    rule(R::Codec("hevc".into(), false)),
+                    rule(R::Hdr(true))
+                ]),
+            ])))
+            .await,
+            vec![sd, uhd]
+        );
+        assert_eq!(
+            ids(expr(rule(R::Year(Cmp::Ne, 1999)))).await,
+            vec![sd, uhd],
+            "not equal also matches items without a year"
+        );
+        assert_eq!(
+            ids(expr(rule(R::Resolution(Resolution::Uhd, true)))).await,
+            vec![scope, sd]
+        );
+        assert_eq!(ids(expr(rule(R::Rating(Cmp::Gt, 8.0)))).await, vec![scope]);
+        assert_eq!(
+            ids(expr(rule(R::Title("c%pe".into(), false)))).await,
+            Vec::<i64>::new(),
+            "LIKE wildcards in a title rule are literal"
+        );
+        assert_eq!(
+            ids(expr(rule(R::Title("cop".into(), false)))).await,
+            vec![scope]
+        );
+        assert_eq!(
+            ids(expr(FilterExpr::All(vec![
+                rule(R::Played(false)),
+                rule(R::SizeBytes(Cmp::Gt, 5_000)),
+                rule(R::AddedDays(Cmp::Lt, 1)),
+            ])))
+            .await,
+            vec![uhd]
+        );
+        assert_eq!(
+            ids(expr(rule(R::AddedDays(Cmp::Gt, 1)))).await,
+            Vec::<i64>::new(),
+            "nothing was added more than a day ago"
+        );
+        assert_eq!(ids(expr(FilterExpr::Any(vec![]))).await.len(), 3);
+        // Ids of every match, in the view's order (select all).
+        let all = list_top_level_ids(
+            &db,
+            lib,
+            user,
+            &ListQuery {
+                sort: SortBy::Size,
+                descending: true,
+                limit: 1,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(all, vec![uhd, scope, sd]);
+        assert_eq!(genres(&db, lib).await.unwrap(), ["Drama", "Sci-Fi"]);
 
         let summary = summary(&db, uhd, user).await.unwrap().unwrap();
         assert_eq!(

@@ -27,7 +27,7 @@ pub mod state;
 pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
-use routes::{auth, items, libraries, playback, series, settings, system, users};
+use routes::{auth, items, libraries, playback, series, settings, system, users, views};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -54,6 +54,12 @@ use routes::{auth, items, libraries, playback, series, settings, system, users};
         dto::LibraryActivity,
         dto::SortField,
         dto::SortOrder,
+        // Only referenced from the `filter` query parameter (JSON).
+        dto::FilterGroup,
+        dto::FilterRule,
+        dto::FilterField,
+        dto::FilterOp,
+        dto::FilterMatch,
     )),
     modifiers(&Security),
     security(("bearer" = []), ("cookie" = [])),
@@ -108,6 +114,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::activity))
         .routes(routes!(libraries::directories))
         .routes(routes!(items::list_items))
+        .routes(routes!(items::list_item_ids))
+        .routes(routes!(views::list_views, views::create_view))
+        .routes(routes!(views::update_view, views::delete_view))
         .routes(routes!(items::filter_options))
         .routes(routes!(items::similar))
         .routes(routes!(items::get_item))

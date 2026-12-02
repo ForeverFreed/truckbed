@@ -486,6 +486,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/libraries/{id}/items/ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ids of every match of a library view, in its order (selecting all for a bulk action).
+         *     Takes the same parameters as the items list; `limit` and `offset` are ignored.
+         */
+        get: operations["list_item_ids"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/libraries/{id}/scan": {
         parameters: {
             query?: never;
@@ -589,6 +609,42 @@ export interface paths {
         post?: never;
         /** Signs one of your devices out. */
         delete: operations["sign_out_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your smart views, in sidebar order (only those of libraries you can still see). */
+        get: operations["list_views"];
+        put?: never;
+        /** Saves a library view under a name; it's added at the end of your sidebar list. */
+        post: operations["create_view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/views/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Renames one of your views and replaces what it shows. */
+        put: operations["update_view"];
+        post?: never;
+        /** Deletes one of your views. */
+        delete: operations["delete_view"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1315,6 +1371,38 @@ export interface components {
             isHearingImpaired: boolean;
             language?: string | null;
         };
+        /** @enum {string} */
+        FilterField: "title" | "genre" | "year" | "rating" | "runtime" | "resolution" | "codec" | "hdr" | "added" | "size" | "played" | "missingMetadata";
+        /**
+         * @description The filter builder's rules: every rule and nested group must match (`all`) or at least one
+         *     (`any`). At most 50 rules in all, nested 3 deep. Sent to `GET /libraries/{id}/items` as
+         *     the `filter` query parameter (JSON).
+         */
+        FilterGroup: {
+            groups?: components["schemas"]["FilterGroup"][];
+            match: components["schemas"]["FilterMatch"];
+            rules?: components["schemas"]["FilterRule"][];
+        };
+        /** @enum {string} */
+        FilterMatch: "all" | "any";
+        /** @enum {string} */
+        FilterOp: "is" | "isNot" | "contains" | "notContains" | "gt" | "lt";
+        /**
+         * @description One rule. Which `op`s and which `value` type each field takes:
+         *     - `title`: `contains`/`notContains`, text;
+         *     - `genre`, `codec`: `is`/`isNot`, text (`codec`: an ffprobe name such as `hevc`);
+         *     - `resolution`: `is`/`isNot`, `sd`/`hd`/`fhd`/`uhd`;
+         *     - `year`: `is`/`isNot`/`gt`/`lt`, integer;
+         *     - `rating`: `gt`/`lt`, number (0–10);
+         *     - `runtime` (minutes), `size` (bytes): `gt`/`lt`, integer;
+         *     - `added` (days ago): `lt` (within N days) / `gt` (longer ago), integer;
+         *     - `hdr`, `played`, `missingMetadata`: `is`, boolean.
+         */
+        FilterRule: {
+            field: components["schemas"]["FilterField"];
+            op: components["schemas"]["FilterOp"];
+            value: unknown;
+        };
         /** @description The transcoding hardware in use, for the dashboard. */
         HardwareInfo: {
             /** @description GPU device in use. */
@@ -1370,6 +1458,10 @@ export interface components {
             playCount: number;
             studios: string[];
             tagline?: string | null;
+        };
+        /** @description Every match of a library view, in its order (for selecting all). */
+        ItemIds: {
+            ids: number[];
         };
         /**
          * @description Kind of a library item.
@@ -1444,6 +1536,8 @@ export interface components {
         };
         /** @description What a library's filter menus can offer: only values that occur in it. */
         LibraryFilterOptions: {
+            /** @description Genres of the library's titles (for the filter builder). */
+            genres: string[];
             /** @description Any HDR video in the library. */
             hdr: boolean;
             resolutions: components["schemas"]["Resolution"][];
@@ -1716,6 +1810,31 @@ export interface components {
          * @enum {string}
          */
         Role: "admin" | "user";
+        /** @description What a smart view shows: a library view's sort, search, chips and filter-builder rules. */
+        SavedQuery: {
+            /** @default null */
+            filter: null | components["schemas"]["FilterGroup"];
+            /**
+             * @default {
+             *       "addedWithinDays": null,
+             *       "codecs": [],
+             *       "hdr": null,
+             *       "missingMetadata": null,
+             *       "played": null,
+             *       "resolutions": []
+             *     }
+             */
+            filters: components["schemas"]["LibraryFilters"];
+            /** @default asc */
+            order: components["schemas"]["SortOrder"];
+            /**
+             * @description Title search.
+             * @default null
+             */
+            search: string | null;
+            /** @default title */
+            sort: components["schemas"]["SortField"];
+        };
         /** @description A null subtitle is an explicit choice of Off. No saved document means use defaults. */
         SeriesTrackPreferences: {
             audio?: null | components["schemas"]["AudioPreference"];
@@ -1826,6 +1945,22 @@ export interface components {
         };
         /** @enum {string} */
         Severity: "error" | "warning";
+        /** @description A saved library view, listed in its owner's sidebar. */
+        SmartViewDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            libraryId: number;
+            name: string;
+            query: components["schemas"]["SavedQuery"];
+        };
+        SmartViewRequest: {
+            /** Format: int64 */
+            libraryId: number;
+            /** @description 1–80 characters. */
+            name: string;
+            query: components["schemas"]["SavedQuery"];
+        };
         /** @enum {string} */
         SortField: "title" | "date_added" | "year" | "rating" | "runtime" | "size";
         /** @enum {string} */
@@ -3015,6 +3150,8 @@ export interface operations {
                 maxSize?: number;
                 /** @description `true`: items missing an overview or poster. */
                 missingMetadata?: boolean;
+                /** @description The filter builder's rules: a `FilterGroup` as JSON. */
+                filter?: string;
                 /** @description Page size, 1–500 (default 100). */
                 limit?: number;
                 offset?: number;
@@ -3034,6 +3171,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemPage"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_item_ids: {
+        parameters: {
+            query?: {
+                sort?: components["schemas"]["SortField"];
+                order?: components["schemas"]["SortOrder"];
+                /** @description Case-insensitive title search. */
+                search?: string;
+                /** @description `true`: watched only; `false`: not yet watched. */
+                played?: boolean;
+                /** @description Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. */
+                resolution?: string;
+                /** @description Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches. */
+                codec?: string;
+                /** @description `true`: HDR only; `false`: SDR only. */
+                hdr?: boolean;
+                /** @description Added in the last N days. */
+                addedWithinDays?: number;
+                /** @description Total size on disk, bytes. */
+                minSize?: number;
+                maxSize?: number;
+                /** @description `true`: items missing an overview or poster. */
+                missingMetadata?: boolean;
+                /** @description The filter builder's rules: a `FilterGroup` as JSON. */
+                filter?: string;
+                /** @description Page size, 1–500 (default 100). */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemIds"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
             404: {
@@ -3276,6 +3476,142 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_views: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartViewDto"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartViewRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartViewDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    update_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description View id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartViewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartViewDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description View id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
             204: {
                 headers: {
                     [name: string]: unknown;

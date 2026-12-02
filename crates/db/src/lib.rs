@@ -22,6 +22,7 @@ pub mod series;
 pub mod sessions;
 pub mod user_data;
 pub mod users;
+pub mod views;
 
 pub use sqlx;
 
