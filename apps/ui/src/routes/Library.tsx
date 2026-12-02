@@ -123,6 +123,7 @@ export default function Library({ id }: { id: number }) {
               className={s.filterInput}
               aria-label={t("library.filter", { library: library.name })}
               placeholder={t("library.filterPlaceholder")}
+              data-page-search
               value={input}
               onChange={(e) => setInput(e.target.value)}
               maxLength={200}

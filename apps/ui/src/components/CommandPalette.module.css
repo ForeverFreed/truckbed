@@ -1,0 +1,180 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: var(--scrim);
+  animation: fade var(--dur-fast) var(--ease-out);
+}
+
+/* Near the top, so the list grows downward as results arrive instead of jumping around. */
+.content {
+  position: fixed;
+  z-index: var(--z-dialog);
+  top: 12vh;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  inline-size: min(640px, calc(100vw - var(--space-6)));
+  max-block-size: 72vh;
+  border-radius: var(--radius-lg);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+  transform: translateX(-50%);
+  animation: enter var(--dur-fast) var(--ease-out);
+  overflow: hidden;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: 50%;
+    transform: translateX(50%);
+  }
+}
+
+@media (max-width: 599px) {
+  .content {
+    top: var(--space-2);
+    max-block-size: calc(100vh - var(--space-4));
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+  }
+}
+
+.inputRow {
+  position: relative;
+  flex: none;
+  border-block-end: var(--hairline) solid var(--border);
+}
+
+/* The input's focus indicator: a 2px accent edge under it (an outline would hug the dialog's corner). */
+.inputRow:focus-within {
+  box-shadow: inset 0 calc(var(--focus-ring) * -1) 0 var(--accent);
+}
+
+.inputIcon {
+  position: absolute;
+  top: 50%;
+  left: var(--space-4);
+  color: var(--text-2);
+  transform: translateY(-50%);
+  pointer-events: none;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--space-4);
+  }
+}
+
+.input {
+  inline-size: 100%;
+  block-size: var(--control-lg);
+  padding-inline-start: var(--space-7);
+  padding-inline-end: var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  font: var(--text-body);
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-2);
+}
+
+.scroller {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.groupLabel {
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  color: var(--text-2);
+  font: var(--text-micro);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--control-md);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+/* The highlighted option: the input keeps focus, so this is the keyboard's position too. */
+.active {
+  background: var(--surface-2);
+  box-shadow: inset var(--focus-ring) 0 0 var(--accent);
+
+  [dir="rtl"] & {
+    box-shadow: inset calc(var(--focus-ring) * -1) 0 0 var(--accent);
+  }
+}
+
+.optionIcon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.label,
+.hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label {
+  font: var(--text-body);
+}
+
+.hint {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.keys {
+  flex: none;
+  color: var(--text-3);
+  font: var(--text-mono);
+}
+
+.status {
+  padding: var(--space-4) var(--space-3);
+  color: var(--text-2);
+}
+
+.footer {
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border-block-start: var(--hairline) solid var(--border);
+  color: var(--text-2);
+  font: var(--text-small);
+}

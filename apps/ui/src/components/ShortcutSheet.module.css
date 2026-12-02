@@ -1,0 +1,70 @@
+.off {
+  color: var(--text-2);
+}
+
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-5);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.groupTitle {
+  color: var(--text-2);
+  font: var(--text-micro);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.keys {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-inline-size: 112px;
+}
+
+.combo {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.key {
+  min-inline-size: var(--space-5);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: var(--text-mono);
+  text-align: center;
+}
+
+.then {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.label {
+  margin: 0;
+  color: var(--text-1);
+  font: var(--text-small);
+}

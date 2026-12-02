@@ -23,6 +23,7 @@ export const keys = {
   item: (id: number) => ["items", "detail", id] as const,
   children: (id: number) => ["items", "children", id] as const,
   search: (q: string) => ["items", "search", q] as const,
+  quickSearch: (q: string) => ["items", "search", "quick", q] as const,
   users: ["users"] as const,
   settings: ["settings"] as const,
   hardware: ["system", "transcoding"] as const,
@@ -245,6 +246,16 @@ export function useSearch(q: string) {
   });
 }
 
+/** The command palette's few title matches (DESIGN.md §10). */
+export function useQuickSearch(q: string) {
+  return useQuery({
+    queryKey: keys.quickSearch(q),
+    enabled: q.trim().length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => call(api.GET("/api/v1/search", { params: { query: { q, limit: 6 } }, signal })),
+  });
+}
+
 /** Mark watched/unwatched. Optimistic (DESIGN.md §1.2); the caller offers Undo (§6.7). */
 export function useSetPlayed() {
   const qc = useQueryClient();
@@ -400,8 +411,8 @@ export function useUserMutations() {
   };
 }
 
-export function useSettings() {
-  return useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => call(api.GET("/api/v1/settings", { signal })) });
+export function useSettings(enabled = true) {
+  return useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => call(api.GET("/api/v1/settings", { signal })), enabled });
 }
 
 /**

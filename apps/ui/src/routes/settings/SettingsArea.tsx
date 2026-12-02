@@ -9,6 +9,7 @@ import { Icon } from "@/components/Icon";
 import { Page } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, NotFound } from "@/components/States";
+import type { SearchEntry } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
 import { usePageTitle } from "@/lib/pageTitle";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -22,7 +23,7 @@ import s from "./Settings.module.css";
  */
 
 export type AreaPage = { id: string; label: string; icon: LucideIcon; content: ReactNode };
-export type SearchEntry = { page: string; id: string; title: string; description?: string; terms?: string[] };
+export type { SearchEntry };
 
 export function SettingsArea({
   title,
@@ -137,6 +138,7 @@ function SearchBox({ label }: { label: string }) {
         className={q ? `${s.searchInput} ${s.searchInputClear}` : s.searchInput}
         aria-label={label}
         placeholder={t("settings.searchPlaceholder")}
+        data-page-search
         value={q}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {

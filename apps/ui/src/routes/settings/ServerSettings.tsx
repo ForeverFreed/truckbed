@@ -4,10 +4,11 @@ import { lazy } from "react";
 import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
 import { Badge } from "@/components/Badge";
-import { extraCategories, settingFields, type SettingField } from "@/lib/settingsSchema";
+import { serverEntries } from "@/lib/settingsEntries";
+import { extraCategories } from "@/lib/settingsSchema";
 import { RefreshMetadataNotice, RestartNotice } from "./Restart";
 import { ServerPage } from "./ServerPage";
-import { SettingsArea, type AreaPage, type SearchEntry } from "./SettingsArea";
+import { SettingsArea, type AreaPage } from "./SettingsArea";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Settings.module.css";
 
@@ -45,25 +46,7 @@ export default function ServerSettings() {
       ),
     })),
   ];
-  const fieldEntry = (f: SettingField): SearchEntry => ({
-    page: f.category,
-    id: f.id,
-    title: f.title,
-    description: f.schema.description,
-    terms: [f.key, f.sectionTitle, f.schema["x-env"] ?? ""],
-  });
-  const entries: SearchEntry[] = [
-    ...(settings.data ? settingFields(settings.data).map(fieldEntry) : []),
-    { page: "libraries", id: "add-library", title: t("admin.libraries.add") },
-    { page: "users", id: "add-user", title: t("admin.users.add") },
-    { page: "activity", id: "scan-all", title: t("admin.libraries.scanAll"), terms: [t("activity.scans")] },
-    { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop")] },
-    { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")] },
-    { page: "about", id: "restart", title: t("restart.now") },
-    { page: "about", id: "export", title: t("about.export") },
-    { page: "about", id: "import", title: t("about.import") },
-    { page: "about", id: "history", title: t("about.historyTitle") },
-  ];
+  const entries = serverEntries(t, settings.data);
   return (
     <SettingsArea title={t("nav.server")} backLabel={t("nav.serverSettings")} base="/admin" pages={pages} entries={entries} loading={settings.isLoading} notice={
         <>

@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
 import { useLibraries, usePlaybackSessions, usePreferences } from "@/api/queries";
 import { cx } from "@/lib/cx";
+import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalShortcuts";
 import { useCurrentPage } from "@/lib/pageTitle";
 import { useIsAdmin } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -31,6 +32,9 @@ const ProfileMenu = lazy(() => import("./ProfileMenu").then((m) => ({ default: m
 // live event stream load after the shell.
 const ProblemsIndicator = lazy(() => import("./ProblemsIndicator").then((m) => ({ default: m.ProblemsIndicator })));
 const LiveEvents = lazy(() => import("./LiveEvents"));
+// The command palette and the shortcut cheat sheet load on first use (DESIGN.md §10).
+const CommandPalette = lazy(() => import("./CommandPalette"));
+const ShortcutSheet = lazy(() => import("./ShortcutSheet"));
 
 /** The phone Profile tab covers both settings areas (DESIGN.md §5.1: overflow goes in Profile). */
 const inSettings = (path: string) => path.startsWith("/settings") || path.startsWith("/admin");
@@ -56,6 +60,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     setPref(next);
   };
   useScrollRestoration();
+  useGlobalShortcuts();
+  const overlay = useGlobalOverlay();
+  const closeOverlay = () => openOverlay(null);
 
   return (
     <div className={cx(s.shell, phone ? s.phone : collapsed ? s.collapsed : s.expanded)}>
@@ -73,6 +80,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       {phone && <TabBar />}
       <Suspense fallback={null}>
         <LiveEvents />
+        {overlay === "palette" && <CommandPalette onClose={closeOverlay} />}
+        {overlay === "shortcuts" && <ShortcutSheet onClose={closeOverlay} />}
       </Suspense>
     </div>
   );

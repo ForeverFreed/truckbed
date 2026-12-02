@@ -1,4 +1,4 @@
-import { Captions, ImageUp, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, Trash2, User as UserIcon } from "lucide-react";
+import { Captions, ImageUp, Keyboard, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, Trash2, User as UserIcon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
@@ -16,9 +16,11 @@ import { toast } from "@/components/Toast";
 import { RadioGroup, Switch } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
+import { openOverlay } from "@/lib/globalShortcuts";
 import { useIsAdmin, useUser } from "@/lib/session";
 import { cx } from "@/lib/cx";
-import { SettingsArea, type AreaPage, type SearchEntry } from "./SettingsArea";
+import { myEntries, myPages } from "@/lib/settingsEntries";
+import { SettingsArea, type AreaPage } from "./SettingsArea";
 import s from "./Settings.module.css";
 
 const ChangePasswordDialog = lazy(() => import("@/components/ChangePasswordDialog"));
@@ -30,28 +32,16 @@ const ChangePasswordDialog = lazy(() => import("@/components/ChangePasswordDialo
 export default function MySettings() {
   const { t } = useTranslation();
   const admin = useIsAdmin();
-  const pages: AreaPage[] = [
-    { id: "profile", label: t("me.profile"), icon: UserIcon, content: <ProfilePage /> },
-    { id: "playback", label: t("me.playback"), icon: Play, content: <PlaybackPage /> },
-    { id: "subtitles", label: t("me.subtitles"), icon: Captions, content: <SubtitlesPage /> },
-    { id: "display", label: t("me.display"), icon: Monitor, content: <DisplayPage /> },
-    { id: "devices", label: t("me.devices"), icon: MonitorSmartphone, content: <DevicesPage /> },
-  ];
-  const entries: SearchEntry[] = [
-    { page: "profile", id: "picture", title: t("me.picture"), terms: [t("me.pictureTerms")] },
-    { page: "profile", id: "display-name", title: t("me.displayName"), description: t("me.displayNameHelpShort") },
-    { page: "profile", id: "password", title: t("profile.changePassword"), terms: [t("auth.password")] },
-    { page: "profile", id: "signout", title: t("profile.signOut") },
-    { page: "playback", id: "autoplay", title: t("profile.autoplayNext"), description: t("profile.autoplayNextHelp") },
-    { page: "subtitles", id: "subtitle-size", title: t("me.subtitleSize"), terms: [t("me.subtitles")] },
-    { page: "subtitles", id: "subtitle-background", title: t("me.subtitleBackground"), description: t("me.subtitleBackgroundHelp") },
-    { page: "subtitles", id: "subtitle-color", title: t("me.subtitleColor"), terms: [t("me.subtitles")] },
-    { page: "subtitles", id: "subtitle-edge", title: t("me.subtitleEdge"), description: t("me.subtitleEdgeTerms"), terms: [t("me.subtitles")] },
-    { page: "display", id: "badges", title: t("profile.techBadges"), description: t("profile.techBadgesHelp") },
-    { page: "display", id: "shortcuts", title: t("profile.shortcuts"), description: t("profile.shortcutsHelp") },
-    { page: "devices", id: "devices", title: t("me.devicesTitle"), description: t("me.devicesHelp") },
-    { page: "devices", id: "signout-others", title: t("me.signOutOthers") },
-  ];
+  const icons: Record<string, AreaPage["icon"]> = { profile: UserIcon, playback: Play, subtitles: Captions, display: Monitor, devices: MonitorSmartphone };
+  const content: Record<string, ReactNode> = {
+    profile: <ProfilePage />,
+    playback: <PlaybackPage />,
+    subtitles: <SubtitlesPage />,
+    display: <DisplayPage />,
+    devices: <DevicesPage />,
+  };
+  const pages: AreaPage[] = myPages(t).map((p) => ({ ...p, icon: icons[p.id]!, content: content[p.id] }));
+  const entries = myEntries(t);
   return (
     <SettingsArea
       title={t("nav.mySettings")}
@@ -409,6 +399,11 @@ function DisplayPage() {
               checked={prefs.keyboardShortcuts}
               onCheckedChange={(v) => update((p) => ({ ...p, keyboardShortcuts: v }))}
             />
+          </div>
+          <div>
+            <Button variant="secondary" size="sm" icon={Keyboard} onClick={() => openOverlay("shortcuts")}>
+              {t("shortcuts.show")}
+            </Button>
           </div>
           {status}
         </div>
