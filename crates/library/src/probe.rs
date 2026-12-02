@@ -444,7 +444,7 @@ mod tests {
     }
 
     /// Runs real ffmpeg and ffprobe, so it's gated like the other real-tool tests: skipped unless
-    /// `NITRATE_SAMPLE_MEDIA` is set (`dev/mf check` sets it; the Windows CI job has no ffmpeg).
+    /// `NITRATE_SAMPLE_MEDIA` is set (`dev/nitrate check` sets it; the Windows CI job has no ffmpeg).
     #[tokio::test]
     async fn real_ffprobe_reads_chapters_and_commentary_flags() {
         if std::env::var_os("NITRATE_SAMPLE_MEDIA").is_none() {
@@ -523,8 +523,8 @@ mod tests {
         );
     }
 
-    /// Runs real ffprobe against `dev/mf gen-media` output when `NITRATE_SAMPLE_MEDIA` points at
-    /// it (CI sets it; locally: `NITRATE_SAMPLE_MEDIA=/state/media dev/mf cargo test`).
+    /// Runs real ffprobe against `dev/nitrate gen-media` output when `NITRATE_SAMPLE_MEDIA` points at
+    /// it (CI sets it; locally: `NITRATE_SAMPLE_MEDIA=/state/media dev/nitrate cargo test`).
     #[tokio::test]
     async fn real_ffprobe_on_sample_media() {
         let Ok(root) = std::env::var("NITRATE_SAMPLE_MEDIA") else {

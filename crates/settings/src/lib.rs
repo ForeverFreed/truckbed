@@ -490,7 +490,7 @@ impl SettingsRegistry {
         json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "title": "Nitrate settings",
-            "description": "Generated from the settings registry. Do not edit; run `dev/mf codegen`.",
+            "description": "Generated from the settings registry. Do not edit; run `dev/nitrate codegen`.",
             "type": "object",
             "additionalProperties": false,
             "properties": properties,

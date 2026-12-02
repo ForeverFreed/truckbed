@@ -3,7 +3,7 @@
 #   openapi.json                         <- nitrate-api routes (utoipa)
 #   settings.schema.json                 <- settings registry
 #   packages/api-client-ts/src/schema.d.ts <- openapi.json
-# Runs inside the dev container (dev/mf codegen). CI runs it and fails on any diff.
+# Runs inside the dev container (dev/nitrate codegen). CI runs it and fails on any diff.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

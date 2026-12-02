@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything CI checks, in one place, so `dev/mf check` locally == CI.
+# Everything CI checks, in one place, so `dev/nitrate check` locally == CI.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -22,7 +22,7 @@ NITRATE_SAMPLE_MEDIA=/state/media cargo test --workspace --locked
 step "codegen drift"
 dev/scripts/codegen.sh
 if ! git diff --exit-code -- openapi.json settings.schema.json packages/api-client-ts/src/schema.d.ts; then
-    echo "Generated files are stale. Run dev/mf codegen and commit the result." >&2
+    echo "Generated files are stale. Run dev/nitrate codegen and commit the result." >&2
     exit 1
 fi
 

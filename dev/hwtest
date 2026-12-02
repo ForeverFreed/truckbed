@@ -12,7 +12,7 @@ case "${1:-}" in
     vaapi)
         device="${2:-/dev/dri/renderD128}"
         [[ -e "$device" ]] || { echo "no such device: $device" >&2; exit 1; }
-        MF_VAAPI=1 MF_VAAPI_DEVICE="$device" exec "$DEV_DIR/mf" sh -c "
+        NITRATE_DEV_VAAPI=1 NITRATE_DEV_VAAPI_DEVICE="$device" exec "$DEV_DIR/nitrate" sh -c "
             set -e
             echo '== vainfo'
             vainfo --display drm --device '$device' 2>&1 | grep -E 'Driver version|VAEntrypoint(VLD|EncSlice)' || true

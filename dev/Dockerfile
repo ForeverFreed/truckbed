@@ -1,5 +1,5 @@
 # Sandboxed Nitrate dev toolchain: Rust + Node/pnpm + ffmpeg (for the sample-media generator).
-# Nothing is installed on the host. dev/mf shows how this image is run.
+# Nothing is installed on the host. dev/nitrate shows how this image is run.
 FROM node:24-trixie AS node
 
 FROM rust:1.100-trixie
@@ -13,7 +13,7 @@ RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack 
 
 # IPv6 from build containers is unreliable on this host; force IPv4 for apt.
 # VAAPI drivers (AMD: Mesa; Intel: iHD, which Debian builds for amd64 only) and vainfo: only
-# used when a GPU is passed in (MF_VAAPI=1). The X/GTK/NSS libraries are what headless Chromium
+# used when a GPU is passed in (NITRATE_DEV_VAAPI=1). The X/GTK/NSS libraries are what headless Chromium
 # needs: the UI's Chromium 85 smoke test (dev/scripts/chromium85.sh) and Playwright.
 RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4 \
     && apt-get update \

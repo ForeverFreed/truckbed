@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Run a command inside the sandboxed Nitrate dev container.
-#   dev/mf image                 -> build the dev image
-#   dev/mf check                 -> everything CI runs (fmt, clippy, tests, codegen drift, UI lint/build/budget/e2e)
-#   dev/mf ui-e2e                -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built)
-#   dev/mf codegen               -> regenerate openapi.json, settings.schema.json and the TS API client
-#   dev/mf ui                    -> build the web UI (apps/ui/dist)
-#   dev/mf server [args]         -> run nitrate-server on 127.0.0.1:8420, serving apps/ui/dist
-#   dev/mf ui-dev                -> Vite dev server on 127.0.0.1:5173 (proxies /api to the server)
-#   dev/mf gen-media             -> generate sample clips into dev/state/media
-#   dev/mf <any command>         -> e.g. dev/mf cargo test -p nitrate-settings
+#   dev/nitrate image               -> build the dev image
+#   dev/nitrate check               -> everything CI runs (fmt, clippy, tests, codegen drift, UI lint/build/budget/e2e)
+#   dev/nitrate ui-e2e              -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built)
+#   dev/nitrate codegen             -> regenerate openapi.json, settings.schema.json and the TS API client
+#   dev/nitrate ui                  -> build the web UI (apps/ui/dist)
+#   dev/nitrate server [args]       -> run nitrate-server on 127.0.0.1:8420, serving apps/ui/dist
+#   dev/nitrate ui-dev              -> Vite dev server on 127.0.0.1:5173 (proxies /api to the server)
+#   dev/nitrate gen-media           -> generate sample clips into dev/state/media
+#   dev/nitrate <any command>       -> e.g. dev/nitrate cargo test -p nitrate-settings
 #
 # Sandboxing: runs as your uid (no root-owned files). The only host paths mounted are the
 # repo (/src) and dev/state (HOME, cargo/pnpm caches, build output, server data, sample
@@ -38,17 +38,17 @@ common=(
 )
 [[ -t 0 && -t 1 ]] && common+=(-it)
 
-# Opt-in GPU access for hardware transcoding: MF_VAAPI=1 passes only the DRM render node
-# (MF_VAAPI_DEVICE, default /dev/dri/renderD128). Also works with `dev/mf server`.
-if [[ "${MF_VAAPI:-0}" == "1" ]]; then
-    node="${MF_VAAPI_DEVICE:-/dev/dri/renderD128}"
+# Opt-in GPU access for hardware transcoding: NITRATE_DEV_VAAPI=1 passes only the DRM render node
+# (NITRATE_DEV_VAAPI_DEVICE, default /dev/dri/renderD128). Also works with `dev/nitrate server`.
+if [[ "${NITRATE_DEV_VAAPI:-0}" == "1" ]]; then
+    node="${NITRATE_DEV_VAAPI_DEVICE:-/dev/dri/renderD128}"
     common+=(--device "$node" --group-add "$(stat -c %g "$node")")
 fi
 
-# Opt-in host networking: MF_HOSTNET=1. Only for when the Docker bridge is broken (e.g. the
+# Opt-in host networking: NITRATE_DEV_HOSTNET=1. Only for when the Docker bridge is broken (e.g. the
 # kernel was upgraded and the running one can't load `veth` until a reboot). Less isolated:
 # the container shares the host's network, and servers bind wherever they're told.
-if [[ "${MF_HOSTNET:-0}" == "1" ]]; then
+if [[ "${NITRATE_DEV_HOSTNET:-0}" == "1" ]]; then
     common+=(--network host)
 fi
 
@@ -62,10 +62,10 @@ case "${1:-}" in
     gen-media) shift; run "$IMAGE" dev/scripts/gen-media.sh "$@" ;;
     server)
         shift
-        # Bridge networking publishes on loopback only; with MF_HOSTNET the server itself must
+        # Bridge networking publishes on loopback only; with NITRATE_DEV_HOSTNET the server itself must
         # bind to loopback, or it would be reachable from the LAN.
         bind=0.0.0.0:8420
-        [[ "${MF_HOSTNET:-0}" == "1" ]] && bind=127.0.0.1:8420
+        [[ "${NITRATE_DEV_HOSTNET:-0}" == "1" ]] && bind=127.0.0.1:8420
         run --name nitrate-dev-server -p 127.0.0.1:8420:8420 \
             -e NITRATE__SERVER__BIND="$bind" \
             -e NITRATE__SERVER__WEB_DIR=/src/apps/ui/dist \
@@ -78,6 +78,6 @@ case "${1:-}" in
             -e NITRATE_API_PROXY="${NITRATE_API_PROXY:-http://host.docker.internal:8420}" \
             "$IMAGE" pnpm --filter @nitrate/ui dev --host 0.0.0.0 "$@"
         ;;
-    "") echo "usage: dev/mf <image|check|codegen|ui|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
+    "") echo "usage: dev/nitrate <image|check|codegen|ui|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
     *) run "$IMAGE" "$@" ;;
 esac

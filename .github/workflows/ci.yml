@@ -5,7 +5,7 @@ name: CI
 # - the Windows job runs weekly, on version tags and on demand, not on every push;
 # - the release image (amd64 + arm64, the arm64 half compiled under emulation) is built only for
 #   version tags (v*) and on demand.
-# `dev/mf check` runs the same Linux checks locally before every commit.
+# `dev/nitrate check` runs the same Linux checks locally before every commit.
 on:
   push:
     branches: [main]
@@ -40,7 +40,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The same checks as `dev/mf check`, in the same dev container, so local == CI.
+  # The same checks as `dev/nitrate check`, in the same dev container, so local == CI.
   check:
     if: github.event_name != 'schedule'
     name: check (linux ${{ matrix.arch }})
@@ -64,8 +64,8 @@ jobs:
             dev/state/target
           key: dev-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'pnpm-lock.yaml', 'dev/Dockerfile') }}
           restore-keys: dev-${{ matrix.arch }}-
-      - run: dev/mf image
-      - run: dev/mf check
+      - run: dev/nitrate image
+      - run: dev/nitrate check
         env:
           CI: "1"
       # Playwright's traces, screenshots and error context for failed UI tests.

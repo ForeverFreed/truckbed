@@ -10,7 +10,7 @@ Adaptive streaming that converts only what's being watched, one UI for every scr
 </div>
 
 > [!WARNING]
-> **Pre-alpha.** Nitrate is under active development and isn't ready to hold your library yet: there are no releases or published images, and the database schema still changes. "Nitrate" is a working name (see [`PLAN.md`](PLAN.md) §0). Build it from source to try it.
+> **Pre-alpha.** Nitrate is under active development and isn't ready to hold your library yet: there are no releases or published images, and the database schema still changes. Build it from source to try it.
 
 ## Screenshots
 
@@ -111,20 +111,20 @@ Unknown keys are errors, so typos don't fail silently. [`docs/settings.md`](docs
 Every tool runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): Rust, Node/pnpm, ffmpeg, Chromium). Nothing is installed on the host; caches, build output and dev data live in `dev/state/`.
 
 ```sh
-dev/mf image        # build the dev image (once, and when dev/Dockerfile changes)
-dev/mf check        # everything CI runs: fmt, clippy, tests, codegen drift, UI lint/build/budgets/e2e
-dev/mf codegen      # regenerate openapi.json, settings.schema.json and the TS client
-dev/mf ui           # build the web UI into apps/ui/dist
-dev/mf server       # run the server on http://127.0.0.1:8420, serving apps/ui/dist
-dev/mf ui-dev       # Vite dev server on http://127.0.0.1:5173 (with dev/mf server running)
-dev/mf ui-e2e       # Chromium 85 smoke + Playwright (axe, layout, pixels) against a throwaway server
-dev/mf gen-media    # synthetic sample library in dev/state/media
-dev/mf cargo test -p nitrate-transcode   # any other command
+dev/nitrate image       # build the dev image (once, and when dev/Dockerfile changes)
+dev/nitrate check       # everything CI runs: fmt, clippy, tests, codegen drift, UI lint/build/budgets/e2e
+dev/nitrate codegen     # regenerate openapi.json, settings.schema.json and the TS client
+dev/nitrate ui          # build the web UI into apps/ui/dist
+dev/nitrate server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist
+dev/nitrate ui-dev      # Vite dev server on http://127.0.0.1:5173 (with dev/nitrate server running)
+dev/nitrate ui-e2e      # Chromium 85 smoke + Playwright (axe, layout, pixels) against a throwaway server
+dev/nitrate gen-media   # synthetic sample library in dev/state/media
+dev/nitrate cargo test -p nitrate-transcode   # any other command
 ```
 
-`MF_VAAPI=1 dev/mf server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests.
+`NITRATE_DEV_VAAPI=1 dev/nitrate server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests.
 
-Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`PLAN.md`](PLAN.md) §0 (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/mf check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. Nitrate is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
+Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`PLAN.md`](PLAN.md) §0 (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/nitrate check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. Nitrate is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
 ### Repository layout
 
@@ -144,7 +144,7 @@ Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for peopl
 | `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
 | `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
 | `docker/` | Release image, entrypoint, compose examples |
-| `dev/` | Sandboxed dev toolchain (`dev/mf`), scripts, sample-media generator, GPU tests |
+| `dev/` | Sandboxed dev toolchain (`dev/nitrate`), scripts, sample-media generator, GPU tests |
 | `docs/` | User documentation and README screenshots |
 | `spikes/` | Throwaway experiments and their verdicts |
 

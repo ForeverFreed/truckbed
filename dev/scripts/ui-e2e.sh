@@ -5,7 +5,7 @@
 #      libraries (dev/scripts/gen-media.sh), then waits for the scan;
 #   3. runs the Chromium 85 smoke test (the 2022-TV floor, DESIGN.md §18.1) and the
 #      Playwright suite (axe + screenshots at xs/md/lg/TV).
-# Runs inside the dev container (dev/mf ui-e2e, and from dev/scripts/check.sh). Needs the UI
+# Runs inside the dev container (dev/nitrate ui-e2e, and from dev/scripts/check.sh). Needs the UI
 # built first. Screenshots land in /state/screens/e2e.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

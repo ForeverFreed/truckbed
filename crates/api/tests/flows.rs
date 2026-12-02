@@ -707,7 +707,7 @@ async fn images_are_resized_and_cached() {
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
 }
 
-/// Real ffprobe/ffmpeg on `dev/mf gen-media` output (skipped without `NITRATE_SAMPLE_MEDIA`).
+/// Real ffprobe/ffmpeg on `dev/nitrate gen-media` output (skipped without `NITRATE_SAMPLE_MEDIA`).
 #[tokio::test]
 async fn hls_playback_end_to_end() {
     let Ok(media) = std::env::var("NITRATE_SAMPLE_MEDIA") else {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Generated from the settings registry. Do not edit; run `dev/mf codegen`.",
+  "description": "Generated from the settings registry. Do not edit; run `dev/nitrate codegen`.",
   "properties": {
     "auth": {
       "additionalProperties": false,

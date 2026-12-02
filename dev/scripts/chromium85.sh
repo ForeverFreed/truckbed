@@ -2,7 +2,7 @@
 # Fetches the Chromium 85 build the UI smoke test runs in (Samsung Tizen 6.5, 2022 TVs, is
 # Chromium M85: the oldest engine Nitrate supports; see DESIGN.md §18.1). Unpacked into
 # /state/chromium85 (dev/state on the host), checksum-pinned, fetched once.
-#   dev/mf dev/scripts/chromium85.sh   -> prints the path to the chrome binary
+#   dev/nitrate dev/scripts/chromium85.sh   -> prints the path to the chrome binary
 set -euo pipefail
 
 REV=782797 # 85.0.4183.0

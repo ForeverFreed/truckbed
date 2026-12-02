@@ -1,5 +1,5 @@
-//! Runs real ffmpeg against `dev/mf gen-media` output. Skipped unless `NITRATE_SAMPLE_MEDIA`
-//! points at it (`dev/mf check` sets it).
+//! Runs real ffmpeg against `dev/nitrate gen-media` output. Skipped unless `NITRATE_SAMPLE_MEDIA`
+//! points at it (`dev/nitrate check` sets it).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

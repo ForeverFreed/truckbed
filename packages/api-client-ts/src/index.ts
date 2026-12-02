@@ -1,5 +1,5 @@
 // Typed client for the Nitrate API. Types come from src/schema.d.ts, which is generated
-// from openapi.json by `dev/mf codegen`; CI fails if either is stale.
+// from openapi.json by `dev/nitrate codegen`; CI fails if either is stale.
 import createFetchClient, { type ClientOptions } from "openapi-fetch";
 import type { components, paths } from "./schema";
 
