@@ -8,6 +8,7 @@ import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { MediaCard } from "@/components/MediaCard";
 import { Page } from "@/components/Page";
+import { PullToRefresh } from "@/components/PullToRefresh";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import grid from "./Grid.module.css";
@@ -62,6 +63,7 @@ export default function Search() {
         </div>
       }
     >
+      {q && <PullToRefresh />}
       {!q ? null : results.error && !results.data ? (
         <ErrorState error={results.error} onRetry={() => void results.refetch()} />
       ) : !results.data ? (

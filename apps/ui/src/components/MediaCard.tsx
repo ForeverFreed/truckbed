@@ -165,7 +165,8 @@ export function MediaCard({
       // A remote has no right click: holding OK opens the menu, a press opens the card (on
       // release).
       e.preventDefault();
-      if (e.repeat || ok.current !== null) return;
+      // (A release after the menu opened went to the menu, so "done" is stale by now.)
+      if (e.repeat || typeof ok.current === "number") return;
       ok.current = window.setTimeout(() => {
         ok.current = "done";
         setMenuOpen(true);

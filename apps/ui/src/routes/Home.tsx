@@ -5,6 +5,7 @@ import { useLatest, useLibraries, useResume } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { MediaCard, ResumeCard } from "@/components/MediaCard";
 import { Page } from "@/components/Page";
+import { PullToRefresh } from "@/components/PullToRefresh";
 import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
@@ -52,6 +53,7 @@ export function Home() {
   return (
     <Page title={t("nav.home")} hideTitle wide>
       <h1 className={s.srOnly}>{t("nav.home")}</h1>
+      <PullToRefresh />
       <div className={s.rows}>
         {/* Rows with nothing in them are hidden, never shown empty (DESIGN.md §6.3). */}
         {resume.data && resume.data.length > 0 && (

@@ -84,3 +84,9 @@
 .mono {
   font: var(--text-mono);
 }
+
+@media (pointer: coarse) {
+  .input {
+    min-block-size: var(--hit-min);
+  }
+}

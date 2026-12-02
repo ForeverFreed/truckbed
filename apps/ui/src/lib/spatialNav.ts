@@ -244,5 +244,15 @@ export function initSpatialNav() {
     last = { el, x: r.left + r.width / 2 + window.scrollX, y: r.top + r.height / 2 + window.scrollY };
   });
   // Removing the focused element moves focus to <body> without a focus event on old engines.
-  new MutationObserver(recover).observe(document.body, { childList: true, subtree: true });
+  // Recovery waits a task, so libraries that put focus back themselves (Radix returning it
+  // to a trigger after a menu or dialog closes) go first.
+  let pending = false;
+  new MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    window.setTimeout(() => {
+      pending = false;
+      recover();
+    }, 0);
+  }).observe(document.body, { childList: true, subtree: true });
 }

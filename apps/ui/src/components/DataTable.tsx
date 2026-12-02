@@ -9,6 +9,7 @@ import { Icon } from "./Icon";
 import { Menu, MenuCheckboxItem, MenuLabel } from "./Menu";
 import { Skeleton } from "./Skeleton";
 import s from "./DataTable.module.css";
+import { isTv } from "@/lib/tv";
 
 /**
  * The shared list/table (DESIGN.md §6.4): sticky header, sortable columns (click a header;
@@ -97,13 +98,17 @@ export function DataTable<T>({
   const bodyRef = useRef<HTMLDivElement>(null);
   const [offsetTop, setOffsetTop] = useState(0);
   const [widths, setWidths] = useState(() => loadWidths(storageKey));
+  // Default widths are for 1× type; 10-foot mode's text is 1.5× (DESIGN.md §12.4). Widths a
+  // user dragged are remembered per device, so they're already the TV's.
+  const scale = isTv() ? 1.5 : 1;
+  const widthOf = (c: Column<T>) => Math.max((c.minWidth ?? 60) * scale, widths[c.id] ?? c.width * scale);
   const shown = visible.map((id) => columns.find((c) => c.id === id)).filter((c): c is Column<T> => Boolean(c));
   // The title column (first) takes spare room; the last track holds the columns menu.
   const template =
     (selection ? "var(--control-md) " : "") +
     shown
       .map((c, i) => {
-        const w = Math.max(c.minWidth ?? 60, widths[c.id] ?? c.width);
+        const w = widthOf(c);
         return i === 0 ? `minmax(${w}px, 1fr)` : `${w}px`;
       })
       .join(" ") + " var(--control-md)";
@@ -161,7 +166,7 @@ export function DataTable<T>({
               <HeaderCell
                 key={c.id}
                 column={c}
-                width={Math.max(c.minWidth ?? 60, widths[c.id] ?? c.width)}
+                width={widthOf(c)}
                 sort={sort}
                 onSort={onSort}
                 onResize={(w) => setWidth(c.id, w)}

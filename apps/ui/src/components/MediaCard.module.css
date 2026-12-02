@@ -19,6 +19,11 @@
   transform: scale(var(--card-scale));
 }
 
+/* TV: room for the focused artwork's growth (1.08) above the caption. */
+html[data-tv] .media {
+  margin-block-end: var(--space-4);
+}
+
 .link {
   display: block;
   color: inherit;

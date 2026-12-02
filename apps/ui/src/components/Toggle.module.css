@@ -40,9 +40,10 @@
 .switch {
   position: relative;
   flex: none;
-  inline-size: 44px;
-  block-size: 24px;
-  margin-block-start: 2px;
+  /* In rem, like the type next to it: 10-foot mode (×1.5) and OS font scaling grow it too. */
+  inline-size: 2.75rem;
+  block-size: 1.5rem;
+  margin-block-start: 0.125rem;
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);
@@ -55,17 +56,17 @@
 
 .thumb {
   display: block;
-  inline-size: 18px;
-  block-size: 18px;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
   border-radius: var(--radius-full);
   background: var(--text-1);
-  transform: translateX(3px);
+  transform: translateX(0.1875rem);
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .thumb[data-state="checked"] {
   background: var(--on-accent);
-  transform: translateX(23px);
+  transform: translateX(1.4375rem);
 }
 
 .checkbox,
@@ -74,9 +75,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  inline-size: 20px;
-  block-size: 20px;
-  margin-block-start: 2px;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.125rem;
   padding: 0;
   border: var(--focus-ring) solid var(--text-2);
   background: transparent;
@@ -106,8 +107,8 @@
 
 .dot {
   display: block;
-  inline-size: 10px;
-  block-size: 10px;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
   border-radius: var(--radius-full);
   background: var(--accent);
 }
@@ -117,4 +118,26 @@
 .radio:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* Touch: the label is the big target (DESIGN.md §6.1: 44×44); the control lines up with it. */
+@media (pointer: coarse) {
+  .labels {
+    padding-block-start: 0;
+  }
+
+  .label {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--hit-min);
+  }
+
+  .switch {
+    margin-block-start: calc((var(--hit-min) - 1.5rem) / 2);
+  }
+
+  .checkbox,
+  .radio {
+    margin-block-start: calc((var(--hit-min) - 1.25rem) / 2);
+  }
 }

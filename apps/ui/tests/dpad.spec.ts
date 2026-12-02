@@ -158,6 +158,8 @@ test("D-pad: Down past the rendered rows of a virtualized grid", async ({ page }
   for (let i = 0; i < 14; i++) {
     await expect.poll(loaded, { timeout: 10_000 }).toBe(true);
     await page.keyboard.press("ArrowDown");
+    // A card the virtualizer re-mounts hands focus back within a task (focus recovery).
+    await expect.poll(async () => (await focused(page)).href, { message: `down ${i}` }).not.toBe(path[path.length - 1]!.href);
     await notOnBody(page, `grid down ${i}`);
     const at = await focused(page);
     expect(at.href, `down ${i}`).toMatch(/^\/item\//);
@@ -173,7 +175,7 @@ test("D-pad: Down past the rendered rows of a virtualized grid", async ({ page }
   for (let i = path.length - 2; i >= 0; i--) {
     await expect.poll(loaded, { timeout: 10_000 }).toBe(true);
     await page.keyboard.press("ArrowUp");
-    expect((await focused(page)).href, `up to ${i}`).toBe(path[i]!.href);
+    await expect.poll(async () => (await focused(page)).href, { message: `up to ${i}` }).toBe(path[i]!.href);
   }
 });
 

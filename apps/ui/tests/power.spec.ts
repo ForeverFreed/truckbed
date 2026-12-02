@@ -87,7 +87,7 @@ test("the palette reaches settings and actions, with their shortcuts shown", asy
   await expect(palette.getByRole("option", { name: "Scan all libraries" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(palette).toBeHidden();
-  await expect(page.getByText("Scan started")).toBeVisible();
+  await expect(page.getByText("Scan started", { exact: true })).toBeVisible();
 });
 
 test("global shortcuts: ?, G then L, / and none while typing", async ({ page }) => {

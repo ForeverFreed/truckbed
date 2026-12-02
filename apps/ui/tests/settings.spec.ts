@@ -265,7 +265,9 @@ test("a user's menu offers Sign out everywhere, behind a confirmation", async ({
   await signIn(page);
   await page.goto("/admin/users");
   await page.getByRole("button", { name: `More actions for viewer-${info.project.name}` }).click();
-  await page.getByRole("menuitem", { name: "Sign out everywhere" }).click();
+  // Phones get the menu as a bottom sheet (DESIGN.md §12.2): a dialog of buttons.
+  const phone = page.viewportSize()!.width < 600;
+  await page.getByRole(phone ? "button" : "menuitem", { name: "Sign out everywhere" }).click();
   const dialog = page.getByRole("dialog", { name: `Sign viewer-${info.project.name} out everywhere?` });
   await expect(dialog).toBeVisible();
   // Not confirmed here: the viewer accounts are in use by other tests.

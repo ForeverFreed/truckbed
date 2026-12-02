@@ -50,6 +50,7 @@ import {
 import { createSelection, SelectionContext, useSelectedCount, useSelecting, type Selection } from "@/lib/selection";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
 import { isWatched } from "@/lib/useWatchedToggle";
+import { PullToRefresh } from "@/components/PullToRefresh";
 import grid from "./Grid.module.css";
 import s from "./Library.module.css";
 
@@ -288,6 +289,7 @@ function LibraryPage({ id }: { id: number }) {
           />
         </Suspense>
       )}
+      <PullToRefresh />
       <Items
         key={JSON.stringify([view.sort, view.order, view.q, view.filters, cleanFilter(view.filter)])}
         libraryId={id}

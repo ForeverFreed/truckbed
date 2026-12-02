@@ -299,3 +299,13 @@ html[data-tv] .topbar {
 .tabLabel {
   font: var(--text-micro);
 }
+@media (pointer: coarse) {
+  .sessions {
+    min-block-size: var(--hit-min);
+  }
+
+  .brand {
+    min-inline-size: var(--hit-min);
+    min-block-size: var(--hit-min);
+  }
+}

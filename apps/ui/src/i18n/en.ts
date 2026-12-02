@@ -85,6 +85,11 @@ export const en = {
     columns: "Columns",
     resize: "Resize {{column}} column",
   },
+  pull: {
+    pull: "Pull to refresh",
+    release: "Release to refresh",
+    refreshing: "Refreshing",
+  },
   rows: {
     previous: "Scroll back",
     next: "Scroll forward",
