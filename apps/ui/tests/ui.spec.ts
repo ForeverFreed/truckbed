@@ -99,10 +99,12 @@ test("navigation: layout tier matches the viewport", async ({ page }, info) => {
     expect(box!.y + box!.height).toBeGreaterThan(viewport.height - 2);
     await expect(page.getByRole("complementary", { name: "Navigation" })).toHaveCount(0);
   } else {
-    // Tablet and up: a full-height sidebar at the left edge (icons only at md).
+    // Tablet and up: a full-height sidebar at the left edge (icons only at md). In 10-foot
+    // mode (the tv tier) the edge is the overscan-safe margin, 5% in (DESIGN.md §12.4).
     const box = await page.getByRole("complementary", { name: "Navigation" }).boundingBox();
-    expect(box!.x).toBeLessThan(1);
-    expect(box!.height).toBeGreaterThan(viewport.height - 2);
+    const inset = (await page.evaluate(() => document.documentElement.hasAttribute("data-tv"))) ? 0.05 : 0;
+    expect(box!.x).toBeLessThan(viewport.width * inset + 1);
+    expect(box!.height).toBeGreaterThan(viewport.height * (1 - 2 * inset) - 2);
   }
   void info;
 });

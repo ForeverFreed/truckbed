@@ -80,6 +80,17 @@
   cursor: none;
 }
 
+/* TV: the top bar keeps clear of the overscan margin (DESIGN.md §12.4). */
+html[data-tv] .top {
+  padding-block-start: calc(var(--space-4) + var(--overscan-y));
+  padding-inline-start: calc(var(--page-gutter) + var(--overscan-x));
+  padding-inline-end: calc(var(--page-gutter) + var(--overscan-x));
+}
+
+.player:focus {
+  outline: none;
+}
+
 /* Controls fade out after 3 s of inactivity while playing (DESIGN.md §8); focus keeps them. */
 .idle .top:not(:focus-within) {
   opacity: 0;

@@ -5,7 +5,7 @@ import { useLatest, useLibraries, useResume } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { MediaCard, ResumeCard } from "@/components/MediaCard";
 import { Page } from "@/components/Page";
-import { Row, RowItem, ROW_WIDTH } from "@/components/Row";
+import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { useIsAdmin } from "@/lib/session";
@@ -58,7 +58,7 @@ export function Home() {
           <Row title={t("home.continueWatching")} shape="landscape">
             {resume.data.map((item) => (
               <RowItem key={item.id}>
-                <ResumeCard item={item} width={ROW_WIDTH.landscape} />
+                <ResumeCard item={item} width={rowWidth("landscape")} />
               </RowItem>
             ))}
           </Row>
@@ -92,7 +92,7 @@ function LatestRow({ library }: { library: Library }) {
     <Row title={title} seeAll={`/library/${library.id}`} shape="poster">
       {latest.data.map((item) => (
         <RowItem key={item.id}>
-          <MediaCard item={item} width={ROW_WIDTH.poster} />
+          <MediaCard item={item} width={rowWidth("poster")} />
         </RowItem>
       ))}
     </Row>

@@ -13,7 +13,7 @@ import { Icon } from "@/components/Icon";
 import { MediaCard, ProgressBar, progressOf } from "@/components/MediaCard";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/Menu";
 import { Page } from "@/components/Page";
-import { Row, RowItem, ROW_WIDTH } from "@/components/Row";
+import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton, SkeletonText } from "@/components/Skeleton";
 import { ErrorState, NotFound } from "@/components/States";
 import { Tabs } from "@/components/Tabs";
@@ -157,7 +157,7 @@ function SimilarRow({ item }: { item: ItemDetail }) {
     <Row title={t("item.moreLikeThis")} shape="poster">
       {similar.data.map((x) => (
         <RowItem key={x.id}>
-          <MediaCard item={x} width={ROW_WIDTH.poster} />
+          <MediaCard item={x} width={rowWidth("poster")} />
         </RowItem>
       ))}
     </Row>
@@ -185,7 +185,7 @@ function PlayButtons({ item }: { item: ItemDetail }) {
   return (
     <div className={s.split}>
       <Button asChild variant="primary" size="lg" className={more ? s.splitMain : undefined}>
-        <Link to={url(resumeMs === 0)}>
+        <Link to={url(resumeMs === 0)} data-nav-entry="">
           <Icon icon={Play} size="lg" />
           {resumeMs > 0 ? t("item.resumeFrom", { time: formatClock(resumeMs) }) : t("item.play")}
         </Link>
@@ -339,7 +339,7 @@ function SeriesView({ item }: { item: ItemDetail }) {
         <div className={s.actions}>
           {nextEpisode && (
             <Button asChild variant="primary" size="lg">
-              <Link to={`/play/${nextEpisode.id}`}>
+              <Link to={`/play/${nextEpisode.id}`} data-nav-entry="">
                 <Icon icon={Play} size="lg" />
                 {t("player.playNext")}
               </Link>

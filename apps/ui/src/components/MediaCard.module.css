@@ -16,7 +16,7 @@
 .card:hover .media,
 .card:focus-within .media,
 .active .media {
-  transform: scale(1.03);
+  transform: scale(var(--card-scale));
 }
 
 .link {

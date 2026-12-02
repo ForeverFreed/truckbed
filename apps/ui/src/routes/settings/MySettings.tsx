@@ -20,6 +20,7 @@ import { openOverlay } from "@/lib/globalShortcuts";
 import { useIsAdmin, useUser } from "@/lib/session";
 import { cx } from "@/lib/cx";
 import { myEntries, myPages } from "@/lib/settingsEntries";
+import { isTvAgent, setTvLayout, useTvLayout } from "@/lib/tv";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
 import s from "./Settings.module.css";
 
@@ -384,6 +385,7 @@ function DisplayPage() {
     <MyPage title={t("me.display")}>
       {prefs && (
         <div className={s.prefs}>
+          <TvLayoutSetting />
           <div id="setting-badges">
             <Switch
               label={t("profile.techBadges")}
@@ -409,6 +411,27 @@ function DisplayPage() {
         </div>
       )}
     </MyPage>
+  );
+}
+
+/** 10-foot mode (DESIGN.md §12.4): per device, so it's kept in this browser, not the account. */
+function TvLayoutSetting() {
+  const { t } = useTranslation();
+  const layout = useTvLayout();
+  return (
+    <div id="setting-tv-layout" className={s.prefs}>
+      <RadioGroup
+        label={t("me.tvLayout")}
+        value={layout}
+        onValueChange={setTvLayout}
+        options={[
+          { value: "auto", label: t("me.tvAuto"), description: isTvAgent() ? t("me.tvAutoHelpOn") : t("me.tvAutoHelpOff") },
+          { value: "on", label: t("me.tvOn") },
+          { value: "off", label: t("me.tvOff") },
+        ]}
+      />
+      <p className={s.muted}>{t("me.tvLayoutHelp")}</p>
+    </div>
   );
 }
 

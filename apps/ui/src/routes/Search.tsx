@@ -79,7 +79,7 @@ export default function Search() {
           <p className={s.count} aria-live="polite">
             {t("search.count", { count: results.data.length })}
           </p>
-          <ul className={grid.posters}>
+          <ul className={grid.posters} data-nav-group="grid">
             {results.data.map((item) => (
               <li key={item.id}>
                 <MediaCard item={item} width={200} shape="poster" />

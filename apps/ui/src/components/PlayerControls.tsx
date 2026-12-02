@@ -222,7 +222,7 @@ export function PlayerControls(props: {
         }}
       />
       <div className={s.row}>
-        <IconButton icon={showPlay ? Play : Pause} label={showPlay ? t("player.play") : t("player.pause")} onClick={toggle} variant="overlay" size="lg" />
+        <IconButton icon={showPlay ? Play : Pause} label={showPlay ? t("player.play") : t("player.pause")} onClick={toggle} variant="overlay" size="lg" data-player-primary="" />
         <IconButton icon={RotateCcw} label={t("player.back", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current - SKIP_SECONDS)} variant="overlay" size="lg" />
         <IconButton icon={RotateCw} label={t("player.forward", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current + SKIP_SECONDS)} variant="overlay" size="lg" />
         <span className={s.time}>
@@ -292,7 +292,7 @@ function joinChapter(position: string, chapter: string | null | undefined): stri
 
 /**
  * Keyboard shortcuts (DESIGN.md §8.1), unless a control that uses the key is focused:
- * Space/K play-pause, ←/→ 10 s, Shift+←/→ chapter (or 60 s), ↑/↓ volume, F full screen,
+ * Space/K (and OK/Enter with no control focused) play-pause, ←/→ 10 s, Shift+←/→ chapter (or 60 s), ↑/↓ volume, F full screen,
  * M mute, C subtitles cycle, A audio cycle, N next, 0–9 jump to 0–90 %.
  */
 export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null, root: HTMLElement | null, actions: PlayerKeyActions): boolean {
@@ -320,6 +320,7 @@ export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null
   }
   switch (key.length === 1 ? key.toLowerCase() : key) {
     case " ":
+    case "Enter":
     case "k":
     case "MediaPlayPause":
       if (video.paused) void video.play().catch(() => {});

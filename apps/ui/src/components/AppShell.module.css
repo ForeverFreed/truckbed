@@ -1,5 +1,9 @@
 .shell {
   min-block-size: 100vh;
+  /* Overscan-safe margins (TV, DESIGN.md §12.4); 0 elsewhere. */
+  padding-block-start: var(--overscan-y);
+  padding-block-end: var(--overscan-y);
+  padding-inline-end: var(--overscan-x);
 }
 
 .expanded {
@@ -14,6 +18,11 @@
   display: flex;
   flex-direction: column;
   min-block-size: 100vh;
+  margin-inline-start: var(--overscan-x);
+}
+
+html[data-tv] .column {
+  min-block-size: 90vh;
 }
 
 .main {
@@ -52,9 +61,9 @@
 .sidebar {
   position: fixed;
   z-index: var(--z-sidebar);
-  top: 0;
-  bottom: 0;
-  left: 0;
+  top: var(--overscan-y);
+  bottom: var(--overscan-y);
+  left: var(--overscan-x);
   display: flex;
   flex-direction: column;
   inline-size: var(--sidebar-w);
@@ -63,8 +72,13 @@
 
   [dir="rtl"] & {
     left: auto;
-    right: 0;
+    right: var(--overscan-x);
   }
+}
+
+/* TV: the sidebar is a panel inside the safe area, like the rest of the shell. */
+html[data-tv] .sidebar {
+  border-radius: var(--radius-lg);
 }
 
 .collapsed .sidebar {
@@ -161,7 +175,7 @@
 .topbar {
   position: sticky;
   z-index: var(--z-sticky);
-  inset-block-start: 0;
+  inset-block-start: var(--overscan-y);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -169,6 +183,11 @@
   padding-inline-start: var(--page-gutter);
   padding-inline-end: var(--space-3);
   background: var(--bg);
+}
+
+/* TV: an opaque band over the overscan margin above the bar, so rows don't scroll through it. */
+html[data-tv] .topbar {
+  box-shadow: 0 calc(var(--overscan-y) * -1) 0 var(--bg);
 }
 
 .crumbs {

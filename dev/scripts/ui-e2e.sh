@@ -61,7 +61,9 @@ done
 
 mkdir -p /state/screens/e2e
 echo "==> Chromium 85 smoke"
-if [ "$(uname -m)" = x86_64 ]; then
+if [ -n "${E2E_SKIP_C85:-}" ]; then
+    echo "skipped: E2E_SKIP_C85 is set"
+elif [ "$(uname -m)" = x86_64 ]; then
     # Chromium only published x86_64 Linux snapshots of M85.
     CHROME85="$(dev/scripts/chromium85.sh)" node apps/ui/tests/chromium85.cjs
 else
@@ -71,5 +73,7 @@ if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
     echo "==> Playwright (axe + screenshots)"
     # Playwright's own Chromium, cached in the container's HOME (/state/home).
     pnpm --filter @nitrate/ui exec playwright install chromium >/dev/null
-    pnpm --filter @nitrate/ui exec playwright test
+    # E2E_PW_ARGS narrows the run while working on one spec, e.g. "tests/dpad.spec.ts --project tv".
+    # shellcheck disable=SC2086
+    pnpm --filter @nitrate/ui exec playwright test ${E2E_PW_ARGS:-}
 fi

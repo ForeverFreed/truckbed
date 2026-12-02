@@ -30,6 +30,7 @@ export function Menu({
   label,
   open,
   onOpenChange,
+  focusOnClose,
 }: {
   trigger: ReactElement;
   children: ReactNode;
@@ -39,13 +40,28 @@ export function Menu({
   /** Controlled open state (e.g. a card's long-press opens its menu). */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Where focus goes when it closes, instead of the trigger (a card's link, not its ⋯). */
+  focusOnClose?: () => HTMLElement | null;
 }) {
   const container = usePortalContainer();
   return (
     <DM.Root modal={false} open={open} onOpenChange={onOpenChange}>
       <DM.Trigger asChild>{trigger}</DM.Trigger>
       <DM.Portal container={container}>
-        <DM.Content className={s.content} align={align} side={side} sideOffset={6} collisionPadding={8} aria-label={label}>
+        <DM.Content
+          className={s.content}
+          align={align}
+          side={side}
+          sideOffset={6}
+          collisionPadding={8}
+          aria-label={label}
+          onCloseAutoFocus={(e) => {
+            const to = focusOnClose?.();
+            if (!to) return;
+            e.preventDefault();
+            to.focus();
+          }}
+        >
           {children}
         </DM.Content>
       </DM.Portal>

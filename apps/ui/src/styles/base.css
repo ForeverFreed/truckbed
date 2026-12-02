@@ -12,6 +12,8 @@
 }
 
 html {
+  /* Focus moved by keys or a remote scrolls clear of the sticky top bar. */
+  scroll-padding-block-start: calc(var(--topbar-h) + var(--overscan-y) + var(--space-3));
   font-size: 100%;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;

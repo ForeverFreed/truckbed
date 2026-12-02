@@ -40,7 +40,7 @@
   gap: var(--space-4);
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  padding-block-start: var(--space-2);
+  padding-block-start: var(--row-pad-top);
   padding-block-end: var(--space-3);
   padding-inline-start: var(--page-gutter);
   padding-inline-end: var(--page-gutter);
@@ -56,11 +56,11 @@
 }
 
 .posters {
-  grid-auto-columns: clamp(var(--poster-min), 14vw, 200px);
+  grid-auto-columns: clamp(var(--poster-min), 14vw, var(--poster-max));
 }
 
 .landscapes {
-  grid-auto-columns: clamp(var(--landscape-min), 24vw, 360px);
+  grid-auto-columns: clamp(var(--landscape-min), 24vw, var(--landscape-max));
 }
 
 .item {

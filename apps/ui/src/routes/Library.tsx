@@ -559,7 +559,9 @@ function PosterGrid({ pages, total }: { pages: ReturnType<typeof useLibraryPages
   const min = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--poster-min")) || 140;
   const cols = Math.max(2, Math.floor((width + GAP) / (min + GAP)));
   const cardWidth = width > 0 ? (width - GAP * (cols - 1)) / cols : min;
-  const rowHeight = Math.round(cardWidth * 1.5 + CAPTION);
+  // The caption is in rem: 10-foot mode's bigger type makes it taller.
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
+  const rowHeight = Math.round(cardWidth * 1.5 + CAPTION * rem);
   const rowCount = Math.ceil(total / cols);
 
   const virtualizer = useWindowVirtualizer({
@@ -579,7 +581,7 @@ function PosterGrid({ pages, total }: { pages: ReturnType<typeof useLibraryPages
   }, [rowHeight, virtualizer]);
 
   return (
-    <div ref={gridRef} className={s.grid} style={{ blockSize: virtualizer.getTotalSize() }}>
+    <div ref={gridRef} className={s.grid} style={{ blockSize: virtualizer.getTotalSize() }} data-nav-group="grid">
       {virtualizer.getVirtualItems().map((row) => {
         const start = row.index * cols;
         const cells = [];

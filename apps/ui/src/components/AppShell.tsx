@@ -278,9 +278,17 @@ function TabBar() {
   );
 }
 
+/** The link in <main> that had focus, so Back can put focus back on it (a card, a row link). */
+function focusedLink(): string | null {
+  const el = document.activeElement;
+  return el instanceof HTMLAnchorElement && el.closest("main") ? el.getAttribute("href") : null;
+}
+
 /**
  * Scroll restoration (DESIGN.md §5.2): a new page starts at the top; Back/Forward returns to
- * where you were. Content may still be loading, so the restore retries for up to a second.
+ * where you were, with focus back on the link you left from (DESIGN.md §12.4: a remote user
+ * lands on the card they opened). Content may still be loading, so the restore retries for up
+ * to a second.
  * A page rewriting its own query string in place (search boxes, filters: a REPLACE on the same
  * path) isn't a new page: scroll and focus stay where they are, or typing in a search field
  * would lose focus after every keystroke.
@@ -303,10 +311,15 @@ function useScrollRestoration() {
       // The page updated its own URL state; leave scroll and focus alone.
     } else if (type === "POP") {
       const target = Number(sessionStorage.getItem(key) ?? 0);
+      const href = sessionStorage.getItem(`focus:${location.key}`);
       const started = performance.now();
+      let scrolled = false;
       const attempt = () => {
-        window.scrollTo(0, target);
-        if (Math.abs(window.scrollY - target) > 2 && performance.now() - started < 1000) frame = requestAnimationFrame(attempt);
+        if (!scrolled) window.scrollTo(0, target);
+        scrolled ||= Math.abs(window.scrollY - target) <= 2;
+        const link = href ? Array.from(document.querySelectorAll<HTMLAnchorElement>("main a[href]")).find((a) => a.getAttribute("href") === href && a.tabIndex >= 0) : undefined;
+        if (link && scrolled) link.focus({ preventScroll: true });
+        if ((!scrolled || (href && !link)) && performance.now() - started < 1000) frame = requestAnimationFrame(attempt);
       };
       attempt();
     } else if (!(location.state as { overlay?: number } | null)?.overlay) {
@@ -318,6 +331,11 @@ function useScrollRestoration() {
     // page has rendered, when the browser may already have clamped `scrollY` to a shorter
     // document, so `window.scrollY` there would be wrong.
     let last = window.scrollY;
+    let lastFocus = focusedLink();
+    const onFocus = () => {
+      lastFocus = focusedLink() ?? lastFocus;
+    };
+    document.addEventListener("focusin", onFocus);
     const save = () => {
       last = window.scrollY;
       window.clearTimeout(timer);
@@ -328,7 +346,9 @@ function useScrollRestoration() {
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
       window.removeEventListener("scroll", save);
+      document.removeEventListener("focusin", onFocus);
       sessionStorage.setItem(key, String(last));
+      if (lastFocus) sessionStorage.setItem(`focus:${location.key}`, lastFocus);
     };
   }, [location.key, location.pathname, type, location.state]);
 }

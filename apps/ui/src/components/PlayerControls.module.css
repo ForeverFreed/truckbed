@@ -12,6 +12,13 @@
   transition: opacity var(--dur-slow) var(--ease-out);
 }
 
+/* TV: clear of the overscan margin (DESIGN.md §12.4). */
+html[data-tv] .controls {
+  padding-block-end: calc(var(--space-4) + var(--overscan-y));
+  padding-inline-start: calc(var(--page-gutter) + var(--overscan-x));
+  padding-inline-end: calc(var(--page-gutter) + var(--overscan-x));
+}
+
 .hidden:not(:focus-within) {
   opacity: 0;
 }

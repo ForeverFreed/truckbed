@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { isTv } from "@/lib/tv";
 import { IconButton } from "./Button";
 import s from "./Row.module.css";
 
@@ -67,7 +68,7 @@ export function Row({
         {canScroll.prev && (
           <IconButton icon={ChevronLeft} label={t("rows.previous")} variant="secondary" className={s.prev} onClick={() => page(-1)} tabIndex={-1} tooltip={false} />
         )}
-        <ul ref={list} className={shape === "poster" ? s.posters : s.landscapes}>
+        <ul ref={list} className={shape === "poster" ? s.posters : s.landscapes} data-nav-group="row">
           {children}
         </ul>
         {canScroll.next && (
@@ -83,5 +84,8 @@ export function RowItem({ children }: { children: ReactNode }) {
   return <li className={s.item}>{children}</li>;
 }
 
-/** Card widths per shape, for image requests (matches the CSS below). */
-export const ROW_WIDTH = { poster: 180, landscape: 320 } as const;
+const ROW_WIDTH = { poster: 180, landscape: 320 } as const;
+const TV_ROW_WIDTH = { poster: 300, landscape: 540 } as const;
+
+/** A row card's width per shape, for image requests (about the CSS's; bigger in 10-foot mode). */
+export const rowWidth = (shape: "poster" | "landscape") => (isTv() ? TV_ROW_WIDTH : ROW_WIDTH)[shape];

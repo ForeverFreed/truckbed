@@ -27,6 +27,7 @@ export const myEntries = (t: TFunction): SearchEntry[] => [
   { page: "subtitles", id: "subtitle-background", title: t("me.subtitleBackground"), description: t("me.subtitleBackgroundHelp") },
   { page: "subtitles", id: "subtitle-color", title: t("me.subtitleColor"), terms: [t("me.subtitles")] },
   { page: "subtitles", id: "subtitle-edge", title: t("me.subtitleEdge"), description: t("me.subtitleEdgeTerms"), terms: [t("me.subtitles")] },
+  { page: "display", id: "tv-layout", title: t("me.tvLayout"), description: t("me.tvLayoutHelp") },
   { page: "display", id: "badges", title: t("profile.techBadges"), description: t("profile.techBadgesHelp") },
   { page: "display", id: "shortcuts", title: t("profile.shortcuts"), description: t("profile.shortcutsHelp") },
   { page: "devices", id: "devices", title: t("me.devicesTitle"), description: t("me.devicesHelp") },

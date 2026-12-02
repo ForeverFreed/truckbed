@@ -137,6 +137,46 @@ async function main() {
     const subnav = await page.$$eval("aside nav a", (a) => a.map((x) => x.textContent.trim()));
     check("server sub-nav", subnav.includes("Logs") && subnav.includes("About"), JSON.stringify(subnav));
 
+    // 10-foot mode (DESIGN.md §12.4) on the engine of 2022 Samsung TVs: a remote's arrows,
+    // OK and Back. `?tv=1` forces it (and is remembered); `?tv=auto` puts detection back.
+    await page.goto(`${BASE}/?tv=1`, { waitUntil: "load" });
+    await page.waitForFunction(() => [...document.querySelectorAll("h2")].some((h) => /Recently added/.test(h.textContent)), { timeout: 10000 });
+    await sleep(300);
+    check(
+      "10-foot mode on",
+      await page.evaluate(() => document.documentElement.hasAttribute("data-tv") && getComputedStyle(document.documentElement).fontSize === "24px"),
+    );
+    const active = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        return { href: el && el.getAttribute("href"), body: el === document.body || !el, inMain: Boolean(el && el.closest("main")) };
+      });
+    await page.keyboard.press("ArrowDown");
+    const first = await active();
+    check("arrow enters the first row", first.inMain && /^\/(item|play)\//.test(first.href || ""), JSON.stringify(first));
+    await page.keyboard.press("ArrowRight");
+    const second = await active();
+    check("arrow moves along the row", Boolean(second.href) && second.href !== first.href, JSON.stringify(second));
+    for (let i = 0; i < 6 && !/^\/item\//.test((await active()).href || ""); i++) await page.keyboard.press("ArrowDown");
+    const card = await active();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => location.pathname.startsWith("/item/"), { timeout: 10000 });
+    await page.waitForSelector("main [data-nav-entry]", { timeout: 10000 });
+    await sleep(300);
+    check("focus not on body after opening", !(await active()).body);
+    await page.screenshot({ path: `${SHOTS}/c85-tv10ft-item.png` });
+    // Tizen's Back key (10009), as the TV sends it.
+    const cdp = await page.target().createCDPSession();
+    for (const type of ["rawKeyDown", "keyUp"])
+      await cdp.send("Input.dispatchKeyEvent", { type, key: "XF86Back", windowsVirtualKeyCode: 10009, nativeVirtualKeyCode: 10009 });
+    await page.waitForFunction(() => location.pathname === "/", { timeout: 10000 }).catch(() => {});
+    check("remote Back returns home", new URL(page.url()).pathname === "/", page.url());
+    await page.waitForFunction((href) => document.activeElement && document.activeElement.getAttribute("href") === href, { timeout: 3000 }, card.href).catch(() => {});
+    const back = await active();
+    check("focus back on the card", back.href === card.href, `${JSON.stringify(back)} vs ${card.href}`);
+    await page.screenshot({ path: `${SHOTS}/c85-tv10ft-home.png` });
+    await page.goto(`${BASE}/?tv=auto`, { waitUntil: "load" });
+
     // Phone layout: bottom tab bar instead of the sidebar.
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
     await page.goto(`${BASE}/`, { waitUntil: "load" });

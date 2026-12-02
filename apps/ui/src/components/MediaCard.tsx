@@ -11,6 +11,7 @@ import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta } from
 import { useIsAdmin } from "@/lib/session";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
 import { SelectionContext, useIsSelected, useSelecting } from "@/lib/selection";
+import { isTv } from "@/lib/tv";
 import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { Artwork, type ArtShape } from "./Artwork";
 import { Icon } from "./Icon";
@@ -95,6 +96,8 @@ export function playUrl(item: ItemSummary) {
 
 /** Long-press on touch opens the card menu (DESIGN.md §6.2). */
 const LONG_PRESS_MS = 500;
+/** Holding a remote's OK opens it too (10-foot mode, DESIGN.md §12.4). */
+const LONG_OK_MS = 600;
 
 /**
  * A media card (DESIGN.md §6.2): artwork, then the title on one line (full title in a
@@ -130,6 +133,9 @@ export function MediaCard({
   const prefs = usePreferences().data;
   const [menuOpen, setMenuOpen] = useState(false);
   const press = useRef<number | null>(null);
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  // Holding OK: a timer while it's down, or "done" once the menu opened (swallow the release).
+  const ok = useRef<number | "done" | null>(null);
   const toggleWatched = useWatchedToggle(item);
   const shortcuts = useShortcutsEnabled();
   const sub = subtitle ?? cardSubtitle(item);
@@ -155,7 +161,16 @@ export function MediaCard({
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (list && shortcuts && (e.key === "x" || e.key === "X")) {
+    if (e.key === "Enter" && !selecting && isTv()) {
+      // A remote has no right click: holding OK opens the menu, a press opens the card (on
+      // release).
+      e.preventDefault();
+      if (e.repeat || ok.current !== null) return;
+      ok.current = window.setTimeout(() => {
+        ok.current = "done";
+        setMenuOpen(true);
+      }, LONG_OK_MS);
+    } else if (list && shortcuts && (e.key === "x" || e.key === "X")) {
       e.preventDefault();
       toggleSelected(e.shiftKey);
     } else if (list && selecting && (e.key === "Enter" || e.key === " ")) {
@@ -168,6 +183,13 @@ export function MediaCard({
       e.preventDefault();
       setMenuOpen(true);
     }
+  };
+  const onKeyUp = (e: KeyboardEvent<HTMLAnchorElement>) => {
+    if (e.key !== "Enter" || ok.current === null) return;
+    const opened = ok.current === "done";
+    if (!opened) window.clearTimeout(ok.current as number);
+    ok.current = null;
+    if (!opened) e.currentTarget.click();
   };
   const cancelPress = () => {
     if (press.current !== null) window.clearTimeout(press.current);
@@ -203,6 +225,12 @@ export function MediaCard({
           title={item.title}
           onClick={onClick}
           onKeyDown={onKeyDown}
+          onKeyUp={onKeyUp}
+          onBlur={() => {
+            if (typeof ok.current === "number") window.clearTimeout(ok.current);
+            ok.current = null;
+          }}
+          ref={linkRef}
           aria-keyshortcuts={shortcuts ? (list ? "W X . Shift+F10" : "W . Shift+F10") : "Shift+F10"}
         >
           <span className={s.srOnly}>{label}</span>
@@ -244,6 +272,7 @@ export function MediaCard({
           onToggleWatched={toggleWatched}
           onSelect={list ? () => toggleSelected() : undefined}
           selected={selected}
+          focusOnClose={() => linkRef.current}
         />
       </div>
       <Link to={href} className={s.caption} tabIndex={-1} aria-hidden="true" onClick={onClick}>
@@ -271,6 +300,7 @@ function CardMenu({
   onToggleWatched,
   onSelect,
   selected,
+  focusOnClose,
 }: {
   item: ItemSummary;
   open: boolean;
@@ -279,6 +309,7 @@ function CardMenu({
   /** Selectable lists: pick (or drop) this card for a bulk action. */
   onSelect?: () => void;
   selected: boolean;
+  focusOnClose: () => HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -290,6 +321,7 @@ function CardMenu({
       open={open}
       onOpenChange={onOpenChange}
       label={label}
+      focusOnClose={focusOnClose}
       trigger={
         <button type="button" className={s.more} tabIndex={-1} aria-label={label}>
           <Icon icon={Ellipsis} size="sm" />

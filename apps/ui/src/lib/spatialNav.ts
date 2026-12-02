@@ -1,0 +1,248 @@
+import { isTv } from "./tv";
+
+/**
+ * Remote-control navigation (DESIGN.md §12.3–12.4), in-house and tiny (it's in the initial
+ * bundle; every TV needs it before the first key press):
+ *
+ * - Arrow keys move focus to the nearest focusable element in that direction, by geometry.
+ *   In 10-foot mode everywhere; otherwise only between cards inside a row or grid marked
+ *   `data-nav-group` (keyboard users Tab between sections, arrows within them).
+ * - Moves stay inside the topmost open dialog. They never happen while typing, inside menus
+ *   and listboxes (Radix moves those), on keys a control already handled (`defaultPrevented`)
+ *   or inside a region that drives its own keys (`data-nav-manual`, the player).
+ * - The remotes' Back keys (webOS 461 `GoBack`, Tizen 10009 `XF86Back`, `BrowserBack`, and
+ *   Backspace when not typing) act like browser Back: an open overlay closes first; at the
+ *   app's first page nothing happens.
+ * - Focus is never lost: when the focused element leaves the page (a re-rendered or
+ *   virtualized list), its nearest neighbour gets focus, or <main>; never <body>.
+ */
+
+type Dir = "left" | "right" | "up" | "down";
+const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+export const arrowDir = (key: string): Dir | undefined => DIRS[key];
+
+const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
+/** Widgets that move focus with arrows themselves. */
+const OWN_ARROWS = '[role="menu"], [role="menubar"], [role="listbox"], [role="tree"]';
+const REGION = "main, aside, header, [role=dialog], [role=alertdialog]";
+const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+/** Remote Back: webOS (461), Tizen (10009). */
+const BACK_CODES = [461, 10009];
+const BACK_KEYS = ["GoBack", "XF86Back", "BrowserBack"];
+
+const isText = (el: HTMLElement) => el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+
+export const isBackKey = (e: KeyboardEvent) =>
+  BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode) || (e.key === "Backspace" && !isText(e.target as HTMLElement));
+
+/** The topmost open dialog, or the page. */
+function scopeOf(target: Element | null): HTMLElement {
+  const manual = target?.closest<HTMLElement>("[data-nav-manual]");
+  if (manual) return manual;
+  const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+  return dialogs[dialogs.length - 1] ?? document.body;
+}
+
+/** Laid out, reachable by Tab, and not parked off the page (the skip link). */
+function usable(el: HTMLElement): boolean {
+  if (el.tabIndex < 0 || (el as HTMLButtonElement).disabled || el.closest("[aria-hidden=true], [inert]")) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom + window.scrollY > 0 && r.right + window.scrollX > 0;
+}
+
+const candidates = (scope: HTMLElement) => Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(usable);
+
+const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Focus `el` and bring it into view (smoothly unless reduced motion; rows scroll sideways). */
+export function focusInto(el: HTMLElement, center = false) {
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: center ? "center" : "nearest", inline: "nearest", behavior: reduced() ? "auto" : "smooth" });
+}
+
+/** Distance from `o` to `r` going `dir`, or Infinity when `r` isn't that way. */
+function score(dir: Dir, o: DOMRect, r: DOMRect): number {
+  const horizontal = dir === "left" || dir === "right";
+  // Past the origin's centre line and its far edge in that direction.
+  const ahead =
+    dir === "right" ? r.left >= o.left + o.width / 2 && r.right > o.right
+    : dir === "left" ? r.right <= o.right - o.width / 2 && r.left < o.left
+    : dir === "down" ? r.top >= o.top + o.height / 2 && r.bottom > o.bottom
+    : r.bottom <= o.bottom - o.height / 2 && r.top < o.top;
+  if (!ahead) return Infinity;
+  const primary = Math.max(0, dir === "right" ? r.left - o.right : dir === "left" ? o.left - r.right : dir === "down" ? r.top - o.bottom : o.top - r.bottom);
+  // Across: 0 while the two overlap, then the gap; the centre offset breaks ties.
+  const [a0, a1, b0, b1] = horizontal ? [o.top, o.bottom, r.top, r.bottom] : [o.left, o.right, r.left, r.right];
+  const gap = Math.max(0, b0 - a1, a0 - b1);
+  const offset = Math.abs((a0 + a1) / 2 - (b0 + b1) / 2);
+  return primary + gap * 2 + offset * 0.1;
+}
+
+/**
+ * Moves focus from `from` one step `dir` within `scope`. With nothing focused, enters the
+ * scope at its first element on screen. Returns whether focus moved.
+ */
+export function moveFocus(dir: Dir, from: HTMLElement | null, scope: HTMLElement = scopeOf(from)): boolean {
+  const all = candidates(scope);
+  if (!from || from === document.body || !scope.contains(from) || !all.includes(from)) {
+    const area = scope === document.body ? (document.getElementById("main") ?? scope) : scope;
+    const onScreen = all.filter((el) => {
+      const r = el.getBoundingClientRect();
+      return area.contains(el) && r.bottom > 0 && r.top < window.innerHeight;
+    });
+    // Start at the page's main thing: its first card, or an element marked as the way in
+    // (the details page's Play), before headers and toolbars.
+    const preferred = onScreen.filter((el) => el.closest("[data-nav-group], [data-nav-entry]"));
+    const pool = preferred.length ? preferred : onScreen;
+    pool.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    // An empty page (still loading) has no way in yet; never jump out to the sidebar.
+    const first = pool[0] ?? (area === scope ? all[0] : undefined);
+    if (!first) return false;
+    focusInto(first);
+    return true;
+  }
+  const o = from.getBoundingClientRect();
+  const nearest = (pool: HTMLElement[]) => {
+    let best: HTMLElement | null = null;
+    let bestScore = Infinity;
+    for (const el of pool) {
+      if (el === from || el.contains(from) || from.contains(el)) continue;
+      const s = score(dir, o, el.getBoundingClientRect());
+      if (s < bestScore) {
+        bestScore = s;
+        best = el;
+      }
+    }
+    return best;
+  };
+  // Up and Down stay in the same part of the page (content, sidebar, top bar) while there's
+  // anything that way: the sidebar is reached by Left, not by sliding off a column of cards.
+  const region = from.closest(REGION);
+  const best = (dir === "up" || dir === "down" ? nearest(all.filter((el) => el.closest(REGION) === region)) : null) ?? nearest(all);
+  if (!best) return false;
+  focusInto(best, isTv() && (dir === "up" || dir === "down"));
+  return true;
+}
+
+/** Can the caret still move this way inside a text field? Then the key is the field's. */
+function caretMoves(el: HTMLElement, dir: Dir): boolean {
+  if (!isText(el)) return false;
+  const input = el as HTMLInputElement;
+  let start: number | null = null;
+  try {
+    start = input.selectionStart;
+  } catch {
+    // Number inputs have no caret: arrows step them, so they keep Left/Right only.
+  }
+  if (start === null) return dir === "left" || dir === "right";
+  const end = input.selectionEnd ?? start;
+  if (dir === "left" || (dir === "up" && el.tagName === "TEXTAREA")) return start > 0 || end > 0;
+  if (dir === "right" || (dir === "down" && el.tagName === "TEXTAREA")) return end < input.value.length;
+  return false;
+}
+
+function onArrow(e: KeyboardEvent) {
+  const dir = DIRS[e.key];
+  if (!dir || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const target = e.target as HTMLElement;
+  if (target.closest(OWN_ARROWS) || caretMoves(target, dir) || target.closest("[data-nav-manual]")) return;
+  if (!isTv()) {
+    // Keyboard: arrows only between the cards of a row (sideways) or a grid.
+    const group = target.closest<HTMLElement>("[data-nav-group]");
+    if (!group || (group.dataset.navGroup === "row" && (dir === "up" || dir === "down"))) return;
+    if (moveFocus(dir, target, group)) e.preventDefault();
+    return;
+  }
+  if (document.querySelector("[data-nav-manual]")) return;
+  if (moveFocus(dir, target)) e.preventDefault();
+  else if ((dir === "up" || dir === "down") && scopeOf(target) === document.body) {
+    // Nothing further that way: scroll, so text-only stretches (and unloaded rows) come into view.
+    window.scrollBy({ top: (dir === "down" ? 0.6 : -0.6) * window.innerHeight, behavior: reduced() ? "auto" : "smooth" });
+    e.preventDefault();
+  }
+}
+
+/**
+ * 10-foot mode, before any control sees the key: Up/Down leave a horizontal slider (the scrub
+ * bar, volume) or a select instead of changing it, so a remote can't get stuck on one.
+ */
+function onArrowCapture(e: KeyboardEvent) {
+  const dir = DIRS[e.key];
+  if ((dir !== "up" && dir !== "down") || !isTv() || e.altKey || e.ctrlKey || e.metaKey) return;
+  const target = e.target as HTMLElement;
+  const role = target.getAttribute("role");
+  const sideways = role === "slider" && target.getAttribute("aria-orientation") !== "vertical";
+  if (!sideways && !(role === "combobox" && target.tagName === "BUTTON")) return;
+  e.preventDefault();
+  moveFocus(dir, target);
+}
+
+/** Closes the open menu, popover or dialog the way Esc does (Radix listens for it). */
+export function closeOverlay() {
+  const at = (document.activeElement as HTMLElement | null) ?? document.body;
+  at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+}
+
+function onBack(e: KeyboardEvent) {
+  if (e.defaultPrevented || !isBackKey(e) || document.querySelector("[data-nav-manual]")) return;
+  e.preventDefault();
+  // Menus, popovers and dialogs close first (dialogs also drop their history entry, see
+  // useBackToClose), so Back never leaves a page with an overlay open.
+  if (document.querySelector(OVERLAY)) {
+    closeOverlay();
+    return;
+  }
+  // The router numbers its entries: at the first one there's nowhere in the app to go back to.
+  if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) window.history.back();
+}
+
+/** Last focused element and where it was (page coordinates), for recovery. */
+let last: { el: HTMLElement; x: number; y: number } | null = null;
+
+function recover() {
+  if (!last || last.el.isConnected) return;
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  // A region with its own keys (the player) takes focus itself.
+  const manual = document.querySelector<HTMLElement>("[data-nav-manual]");
+  if (manual) {
+    last = null;
+    manual.focus({ preventScroll: true });
+    return;
+  }
+  const x = last.x - window.scrollX;
+  const y = last.y - window.scrollY;
+  last = null;
+  const scope = scopeOf(null);
+  let best: HTMLElement | null = null;
+  let bestDist = Infinity;
+  for (const el of candidates(scope)) {
+    const r = el.getBoundingClientRect();
+    const d = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = el;
+    }
+  }
+  const target = best ?? (scope === document.body ? document.getElementById("main") : scope);
+  target?.focus({ preventScroll: true });
+}
+
+let installed = false;
+
+/** Installs the key handling and focus recovery once, for the app's lifetime. */
+export function initSpatialNav() {
+  if (installed) return;
+  installed = true;
+  window.addEventListener("keydown", onArrowCapture, true);
+  window.addEventListener("keydown", onArrow);
+  window.addEventListener("keydown", onBack);
+  document.addEventListener("focusin", (e) => {
+    const el = e.target as HTMLElement;
+    if (el === document.body) return;
+    const r = el.getBoundingClientRect();
+    last = { el, x: r.left + r.width / 2 + window.scrollX, y: r.top + r.height / 2 + window.scrollY };
+  });
+  // Removing the focused element moves focus to <body> without a focus event on old engines.
+  new MutationObserver(recover).observe(document.body, { childList: true, subtree: true });
+}

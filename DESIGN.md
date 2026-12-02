@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.9.
+> **Status:** Living document. Version 0.10.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -207,9 +207,14 @@ Dark UIs show elevation through **lighter surfaces**, not shadows.
 | `md` | 900 | Tablet: collapsible sidebar |
 | `lg` | 1200 | Desktop: persistent sidebar |
 | `xl` | 1600 | Wide: more grid columns, never wider content blocks |
-| `tv` | via mode, not width | 10-foot UI (Section 12.4) |
+| `tv` | via mode, not width | 10-foot UI (Section 12.4): `data-tv` on `<html>` |
 
 Grids are fluid: posters have a **min width** (e.g. 140px phone, 160px desktop) and fill columns; never fixed column counts.
+
+### 4.9.1 Layout and 10-foot tokens
+Sizes that aren't type live in `tokens.css` too: controls (`--control-sm/md/lg` 32/40/48), `--hit-min` 44, icons (`--icon-sm/md/lg` 16/20/24), `--sidebar-w` 240 / `--sidebar-w-collapsed` 72, `--topbar-h` 56, card widths (`--poster-min`/`--poster-max` 140–160/200, `--landscape-min`/`--landscape-max` 240–280/360), `--card-scale` 1.03 (a hovered or focused card's artwork), `--row-pad-top` 8 (room above row cards for that growth and the focus ring), `--overscan-x`/`--overscan-y` 0 (safe-area margins around the shell), `--dialog-w` 480 / `--dialog-w-wide` 720, `--pull-distance` 64 (pull-to-refresh, §12.2).
+
+**10-foot mode** (`html[data-tv]`, §12.4) overrides them in one block: the root font size is 150% (every rem-based type token scales ×1.5), and the px tokens scale to match: icons 24/30/36, controls 48/60/72, `--hit-min` 66, `--progress-h` 5, sidebar 360/108, top bar 84, posters 240–300, landscape cards 420–540, `--card-scale` 1.08, `--row-pad-top` 24, `--overscan-x` 5vw, `--overscan-y` 5vh, dialogs 720/1080. Components don't test for 10-foot mode in CSS beyond these tokens, except to place things inside the overscan margin.
 
 ### 4.10 Iconography
 - **One** icon set: Lucide via `lucide-react`, imported per icon (tree-shaken), bundled locally.
@@ -271,7 +276,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 - Title below artwork (1 line, truncated with ellipsis, full title in tooltip and `title` attr). Secondary line: year or "S2 · E5". Nothing else by default.
 - **Overlays on artwork** (only these): watched check (top-right), progress bar (bottom edge, 3px, `--accent`), unplayed-count badge for series (top-right, replaces check). Optional technical badges (4K/HDR) only when the user enables them.
 - **Hover/focus:** slight scale (1.03) + play button appears center + ⋯ menu appears top-right (it takes the watched check's place while shown). On touch, no hover affordances. Tap opens details; long-press (500 ms) opens the menu.
-- **Keys on a focused card:** `W` toggles watched (toast with Undo); `.`, the context-menu key or `Shift+F10` open the ⋯ menu. A card is one tab stop; arrow keys move between cards.
+- **Keys on a focused card:** `W` toggles watched (toast with Undo); `.`, the context-menu key or `Shift+F10` open the ⋯ menu; in 10-foot mode holding OK (Enter) for 600 ms opens it too (a press opens the card, on release). A card is one tab stop; arrow keys move between cards. When the menu closes, focus goes back to the card.
 - **Menu:** Play/Resume, From the beginning (when resumable), Mark watched/unwatched, Go to details, Go to season (episodes); admins also get Refresh metadata.
 - **MUST:** All cards in a row share one aspect ratio. Never mix poster and landscape in one row.
 - **MUST:** Reserve the artwork box before the image loads (no layout shift).
@@ -439,13 +444,22 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 ### 12.3 Keyboard
 - **MUST:** Everything reachable and operable by keyboard in a logical order.
 - **MUST:** Visible focus ring on every focusable element: 2px `--accent` outline, 2px offset. Never `outline: none` without a replacement.
-- Skip-to-content link. Roving tabindex inside grids/rows (arrow keys move within, Tab moves between sections).
+- Skip-to-content link. Arrow keys move between the cards of a row or grid (by position, see §12.4); Tab moves between sections.
 
 ### 12.4 TV / D-pad / gamepad (10-foot mode)
 - Auto-enabled for TV clients or by setting. Scales type ×1.5, larger cards, larger focus state (scale 1.08 + ring).
 - Spatial navigation with arrow keys; focus never lost or trapped; Back always goes back.
 - No text-heavy UIs; no hover; no tiny targets; no right-click-only actions (menu button opens context menu).
 - Overscan-safe margins (5%).
+
+**How it works (D7):**
+- **Mode, per device.** It belongs to the screen, not the account (one person uses a phone and a TV), so it's kept in the browser (`localStorage`), never in server preferences. My settings → Display → **TV layout**: Automatic (on when the browser is a TV's: webOS/Web0S, Tizen, SMART-TV, Android/Google TV, Fire TV `AFT…`, BRAVIA, HbbTV), On, Off. `?tv=1`, `?tv=0`, `?tv=auto` in any URL set it too (for testing; remembered). Applied as `data-tv` on `<html>` before the first paint, which switches the token block in §4.9.1.
+- **Look.** Type ×1.5 through the root size; controls, icons and cards scale with it. A focused card grows to 1.08 with the 2px accent ring (transform only; with reduced motion it changes size without animating). The shell (sidebar, top bar, content, player chrome) keeps 5% in from every edge; the top bar paints the band above it, so rows don't scroll through the overscan area.
+- **Sidebar.** The full sidebar (labels help at 10 feet), as on desktop: expanded by default at ≥ 1200 px, collapsible and remembered. Left from the leftmost element of the page reaches it; Right returns into the page.
+- **Spatial navigation** (`lib/spatialNav.ts`, in-house, ~2 KB): arrows move focus to the nearest focusable element in that direction (overlapping elements first, then the smallest gap; the centre offset breaks ties). With nothing focused (a new page focuses `<main>`), the first press enters the page at its main thing: its first card, or an element marked as the way in (the details page's Play). Moves stay inside the topmost open dialog. They never happen while typing (a text field keeps Left/Right until its caret reaches the end), inside menus and listboxes (Radix moves those), or on keys a control already used. Up/Down leave a horizontal slider or a select instead of changing it. Where nothing lies further up or down, the page scrolls instead, so text-only stretches and loading rows come into view. The focused element scrolls into view (rows sideways; vertical moves centre it), smoothly unless reduced motion. Outside 10-foot mode arrows only move between the cards of a row (`data-nav-group="row"`, sideways) or a grid (`"grid"`), and Tab moves between sections.
+- **Focus is never lost.** When the focused element leaves the page (a list re-rendered or virtualized it away), its nearest neighbour gets focus, or `<main>`; never `<body>`. Dialogs return focus to what opened them; menus to the card. Back to a list puts focus back on the card or link you left from, as well as the scroll position.
+- **Back.** webOS Back (461 `GoBack`), Tizen Back (10009 `XF86Back`), `BrowserBack`, and Backspace when not typing all act as browser Back: an open menu, popover or dialog closes first; on the app's first page nothing happens (never leave the app by accident). Tizen's media keys are registered by the packaged app (Phase 7); the player already accepts them.
+- **Player.** Any key shows the controls. With no control focused, Left/Right seek and OK plays/pauses; Up/Down focus Play/Pause (on a TV; keyboards keep Up/Down for volume). On a control, arrows move between controls and rows (the scrub bar and volume keep Left/Right). When the controls hide, focus returns to the player, so Left/Right seek again. Back closes a menu, then leaves the player.
 
 ---
 
@@ -625,3 +639,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-01 | v0.7: Sections 5.1 and 11: the sidebar is for watching only (Server settings and Activity moved to the profile menu); no breadcrumb in the settings areas (phones get a back link); Change password left the profile menu; Profile page gains picture and display name | Owner review of D5: the admin links and the "Server ›" crumb were confusing, and users couldn't change their own name or picture |
 | 2026-12-01 | v0.8: `--danger-text` token (Section 4.1) for destructive/failed text, used by the Danger button, menu items, badges, field errors and error toasts; Sections 11 and 13: metadata-refresh notice for `x-rescan` settings, subtitle colour and letter-edge choices with their tokens | D5 cleanup: `--danger` text was 3.9:1 on `--surface-3` (under AA); the §13 caption options and §11 "say so and offer to do it" for rescans were still open |
 | 2026-12-01 | v0.9: Section 10 spells out the command palette, `/`, multi-select (selection ring token `--selection-ring`, checkbox, bulk bar, batches and partial failures), More filters and Smart views; Section 16 adds the on-demand JS budget | Written down while building D6 (power-user layer) |
+| 2026-12-01 | v0.10: Section 4.9.1 lists the layout tokens and the 10-foot override block (new: `--card-scale`, `--row-pad-top`, `--overscan-x/y`, `--poster-max`, `--landscape-max`, `--dialog-w(-wide)`, `--pull-distance`); Section 12.4 specifies 10-foot mode (per device, detection, `?tv=`), spatial navigation, focus recovery, remote Back keys and the player's D-pad; Section 6.2 adds holding OK for the card menu | Written down while building D7 (TV and touch) |
