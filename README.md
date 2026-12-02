@@ -1,76 +1,183 @@
+<div align="center">
+
 # Nitrate
 
-An open-source media server for movies and TV, written in Rust and built for Linux and Docker first. Status: **Phase 0** (walking skeleton). Nothing to see as a user yet. See [`IDEA.md`](IDEA.md) for the vision and [`PLAN.md`](PLAN.md) for the architecture, decisions and roadmap.
+**A self-hosted media server for movies and TV, written in Rust.**
+Adaptive streaming that converts only what's being watched, one UI for every screen from a phone to a 2022 smart TV, and every setting in one dashboard.
 
-> "Nitrate" is a working name. See PLAN.md §6 before using it anywhere public.
+[Screenshots](#screenshots) · [Features](#features) · [Running it](#running-it) · [Development](#development) · [Roadmap](#roadmap) · [Docs](#documentation)
 
-## Layout
+</div>
 
-| Path | What |
+> [!WARNING]
+> **Pre-alpha.** Nitrate is under active development and isn't ready to hold your library yet: there are no releases or published images, and the database schema still changes. "Nitrate" is a working name (see [`PLAN.md`](PLAN.md) §0). Build it from source to try it.
+
+## Screenshots
+
+![Home: continue watching and recently added rows over poster artwork](docs/screenshots/home.jpg)
+
+| Title details | Player |
 |---|---|
-| `crates/core` | Domain types shared by server and clients |
-| `crates/settings` | Settings registry: typed sections, file/env layering, JSON Schema |
-| `crates/api` | axum routes + the OpenAPI contract |
-| `crates/server` | The `nitrate-server` binary: CLI, UI serving, lifecycle |
-| `apps/ui` | React UI shared by every client (web, TV, desktop, mobile) |
-| `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
-| `openapi.json`, `settings.schema.json` | **Generated**, committed, checked in CI |
-| `docker/` | Container image, entrypoint, compose examples |
-| `dev/` | Sandboxed dev toolchain and scripts |
+| ![Details page with backdrop, metadata line and Resume button](docs/screenshots/details.jpg) | ![The player paused on Night of the Living Dead, with the scrub bar and controls](docs/screenshots/player.jpg) |
+| **Library** | **Server settings** |
+| ![A movie library as a poster grid with filter chips](docs/screenshots/library.jpg) | ![Server → Transcoding settings, generated from the settings schema, showing the detected GPU](docs/screenshots/settings.jpg) |
 
-## Development
+<table>
+<tr><th>10-foot TV mode</th><th>Phone</th></tr>
+<tr>
+<td><img src="docs/screenshots/tv.jpg" width="640" alt="Home in 10-foot TV mode with a card focused by the D-pad"></td>
+<td><img src="docs/screenshots/phone.jpg" width="200" alt="Phone layout with the bottom tab bar"></td>
+</tr>
+</table>
 
-Everything runs in a Docker dev container (`dev/Dockerfile`). Nothing is installed on the host; caches and build output go to `dev/state/`.
+<sub>Shown with a library of public domain titles. Titles, artwork and descriptions come from <a href="https://www.themoviedb.org/">TMDB</a>.</sub>
+
+## Features
+
+What works today:
+
+**Library**
+- Movie and TV libraries (series → seasons → episodes), scanned with ffprobe and watched for changes, with periodic rescans for NFS/SMB shares that don't report them.
+- Metadata from local Kodi-style `.nfo` files and artwork first, then [TMDB](https://www.themoviedb.org/). Multiple versions of a title, chapters, commentary tracks and external subtitles are picked up.
+- Watch state and resume per user, "next episode", and audio and subtitle choices remembered per series.
+
+**Playback**
+- Direct play when the device can, repackaging (remux) when only the container is wrong, and conversion (transcode) only when it must. The player's info overlay says which, and why.
+- **Adaptive bitrate streaming** (HLS, fMP4): a ladder of qualities per playback, where only the quality a player is actually pulling gets converted. All qualities share one segment timeline, so switching is seamless, and the server stops offering a quality its converter can't keep up with.
+- **GPU conversion** through VAAPI (AMD and Intel on Linux), falling back to the processor automatically. HDR → SDR tone-mapping, and burned-in image (PGS/VobSub) or styled ASS subtitles when a device can't draw them itself.
+- A player that matches the app: audio, subtitle and quality menus with readable track names, subtitle timing and styling, chapter ticks, keyboard shortcuts, and casting where the browser supports it.
+
+**Accounts**
+- First-run setup with a one-time token, roles and per-library access.
+- Optional open sign-up, invite links, email confirmation and password reset over SMTP.
+- Two-step sign-in with an authenticator app (plus recovery codes) or passkeys, optionally required for admins or everyone. Passwordless sign-in with a passkey.
+- Quick connect: a TV shows a code, you approve it from your phone.
+
+**Dashboard**
+- Every server setting in one place, rendered from the typed settings registry, so nothing can be missing: search, defaults and reset per field, a restart flow, an audit log, export/import.
+- Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins.
+
+**One UI for every screen**
+- Desktop, tablet, phone and TV are all first-class: a 10-foot mode with spatial D-pad navigation and remote Back keys, touch gestures and bottom sheets on phones, full keyboard control, a command palette (`Ctrl/⌘+K`), multi-select with bulk actions, a filter builder and saved smart views.
+- Runs on **Chromium 85**, the engine in 2022 Samsung TVs. CI checks it on a real Chromium 85 build, holds the JS to byte budgets, and runs axe accessibility checks and pixel baselines at four screen sizes.
+
+Not yet: NVIDIA (NVENC) and Intel QSV conversion, plugins, packaged TV/mobile/desktop apps, music and books. See the [roadmap](#roadmap).
+
+## Running it
+
+There are no releases yet, so build the image yourself. Docker is all the host needs:
 
 ```sh
-dev/mf image        # build the dev image (once, and when dev/Dockerfile changes)
-dev/mf check        # everything CI runs
-dev/mf codegen      # regenerate openapi.json, settings.schema.json, TS client
-dev/mf ui           # build the web UI into apps/ui/dist
-dev/mf server       # run the server on http://127.0.0.1:8420 (serves apps/ui/dist)
-dev/mf ui-dev       # Vite dev server on http://127.0.0.1:5173 (with dev/mf server running)
-dev/mf gen-media    # synthetic sample library in dev/state/media
-dev/mf cargo test -p nitrate-settings   # any command
-```
-
-## Running
-
-```sh
+git clone https://github.com/ForeverFreed/nitrate.git && cd nitrate
 docker build --network host -f docker/Dockerfile -t ghcr.io/foreverfreed/nitrate:dev .
-docker run --rm -p 8420:8420 -v ./config:/config -v ./data:/data \
-    -v /path/to/media:/media:ro ghcr.io/foreverfreed/nitrate:dev
+docker run -d --name nitrate -p 8420:8420 \
+    -v ./config:/config -v ./data:/data \
+    -v /path/to/media:/media:ro \
+    ghcr.io/foreverfreed/nitrate:dev
 ```
 
-**First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec <container> cat /config/setup-token`). Then add libraries using the paths *inside the container* (e.g. `/media/movies`).
+**First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec nitrate cat /config/setup-token`). Create your admin account, then add libraries using the paths *inside the container* (e.g. `/media/movies`).
 
-See `docker/compose.yaml` (plus `compose.nvidia.yaml` for NVIDIA). The container drops to `PUID`/`PGID` (default 1000), keeps state in `/config`, `/data` and `/cache`, and has a built-in `HEALTHCHECK`.
+**Compose:** see [`docker/compose.yaml`](docker/compose.yaml). The container drops to `PUID`/`PGID` (default 1000), keeps its state in `/config`, `/data` and `/cache` (transcodes; tmpfs works well), and has a built-in `HEALTHCHECK` on `/health`.
+
+**GPU conversion (AMD/Intel):** pass the render node with `--device /dev/dri` (or the `devices:` block in the compose file); the entrypoint adds the right groups. Server → Transcoding shows what was found. NVIDIA support is planned; [`docker/compose.nvidia.yaml`](docker/compose.nvidia.yaml) already passes the GPU through for when it lands.
+
+**Metadata:** local `.nfo` files and artwork (`poster.jpg`, `fanart.jpg`, `<name>-poster.jpg`, …) always win; TMDB fills in the rest. Online lookups need a TMDB key: set your own in the dashboard (free from themoviedb.org → Settings → API), or bake one into the image with `--build-arg NITRATE_TMDB_API_KEY=<key>`.
 
 ### Configuration
 
-Settings come from built-in defaults, then `<config dir>/nitrate.toml`, then environment variables `NITRATE__<SECTION>__<KEY>`:
+Everything can be changed in the dashboard (Server settings). The same settings can be set in `<config dir>/nitrate.toml`, or with environment variables `NITRATE__<SECTION>__<KEY>`, which win over the file and show as read-only in the dashboard:
 
 ```toml
 [server]
 name = "Living Room"
-bind = "0.0.0.0:8420"
-
-[logging]
-level = "info"
-format = "json"
+public_url = "https://media.example.com"   # needed for links in emails
 
 [library]
 scan_interval_minutes = 360   # periodic rescan; NFS/SMB shares don't report changes
-probe_concurrency = 2
 
 [metadata]
-tmdb_api_key = "..."          # your TMDB key (v3 key or v4 token); empty = local NFO/art only
+tmdb_api_key = "..."          # v3 key or v4 read-access token
 language = "en-US"
+
+[transcoding]
+hardware_acceleration = "auto"   # auto | none | vaapi
 ```
 
-**Metadata:** local `.nfo` files and artwork (`poster.jpg`, `fanart.jpg`, `<name>-poster.jpg`, ...) always win. TMDB fills in the rest when a key is available: set your own as above, or build with `NITRATE_TMDB_API_KEY=<key>` to bake in a project key. A key is free from themoviedb.org → Settings → API.
+Unknown keys are errors, so typos don't fail silently. [`docs/settings.md`](docs/settings.md) explains the technical settings, [`settings.schema.json`](settings.schema.json) lists every setting with its default, and `nitrate-server settings` prints the effective values.
 
-`settings.schema.json` documents every setting. `nitrate-server settings` prints the effective values. Unknown keys are errors, so typos don't fail silently.
+## Development
+
+Every tool runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): Rust, Node/pnpm, ffmpeg, Chromium). Nothing is installed on the host; caches, build output and dev data live in `dev/state/`.
+
+```sh
+dev/mf image        # build the dev image (once, and when dev/Dockerfile changes)
+dev/mf check        # everything CI runs: fmt, clippy, tests, codegen drift, UI lint/build/budgets/e2e
+dev/mf codegen      # regenerate openapi.json, settings.schema.json and the TS client
+dev/mf ui           # build the web UI into apps/ui/dist
+dev/mf server       # run the server on http://127.0.0.1:8420, serving apps/ui/dist
+dev/mf ui-dev       # Vite dev server on http://127.0.0.1:5173 (with dev/mf server running)
+dev/mf ui-e2e       # Chromium 85 smoke + Playwright (axe, layout, pixels) against a throwaway server
+dev/mf gen-media    # synthetic sample library in dev/state/media
+dev/mf cargo test -p nitrate-transcode   # any other command
+```
+
+`MF_VAAPI=1 dev/mf server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests.
+
+Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`PLAN.md`](PLAN.md) §0 (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/mf check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. Nitrate is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
+
+### Repository layout
+
+| Path | What |
+|---|---|
+| `crates/server` | The `nitrate-server` binary: CLI, config, UI embedding, lifecycle |
+| `crates/api` | axum routes and the OpenAPI contract (`/api/v1`) |
+| `crates/core` | Domain types shared by server and clients |
+| `crates/db` | SQLite through sqlx: migrations and queries |
+| `crates/events` | Internal event bus (scans, playback, accounts) |
+| `crates/auth` | Passwords, sessions, TOTP, passkeys, email |
+| `crates/library` | Scanner, file watcher, ffprobe |
+| `crates/metadata` | NFO and local artwork, TMDB |
+| `crates/transcode` | Playback decision, ffmpeg driver, GPU backends, HLS sessions, ABR ladder |
+| `crates/settings` | Typed settings registry: file/env layering, JSON Schema |
+| `apps/ui` | React UI shared by every client (web and TV today; desktop and mobile shells later) |
+| `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
+| `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
+| `docker/` | Release image, entrypoint, compose examples |
+| `dev/` | Sandboxed dev toolchain (`dev/mf`), scripts, sample-media generator, GPU tests |
+| `docs/` | User documentation and README screenshots |
+| `spikes/` | Throwaway experiments and their verdicts |
+
+**Stack:** Rust (tokio, axum, sqlx/SQLite, utoipa) with ffmpeg as a subprocess; React 19 with the React Compiler, Vite, TypeScript, React Router, TanStack Query, Radix Primitives, CSS Modules and hls.js.
+
+## Roadmap
+
+| | Status |
+|---|---|
+| Phases 0–1: skeleton, library, accounts, direct play | ✅ Done |
+| Phase 2: transcoding (software, VAAPI) | ✅ Done; NVENC and Intel QSV wait on test hardware |
+| Phase 3: adaptive bitrate | ✅ Done |
+| Phase 4: sign-up, invites, email, two-step sign-in, passkeys, quick connect | ✅ Done |
+| Phase 5 and Track D: dashboard, UI rework, TV and touch | ✅ Done |
+| Track C: `Player`/`Platform` interfaces, then spikes for Tauri mobile, Android TV, Linux desktop and native TV players | Next |
+| Phase 6: WebAssembly plugin host | Planned |
+| Phase 7: packaged apps for webOS, Tizen, Android TV, desktop and mobile | Planned |
+| Later: light theme, intro/credit markers, trickplay, offline downloads, SyncPlay, music, books | Planned |
+
+Every decision and the reasons behind it are in [`PLAN.md`](PLAN.md).
+
+## Documentation
+
+| File | For |
+|---|---|
+| [`docs/settings.md`](docs/settings.md) | Server owners: the technical settings explained |
+| [`PLAN.md`](PLAN.md) | Decisions log, architecture, phase status, open questions |
+| [`DESIGN.md`](DESIGN.md) | The UI source of truth: principles, tokens, components, input methods, accessibility |
+| [`AGENTS.md`](AGENTS.md) | Working rules for contributors and AI agents |
+| [`IDEA.md`](IDEA.md) | The original brief |
 
 ## License
 
-GPL-3.0-or-later. See [`LICENSE`](LICENSE).
+[GPL-3.0-or-later](LICENSE). The bundled fonts (Atkinson Hyperlegible Next, JetBrains Mono) are under the SIL Open Font License; their licence texts ship with the UI build.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.

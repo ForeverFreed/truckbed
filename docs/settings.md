@@ -1,7 +1,9 @@
 # Settings: the details
 
 The dashboard (Server → each page) explains every setting in one line. This page has the
-longer story for the technical ones; their "Learn more" links land here.
+longer story for the technical ones; their "Learn more" links land here. (The dashboard links
+to these headings by name, so a heading can't be renamed without changing the setting's
+`x-docs` link in the Rust source.)
 
 Every setting can also be set in `nitrate.toml` (in the config folder) or with an environment
 variable, `NITRATE__<SECTION>__<KEY>`, e.g. `NITRATE__TRANSCODING__MAX_HEIGHT=1080`.
@@ -25,8 +27,8 @@ far less power.
 If the card fails on one file, that playback continues on the processor. Server → Transcoding
 shows what was found and why a card isn't used.
 
-In Docker, pass the card in: `--device /dev/dri` (plus the `render` group). NVIDIA (NVENC) and
-Intel QSV support are planned.
+In Docker, pass the card in with `--device /dev/dri`; the image's entrypoint gives the server
+the groups that own the render nodes. NVIDIA (NVENC) and Intel QSV support are planned.
 
 ## Processor encoding speed
 
@@ -60,9 +62,12 @@ very slow network shares); such files are converted instead when repackaging wou
 
 `metadata.tmdb_api_key`: empty by default.
 
-Nitrate ships with its own key for The Movie Database. If you have your own (free at
-themoviedb.org → Settings → API), set it here: either the v3 "API key" or the v4 "API read
-access token" works. The key is never shown again or included in settings exports.
+Release builds of Nitrate are meant to ship with a project key for The Movie Database
+(baked in at build time with `NITRATE_TMDB_API_KEY`). A build made without one, such as a
+plain source build, finds no metadata online until you set a key here. If you have your own
+(free at themoviedb.org → Settings → API), set it here either way: the v3 "API key" or the
+v4 "API read access token" works. The key is never shown again or included in settings
+exports.
 
 ## Metadata settings and existing titles
 

@@ -1,6 +1,8 @@
 # PLAN: Nitrate
 
-Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(proposed)* is a recommendation that still needs your sign-off. The open questions are at the bottom.
+Turns `IDEA.md` into an architecture and a phased roadmap, and records what has been built. It is a living document: decisions go into §0 as they're made, and each phase's entry in §5 says what shipped and what didn't. Anything marked *(proposed)* is a recommendation that still needs the owner's sign-off. The open questions are at the bottom (§6).
+
+**Where things stand (2026-12-02):** Phases 0, 1, 4 and 5 are done. Phase 2 (transcoding) and Phase 3 (ABR) are done apart from NVIDIA and Intel hardware, which wait on test hardware. The UI rework (Track D, D0–D7) is done. Next up: Track C (client platform: `Player`/`Platform` interfaces, then the shell spikes) and Phase 6 (plugins).
 
 ## 0. Decisions log
 
@@ -38,6 +40,7 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 - **2026-11-29: Linux and Docker are the primary targets.** Windows is secondary but supported. See §2 "Deployment".
 - **2026-11-29: Production target.** Eventually a Docker VM with an NVIDIA GPU passed through. **Jellyfin stays the production server** until Nitrate is tested and stable, so nothing here may assume or touch the live Jellyfin setup.
 - **2026-11-29: Image name is `ghcr.io/foreverfreed/nitrate`** (repo `ForeverFreed/nitrate`) for now.
+- **2026-11-29: Default port is 8420** (Jellyfin uses 8096, so both can run side by side during testing).
 - **2026-11-29: "MyFlix" is a working name only.** The conflict search found:
   - a US trademark application for MYFLIX by MyFlix Holdings LLC (serial 88028001, class 35, online film retail);
   - Hannover House's "MyFlix" streaming service;
@@ -66,7 +69,21 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 - **2026-12-01: On-demand JS has its own budget** (D6). The power-user layer (command palette, shortcut sheet, "More filters", bulk bar, smart-view dialog) loads only when someone opens it, so the budget script counts it as **on-demand JS: 30 KB** instead of total JS. A remote-driven TV never fetches it. Without the split, D6 put total JS at ~305/300 KB; initial JS stays 180 KB.
 - **2026-12-01: Account settings apply when saved** (Phase 4). Sign-up, email, two-step sign-in, quick connect, the public address and trusted proxies carry no `x-restart`: saving them swaps the live sign-in policy (`SettingsAdmin::account_policy`). "Restart required" now compares only `x-restart` fields, so other settings can follow the same path later. Email links are built only from `server.public_url`, never from the request's `Host` (a forged header would send reset links elsewhere).
 - **2026-12-01: Passkeys through `webauthn-rs` 0.6** (MPL-2.0, no OpenSSL since 0.6, so the static and Windows builds are unaffected); TOTP through `totp-rs`, mail through `lettre` with rustls. Short-lived sign-in state (second-step challenges, passkey ceremonies, quick-connect codes) stays in memory: a restart only means starting that step again.
-- **2026-11-29: Default port is 8420** (Jellyfin uses 8096, so both can run side by side during testing).
+- **2026-12-02: TV and mobile apps load the UI from the server.** The webOS, Tizen, Android TV, Android and iOS shells don't bundle `apps/ui`. Each shell is a server picker, plus the native `Player`/`Platform` bridge, plus whatever a store requires (icon, splash, a "can't reach your server" screen). After a server is picked, the shell opens that server's UI, the same build `rust-embed` already serves to browsers. Why:
+  - The UI is always the version that matches the server. Installed apps update on their own schedule (store review, TV firmware, users who never update), so a bundled UI would run against older and newer servers indefinitely.
+  - UI fixes ship with a server update, not with store re-approval on five platforms.
+  - The cost: the first load needs the server (a media client needs it anyway), and the version skew moves to the boundary between the UI and the shell bridge. The bridge is therefore versioned (next entry), and the UI feature-detects it and degrades gracefully, e.g. falls back to hls.js when a shell has no native player.
+  - Offline downloads (Later) will need the shell to cache a UI build. That gets designed with downloads, not now.
+  - Desktop (Tauri) is not decided yet. It depends on the Linux playback spike (Track C, C2), see §6.
+- **2026-12-02: API and bridge compatibility policy** *(proposed details, the principle is decided)*. Sharing one repo keeps clients in sync *at build time* only. Deployed clients run against servers of other versions, so compatibility is a policy, not a CI side effect:
+  - **HTTP API:** `/api/v1` changes are additive only (new endpoints, new optional fields, new enum values that clients must tolerate). Removing or changing the meaning of anything needs a deprecation that lasts at least two minor server releases or six months, whichever is longer, and ends in `/api/v2`. Deprecated operations are marked in the OpenAPI document.
+  - **Discovery:** the public `GET /system/info` reports the API version range the server supports and a list of feature flags, so clients check for features instead of comparing version numbers.
+  - **Client identification:** every client sends its kind and version (header). The server can refuse a client below a minimum version with a clear, localizable error code rather than failing in strange ways.
+  - **Shell bridge:** the `Platform`/`Player` bridge that shells inject carries its own version and capability list. The server-hosted UI must keep working with shells at least one major bridge version old, because shell updates lag behind server updates.
+  - **CI:** a check compares `openapi.json` against the last released version and fails on breaking changes that lack a deprecation. Tool to be chosen when it's built.
+- **2026-12-02: `Player` and `Platform` interfaces before more player work.** The interfaces from the 2026-11-29 client-stack entry don't exist yet: `routes/Player.tsx` drives `hls.js/light` directly, and `lib/tv.ts` and `lib/capabilities.ts` detect the platform from the user agent and browser APIs. Every player feature added like this makes the native-player swap (Media3, AVPlayer, Tizen AVPlay, webOS native video, possibly mpv) harder. So the extraction (Track C, C0) comes before any further player features. hls.js becomes the first `Player` implementation.
+- **2026-12-02: Repo boundaries. The repo stays `nitrate`.** It holds the server, `apps/ui`, the generated clients and the thin shells (Tauri, webOS, Tizen, Android TV, mobile), everything that shares the UI or must build against the same contract. Clients that share only the HTTP API live in **their own repos** (tvOS, Roku, and a native phone app if the mobile spike fails). They consume the published, versioned `openapi.json` like any third-party client, and their toolchains (Xcode, Android Studio, BrightScript) stay out of `dev/mf`. Generated clients for other languages (Swift, Kotlin) can be published from this repo when one of them needs it.
+- **2026-12-02: Client-platform spikes move out of Phase 7** into Track C (§5), so the riskiest assumptions are tested before more UI is built on them. They are: Tauri mobile with a native player, Android TV WebView on low-end hardware, Linux desktop playback (WebKitGTK vs mpv), and native TV players for HDR/DV/passthrough. Phase 7 keeps packaging, store work and full real-TV performance passes.
 
 ## 1. Goals, restated as requirements
 
@@ -81,9 +98,11 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 | R7 | Strong plugin API, no reinstall needed | Sandboxed, hot-loadable plugins with stable interfaces |
 | R8 | Optional email signup, password reset, MFA | Each one toggled by the owner; SMTP config in the dashboard |
 | R9 | Multiple themes, default dark with a deep purple accent | Superseded by `DESIGN.md` (see §0): dark only for v1, amber accent, all colours from semantic tokens so a light theme is just a second token block after v1 |
-| R10 | One repo for server, web, desktop, mobile and TV | Monorepo with a single API contract, generated clients, and CI that fails if anything drifts |
+| R10 | One repo for server, web, desktop, mobile and TV | Monorepo for the server, the shared UI, generated clients and thin shells, with a single API contract and CI that fails if anything drifts. Clients that share only the API (tvOS, Roku) get their own repos, and a compatibility policy covers version skew between deployed clients and servers (§0, 2026-12-02) |
 
 ## 2. Architecture overview
+
+The target architecture. Everything but the plugin host (Phase 6) exists today; HLS packaging and sessions live in `crates/transcode` rather than a separate `stream` crate.
 
 ```
                 ┌─────────────────────── nitrate-server (Rust) ───────────────────────┐
@@ -96,10 +115,11 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
                 └───────────────────────────────────── SQLite ───────────────────────┘
 ```
 
-### Server stack *(proposed)*
+### Server stack
+Built as described here; the crate for each part is in §4.
 - **Runtime/web:** tokio + axum + tower. OpenAPI generated from code with `utoipa`. That spec is the contract every client is generated from (see §4).
 - **DB:** `sqlx` with **SQLite only for v1** (WAL mode, zero setup). All queries go through a repository layer in `crates/db` and avoid SQLite-only SQL, so Postgres can be added later without touching call sites.
-- **Media probing and transcoding:** an **ffmpeg subprocess** behind a `Transcoder` trait. Rust ffmpeg bindings and GStreamer are both possible, but the subprocess model is what keeps HW-accel coverage broad and crash isolation free (a bad file kills a child process, not the server). Ship or point at a pinned ffmpeg build (like jellyfin-ffmpeg).
+- **Media probing and transcoding:** an **ffmpeg subprocess** behind a `VideoEncoder` backend trait (`crates/transcode`). Rust ffmpeg bindings and GStreamer are both possible, but the subprocess model is what keeps HW-accel coverage broad and crash isolation free (a bad file kills a child process, not the server). Ship or point at a pinned ffmpeg build (like jellyfin-ffmpeg).
 - **Background jobs:** in-process job queue (scan, metadata refresh, trickplay/thumbnail generation), visible and controllable from the dashboard.
 - **Single binary.** The web UI is embedded with `rust-embed`, so `nitrate-server` alone gives a working server and UI.
 - **Internal event bus** from Phase 1 (`ItemAdded`, `PlaybackStarted`, `UserCreated`…), built on tokio broadcast. Server features and, later, plugins subscribe to the same bus, so plugin hooks don't need retrofitting.
@@ -107,7 +127,7 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 ### Deployment: Linux first, Docker native
 - **Tier 1, built and tested in CI for every change:**
   - Linux x86_64 and aarch64;
-  - an official multi-arch **OCI image** (`ghcr.io/<org>/nitrate`).
+  - an official multi-arch **OCI image** (`ghcr.io/foreverfreed/nitrate`).
 - **Tier 2: Windows x86_64.** It is built and its unit tests run in CI. HW accel uses NVENC/QSV/AMF via D3D11. No Windows-only features.
 - **Container conventions:**
   - Separate volumes for `/config`, `/data` (DB, metadata) and `/cache` (transcodes, which can live on tmpfs), plus read-only media mounts.
@@ -119,14 +139,14 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 - **GPU in containers:**
   - VAAPI/QSV: pass `/dev/dri`, with group mapping for `render`/`video`.
   - NVIDIA: NVIDIA Container Toolkit (`--gpus`, `NVIDIA_DRIVER_CAPABILITIES=video,compute,utility`).
-  - The image bundles a pinned ffmpeg with all the HW backends. The dashboard GPU probe explains what's missing, e.g. "no /dev/dri in the container".
-- **Bare metal:** a systemd unit with hardening (`ProtectSystem=strict`, `DynamicUser` optional), plus a tarball and an Arch PKGBUILD. Deb/RPM packages come later.
+  - The image bundles ffmpeg with the HW backends (Debian's build for now; a pinned build later). The dashboard GPU probe explains what's missing, e.g. "no /dev/dri in the container".
+- **Bare metal** *(not built yet)*: a systemd unit with hardening (`ProtectSystem=strict`, `DynamicUser` optional), plus a tarball and an Arch PKGBUILD. Deb/RPM packages come later.
 - **Paths and FS:** UTF-8 and non-UTF-8 filenames, case-sensitive file systems, network file systems (NFS/SMB, no inotify) and slow disks are all first-class. Windows path handling stays behind the same abstraction.
 
 ### Streaming and ABR (R2, R3)
-Lessons carried over from the Jellyfin ABR work:
+Lessons carried over from the owner's earlier ABR work on Jellyfin (a separate project; only the lessons carry over, no code):
 - **HLS with fMP4/CMAF segments** only. It plays natively on Apple platforms, through hls.js on web/Tizen/webOS, and through ExoPlayer/Media3 on Android/Android TV. Skip DASH.
-- **Rendition identity is part of every segment URL and on-disk path** from day one (`/stream/{session}/{rendition}/{seg}.m4s`). This avoids the shared-output bug Jellyfin has.
+- **Rendition identity is part of every segment URL and on-disk path** from day one (`/api/v1/playback/{session}/{rendition}/{file}`). This avoids the shared-output bug Jellyfin has.
 - **Lazy per-rendition encoding.** Only the rung currently being pulled has a live encoder. On a switch, a new job starts at the requested segment. The old job is stopped, but its segments are kept so switching back is cheap.
 - **Segment alignment:** forced keyframes at `n × segment_len` and a fixed frame rate on every rung. For stream-copied top rungs, use the source keyframes (needs keyframe extraction at scan time). Some HW encoders (NVENC/QSV/AMF/VideoToolbox) don't honor `-force_key_frames source`. Handle this with fixed GOP plus a scene-cut-off config per backend, and test it per backend.
 - **Same codec family across the ladder.** Player ABR logic (hls.js at least) won't switch back up across codec families.
@@ -179,22 +199,23 @@ Lessons carried over from the Jellyfin ABR work:
 
 The hard constraint: smart TV platforms run very different stacks.
 
-| Platform | Runtime | Shares a web UI? |
-|---|---|---|
-| Web | browser | yes |
-| LG webOS / Samsung Tizen | web apps | yes, directly |
-| Desktop (Win/macOS/Linux) | Tauri 2 | yes |
-| Android / iOS | Tauri 2 mobile | yes, with a native player plugin |
-| Android TV / Google TV | WebView shell + Media3 | mostly; needs a D-pad focus engine |
-| Apple tvOS | **no WebView** | no. Needs a native SwiftUI shell |
-| Roku | BrightScript | no. Out of scope / a separate future target |
+| Platform | Runtime | Shares a web UI? | Risk (see Track C) |
+|---|---|---|---|
+| Web | browser | yes | none |
+| LG webOS / Samsung Tizen | web apps | yes, directly | hls.js/MSE covers the basics, but DV, HDR10+ and audio passthrough want the TV's own player (Tizen AVPlay, webOS native video) behind `Player` |
+| Desktop (Win/macOS/Linux) | Tauri 2 | yes | Windows (WebView2) and macOS (WKWebView) are low risk. On Linux, WebKitGTK plays video through GStreamer, so codec support depends on the distro; libmpv would be far better but is hard to composite under a web UI |
+| Android / iOS | Tauri 2 mobile | yes, with a native player plugin | **Highest risk.** Background audio, lock-screen controls, PiP, AirPlay/Chromecast and a native player view composited with the WebView are all native plugins we'd write; Tauri mobile's plugin ecosystem is young. Alternatives: Capacitor (same idea, more mature) or a native app in its own repo |
+| Android TV / Google TV | WebView shell + Media3 | mostly; needs a D-pad focus engine (done in D7) | WebView speed on low-end sticks (Chromecast HD / Fire TV Lite class); Media3 needed for passthrough and DV |
+| Apple tvOS | **no WebView** | no. Needs a native SwiftUI shell | Separate UI, separate repo |
+| Roku | BrightScript | no. Out of scope / a separate future target | Separate UI, separate repo |
 
 **Proposal:**
 - **One TypeScript UI** (React + Vite; see §0) in `apps/ui`, with a responsive layout plus a "10-foot" TV layout and a spatial-navigation focus system.
+- **TV and mobile shells load that UI from the user's server** instead of bundling it (§0, 2026-12-02). A shell is a server picker plus the native bridge, so the UI always matches the server it talks to.
 - **One shared Rust core** in `crates/client-core` with the API client, models, sync/offline logic and download manager. It is compiled to native for Tauri and to WASM where useful.
-- **The API client is generated** from the server's OpenAPI spec into both Rust and TS. CI regenerates it and fails on any diff, so clients and server can't fall out of sync. This is the whole point of the monorepo.
-- **The player is the one piece that goes native per platform**, behind a single `Player` interface: hls.js on web/TV-web, Media3/ExoPlayer on Android, AVPlayer on Apple. The UI code doesn't change.
-- tvOS comes later. It gets either a thin native SwiftUI app reusing `client-core` through UniFFI-generated Swift bindings, or `react-native-tvos` reusing UI logic. Decide when we get there.
+- **The API client is generated** from the server's OpenAPI spec into both Rust and TS. CI regenerates it and fails on any diff, so in-repo clients and the server can't drift *at build time*. This is the whole point of the monorepo. Deployed clients still meet servers of other versions; the compatibility policy in §0 (2026-12-02) covers that.
+- **The player is the one piece that goes native per platform**, behind a single `Player` interface: hls.js on web/TV-web, Media3/ExoPlayer on Android, AVPlayer on Apple, possibly AVPlay/native video on TVs and mpv on desktop. The UI code doesn't change. Everything else that differs (back key, media keys, fullscreen, keep-awake, casting, device name, deep links) sits behind a `Platform` interface. **Neither interface exists yet** (Track C, C0).
+- tvOS comes later, in **its own repo**. It gets either a thin native SwiftUI app reusing `client-core` through UniFFI-generated Swift bindings, or `react-native-tvos` reusing UI logic. Decide when we get there.
 
 Alternatives considered:
 - **Flutter + flutter_rust_bridge:** good on mobile and Android TV, no webOS/Tizen.
@@ -206,43 +227,45 @@ The web-first approach covers the most platforms with one UI codebase.
 - Defined by `DESIGN.md` §3–4. All tokens (colour, type, space, radius, elevation, motion, z-index) live in one CSS file (`apps/ui/src/styles/tokens.css`). Components use semantic tokens only, enforced by stylelint.
 - v1 is dark only. A light theme comes later as a second token block, with System/Dark/Light per user. For native shells, constants are generated from `tokens.css` when those shells exist; `packages/themes` is dropped until then.
 
-## 4. Repository layout *(proposed)*
+## 4. Repository layout
+
+What exists today, with planned parts marked *(planned)*:
 
 ```
 nitrate/
 ├── Cargo.toml                 # workspace
 ├── crates/
-│   ├── server/                # binary: nitrate-server
+│   ├── server/                # binary: nitrate-server (CLI, config, UI embedding, lifecycle)
 │   ├── api/                   # axum routes + OpenAPI (utoipa)
 │   ├── core/                  # domain types shared by server + clients
 │   ├── db/                    # sqlx, migrations (SQLite; Postgres-ready)
+│   ├── events/                # internal event bus (tokio broadcast)
 │   ├── library/               # scanner, watcher, probing
-│   ├── metadata/              # provider trait + built-ins
-│   ├── stream/                # HLS packaging, ABR ladder, sessions
-│   ├── transcode/             # ffmpeg driver, HW backend detection
-│   ├── auth/                  # accounts, sessions, MFA, email
+│   ├── metadata/              # local NFO/artwork + TMDB
+│   ├── transcode/             # playback decision, ffmpeg driver, HW backends, HLS sessions, ABR ladder
+│   ├── auth/                  # accounts, sessions, TOTP, passkeys, email
 │   ├── settings/              # registry + schema export
-│   ├── plugin-host/           # wasmtime host
-│   └── client-core/           # shared client logic (Tauri, UniFFI)
-├── plugin-api/
-│   ├── wit/                   # versioned plugin interfaces
-│   └── sdk-rust/              # plugin SDK + example plugins
+│   ├── plugin-host/           # wasmtime host (planned, Phase 6)
+│   └── client-core/           # shared client logic for Tauri/UniFFI (planned)
+├── plugin-api/                # WIT interfaces + Rust SDK (planned, Phase 6)
 ├── apps/
 │   ├── ui/                    # TS UI shared by web, desktop, mobile, TV (layout: DESIGN.md §18)
-│   ├── tauri/                 # desktop + Android/iOS shell
-│   ├── webos/  tizen/         # packaging only
-│   ├── android-tv/            # WebView shell + Media3 bridge
-│   └── tvos/                  # later
+│   ├── tauri/                 # desktop + Android/iOS shell (planned, Track C / Phase 7)
+│   ├── webos/  tizen/         # shell: server picker + bridge; loads the UI from the server (planned)
+│   └── android-tv/            # same, plus the Media3 bridge (planned)
+│                              # tvOS and Roku: separate repos (§0, 2026-12-02)
 ├── packages/
 │   └── api-client-ts/         # GENERATED from openapi.json
 ├── openapi.json               # GENERATED, committed, CI-checked
-├── docker/                    # Dockerfile, compose examples (VAAPI, NVIDIA)
-├── packaging/                 # systemd unit, PKGBUILD, Windows
-├── dev/                       # Docker-based toolchain, sample media generator, hwtest
-└── docs/
+├── settings.schema.json       # GENERATED, committed, CI-checked
+├── docker/                    # release Dockerfile, entrypoint, compose examples (VAAPI, NVIDIA)
+├── packaging/                 # systemd unit, PKGBUILD, Windows (planned)
+├── dev/                       # Docker-based toolchain (dev/mf), scripts, sample media generator, hwtest
+├── spikes/                    # throwaway experiments with written verdicts (d0-stack)
+└── docs/                      # user-facing docs (settings.md is the dashboard's "Learn more" target)
 ```
 
-Tooling: `cargo` workspace and `pnpm` workspace. The single entry point is `dev/mf` (`dev/mf check|codegen|ui|server|ui-dev|gen-media|<cmd>`), which runs everything in the Docker dev image (`dev/Dockerfile`), so nothing gets installed on the host. CI runs the same `dev/mf check`.
+Tooling: `cargo` workspace and `pnpm` workspace. The single entry point is `dev/mf` (`dev/mf image|check|codegen|ui|ui-e2e|server|ui-dev|gen-media|<cmd>`), which runs everything in the Docker dev image (`dev/Dockerfile`), so nothing gets installed on the host. CI runs the same `dev/mf check`.
 
 ## 5. Phases
 
@@ -256,13 +279,13 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
   - `/health`, OpenAPI export.
   - An empty React UI that calls the server through the generated client.
   - Runs in Docker from day one.
-- **Phase 1: Library, accounts and direct play.**
+- **Phase 1: Library, accounts and direct play.** ✅ Built 2026-11-29 in three checked chunks: 1a (database, event bus, auth, library scanning), 1b (metadata, HTTP API, server wiring), 1c (web UI, real-ffprobe tests, release image and docs).
   - **Basic auth**: first-run admin setup, users, roles, per-library access, login/logout, hashed session tokens.
   - **Event bus**.
   - Generic `items` schema; **movie and TV libraries** (series/season/episode).
   - Scanner + watcher with NFS fallback, ffprobe and keyframe extraction.
   - Local/NFO + TMDB metadata, browse grids, direct play in the browser (HTTP range), watch state/resume.
-- **Phase 2: Transcoding.** In progress (2a–2d done; NVENC and Intel left in 2c). Sub-phases, each committed separately:
+- **Phase 2: Transcoding.** ✅ Done 2026-11-30 except NVENC and Intel in 2c, which wait on test hardware. Sub-phases, each committed separately:
   - **2a. Pipeline.** `nitrate-transcode` crate:
     - a playback decision (direct play / remux / transcode, with reasons) from client capabilities;
     - an ffmpeg command builder and a `VideoEncoder` backend seam, with software x264 as the reference;
@@ -293,7 +316,7 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - Matroska input seeks land one GOP early in copy mode, so ffmpeg's segment numbers can't be trusted. The server reads each finished segment's `tfdt` and files it under the matching playlist index.
     - Transcode segments are fixed at 6 s, with forced keyframes and scene-cut off. Remux segments are one per source GOP, from the keyframe index; with no index, fall back to a transcode.
     - A transcode job started with an input seek must also cut at the output (`-ss 0` after `-i`): the seek lands on the keyframe before the start, decoded video is trimmed, but stream-copied audio keeps the packets in between. They reached segments seconds early, and hls.js then reported the wrong duration (26 s for a 20 s clip). Tests check every track of a seeked segment starts on its boundary.
-- **Track D: Design system and UI rework (`DESIGN.md`).** Runs alongside the numbered phases. D0–D2 go before Phase 3 because every screen built on the old base is rework later. D3–D4 follow. D5 merges with Phase 5, D6 comes after it, and D7 must land before v1. Every stage passes the `DESIGN.md` §19 checklist, with screenshots at `xs`/`md`/`lg`/TV. Each stage also walks the §17 edge-case catalog for the screens it touches.
+- **Track D: Design system and UI rework (`DESIGN.md`).** ✅ D0–D7 done 2026-11-30 to 2026-12-01; the UI described in `DESIGN.md` v0.11 is built. Left from it: Storybook and component-level visual baselines, plus real-TV profiling (Phase 7). Latest budgets (measured 2026-12-02 on `main`): initial JS 153.5/180 KB, total JS 299.8/300, admin 42.7/60, on-demand 12.9/30, account 30.9/40 (proposed class, §6 Q17), HLS engine 112.3/130, CSS 24.5/30, fonts 57.3/80. Total JS is full: the next everyday feature needs a trim or a budget decision first. Original framing: runs alongside the numbered phases. D0–D2 go before Phase 3 because every screen built on the old base is rework later. D3–D4 follow. D5 merges with Phase 5, D6 comes after it, and D7 must land before v1. Every stage passes the `DESIGN.md` §19 checklist, with screenshots at `xs`/`md`/`lg`/TV. Each stage also walks the §17 edge-case catalog for the screens it touches.
   - **What gets rewritten:** all UI styling (`theme.css`, `app.css`, `admin.css` and `player.css` become `tokens.css`, `base.css` and per-component CSS Modules). The rewrite also covers:
     - `Shell` (top bar → sidebar; this replaces the top-right Admin button from `626fc80`), `Cards`, `States`, `Dialog` (→ Radix) and `TechDetails` (→ ⓘ panel);
     - the player chrome and menus;
@@ -353,7 +376,7 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
       - "not started" goes from 30 s to 2 min (`MIN_RESUME_MS`), per §7.3;
       - article-insensitive sort keys and locale-aware collation;
       - filter fields: resolution, codec, added date, size, missing metadata.
-  - **D4. Player (§8).** Done (2026-12-01).
+  - **D4. Player (§8).** Done 2026-12-01.
     - **Controls:** separate Audio and Quality menus with human track labels (language, codec, channels, title; Forced/SDH/Commentary/image tags, no duplicate `"Stereo · Stereo"` or `"Commentary (Commentary)"`); quality menu lists every HLS rendition with its bitrate and the live Auto level, switching in place without a new playback session; loading indicator (`PlayerControls`, delayed 300 ms, outside the idle-fading controls, `aria-busy` + polite live region, reduced-motion static ring + label) on startup, seeks and buffering; speed-aware ABR capping. A cast button appears in the top bar only when the browser's Remote Playback API reports a device for a direct-play URL (MSE/hls.js streams can't be cast; Chromium on Android and some TVs).
     - **Scrub bar:** chapter ticks (`ChapterTicks` in the `Slider` track overlay); the slider's accessible value includes the current chapter title.
     - **Advanced layer:** playback info overlay (`I` or the top-bar info button: direct/remux/transcode and why, source and current stream, buffer, dropped/decoded frames, encoder speed). Subtitle timing lives under "Advanced" in the subtitles menu (±0.25 s steps, reset): WebVTT cues shift on the client (`lib/subtitleOffset.ts`, absolute so steps never drift); burn-in sends `subtitleOffsetMs` (±10 min) and restarts at the current position 800 ms after the last step. Not remembered between titles.
@@ -405,7 +428,7 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - **More filters:** a rule builder (all/any, one level of nested groups) over title, genre, year, rating, runtime, resolution, codec, HDR, added, size, watched, missing info; server model in `nitrate_db::items::FilterExpr`, sent as `filter` JSON, kept in the URL (`where`).
     - **Smart views:** `smart_views` (migration 0009), `/me/views`; "Save view" on a library, listed in the sidebar (and the phone Libraries tab), with save changes, rename, save as new, delete with Undo. A smart view's changes aren't remembered as the library's view.
     - **Not done:** "Add to collection" and "Delete" bulk actions (no collections or item deletion yet); people in the palette (no people data yet); Storybook and pixel baselines (moved to D7, when TV mode stops changing the screens); reordering smart views.
-  - **D7. TV and touch (§12).** Done 2026-12-01 (D7a 10-foot mode and remote navigation, D7b touch, D7c pixel baselines; branch `d7-tv-touch`). DESIGN.md v0.10 (§4.9.1, §12.2, §12.4) records the details.
+  - **D7. TV and touch (§12).** Done 2026-12-01 (D7a 10-foot mode and remote navigation, D7b touch, D7c pixel baselines; built on branch `d7-tv-touch`, merged into `main` the same day). DESIGN.md v0.11 (§4.9.1, §12.2, §12.4) records the details.
     - **10-foot mode:** per device, not per user (`lib/tv.ts`, localStorage): Automatic for TV user agents (webOS/Web0S, Tizen, SMART-TV, Android/Google TV, Fire TV, BRAVIA, HbbTV), or On/Off in My settings > Display > TV layout; `?tv=1/0/auto` for testing. `data-tv` on `<html>` (set before first paint) switches one token block: type ×1.5 via the root size, controls/icons/sidebar/top bar scaled to match, posters 240–300 px, a focused card at 1.08 with the accent ring, 5% overscan margins on the shell and the player chrome. The full sidebar stays (expanded at ≥ 1200 px); Left reaches it. Table column widths scale with the type.
     - **Spatial navigation** (`lib/spatialNav.ts`, in-house, ~2 KB in the initial chunk): geometric arrow moves, scoped to the topmost dialog, never while typing or inside menus/listboxes or on keys a control used; Up/Down stay in the same region (content, sidebar, top bar) and leave sliders and selects; the first press on a page enters at its first card or its Play. Outside 10-foot mode arrows move between the cards of a row or grid. **Focus is never lost:** a removed focused element hands focus to its nearest neighbour or `<main>` (after Radix had its turn); Back to a list puts focus back on the card; our dialogs now return focus to their opener (they open from state, so Radix couldn't), card menus to the card. **Back:** webOS 461, Tizen 10009, `BrowserBack`, Backspace close an overlay first and never leave the app from its first page. Holding OK (600 ms) opens a card's menu. **Player:** D-pad between controls and rows, OK plays/pauses, Up/Down focus Play on a TV, focus returns to the player when the controls hide so Left/Right seek again.
     - **Touch:** pull-to-refresh on Home, a library and Search (`components/PullToRefresh.tsx`: touch only, from the top, refetches the page's active queries, `--pull-distance`, reduced motion respected; the browser's pull-to-reload is off); menus open as bottom sheets on phones (the `Menu` wrapper renders its items into the Dialog's sheet below 600 px, so every menu gets it, card long-press included); 44×44 targets on coarse pointers (chips, fields, selects, menu items, disclosures, table headers, toggles' labels, "See all", brand, sessions; column-resize handles hidden on touch). Rows keep native swipe with snapping.
@@ -414,7 +437,18 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - **Budgets after D7:** initial JS 148.2/180 KB (was 145.7), total 298.2/300 (was 292.0: 10-foot + spatial nav ~3.5, pull-to-refresh and menu sheets ~2.5), admin 36.7/60, on-demand 12.8/30, CSS 23.4/30 (was 22.2). Total JS has under 2 KB left: the next everyday feature needs a trim or a decision first.
     - **Not done:** Storybook (its packages are in devDependencies, but stories for every component in every state need providers and API mocks, well over the hour this stage allowed, and building it in `dev/mf check` adds a toolchain to CI; the page-level pixel baselines cover the screens meanwhile); component-level visual baselines; Tizen `tvinputdevice.registerKey` for media keys and webOS `disableBackHistoryAPI` (Phase 7 packaging); real-TV profiling (Phase 7).
     - **Worktree note:** `dev/mf check`'s codegen-drift step runs `git diff` inside the container; in a git worktree the `.git` file points at the main checkout, which isn't mounted, so the check fails there unless that `.git` directory is mounted too.
-- **Phase 3: ABR.** In progress (3a landed 2026-12-01).
+- **Track C: Client platform** (pulled forward from Phase 7, §0 2026-12-02). Runs alongside the numbered phases. C0 comes before any further player features. The C1–C4 spikes are time-boxed and throwaway (`spikes/`, like `spikes/d0-stack`). Each ends with a short written verdict here and, where it changes the plan, a §0 entry. The fallback for each is listed up front so a failed spike is a decision, not a stall. **Not started.**
+  - **C0: `Player` and `Platform` interfaces.** Not a spike, real code:
+    - Move the hls.js handling out of `routes/Player.tsx` into a `Player` implementation (load a master playlist or a direct URL, play/pause/seek, list and pick audio, subtitle and quality tracks, Auto level and its cap, events for time, buffering, errors and level switches, playback stats for the info overlay).
+    - Move user-agent and capability detection (`lib/tv.ts`, `lib/capabilities.ts`) and the platform-specific bits (back key, fullscreen, media keys) behind `Platform`. The browser implementation is the default; a shell can inject another.
+    - Version the bridge and add capability detection from the start, so the server-hosted UI can run against older shells (§0 compatibility policy).
+    - Done when the existing player e2e and Chromium 85 smoke pass unchanged and `Player.tsx` imports no player engine directly. Also add a fake `Player` for tests, which proves a second implementation can be plugged in.
+  - **C1: Mobile spike.** Tauri 2 on Android (and iOS if macOS hardware is available, see §6) loading the UI from a dev server, with a native player (Media3 / AVPlayer) behind `Player`. Must show: native video composited with the web controls (or full-screen native controls as a fallback), background audio, lock-screen/notification controls, PiP, and the back gesture. Build the same thing in Capacitor for comparison if Tauri falls short. **Fallback:** Capacitor; if both fail, a native phone app in its own repo.
+  - **C2: Linux desktop playback spike.** On the dev machine, test WebKitGTK playback in a Tauri window for H.264, HEVC, 10-bit, AV1, HDR and multichannel audio through hls.js, compared with libmpv (in-window with web controls over it, or an mpv window driven by the UI). Also check Windows WebView2 for the same files. Decides whether desktop uses the web player or mpv, and whether desktop bundles the UI or loads it from the server (§6). **Fallback:** the web player everywhere, with the server transcoding what WebKitGTK can't play.
+  - **C3: Android TV WebView spike.** A minimal shell loading the server UI in 10-foot mode on a high-end Android TV box (ADB already set up) and on a low-end stick (Chromecast HD / Fire TV Lite class; borrow or buy one, see §6). Measure startup, D-pad latency, grid scroll frame rate and memory against the D7 budgets. Wire Media3 behind `Player` for one title to prove the bridge. **Fallback:** a lighter TV build (the `preact/compat` alias from §0), then a native Android TV UI in its own repo.
+  - **C4: Native TV players spike.** On a real webOS 22 and Tizen 6.5 TV, compare hls.js/MSE with Tizen AVPlay and the webOS native video path for HEVC, HDR10, DV and audio passthrough, in a shell that loads the server UI. Includes a first real-TV performance check of the 10-foot UI. **Fallback:** hls.js only, with the server tone-mapping or transcoding what MSE can't carry.
+
+- **Phase 3: ABR.** ✅ Done 2026-12-01 (3a–3c and follow-ups); only the NVENC row of the alignment matrix is left, waiting on test hardware like Phase 2c.
   - **3a, done:** ladder generation (`crates/transcode/src/ladder.rs`: the client's best rendition on top, H.264 rungs at 1080/720/480/360 below it, each ≤60% of the bitrate above, same audio and burn-in, HDR tone-mapped); sessions hold one rendition per rung on one segment timeline, each with a lazy ffmpeg job (starts at the player's position when first fetched, stops after 30 s unused); rungs under a remux use `-force_key_frames source` so their segments cut where the copy's do; master playlists list every rung (codec strings predicted for rungs not yet encoded); `transcoding.abr_renditions` setting (default 4, 1 = off); per-rendition speed and a `slow` flag in `GET /playback`. hls.js switches by bandwidth on its own. Test: `abr_renditions_align_with_the_remux` (segment times match the remux on switch, bytes differ).
   - **3b, done:** encoder feedback: `GET /playback/{session}` reports each rendition's speed and `slow` (under realtime for 10 s+ and never throttled); the player polls it every 5 s and caps hls.js's Auto below slow renditions. The quality menu shows the level Auto is on ("Auto (720p)").
   - **3c, done:** switching stress test (`abr_switching_every_segment_stays_on_the_timeline`): every segment of the file from a different rendition, for a transcoded top (6 s grid) and a remuxed top (source GOPs); each segment's tracks start on the shared timeline. Alignment matrix: software ✓, VAAPI ✓ (RDNA 3.5, Mesa, 2026-12-01, `MF_VAAPI=1` with `NITRATE_VAAPI_DEVICE`), NVENC pending test hardware (Phase 2c).
@@ -423,7 +457,7 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - **CPU tone-map cap:** HDR shown on an SDR client with no GPU tone-mapping (anything but Intel VAAPI) is re-encoded at most 1080p, in `start_playback` before the decision is made; the ladder below follows.
     - **Speed-aware ABR:** the manager remembers each rendition's measured encoding speed (by rendition id, across sessions) and reports it with `slow` even before the job runs; the player applies the cap at once on start and every 3 s, so a known-slow rendition is never picked or climbed back to.
     - **Player loading indicator:** moved to D4 status above.
-- **Phase 4: Account extras.** Signup/invite toggles, SMTP + password reset, TOTP, then passkeys, quick-connect device pairing, device/session management.
+- **Phase 4: Account extras.** ✅ Done 2026-12-01 (4a server, 4b UI). Signup/invite toggles, SMTP + password reset, TOTP, then passkeys, quick-connect device pairing, device/session management.
   - **4a, server (done 2026-12-01):**
     - **Settings** (live, see §0): `auth.open_signup`, `signup_all_libraries`, `verify_email`, `password_reset`, `require_mfa` (`off`/`admins`/`everyone`), `quick_connect` (default on); new `[email]` section (SMTP host, port, STARTTLS/TLS/none, username, password as a secret, sender); `server.public_url` and `server.trusted_proxies` (networking; default loopback + private networks). `docs/settings.md` has the details.
     - **Schema** (migration 0010): `users.email` (unique, case-insensitive), `email_verified`, `awaiting_email`, `webauthn_id`; `invites`, `email_tokens`, `user_totp`, `recovery_codes`, `passkeys`. Tokens and codes are stored as SHA-256.
@@ -440,27 +474,31 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - **Tests:** `tests/accounts.spec.ts` (lg): invite → sign-up in a fresh browser; forgot/reset through a fake SMTP server in the test (node:net), reading the link from the mail, plus "Send test email"; authenticator setup with RFC 6238 codes computed in the test, then sign-in with a code and with a recovery code; quick connect between two browsers; passkeys with Chromium's virtual authenticator on `localhost` (add, passwordless sign-in, passkey as the second step); trusted proxies one per line. Every tier: the forced-setup screen (`me` mocked) and, in `ui.spec.ts`, axe/overflow/screenshots of the signed-out pages and the Security page. 260 passed.
     - **Budgets after 4b:** initial JS 152.4/180 KB (was 145.7: the strings), total 294.9/300 (was 292.0), admin 43.0/60, on-demand 12.8/30, CSS 23.3/30. **Proposed, needs a §0 decision:** an "account JS" class (40 KB, 28.8 used) for first-run setup, the signed-out pages besides sign-in, Security and the passkey helper; without it total JS is ~324 KB while a TV's everyday download is unchanged. **After merging D7 (2026-12-01):** total JS reached 301.2; the account-page strings moved out of `en.ts` into `src/i18n/account.ts`, which loads with those pages (merged into the same namespace), giving initial 153.5/180, total 299.8/300, account 30.9/40, CSS 24.5/30. Total JS has 0.2 KB left: the next everyday feature needs a trim (the 2.6 KB of `admin.*` strings are the obvious next candidate) or a budget decision.
     - **Not done:** a real forced-setup flow in e2e (the policy is server-wide, so the screen is tested with `me` mocked); TV-mode scaling of the sign-in and code screens came with the D7 merge (`data-tv`). Both server asks from 4b are done: passkey registration options now say `residentKey: "preferred"` (webauthn-rs says "discouraged", and passwordless sign-in can't find a non-discoverable key), and `GET /auth/options` has `emailLinks`, so Profile only says a confirmation link went out when one could.
-- **Phase 5: Full dashboard.** Every setting gets a schema-driven form (nothing to migrate, because the registry has existed since Phase 0), plus jobs/logs/sessions/devices/GPU views and settings audit log and export. Built as Track D5, following `DESIGN.md` §11.
+- **Phase 5: Full dashboard.** ✅ Done 2026-12-01 as Track D5 (above). Every setting gets a schema-driven form (nothing to migrate, because the registry has existed since Phase 0), plus jobs/logs/sessions/devices/GPU views and settings audit log and export, following `DESIGN.md` §11.
 - **Phase 6: Plugin host v1.**
   - WIT interfaces for event hooks (on the existing bus), metadata providers, settings and scheduled tasks.
   - Example plugins: Wikidata and TVDB providers, and a webhook notifier.
   - Install/enable/disable plugins from the dashboard.
   - Plugin-exception licence text finalised before this ships.
-- **Phase 7: Client packaging.** Theming and the 10-foot layout moved to Track D (see §0).
-  - Performance tests of the 10-foot UI (D7) on real webOS 22 / Tizen 6.5 TVs.
-  - Tauri desktop builds; webOS/Tizen packaging; Android TV shell with Media3.
-  - **Spike first**: a native player embedded in a Tauri mobile app, before committing to mobile.
-- **Later:** light theme (`DESIGN.md` §4.2), intro/credit markers, music cards and views, HDR tone mapping, trickplay thumbnails, offline downloads, SyncPlay/watch-together, live TV/DVR, tvOS, Postgres backend, music, books, optional Jellyfin compat layer.
+- **Phase 7: Client packaging.** Theming and the 10-foot layout moved to Track D, and the client-platform spikes to Track C (see §0).
+  - Full performance passes of the 10-foot UI (D7) on real webOS 22 / Tizen 6.5 TVs, after C4's first check.
+  - Production shells following the Track C verdicts. TV and mobile shells load the UI from the server (§0): Tauri desktop builds, webOS/Tizen shells, the Android TV shell with Media3, and mobile shells (Tauri or Capacitor, per C1).
+  - Store work: signing, listings, review requirements, update channels.
+  - The CI check for breaking API changes from the §0 compatibility policy, before the first store release at the latest.
+- **Later:** light theme (`DESIGN.md` §4.2), intro/credit markers, music cards and views, HDR tone mapping, trickplay thumbnails, offline downloads (including a cached UI build in the shells, §0), SyncPlay/watch-together, live TV/DVR, tvOS (own repo), Roku (own repo, if ever), Postgres backend, music, books, optional Jellyfin compat layer.
 
 ## 6. Open questions (need your input)
 
 1–4. *Resolved: see §0.*
 5–6. *Resolved: see §0.*
-7. *Resolved: Phase 0 built; Phase 1 next once reviewed.*
+7. *Resolved: Phase 0 was reviewed and Phase 1 built (§5).*
 8–9. *Resolved: see §0.*
 10. **Final project name.** Needed before anything public; see the conflict findings in §0. Candidates should be checked against USPTO/EUIPO, GitHub, Flathub, the Play Store and domain availability.
-11. **When Track D starts.** Recommended: D0–D2 now, before Phase 3 (ABR), so no more screens are built on the old base. NVENC (2c) is waiting for test hardware anyway.
-12. **`DESIGN.md` amendments to approve** (per its rule zero, the document changes first):
-    - Paths: `/web/src/...` becomes `apps/ui/src/...`, the existing layout; same for `/web/public/fonts`.
-    - Add a note that Chromium 85 is the floor: logical properties and `inset` are compiled down; `aspect-ratio` and bare `:focus-visible` are banned.
-    - §16: CI keeps the stricter 100 KB initial-JS budget.
+11. *Resolved: Track D ran D0–D2 before Phase 3 and is now done through D7 (§5).*
+12. *Resolved: `DESIGN.md` v0.2 took the `apps/ui` paths and the Chromium 85 floor (§18.1), and §16 defers to the stricter CI budget.*
+13. **Compatibility policy details** (§0, 2026-12-02). The principle is decided; the proposed numbers need sign-off: a deprecation lasting two minor releases or six months, whichever is longer; UI support for shells one major bridge version old; a header for client kind and version.
+14. **Desktop: bundle the UI or load it from the server?** Waits on C2. Loading from the server matches TV and mobile and avoids version skew. Bundling suits a desktop app that may later play local files or manage several servers. If C2 picks mpv, the shell gets bigger either way.
+15. **Hardware for the Track C spikes:** iOS needs a Mac with Xcode (none is known here); C3 needs a low-end Android TV stick next to the high-end box; C4 needs access to a webOS 22 and a Tizen 6.5 TV, or the closest models available. Which of these can we get, and which spikes run without them?
+16. **When Track C starts.** Recommended: C0 next, before any further player features; then C1 (highest risk) and C3 (a device is already set up); C2 and C4 when the hardware is ready.
+17. **Account JS budget class.** Proposed in Phase 4b and already used by `apps/ui/scripts/check-budget.mjs` (40 KB, 30.9 used): first-run setup, the signed-out pages besides sign-in, Security and the passkey helper. Without it total JS is ~324/300 KB while a TV's everyday download is unchanged. Recommended: accept it as a §0 decision.
+18. **Total JS is at 299.8/300 KB.** The next everyday feature needs either a trim (moving the ~2.6 KB of `admin.*` strings out of `en.ts` is the obvious candidate) or a budget decision.

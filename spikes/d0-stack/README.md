@@ -1,5 +1,9 @@
 # D0: Does the DESIGN.md stack run on Chromium 85 within budget?
 
+> **Historical record.** This spike was done on 2026-11-30 and its verdict was adopted (PLAN.md
+> Track D0 and §0). The real UI lives in `apps/ui`; figures below describe the app as it was
+> then, not today. Current budgets are in PLAN.md (Track D).
+
 Throwaway spike for PLAN.md Track D0. A minimal app using exactly the stack `DESIGN.md` locks in:
 React 19, React Router 8, TanStack Query 5, i18next/react-i18next, Radix (`radix-ui`: dropdown
 menu, dialog, slider, tooltip), lucide-react, CSS Modules through Lightning CSS, and self-hosted
@@ -83,4 +87,5 @@ declared with `unicode-range`, so they download only for titles that need them.
   select) out of the entry chunk; the shell needs only menu and tooltip.
 - Bundle the fonts from `@fontsource` through Vite (hashed, self-hosted, cacheable forever), and
   preload the 400 weight.
-- Turn `smoke.cjs` into `dev/scripts/chromium85-smoke` run by `dev/mf check`, against the real UI.
+- Turn `smoke.cjs` into a Chromium 85 smoke test run by `dev/mf check`, against the real UI.
+  (Done: `apps/ui/tests/chromium85.cjs`, run from `dev/scripts/ui-e2e.sh`.)

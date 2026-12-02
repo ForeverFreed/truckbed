@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.11.
+> **Status:** Living document. Version 0.12.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -368,7 +368,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - Controls overlay fades in on mouse move / tap / any key; fades out after 3s of inactivity while playing; always visible when paused.
 - **Top:** back, title (+ "S1 · E4"), cast/output. **Bottom:** scrub bar with chapter ticks and thumbnail preview, play/pause, ±10s, time `12:04 / 48:31` (tabular), volume, subtitles, audio, quality, fullscreen.
 - **Simple by default:** Subtitle and audio menus list human names ("English", "English (SDH)", "Commentary"). Quality menu offers "Auto" + resolutions.
-- **Power user layer:** a "Playback info" overlay (`I` key or in ⋯ menu) shows direct play vs transcode and why, codecs, bitrate, buffer, dropped frames. A subtitle-offset control lives inside the subtitle menu under "Advanced".
+- **Power user layer:** a "Playback info" overlay (`I` key or the info button in the player's top bar) shows direct play vs transcode and why, codecs, bitrate, buffer, dropped frames. A subtitle-offset control lives inside the subtitle menu under "Advanced".
 - Skip intro / skip credits / next episode: a single button bottom-right, appears only when markers exist, auto-dismisses. "Next episode" countdown is cancelable and respects a per-user autoplay setting.
 - Errors during playback: keep the last frame, show a plain message ("This video can't play on this device.") with one action ("Try a lower quality"; "Retry" for connection or server errors) and a "Details" link for the technical reason.
 - Cast/output: the top-bar slot is empty unless the browser reports a device that can take this stream (Remote Playback API). Never show a cast button that can't work.
@@ -400,7 +400,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 
 ## 10. Power-user features
 
-- **Command palette (`Ctrl/⌘+K`):** search titles, people, settings, and actions ("Scan Movies library", "Toggle theme", "Go to Logs"). Shows shortcuts beside results. Recent commands first.
+- **Command palette (`Ctrl/⌘+K`):** search titles, people, settings, and actions ("Scan Movies library", "Refresh all metadata", "Go to Logs"). Shows shortcuts beside results. Recent commands first.
 - **Global shortcuts:** `/` focus search · `G then H` Home · `G then L` libraries · `G then S` settings · `?` shortcut cheat-sheet overlay · `.` open context menu on focused item · `W` toggle watched · `X` select (enter multi-select).
 - **Multi-select:** `X` or long-press or checkbox-on-hover enters selection mode. `Shift+click` ranges, `Ctrl/⌘+A` all. A bottom action bar shows count + bulk actions (Mark watched, Add to collection, Refresh metadata, Delete). `Esc` exits.
 - **Filters & sort:** filters as chips; advanced filter builder (AND/OR, fields like resolution, codec, added date, file size, missing metadata) behind "More filters". Saveable as **Smart views** that appear in the sidebar.
@@ -526,7 +526,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 
 - Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling; the CI budget (`apps/ui/scripts/check-budget.mjs`) is stricter and is what's enforced. Route-level code splitting. The HLS engine is lazy and budgeted separately, and so are admin-only screens (the Server area, the problems indicator): everyday clients and TVs never download them, so they mustn't hide growth in what everyone loads.
 - The power-user layer (§10: palette, shortcut sheet, More filters, bulk bar, smart-view dialog) loads only when opened and has its own on-demand budget, for the same reason.
-- Account pages a device opens once in a while (first-run setup, the signed-out pages besides sign-in, My settings → Security, the passkey helper) are lazy and budgeted as account JS (proposed with Phase 4b; see PLAN.md Phase 4). Sign-in itself stays in the initial bundle and must stay small.
+- Account pages a device opens once in a while (first-run setup, the signed-out pages besides sign-in, My settings → Security, the passkey helper) are lazy and budgeted as account JS (a class used by the CI budget script since Phase 4b, still awaiting a decision: PLAN.md §6). Sign-in itself stays in the initial bundle and must stay small.
 - Prefer a small hand-rolled hook over a library mode that costs initial JS: the unsaved-changes guard uses the router's navigator and a guard history entry instead of a data router (`useBlocker` would add ~18 KB gzip to the initial bundle).
 - Largest Contentful Paint on home (LAN, mid-range laptop): ≤ 1.5s. Interaction to Next Paint: ≤ 200ms.
 - No layout shift from images, fonts or late-loading rows (CLS ≈ 0).
@@ -593,7 +593,7 @@ Agents: when building or reviewing a view, walk this list.
 - Styling via tokens only. Lint rules: stylelint (no raw hex/rgb, px font sizes, or magic z-index outside `tokens.css`), ESLint with `jsx-a11y` and `react-hooks`.
 - One component per concern; variants via props, not copy-paste.
 - Visual regression screenshots (Playwright) for each shared component in every state at `xs`, `md`, `lg`, and TV mode. Today: pixel baselines of the main screens (home, library grid and list, details, search, a settings page, the paused player) at all four tiers, `tests/pixels.spec.ts`, kept in `tests/__screenshots__`.
-- Storybook (React) page per component showing all variants and states. This is the living gallery agents compare against.
+- Storybook (React) page per component showing all variants and states. This is the living gallery agents compare against. **Not built yet** (PLAN.md D7, "Not done"); until it is, compare against the page-level pixel baselines above.
 - Accessibility checks (axe via Playwright) run in CI on every route.
 
 ### 18.1 The Chromium 85 floor
@@ -662,3 +662,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-01 | v0.9: Section 10 spells out the command palette, `/`, multi-select (selection ring token `--selection-ring`, checkbox, bulk bar, batches and partial failures), More filters and Smart views; Section 16 adds the on-demand JS budget | Written down while building D6 (power-user layer) |
 | 2026-12-01 | v0.10: Section 11 adds My settings → Security (two-step sign-in, recovery codes, passkeys, one password-confirm dialog), the forced two-step setup screen, email on Profile, "Approve a device" on Devices, Server → Users invites, email and two-step state, test email, list settings; new §11.1 for the signed-out pages (sign-in with second step, passkey and code, sign-up, reset, confirm); tokens `--qr-ground` and `--text-code-display`; Section 16 notes the proposed account JS budget | Written down while building Phase 4b (account UI) |
 | 2026-12-01 | v0.11: Section 4.9.1 lists the layout tokens and the 10-foot override block (new: `--card-scale`, `--row-pad-top`, `--overscan-x/y`, `--poster-max`, `--landscape-max`, `--dialog-w(-wide)`, `--pull-distance`); Section 12.4 specifies 10-foot mode (per device, detection, `?tv=`), spatial navigation, focus recovery, remote Back keys and the player's D-pad; Section 6.2 adds holding OK for the card menu; Section 12.2 spells out touch targets, pull-to-refresh and menus as bottom sheets on phones (§6.7); Sections 16 and 18 name the render-count check and the pixel baselines | Written down while building D7 (TV and touch) |
+| 2026-12-02 | v0.12: Section 8 puts the playback-info overlay behind the player's top-bar info button (not a ⋯ menu); Section 10's palette example drops "Toggle theme" (dark only in v1, §4.2); Section 16 says the account JS class is in use but awaiting a decision; Section 18 marks Storybook as not built yet | Documentation pass: the document now matches what was built |
