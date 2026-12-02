@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { BRIDGE_VERSION, MIN_BRIDGE_VERSION, resolveBridge } from "../src/platform/bridge";
+import type { Player } from "../src/player/types";
 import { chapterAt, chapterTickPositions, neighborChapterStartSec } from "../src/lib/playerMedia";
 import { clampOffset, formatOffset, MAX_OFFSET_MS, shiftSubtitleCues } from "../src/lib/subtitleOffset";
 
@@ -51,8 +53,8 @@ test("subtitle offset text and limits", () => {
 });
 
 test("player shortcuts: cycles, next, digits and Shift+arrows", async () => {
-  // PlayerControls touches `document` at import (full-screen helpers).
-  Object.assign(globalThis, { document: { documentElement: {} } });
+  // PlayerControls touches `document` and `window` at import (full-screen helpers, `@/platform`).
+  Object.assign(globalThis, { document: { documentElement: {} }, window: {} });
   const { handlePlayerKey } = await import("../src/components/PlayerControls");
   const calls: string[] = [];
   const actions = {
@@ -61,27 +63,51 @@ test("player shortcuts: cycles, next, digits and Shift+arrows", async () => {
     next: () => calls.push("next"),
     chapters: CHAPTERS,
   };
-  const video = { currentTime: 12, duration: 40 } as HTMLVideoElement;
+  // Only what these shortcuts use.
+  const fake = {
+    currentTime: 12,
+    duration: 40,
+    seek(sec: number) {
+      fake.currentTime = sec;
+    },
+  };
+  const player = fake as unknown as Player;
   const key = (k: string, shiftKey = false) => ({ key: k, shiftKey, target: null }) as unknown as KeyboardEvent;
 
-  expect(handlePlayerKey(key("c"), video, null, actions)).toBe(true);
-  expect(handlePlayerKey(key("A"), video, null, actions)).toBe(true);
-  expect(handlePlayerKey(key("n"), video, null, actions)).toBe(true);
+  expect(handlePlayerKey(key("c"), player, null, actions)).toBe(true);
+  expect(handlePlayerKey(key("A"), player, null, actions)).toBe(true);
+  expect(handlePlayerKey(key("n"), player, null, actions)).toBe(true);
   expect(calls).toEqual(["subs", "audio", "next"]);
 
-  expect(handlePlayerKey(key("5"), video, null, actions)).toBe(true);
-  expect(video.currentTime).toBe(20);
-  expect(handlePlayerKey(key("0"), video, null, actions)).toBe(true);
-  expect(video.currentTime).toBe(0);
+  expect(handlePlayerKey(key("5"), player, null, actions)).toBe(true);
+  expect(player.currentTime).toBe(20);
+  expect(handlePlayerKey(key("0"), player, null, actions)).toBe(true);
+  expect(player.currentTime).toBe(0);
 
-  video.currentTime = 12;
-  expect(handlePlayerKey(key("ArrowRight", true), video, null, actions)).toBe(true);
-  expect(video.currentTime).toBe(25); // next chapter
-  // Without chapters, Shift+arrows move 60 s, clamped to the video.
+  fake.currentTime = 12;
+  expect(handlePlayerKey(key("ArrowRight", true), player, null, actions)).toBe(true);
+  expect(player.currentTime).toBe(25); // next chapter
+  // Without chapters, Shift+arrows move 60 s, clamped to the duration.
   const plain = { ...actions, chapters: [] };
-  video.currentTime = 30;
-  handlePlayerKey(key("ArrowLeft", true), video, null, plain);
-  expect(video.currentTime).toBe(0);
-  handlePlayerKey(key("ArrowRight", true), video, null, plain);
-  expect(video.currentTime).toBe(40);
+  fake.currentTime = 30;
+  handlePlayerKey(key("ArrowLeft", true), player, null, plain);
+  expect(player.currentTime).toBe(0);
+  handlePlayerKey(key("ArrowRight", true), player, null, plain);
+  expect(player.currentTime).toBe(40);
+});
+
+test("shell bridge: version window and feature detection", () => {
+  // Nothing there, or not a bridge: the browser.
+  expect(resolveBridge(undefined)).toBeNull();
+  expect(resolveBridge({ name: "x" })).toBeNull();
+  expect(resolveBridge({ version: "1", name: "x" })).toBeNull();
+  // Older than the oldest supported major: ignored (with a warning), never half-used.
+  expect(resolveBridge({ version: MIN_BRIDGE_VERSION - 1, name: "old" })).toBeNull();
+  // The current major and one behind it (shells update later than servers) are used.
+  expect(resolveBridge({ version: BRIDGE_VERSION, name: "now" })?.name).toBe("now");
+  expect(MIN_BRIDGE_VERSION).toBeLessThanOrEqual(Math.max(1, BRIDGE_VERSION - 1));
+  // A newer major than this UI knows (an older server): accepted, members still checked one by one.
+  const newer = resolveBridge({ version: BRIDGE_VERSION + 1, name: "new", tv: true });
+  expect(newer?.tv).toBe(true);
+  expect(newer?.createPlayer).toBeUndefined();
 });

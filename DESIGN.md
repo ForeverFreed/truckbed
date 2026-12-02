@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.12.
+> **Status:** Living document. Version 0.13.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -587,6 +587,8 @@ Agents: when building or reviewing a view, walk this list.
   - `apps/ui/src/styles/base.css` — resets, font-face, focus ring, reduced-motion rules
   - `apps/ui/src/components/` — shared components (Section 6), Radix wrappers included
   - `apps/ui/src/api/` — TanStack Query hooks over `@nitrate/api-client`
+  - `apps/ui/src/player/` — the `Player` interface and the browser's engine (video element + hls.js); the player screen and its controls use only the interface, never an engine or the element's playback API
+  - `apps/ui/src/platform/` — everything device-specific (TV detection, remote Back keys, full screen, media keys, playback capabilities) and the bridge a native shell injects (`window.nitrateShell`, versioned)
   - `apps/ui/src/i18n/` — locale files (Section 15)
   - `apps/ui/src/routes/` — pages only; no one-off styled components here
 - **State:** server state in TanStack Query, URL state in the router, small UI state in component state or context. No global state library unless this document is updated first.
@@ -663,3 +665,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-01 | v0.10: Section 11 adds My settings → Security (two-step sign-in, recovery codes, passkeys, one password-confirm dialog), the forced two-step setup screen, email on Profile, "Approve a device" on Devices, Server → Users invites, email and two-step state, test email, list settings; new §11.1 for the signed-out pages (sign-in with second step, passkey and code, sign-up, reset, confirm); tokens `--qr-ground` and `--text-code-display`; Section 16 notes the proposed account JS budget | Written down while building Phase 4b (account UI) |
 | 2026-12-01 | v0.11: Section 4.9.1 lists the layout tokens and the 10-foot override block (new: `--card-scale`, `--row-pad-top`, `--overscan-x/y`, `--poster-max`, `--landscape-max`, `--dialog-w(-wide)`, `--pull-distance`); Section 12.4 specifies 10-foot mode (per device, detection, `?tv=`), spatial navigation, focus recovery, remote Back keys and the player's D-pad; Section 6.2 adds holding OK for the card menu; Section 12.2 spells out touch targets, pull-to-refresh and menus as bottom sheets on phones (§6.7); Sections 16 and 18 name the render-count check and the pixel baselines | Written down while building D7 (TV and touch) |
 | 2026-12-02 | v0.12: Section 8 puts the playback-info overlay behind the player's top-bar info button (not a ⋯ menu); Section 10's palette example drops "Toggle theme" (dark only in v1, §4.2); Section 16 says the account JS class is in use but awaiting a decision; Section 18 marks Storybook as not built yet | Documentation pass: the document now matches what was built |
+| 2026-12-02 | v0.13: Section 18's structure adds `src/player/` (the `Player` interface; screens never use an engine directly) and `src/platform/` (device-specific behaviour and the shell bridge) | Track C0: native players (Media3, AVPlayer, Tizen AVPlay, webOS) must plug in behind the same player screen |

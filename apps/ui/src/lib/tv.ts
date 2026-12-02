@@ -1,21 +1,19 @@
 import { useSyncExternalStore } from "react";
+import { platform } from "@/platform";
 
 /**
  * 10-foot mode (DESIGN.md §12.4): bigger type, cards and focus, overscan-safe margins, and
  * remote-control navigation (`spatialNav.ts`). It belongs to the device, not the user (one
  * person watches on a phone and a TV), so it lives in localStorage: Automatic (on for TV
- * browsers), On or Off. `?tv=1` / `?tv=0` / `?tv=auto` in any URL sets it too, for testing.
+ * browsers and TV shells, see `@/platform`), On or Off. `?tv=1` / `?tv=0` / `?tv=auto` in
+ * any URL sets it too, for testing.
  * Applied as `data-tv` on <html>, which switches the token overrides in tokens.css.
  */
 export type TvLayout = "auto" | "on" | "off";
 
 const KEY = "nitrate.tv";
-/** TV engines: LG webOS, Samsung Tizen, generic smart TVs, Android/Google TV, Fire TV, Sony. */
-const TV_AGENT = /Web0S|webOS|Tizen|SMART-TV|SmartTV|Android TV|GoogleTV|Google TV|\bAFT[A-Z]|BRAVIA|HbbTV/i;
 
 const listeners = new Set<() => void>();
-
-export const isTvAgent = (ua = navigator.userAgent) => TV_AGENT.test(ua);
 
 export function tvLayout(): TvLayout {
   const v = localStorage.getItem(KEY);
@@ -27,7 +25,7 @@ export const isTv = () => document.documentElement.hasAttribute("data-tv");
 
 function apply() {
   const layout = tvLayout();
-  const on = layout === "on" || (layout === "auto" && isTvAgent());
+  const on = layout === "on" || (layout === "auto" && platform.isTvDevice());
   document.documentElement.toggleAttribute("data-tv", on);
 }
 

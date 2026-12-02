@@ -1,6 +1,6 @@
 import type { MediaFile } from "@nitrate/api-client";
 import { codecName, formatBytes, hdrLabel, joinMeta, resolutionLabel } from "./format";
-import { detectCapabilities } from "./capabilities";
+import { detectCapabilities } from "@/platform/capabilities";
 
 const videoOf = (f: MediaFile) => f.streams.find((s) => s.kind === "video");
 

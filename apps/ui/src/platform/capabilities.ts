@@ -1,11 +1,15 @@
 import type { ClientCapabilities } from "@nitrate/api-client";
+import { shell } from "./index";
 
 /**
- * What this browser can play, asked from the browser itself, so the server only converts
- * what's needed. Codec strings are probed with Media Source Extensions (what hls.js plays
- * through), or with the video element where MSE is missing (native HLS, e.g. Safari/iOS).
+ * What this device can play, so the server only converts what's needed. A shell with its
+ * own player says so itself (`ShellBridge.playbackCapabilities`); in a browser the codec
+ * strings are probed with Media Source Extensions (what hls.js plays through), or with the
+ * video element where MSE is missing (native HLS, e.g. Safari/iOS).
  */
 export function detectCapabilities(): ClientCapabilities {
+  const native = shell?.playbackCapabilities?.();
+  if (native) return native;
   const video = document.createElement("video");
   const MSE = (window as { MediaSource?: typeof MediaSource }).MediaSource;
   const nativeHls = video.canPlayType("application/vnd.apple.mpegurl") !== "";
@@ -45,16 +49,6 @@ export function detectCapabilities(): ClientCapabilities {
   };
 }
 
-/**
- * Play HLS with the browser's own player instead of hls.js: only without Media Source
- * Extensions (older iPhones). Recent Chromium answers "maybe" for HLS but doesn't play fMP4
- * playlists reliably, and hls.js behaves the same everywhere.
- */
-export function prefersNativeHls(): boolean {
-  const w = window as { MediaSource?: unknown; ManagedMediaSource?: unknown };
-  if (w.MediaSource || w.ManagedMediaSource) return false;
-  return document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
-}
 /** Height (in device pixels) worth sending to this screen when the server converts video. */
 export function screenHeight(): number {
   const px = Math.max(window.screen.width, window.screen.height) * (window.devicePixelRatio || 1);

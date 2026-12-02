@@ -31,7 +31,8 @@ import { openOverlay } from "@/lib/globalShortcuts";
 import { useIsAdmin, useUser } from "@/lib/session";
 import { cx } from "@/lib/cx";
 import { myEntries, myPages } from "@/lib/settingsEntries";
-import { isTvAgent, setTvLayout, useTvLayout } from "@/lib/tv";
+import { setTvLayout, useTvLayout } from "@/lib/tv";
+import { platform } from "@/platform";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
 import s from "./Settings.module.css";
 
@@ -524,7 +525,7 @@ function TvLayoutSetting() {
         value={layout}
         onValueChange={setTvLayout}
         options={[
-          { value: "auto", label: t("me.tvAuto"), description: isTvAgent() ? t("me.tvAutoHelpOn") : t("me.tvAutoHelpOff") },
+          { value: "auto", label: t("me.tvAuto"), description: platform.isTvDevice() ? t("me.tvAutoHelpOn") : t("me.tvAutoHelpOff") },
           { value: "on", label: t("me.tvOn") },
           { value: "off", label: t("me.tvOff") },
         ]}

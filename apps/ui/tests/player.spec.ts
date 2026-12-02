@@ -1,0 +1,245 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * The player screen talks to its engine only through the `Player` interface (PLAN.md Track
+ * C0). Here a fake engine, injected the way a native shell would (`window.nitrateShell`,
+ * `src/platform/bridge.ts`), stands in for hls.js: if the screen works against it, a
+ * Media3/AVPlayer/AVPlay bridge can be plugged in the same way.
+ */
+
+// The engine is the same at every tier; the layout tiers are covered by the other specs.
+// eslint-disable-next-line no-empty-pattern
+test.beforeEach(({}, info) => test.skip(info.project.name !== "lg", "engine contract: one tier"));
+
+/** A viewer of its own (so watch state doesn't leak between tests), and the sample movie's id. */
+async function setUp(page: Page, username: string) {
+  const admin = await page.request.post("/api/v1/auth/login", {
+    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
+  });
+  expect(admin.ok()).toBeTruthy();
+  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD } });
+  expect([201, 409]).toContain(created.status());
+  const found = (await (await page.request.get("/api/v1/search?q=Test%20Pattern%20One&limit=5")).json()) as { id: number; title: string }[];
+  const movie = found.find((i) => i.title === "Test Pattern One");
+  expect(movie, "sample movie (dev/scripts/gen-media.sh)").toBeTruthy();
+  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: process.env.E2E_PASSWORD, client: "playwright" } });
+  expect(res.ok()).toBeTruthy();
+  return movie!.id;
+}
+
+type FakeLog = {
+  loads: { url: string; kind: string; startSec: number; hasVideo: boolean; subtitles: { key: string }[] }[];
+  levels: number[];
+  caps: number[];
+  subtitles: (string | null)[];
+  mediaKeys: boolean[];
+  hadVideoElement: boolean;
+};
+
+/** Installs a shell bridge whose `createPlayer` returns a scripted fake engine. */
+function installFakeShell(version: number) {
+  type Fn = () => void;
+  const log: FakeLog = { loads: [], levels: [], caps: [], subtitles: [], mediaKeys: [], hadVideoElement: false };
+  const listeners: Record<string, Set<Fn>> = {};
+  const emit = (e: string) => listeners[e]?.forEach((fn) => fn());
+  const levels = [
+    { height: 360, bitrate: 800_000 },
+    { height: 720, bitrate: 2_500_000 },
+    { height: 1080, bitrate: 6_000_000 },
+  ];
+  const fake = {
+    engine: "fake",
+    currentTime: 0,
+    duration: 0,
+    paused: true,
+    ended: false,
+    loading: false,
+    bufferedEnd: 0,
+    muted: false,
+    volume: 1,
+    levels: [] as typeof levels,
+    level: -1,
+    playingLevel: -1,
+    error: null as { kind: string; detail?: string } | null,
+    load(source: FakeLog["loads"][number]) {
+      log.loads.push(source);
+      fake.error = null;
+      fake.currentTime = source.startSec;
+      fake.duration = 60;
+      fake.levels = levels;
+      fake.playingLevel = 2;
+      emit("stream");
+      emit("ready");
+      fake.play();
+    },
+    play() {
+      fake.paused = false;
+      emit("play");
+      emit("state");
+    },
+    pause() {
+      fake.paused = true;
+      emit("pause");
+      emit("state");
+    },
+    seek(sec: number) {
+      fake.currentTime = sec;
+      fake.bufferedEnd = sec + 12;
+      emit("seeking");
+      emit("seeked");
+      emit("state");
+    },
+    setMuted(m: boolean) {
+      fake.muted = m;
+      emit("state");
+    },
+    setVolume(v: number) {
+      fake.volume = v;
+      emit("state");
+    },
+    setLevel(i: number) {
+      log.levels.push(i);
+      fake.level = i;
+      if (i >= 0) fake.playingLevel = i;
+      emit("stream");
+    },
+    setLevelCap(i: number) {
+      log.caps.push(i);
+    },
+    setSubtitle(key: string | null) {
+      log.subtitles.push(key);
+    },
+    setSubtitleOffset() {},
+    stats: () => ({ dropped: 1, decoded: 240 }),
+    on(event: string, fn: Fn) {
+      (listeners[event] ??= new Set()).add(fn);
+      return () => void listeners[event]!.delete(fn);
+    },
+    destroy() {},
+    /** Test hook: the engine fails the way a native player would report it. */
+    fail(kind: string) {
+      fake.error = { kind, detail: "fake engine failure" };
+      emit("error");
+    },
+  };
+  const w = window as unknown as Record<string, unknown>;
+  w.__fakePlayer = fake;
+  w.__fakeLog = log;
+  w.nitrateShell = {
+    version,
+    name: "test-shell",
+    createPlayer(video: HTMLVideoElement) {
+      log.hadVideoElement = video instanceof HTMLVideoElement;
+      return fake;
+    },
+    mediaKeys: (active: boolean) => log.mediaKeys.push(active),
+  };
+}
+
+const fakeLog = (page: Page) => page.evaluate(() => (window as unknown as { __fakeLog: FakeLog }).__fakeLog);
+
+test("a shell's player drives the player screen", async ({ page }) => {
+  const movie = await setUp(page, "player-shell");
+  await page.addInitScript(installFakeShell, 1);
+  // In through the details page, so leaving the player has somewhere in the app to go back to.
+  await page.goto(`/item/${movie}`);
+  await page.getByRole("link", { name: "Play", exact: true }).click();
+  await expect(page).toHaveURL(/\/play\/\d+/);
+
+  // The screen asked the server for a session and handed the stream to the shell's engine.
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  const first = (await fakeLog(page)).loads[0]!;
+  expect(first.url).toContain("/api/v1/");
+  expect(["file", "hls"]).toContain(first.kind);
+  expect(first.startSec).toBe(0);
+  expect(first.hasVideo).toBe(true);
+  expect((await fakeLog(page)).hadVideoElement).toBe(true);
+  expect((await fakeLog(page)).mediaKeys).toEqual([true]);
+
+  // Controls follow the engine's state, and act through it.
+  const pause = page.getByRole("button", { name: "Pause", exact: true });
+  await expect(pause).toBeVisible();
+  await expect(page.getByText("0:00 / 1:00")).toBeVisible();
+  await pause.click();
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __fakePlayer: { paused: boolean } }).__fakePlayer.paused)).toBe(true);
+  await page.keyboard.press("5"); // 50 %
+  await expect(page.getByText("0:30 / 1:00")).toBeVisible();
+
+  // Renditions come from the engine: Auto names the one playing; picking one switches in place.
+  await page.getByRole("button", { name: "Quality" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "Auto (1080p)" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("menuitemradio", { name: /^720p · 2\.5 Mbps/ }).click();
+  await expect.poll(async () => (await fakeLog(page)).levels).toEqual([1]);
+  expect((await fakeLog(page)).loads).toHaveLength(1);
+  // (Radio menus stay open, so the pick shows at once.)
+  await expect(page.getByRole("menuitemradio", { name: /^720p/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitemradio", { name: "Auto (720p)" })).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+
+  // The info overlay names the engine and the shell, and reads the engine's stats.
+  await page.getByRole("button", { name: "Playback information" }).click();
+  const overlay = page.getByRole("complementary", { name: "Playback information" });
+  await expect(overlay).toContainText("fake · test-shell");
+  await expect(overlay).toContainText("1 dropped of 240 decoded");
+  await expect(overlay).toContainText("12 seconds");
+  await page.getByRole("button", { name: "Playback information" }).click();
+
+  // An engine failure shows the error overlay; Retry starts a new session where it stopped.
+  await page.evaluate(() => (window as unknown as { __fakePlayer: { fail(k: string): void } }).__fakePlayer.fail("network"));
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("The connection to the server was interrupted");
+  await alert.getByRole("button", { name: "Details" }).click();
+  await expect(alert).toContainText("fake engine failure");
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  expect((await fakeLog(page)).loads[1]!.startSec).toBe(30);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // Leaving the player releases the media keys.
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/item\/\d+$/);
+  expect((await fakeLog(page)).mediaKeys).toEqual([true, false]);
+});
+
+test("a bridge older than the UI supports is ignored: the browser's player plays", async ({ page }) => {
+  const movie = await setUp(page, "player-old-shell");
+  await page.addInitScript(installFakeShell, 0);
+  await page.goto(`/play/${movie}?t=0`);
+  await expect(page.getByRole("slider", { name: "Seek" })).toBeVisible();
+  await page.getByRole("button", { name: "Playback information" }).click();
+  const overlay = page.getByRole("complementary", { name: "Playback information" });
+  // The web engine: the sample is an MKV, which the server repackages as HLS for hls.js. No shell name.
+  await expect(overlay).toContainText("hls.js");
+  await expect(overlay).not.toContainText("test-shell");
+  expect((await fakeLog(page)).loads).toHaveLength(0);
+  // And it really plays through the `Player` interface: the position moves on.
+  await expect.poll(() => page.evaluate(() => document.querySelector("video")!.currentTime), { timeout: 15_000 }).toBeGreaterThan(1);
+});
+
+test("the browser's player shows text subtitles as tracks, at the chosen timing", async ({ page }) => {
+  await setUp(page, "player-subtitles");
+  const found = (await (await page.request.get("/api/v1/search?q=Subtitle%20Test&limit=5")).json()) as { id: number; title: string }[];
+  const movie = found.find((i) => i.title === "Subtitle Test");
+  expect(movie, "sample movie (dev/scripts/gen-media.sh)").toBeTruthy();
+  await page.goto(`/play/${movie!.id}?t=0`);
+  await page.getByRole("button", { name: "Subtitles" }).click();
+  const text = page.getByRole("menuitemradio").filter({ hasNotText: /^Off$|image|original styling/ }).first();
+  await text.click();
+  const showing = () =>
+    page.evaluate(() => {
+      const tracks = Array.from(document.querySelector("video")!.textTracks);
+      return { count: tracks.length, showing: tracks.filter((t) => t.mode === "showing").map((t) => t.id) };
+    });
+  await expect.poll(async () => (await showing()).showing.length).toBe(1);
+  expect((await showing()).count).toBeGreaterThan(1);
+  // Later by 0.25 s: the loaded cues move with it.
+  const firstCue = () => page.evaluate(() => Array.from(document.querySelector("video")!.textTracks).find((t) => t.mode === "showing")?.cues?.[0]?.startTime ?? null);
+  await expect.poll(firstCue).not.toBeNull();
+  const before = (await firstCue())!;
+  await page.getByRole("menuitem", { name: /^Show subtitles later/ }).click();
+  await expect.poll(firstCue).toBeCloseTo(before + 0.25, 3);
+  // Off hides it again.
+  await page.getByRole("menuitemradio", { name: "Off", exact: true }).click();
+  await expect.poll(async () => (await showing()).showing.length).toBe(0);
+});

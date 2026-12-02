@@ -15,8 +15,9 @@
 //               with a code), the passkey helper and account API, and My settings → Security.
 //               PROPOSED in Phase 4b (PLAN.md Phase 4, pending a §0 decision): without it the
 //               account pages put total JS over 300 KB while a TV's everyday download is unchanged.
-//   HLS engine: hls.js, fetched only to play a transcoded/remuxed stream in a browser without
-//               native HLS. Kept separate so it can't hide growth in the app itself.
+//   HLS engine: hls.js and the web player's glue for it (src/player/hls.ts, which the bundler
+//               merges with it), fetched only to play a transcoded/remuxed stream in a browser
+//               without native HLS. Kept separate so it can't hide growth in the app itself.
 //   CSS:        every stylesheet.
 //   fonts:      the latin-subset woff2 files every page uses (latin-ext and other subsets
 //               download only for titles that need them, via unicode-range). Not gzipped:
@@ -72,10 +73,11 @@ const visit = (key) => {
 };
 for (const [key, chunk] of Object.entries(manifest)) if (chunk.isEntry) visit(key);
 
-// Chunks built from hls.js (by their source module in the manifest).
+// Chunks built from hls.js or its glue module (by their source module in the manifest).
+const HLS_ROOTS = ["src/player/hls.ts"];
 const hlsFiles = new Set(
   Object.entries(manifest)
-    .filter(([key, chunk]) => key.includes("node_modules/hls.js/") || chunk.src?.includes("node_modules/hls.js/"))
+    .filter(([key, chunk]) => key.includes("node_modules/hls.js/") || chunk.src?.includes("node_modules/hls.js/") || HLS_ROOTS.includes(key))
     .map(([, chunk]) => chunk.file.split("/").pop()),
 );
 

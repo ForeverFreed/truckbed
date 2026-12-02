@@ -16,6 +16,8 @@ import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { formatClock } from "@/lib/format";
 import { chapterAt, neighborChapterStartSec, type ChapterMarker } from "@/lib/playerMedia";
+import { platform } from "@/platform";
+import type { Player } from "@/player";
 import { ChapterTicks } from "./ChapterTicks";
 import { Button, IconButton } from "./Button";
 import s from "./PlayerControls.module.css";
@@ -29,7 +31,7 @@ import { Slider } from "./Slider";
 
 export const SKIP_SECONDS = 10;
 
-type VideoSnapshot = {
+type PlayerSnapshot = {
   current: number;
   /** Seconds; 0 while unknown. */
   mediaDuration: number;
@@ -41,111 +43,54 @@ type VideoSnapshot = {
   volume: number;
 };
 
-const EMPTY: VideoSnapshot = { current: 0, mediaDuration: 0, buffered: 0, paused: true, loading: true, muted: false, volume: 1 };
-const VIDEO_EVENTS = [
-  "timeupdate",
-  "progress",
-  "play",
-  "pause",
-  "volumechange",
-  "durationchange",
-  "waiting",
-  "playing",
-  "seeking",
-  "seeked",
-  "canplay",
-  "loadedmetadata",
-  "loadstart",
-  "emptied",
-  "stalled",
-  "error",
-  "ended",
-];
+const EMPTY: PlayerSnapshot = { current: 0, mediaDuration: 0, buffered: 0, paused: true, loading: true, muted: false, volume: 1 };
 
-/**
- * Whether the video is waiting for picture. Before the first frame an autoplaying video is
- * still `paused` (it flips on start), so "starting" is: autoplay pending and not enough data.
- * A blocked autoplay (enough data, still paused) isn't loading: the Play button is the cue.
- */
-function isLoading(video: HTMLVideoElement, started: boolean): boolean {
-  if (video.error || video.ended) return false;
-  if (video.seeking) return true;
-  const short = video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
-  if (!video.paused) return short;
-  return !started && video.autoplay && short;
-}
+const snapshot = (p: Player): PlayerSnapshot => ({
+  current: p.currentTime,
+  mediaDuration: p.duration,
+  buffered: p.bufferedEnd,
+  paused: p.paused,
+  loading: p.loading,
+  muted: p.muted || p.volume === 0,
+  volume: p.volume,
+});
 
-function snapshot(video: HTMLVideoElement, started: boolean): VideoSnapshot {
-  let buffered = 0;
-  for (let i = 0; i < video.buffered.length; i++) {
-    if (video.buffered.start(i) <= video.currentTime + 0.5) buffered = Math.max(buffered, video.buffered.end(i));
-  }
-  return {
-    current: video.currentTime,
-    mediaDuration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0,
-    buffered,
-    paused: video.paused,
-    loading: isLoading(video, started),
-    muted: video.muted || video.volume === 0,
-    volume: video.volume,
-  };
-}
-
-/** The video's state, refreshed on its own events, so the rest of the player doesn't re-render. */
-function useVideoState(videoRef: RefObject<HTMLVideoElement | null>, knownDurationMs: number | null) {
-  const [state, setState] = useState<VideoSnapshot>(EMPTY);
+/** The player's state, refreshed on its own events, so the rest of the player doesn't re-render. */
+function usePlayerState(player: Player | null, knownDurationMs: number | null) {
+  const [state, setState] = useState<PlayerSnapshot>(EMPTY);
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    // Whether this source has played yet (a new source, e.g. a quality or track change,
-    // starts over).
-    let started = false;
-    const update = (e?: Event) => {
-      if (e?.type === "playing") started = true;
-      else if (e?.type === "loadstart" || e?.type === "emptied") started = false;
-      setState(snapshot(video, started));
-    };
+    if (!player) return;
+    const update = () => setState(snapshot(player));
     update();
-    for (const e of VIDEO_EVENTS) video.addEventListener(e, update);
-    return () => {
-      for (const e of VIDEO_EVENTS) video.removeEventListener(e, update);
-    };
-  }, [videoRef]);
+    return player.on("state", update);
+  }, [player]);
   return { ...state, duration: state.mediaDuration || (knownDurationMs ?? 0) / 1000 };
 }
 
 function useFullscreen() {
-  const [full, setFull] = useState(Boolean(document.fullscreenElement));
-  useEffect(() => {
-    const onChange = () => setFull(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
+  const [full, setFull] = useState(() => platform.fullscreen.active());
+  useEffect(() => platform.fullscreen.subscribe(() => setFull(platform.fullscreen.active())), []);
   return full;
 }
 
-// The element is the source of truth for playback state; these write to it, and its
-// events flow back through `useVideoState`.
-function seekVideo(video: HTMLVideoElement | null, sec: number) {
-  if (video) video.currentTime = sec;
+// The player is the source of truth for playback state; these write to it, and its events
+// flow back through `usePlayerState`.
+function setMuted(player: Player | null, muted: boolean) {
+  if (!player) return;
+  if (!muted && player.volume === 0) player.setVolume(1);
+  player.setMuted(muted);
 }
 
-function setMuted(video: HTMLVideoElement | null, muted: boolean) {
-  if (!video) return;
-  if (!muted && video.volume === 0) video.volume = 1;
-  video.muted = muted;
+function setVolume(player: Player | null, volume: number) {
+  if (!player) return;
+  player.setVolume(volume);
+  player.setMuted(volume === 0);
 }
 
-function setVolume(video: HTMLVideoElement | null, volume: number) {
-  if (!video) return;
-  video.volume = volume;
-  video.muted = volume === 0;
-}
-
-export function toggleFullscreen(root: HTMLElement | null) {
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-  else void root?.requestFullscreen?.().catch(() => {});
-}
+export const togglePlay = (player: Player | null) => {
+  if (player?.paused) player.play();
+  else player?.pause();
+};
 
 /** Quick starts and short seeks don't flash a spinner (DESIGN.md loading rules). */
 const LOADING_DELAY_MS = 300;
@@ -153,7 +98,7 @@ const LOADING_DELAY_MS = 300;
 export function PlayerControls(props: {
   /** Faded out (idle while playing); focus inside brings them back. */
   hidden?: boolean;
-  videoRef: RefObject<HTMLVideoElement | null>;
+  player: Player | null;
   rootRef: RefObject<HTMLDivElement | null>;
   durationMs: number | null;
   chapters: readonly ChapterMarker[];
@@ -166,18 +111,15 @@ export function PlayerControls(props: {
   next?: { label: string; onPlay: () => void; highlight: boolean } | null;
 }) {
   const { t } = useTranslation();
-  const s0 = useVideoState(props.videoRef, props.durationMs);
+  const s0 = usePlayerState(props.player, props.durationMs);
   const full = useFullscreen();
   const [scrub, setScrub] = useState<number | null>(null);
   const shown = scrub ?? s0.current;
 
-  const seekTo = (sec: number) => seekVideo(props.videoRef.current, Math.max(0, Math.min(sec, s0.duration || sec)));
-  const toggle = () => {
-    const video = props.videoRef.current;
-    if (!video) return;
-    if (video.paused) void video.play().catch(() => {});
-    else video.pause();
+  const seekTo = (sec: number) => {
+    props.player?.seek(Math.max(0, Math.min(sec, s0.duration || sec)));
   };
+  const toggle = () => togglePlay(props.player);
 
   // Busy state for assistive tech, on the player as a whole.
   useEffect(() => {
@@ -240,7 +182,7 @@ export function PlayerControls(props: {
             label={s0.muted ? t("player.unmute") : t("player.mute")}
             variant="overlay"
             size="lg"
-            onClick={() => setMuted(props.videoRef.current, !s0.muted)}
+            onClick={() => setMuted(props.player, !s0.muted)}
           />
           <div className={s.volumeSlider}>
             <Slider
@@ -249,7 +191,7 @@ export function PlayerControls(props: {
               value={s0.muted ? 0 : s0.volume}
               max={1}
               step={0.05}
-              onValueChange={(v) => setVolume(props.videoRef.current, v)}
+              onValueChange={(v) => setVolume(props.player, v)}
             />
           </div>
         </div>
@@ -263,7 +205,7 @@ export function PlayerControls(props: {
           label={full ? t("player.exitFullscreen") : t("player.fullscreen")}
           variant="overlay"
           size="lg"
-          onClick={() => toggleFullscreen(props.rootRef.current)}
+          onClick={() => platform.fullscreen.toggle(props.rootRef.current)}
         />
       </div>
     </div>
@@ -271,7 +213,7 @@ export function PlayerControls(props: {
   );
 }
 
-/** What the player's shortcuts act on besides the video element. */
+/** What the player's shortcuts act on besides the player itself. */
 export type PlayerKeyActions = {
   /** `C`: cycle subtitles (off → each track → off). */
   cycleSubtitles: () => void;
@@ -295,8 +237,8 @@ function joinChapter(position: string, chapter: string | null | undefined): stri
  * Space/K (and OK/Enter with no control focused) play-pause, ←/→ 10 s, Shift+←/→ chapter (or 60 s), ↑/↓ volume, F full screen,
  * M mute, C subtitles cycle, A audio cycle, N next, 0–9 jump to 0–90 %.
  */
-export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null, root: HTMLElement | null, actions: PlayerKeyActions): boolean {
-  if (!video || e.ctrlKey || e.metaKey || e.altKey) return false;
+export function handlePlayerKey(e: KeyboardEvent, player: Player | null, root: HTMLElement | null, actions: PlayerKeyActions): boolean {
+  if (!player || e.ctrlKey || e.metaKey || e.altKey) return false;
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName;
   const onButton = tag === "BUTTON" || tag === "A";
@@ -306,16 +248,16 @@ export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null
   if (inMenu || tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) return false;
   if (e.shiftKey && (key === "ArrowLeft" || key === "ArrowRight")) {
     const back = key === "ArrowLeft";
-    const chapter = neighborChapterStartSec(actions.chapters, video.currentTime, back ? -1 : 1);
-    const end = Number.isFinite(video.duration) ? video.duration : Infinity;
-    video.currentTime = chapter ?? Math.min(end, Math.max(0, video.currentTime + (back ? -LONG_SKIP_SECONDS : LONG_SKIP_SECONDS)));
+    const chapter = neighborChapterStartSec(actions.chapters, player.currentTime, back ? -1 : 1);
+    const end = player.duration || Infinity;
+    player.seek(chapter ?? Math.min(end, Math.max(0, player.currentTime + (back ? -LONG_SKIP_SECONDS : LONG_SKIP_SECONDS))));
     return true;
   }
   if ((key === " " || key === "Enter") && onButton) return false;
   if (onSlider && key.startsWith("Arrow")) return false;
   if (key.length === 1 && key >= "0" && key <= "9" && !onSlider) {
-    if (!Number.isFinite(video.duration) || video.duration <= 0) return false;
-    video.currentTime = (video.duration * Number(key)) / 10;
+    if (player.duration <= 0) return false;
+    player.seek((player.duration * Number(key)) / 10);
     return true;
   }
   switch (key.length === 1 ? key.toLowerCase() : key) {
@@ -323,40 +265,39 @@ export function handlePlayerKey(e: KeyboardEvent, video: HTMLVideoElement | null
     case "Enter":
     case "k":
     case "MediaPlayPause":
-      if (video.paused) void video.play().catch(() => {});
-      else video.pause();
+      togglePlay(player);
       return true;
     case "MediaPlay":
-      void video.play().catch(() => {});
+      player.play();
       return true;
     case "MediaPause":
-      video.pause();
+      player.pause();
       return true;
     case "ArrowLeft":
     case "MediaRewind":
       // On a TV, Left/Right move between controls once one is focused.
       if (onButton && key === "ArrowLeft") return false;
-      video.currentTime = Math.max(0, video.currentTime - SKIP_SECONDS);
+      player.seek(Math.max(0, player.currentTime - SKIP_SECONDS));
       return true;
     case "ArrowRight":
     case "MediaFastForward":
       if (onButton && key === "ArrowRight") return false;
-      video.currentTime = video.currentTime + SKIP_SECONDS;
+      player.seek(player.currentTime + SKIP_SECONDS);
       return true;
     case "ArrowUp":
       if (onButton) return false;
-      video.muted = false;
-      video.volume = Math.min(1, video.volume + 0.1);
+      player.setMuted(false);
+      player.setVolume(Math.min(1, player.volume + 0.1));
       return true;
     case "ArrowDown":
       if (onButton) return false;
-      video.volume = Math.max(0, video.volume - 0.1);
+      player.setVolume(Math.max(0, player.volume - 0.1));
       return true;
     case "f":
-      toggleFullscreen(root);
+      platform.fullscreen.toggle(root);
       return true;
     case "m":
-      video.muted = !video.muted;
+      player.setMuted(!player.muted);
       return true;
     case "c":
       actions.cycleSubtitles();

@@ -1,3 +1,4 @@
+import { isText, platform } from "@/platform";
 import { isTv } from "./tv";
 
 /**
@@ -26,14 +27,6 @@ const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
 const OWN_ARROWS = '[role="menu"], [role="menubar"], [role="listbox"], [role="tree"]';
 const REGION = "main, aside, header, [role=dialog], [role=alertdialog]";
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
-/** Remote Back: webOS (461), Tizen (10009). */
-const BACK_CODES = [461, 10009];
-const BACK_KEYS = ["GoBack", "XF86Back", "BrowserBack"];
-
-const isText = (el: HTMLElement) => el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-
-export const isBackKey = (e: KeyboardEvent) =>
-  BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode) || (e.key === "Backspace" && !isText(e.target as HTMLElement));
 
 /** The topmost open dialog, or the page. */
 function scopeOf(target: Element | null): HTMLElement {
@@ -184,7 +177,7 @@ export function closeOverlay() {
 }
 
 function onBack(e: KeyboardEvent) {
-  if (e.defaultPrevented || !isBackKey(e) || document.querySelector("[data-nav-manual]")) return;
+  if (e.defaultPrevented || !platform.isBackKey(e) || document.querySelector("[data-nav-manual]")) return;
   e.preventDefault();
   // Menus, popovers and dialogs close first (dialogs also drop their history entry, see
   // useBackToClose), so Back never leaves a page with an overlay open.

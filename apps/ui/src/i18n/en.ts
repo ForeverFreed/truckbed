@@ -485,6 +485,7 @@ export const en = {
     infoWhy: "Why the server converted it",
     infoSource: "Source",
     infoPlaying: "Current stream",
+    infoPlayer: "Player",
     infoBuffer: "Buffer ahead",
     infoSeconds_one: "{{count}} second",
     infoSeconds_other: "{{count}} seconds",

@@ -8,20 +8,22 @@ import { useItem, usePreferences } from "@/api/queries";
 import { useNextEpisode, useSeriesTrackPreferences, useSaveSeriesTrackPreferences } from "@/api/seriesPlayback";
 import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
 import { pickAudioTrack, pickSubtitleTrack, toAudioPreference, toSubtitlePreference, type SeriesTrackPreferences } from "@/lib/seriesPlayback";
-import { clampOffset, formatOffset, OFFSET_STEP_MS, shiftSubtitleCues } from "@/lib/subtitleOffset";
+import { clampOffset, formatOffset, OFFSET_STEP_MS } from "@/lib/subtitleOffset";
 import { Button, IconButton } from "@/components/Button";
 import { Menu, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "@/components/Menu";
-import { handlePlayerKey, PlayerControls, toggleFullscreen, type PlayerKeyActions } from "@/components/PlayerControls";
+import { handlePlayerKey, PlayerControls, togglePlay, type PlayerKeyActions } from "@/components/PlayerControls";
 import { PortalContainer } from "@/components/portal";
 import { ErrorState } from "@/components/States";
 import { i18n } from "@/i18n";
-import { detectCapabilities, prefersNativeHls, screenHeight } from "@/lib/capabilities";
 import { errorDetail } from "@/lib/errors";
 import { channelsLabel, codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta, languageName } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
-import { arrowDir, closeOverlay, isBackKey, moveFocus } from "@/lib/spatialNav";
+import { arrowDir, closeOverlay, moveFocus } from "@/lib/spatialNav";
 import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
+import { platform } from "@/platform";
+import { detectCapabilities, screenHeight } from "@/platform/capabilities";
+import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel } from "@/player";
 import s from "./Player.module.css";
 
 /** Progress is reported this often while playing (plus on pause, seek, end and page hide). */
@@ -53,33 +55,17 @@ type Choice = {
 type Failure = { kind: "unsupported" | "network" | "server"; detail?: string };
 
 /**
- * Whether the browser can hand this video to another screen (Remote Playback API: Chromium
- * on Android, some TVs). `src` is the plain URL being played; streams fed through MSE can't
- * be cast, so the slot stays empty for them.
+ * Whether the player can send the current source to another screen (the browser's Remote
+ * Playback API: Chromium on Android, some TVs; plain files only). `source` identifies it.
  */
-function useRemotePlaybackAvailable(videoRef: { current: HTMLVideoElement | null }, src: string | null): boolean {
-  // Keyed by source, so a new stream starts out unavailable until the browser says otherwise.
-  const [available, setAvailable] = useState<{ src: string; available: boolean } | null>(null);
+function useCastAvailable(player: Engine | null, source: string | null): boolean {
+  // Keyed by source, so a new stream starts out unavailable until the player says otherwise.
+  const [available, setAvailable] = useState<{ source: string; available: boolean } | null>(null);
   useEffect(() => {
-    const remote = videoRef.current?.remote;
-    if (!remote || !src) return;
-    let id: number | null = null;
-    let cancelled = false;
-    remote
-      .watchAvailability((a) => {
-        if (!cancelled) setAvailable({ src, available: a });
-      })
-      .then((watch) => {
-        if (cancelled) void remote.cancelWatchAvailability(watch).catch(() => {});
-        else id = watch;
-      })
-      .catch(() => {}); // NotSupportedError: no casting on this device.
-    return () => {
-      cancelled = true;
-      if (id !== null) void remote.cancelWatchAvailability(id).catch(() => {});
-    };
-  }, [videoRef, src]);
-  return Boolean(src && available?.src === src && available.available);
+    if (!player?.cast || !source) return;
+    return player.cast.watch((a) => setAvailable({ source, available: a }));
+  }, [player, source]);
+  return Boolean(source && available?.source === source && available.available);
 }
 
 export default function Player({ id }: { id: number }) {
@@ -134,15 +120,6 @@ function PlayerSetup({ item, onBack }: { item: ItemDetail; onBack: () => void })
   return <PlayerView item={item} onBack={onBack} initialPreferences={normalized} />;
 }
 
-/** The part of hls.js used outside the loader (it's fetched on demand). */
-type HlsInstance = {
-  destroy(): void;
-  levels: { height: number; bitrate: number }[];
-  currentLevel: number;
-  autoLevelCapping: number;
-  autoLevelEnabled: boolean;
-};
-
 /** How often the player asks the server which renditions it can't encode in time. */
 const SPEED_CHECK_MS = 3000;
 
@@ -185,13 +162,20 @@ function modeText(info: PlaybackInfo): string {
 function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; onBack: () => void; initialPreferences: SeriesTrackPreferences | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  /** The engine (`@/player`): the browser's, or a shell's native player. */
+  const [player, setPlayer] = useState<Engine | null>(null);
+  const playerRef = useRef<Engine | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const hlsRef = useRef<HlsInstance | null>(null);
-  /** Height of the rendition hls.js is playing (ABR). */
-  const [levelHeight, setLevelHeight] = useState<number | null>(null);
-  const [levels, setLevels] = useState<{ height: number; bitrate: number }[]>([]);
+  /** What the engine plays: its name, the renditions, the viewer's pick (-1: Auto) and the height playing (ABR). */
+  const [stream, setStream] = useState<{ engine: string; levels: readonly PlayerLevel[]; level: number; height: number | null }>({
+    engine: "",
+    levels: [],
+    level: -1,
+    height: null,
+  });
+  const { levels, height: levelHeight } = stream;
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [showPlaybackInfo, setShowPlaybackInfo] = useState(false);
   const [stats, setStats] = useState({ buffered: 0, dropped: 0, decoded: 0 });
@@ -219,6 +203,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const file = item.files.find((f) => f.id === wantedFile) ?? bestVersion(item.files);
   const audios = file?.streams.filter((x) => x.kind === "audio") ?? [];
   const defaultAudio = audios.find((x) => x.isDefault) ?? audios[0];
+  const videoStream = file?.streams.find((x) => x.kind === "video");
   const tParam = params.get("t");
   const initialMs = tParam !== null && !Number.isNaN(Number(tParam)) ? Number(tParam) * 1000 : item.userData.played ? 0 : item.userData.positionMs;
   const durationMs = file?.durationMs ?? item.runtimeMs ?? null;
@@ -247,13 +232,27 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
 
   const subtitleTrack = info?.subtitles.find((x) => x.key === choice.subtitle) ?? null;
   const burnKey = subtitleTrack && (subtitleTrack.format === "image" || choice.burn) ? subtitleTrack.key : null;
-  // Casting needs a plain URL: browsers refuse remote playback of MSE (hls.js) streams.
-  const castAvailable = useRemotePlaybackAvailable(videoRef, info?.mode === "direct" ? info.url : null);
+  const castAvailable = useCastAvailable(player, info?.url ?? null);
+
+  // The engine lives as long as the player screen; it claims the remote's media keys meanwhile.
+  useEffect(() => {
+    const p = createPlayer(videoRef.current!);
+    playerRef.current = p;
+    setPlayer(p);
+    platform.mediaKeys(true);
+    const offStream = p.on("stream", () =>
+      setStream({ engine: p.engine, levels: [...p.levels], level: p.level, height: p.levels[p.playingLevel]?.height ?? null }),
+    );
+    return () => {
+      offStream();
+      platform.mediaKeys(false);
+      p.destroy();
+    };
+  }, []);
 
   // Start (or restart) a playback session whenever something that shapes the stream changes.
   useEffect(() => {
-    const video = videoRef.current;
-    if (!file || !video) return;
+    if (!file || !player) return;
     let cancelled = false;
     const quality = QUALITIES.find((q) => q.id === choice.quality) ?? QUALITIES[0];
     const body: PlaybackRequest = {
@@ -266,8 +265,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       preferredMaxHeight: screenHeight(),
       capabilities: { ...detectCapabilities(), maxHeight: quality.maxHeight, maxBitrate: quality.maxBitrate },
     };
-    setFailure(null);
-    setShowDetails(false);
     void (async () => {
       let started: PlaybackInfo;
       try {
@@ -282,8 +279,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       }
       stopPlayback(sessionRef.current);
       sessionRef.current = started.sessionId ?? null;
-      hlsRef.current?.destroy();
-      hlsRef.current = null;
       pendingSeek.current = startAt;
       setInfo(started);
       if (initialSubtitle.current !== undefined) {
@@ -294,57 +289,41 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           if (selected.burn) return;
         }
       }
-      if (started.mode === "direct" || prefersNativeHls()) {
-        video.src = started.url;
-        return;
-      }
-      try {
-        const { default: Hls } = await import("hls.js/light");
-        if (cancelled) return;
-        // startLevel -1: start on the rendition the bandwidth estimate allows, not the first
-        // listed (the best, which may be a 4K transcode the server can't encode in realtime;
-        // the encoder feedback below then keeps Auto off it).
-        const hls = new Hls({ startPosition: startAt / 1000, startLevel: -1, maxBufferLength: 30, backBufferLength: 30 });
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (!data.fatal) return;
-          setFailure({ kind: data.type === Hls.ErrorTypes.NETWORK_ERROR ? "network" : "unsupported", detail: data.details });
-        });
-        hls.on(Hls.Events.MANIFEST_PARSED, () => setLevels(hls.levels.map((l) => ({ height: l.height, bitrate: l.bitrate }))));
-        hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => setLevelHeight(hls.levels[data.level]?.height ?? null));
-        hls.loadSource(started.url);
-        hls.attachMedia(video);
-        hlsRef.current = hls;
-      } catch (e) {
-        setFailure({ kind: "server", detail: errorDetail(e) });
-      }
+      player.load({
+        url: started.url,
+        kind: started.mode === "direct" ? "file" : "hls",
+        startSec: startAt / 1000,
+        hasVideo: Boolean(videoStream),
+        subtitles: started.subtitles.flatMap((x) =>
+          x.format === "text" && x.url ? [{ key: x.key, url: x.url, language: x.language ?? undefined, label: subtitleLabel(x) }] : [],
+        ),
+      });
     })();
     return () => {
       cancelled = true;
     };
     // `startAt` is read when a restart happens; it doesn't cause one by itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, file?.id, choice.audio, choice.quality, choice.forceTranscode, burnKey, burnKey ? burnOffsetMs : 0, attempt]);
+  }, [player, item.id, file?.id, choice.audio, choice.quality, choice.forceTranscode, burnKey, burnKey ? burnOffsetMs : 0, attempt]);
 
   // Encoder feedback (Phase 3): keep Auto off renditions the server can't encode in
-  // realtime. hls.js picks by bandwidth only; this caps it below the slow ones.
+  // realtime. Engines pick by bandwidth only; this caps them below the slow ones.
   useEffect(() => {
     const id = info?.sessionId;
-    if (!id) return;
+    if (!id || !player) return;
     const check = () => {
-      const hls = hlsRef.current;
-      // hls.js needs its manifest first; the next check catches it.
-      if (!hls || !hls.autoLevelEnabled || hls.levels.length === 0 || document.visibilityState === "hidden") return;
+      // The engine needs the manifest first; the next check catches it.
+      if (player.level !== -1 || player.levels.length === 0 || document.visibilityState === "hidden") return;
       void sessionInfo(id).then((s) => {
-        if (!s || hlsRef.current !== hls) return;
+        if (!s || sessionRef.current !== id) return;
         setSession(s);
         const slow = new Set(s.renditions.filter((r) => r.slow).map((r) => r.height));
-        // hls.js orders levels by bitrate, lowest first: cap at the best one that keeps up.
+        // Levels are ordered by bitrate, lowest first: cap at the best one that keeps up.
         let cap = -1;
-        hls.levels.forEach((l, i) => {
+        player.levels.forEach((l, i) => {
           if (!slow.has(l.height)) cap = i;
         });
-        const next = slow.size === 0 || cap === hls.levels.length - 1 ? -1 : Math.max(0, cap);
-        if (hls.autoLevelCapping !== next) hls.autoLevelCapping = next;
+        player.setLevelCap(slow.size === 0 || cap === player.levels.length - 1 ? -1 : Math.max(0, cap));
       });
     };
     // At once: speeds measured in earlier sessions already rule renditions out, so the
@@ -352,47 +331,39 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     check();
     const timer = window.setInterval(check, SPEED_CHECK_MS);
     return () => window.clearInterval(timer);
-  }, [info?.sessionId]);
+  }, [player, info?.sessionId]);
 
-  // Playback information overlay (`I`): measurements from the video element itself.
+  // Playback information overlay (`I`): measurements from the engine.
   useEffect(() => {
-    if (!showPlaybackInfo) return;
-    const update = () => {
-      const v = videoRef.current;
-      if (!v) return;
-      let buffered = 0;
-      for (let i = 0; i < v.buffered.length; i++) {
-        if (v.buffered.start(i) <= v.currentTime + 0.5) buffered = Math.max(buffered, v.buffered.end(i) - v.currentTime);
-      }
-      const q = v.getVideoPlaybackQuality?.();
-      setStats({ buffered, dropped: q?.droppedVideoFrames ?? 0, decoded: q?.totalVideoFrames ?? 0 });
-    };
+    if (!showPlaybackInfo || !player) return;
+    const update = () => setStats({ buffered: Math.max(0, player.bufferedEnd - player.currentTime), ...player.stats() });
     update();
     const timer = window.setInterval(update, 1000);
     return () => window.clearInterval(timer);
-  }, [showPlaybackInfo]);
+  }, [showPlaybackInfo, player]);
 
   // End the session when leaving the player.
-  useEffect(
-    () => () => {
-      hlsRef.current?.destroy();
-      stopPlayback(sessionRef.current);
-    },
-    [],
-  );
+  useEffect(() => () => stopPlayback(sessionRef.current), []);
 
   /** Restart the stream at the current position with new choices. */
   const restart = (patch: Partial<Choice>) => {
-    const video = videoRef.current;
-    if (video && video.currentTime > 0) setStartAt(video.currentTime * 1000);
+    resume();
     setChoice((c) => ({ ...c, ...patch }));
   };
 
+  /** Before a restart: pick up where playback is now, and drop the last failure. */
+  const resume = () => {
+    const p = playerRef.current;
+    if (p && p.currentTime > 0) setStartAt(p.currentTime * 1000);
+    setFailure(null);
+    setShowDetails(false);
+  };
+
   const report = (keepalive = false, atEnd = false) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const duration = durationMs ?? (Number.isFinite(video.duration) ? Math.round(video.duration * 1000) : null);
-    const positionMs = atEnd && duration ? duration : Math.round(video.currentTime * 1000);
+    const p = playerRef.current;
+    if (!p) return;
+    const duration = durationMs ?? (p.duration ? Math.round(p.duration * 1000) : null);
+    const positionMs = atEnd && duration ? duration : Math.round(p.currentTime * 1000);
     if (positionMs <= 0 || Math.abs(positionMs - lastSent.current) < 1000) return;
     lastSent.current = positionMs;
     reportProgress(item.id, positionMs, duration, keepalive);
@@ -405,7 +376,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   // Periodic reports, plus a final one when the page is hidden or the player unmounts.
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (videoRef.current && !videoRef.current.paused) reportRef.current();
+      if (playerRef.current && !playerRef.current.paused) reportRef.current();
     }, REPORT_EVERY_MS);
     const onPageHide = () => {
       reportRef.current(true);
@@ -440,7 +411,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       }
       // A remote's Back (webOS, Tizen, Backspace) works like Esc, but also closes menus and
       // leaves full screen by leaving the player.
-      if (e.key === "Escape" || isBackKey(e)) {
+      if (e.key === "Escape" || platform.isBackKey(e)) {
         if (showPlaybackInfo) {
           setShowPlaybackInfo(false);
           return;
@@ -452,7 +423,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           }
           return;
         }
-        if (document.fullscreenElement && e.key === "Escape") return;
+        if (platform.fullscreen.active() && e.key === "Escape") return;
         e.preventDefault();
         onBack();
         return;
@@ -461,7 +432,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
         e.preventDefault();
         return;
       }
-      if (handlePlayerKey(e, videoRef.current, rootRef.current, keyActionsRef.current)) e.preventDefault();
+      if (handlePlayerKey(e, playerRef.current, rootRef.current, keyActionsRef.current)) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -472,7 +443,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   useEffect(() => {
     if (idle || menuOpen) return;
     const timer = window.setTimeout(() => {
-      if (!videoRef.current || videoRef.current.paused) return;
+      if (!playerRef.current || playerRef.current.paused) return;
       const active = document.activeElement as HTMLElement | null;
       const root = rootRef.current;
       if (active && root && active !== root && root.contains(active)) {
@@ -485,41 +456,17 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     return () => window.clearTimeout(timer);
   }, [idle, menuOpen]);
 
-  // Show the chosen text subtitle: one <track> per text subtitle, at most one showing.
+  // Show the chosen text subtitle, at the chosen timing.
   const showKey = subtitleTrack?.format === "text" && !burnKey ? subtitleTrack.key : null;
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    const apply = () => {
-      for (const track of Array.from(video.textTracks)) track.mode = track.id === showKey ? "showing" : "disabled";
-    };
-    apply();
-    video.textTracks.addEventListener("addtrack", apply);
-    return () => video.textTracks.removeEventListener("addtrack", apply);
-  }, [showKey, info]);
-
-  // Subtitle timing for WebVTT: shift the loaded cues (again once a track finishes loading).
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    const elements = Array.from(video.querySelectorAll("track"));
-    const apply = () => {
-      for (const el of elements) shiftSubtitleCues(el.track, subtitleOffsetMs);
-    };
-    apply();
-    for (const el of elements) el.addEventListener("load", apply);
-    return () => {
-      for (const el of elements) el.removeEventListener("load", apply);
-    };
-  }, [subtitleOffsetMs, showKey, info]);
+  useEffect(() => player?.setSubtitle(showKey), [player, showKey]);
+  useEffect(() => player?.setSubtitleOffset(subtitleOffsetMs), [player, subtitleOffsetMs]);
 
   // Subtitle timing for burn-in: the server redraws the stream, so restart once the user
   // stops stepping rather than on every step.
   useEffect(() => {
     if (!burnKey || subtitleOffsetMs === burnOffsetMs) return;
     const timer = window.setTimeout(() => {
-      const video = videoRef.current;
-      if (video && video.currentTime > 0) setStartAt(video.currentTime * 1000);
+      resume();
       setBurnOffsetMs(subtitleOffsetMs);
     }, OFFSET_SETTLE_MS);
     return () => window.clearTimeout(timer);
@@ -535,7 +482,46 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     setFailure({ kind: "unsupported", detail });
   };
 
-  const videoStream = file?.streams.find((x) => x.kind === "video");
+  // What the engine reports, handled with this render's state (`events` is long-lived).
+  const onEvent: Record<string, () => void> = {
+    ready: () => {
+      lastSent.current = pendingSeek.current;
+    },
+    pause: () => {
+      setIdle(false);
+      report();
+    },
+    play: () => {
+      setEnded(false);
+      setPromptCancelled(false);
+    },
+    seeked: () => report(),
+    seeking: () => {
+      // Seeking back from the end dismisses the next-episode prompt.
+      if (player && player.currentTime < player.duration - 0.5) setEnded(false);
+    },
+    ended: () => {
+      setEnded(true);
+      setIdle(false);
+      report(false, true);
+    },
+    error: () => {
+      const e = player?.error;
+      if (!e) return;
+      if (e.kind === "network") setFailure({ kind: "network", detail: e.detail });
+      else unsupported(e.code === "no-picture" ? t("player.noPicture") : e.detail);
+    },
+  };
+  const events = useRef(onEvent);
+  useEffect(() => {
+    events.current = onEvent;
+  });
+  useEffect(() => {
+    if (!player) return;
+    const offs = Object.keys(events.current).map((name) => player.on(name as PlayerEvent, () => events.current[name]?.()));
+    return () => offs.forEach((off) => off());
+  }, [player]);
+
   const goNext = () => {
     if (next) void navigate(`/play/${next.id}?t=0`, { replace: true });
   };
@@ -594,7 +580,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
         <IconButton
           icon={Cast}
           label={t("player.cast")}
-          onClick={() => void videoRef.current?.remote.prompt().catch(() => {})}
+          onClick={() => player?.cast?.prompt()}
           variant="overlay"
           size="lg"
         />
@@ -661,12 +647,11 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     <Menu trigger={trigger as ReactElement} side="top" label={t("player.quality")} onOpenChange={setMenuOpen}>
       <MenuLabel>{t("player.quality")}</MenuLabel>
       <MenuRadioGroup
-        value={choice.quality === "auto" && hlsRef.current?.currentLevel === -1 ? "auto" : levels.length ? String(hlsRef.current?.currentLevel ?? -1) : choice.quality}
+        value={levels.length ? (stream.level === -1 ? "auto" : String(stream.level)) : choice.quality}
         onValueChange={(v) => {
-          const hls = hlsRef.current;
-          if (hls && levels.length) {
+          if (player && levels.length) {
             // Renditions share one timeline: switch without restarting the session.
-            hls.currentLevel = v === "auto" ? -1 : Number(v);
+            player.setLevel(v === "auto" ? -1 : Number(v));
           } else restart({ quality: v as QualityId });
         }}
       >
@@ -722,13 +707,10 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           setIdle(false);
         }}
       >
-        {/* Caption <track>s are added per session below; the rule can't see dynamic children. */}
+        {/* The engine adds caption <track>s per session (`@/player/web.ts`); the rule can't see them. */}
         {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
         <video
-          ref={(el) => {
-            // Keep the last element after unmount so the final progress report can read it.
-            if (el) videoRef.current = el;
-          }}
+          ref={videoRef}
           className={s.video}
           data-cue-size={userPreferences.data?.subtitleSize ?? "medium"}
           data-cue-box={userPreferences.data?.subtitleBackground === false ? "off" : "on"}
@@ -737,60 +719,14 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           autoPlay
           playsInline
           preload="auto"
-          onLoadedMetadata={(e) => {
-            const v = e.currentTarget;
-            // Chromium may "play" a file whose video codec it lacks as audio only.
-            if (videoStream && v.videoWidth === 0) {
-              unsupported(t("player.noPicture"));
-              return;
-            }
-            // hls.js seeks by itself (startPosition); direct play and native HLS need it here.
-            if (!hlsRef.current && pendingSeek.current > 0) v.currentTime = pendingSeek.current / 1000;
-            lastSent.current = pendingSeek.current;
-          }}
-          onClick={(e) => {
-            const v = e.currentTarget;
-            if (v.paused) void v.play().catch(() => {});
-            else v.pause();
-          }}
-          onDoubleClick={() => toggleFullscreen(rootRef.current)}
-          onPause={() => {
-            setIdle(false);
-            report();
-          }}
-          onPlay={() => {
-            setEnded(false);
-            setPromptCancelled(false);
-          }}
-          onSeeked={() => report()}
-          onSeeking={(e) => {
-            // Seeking back from the end dismisses the next-episode prompt.
-            if (e.currentTarget.currentTime < e.currentTarget.duration - 0.5) setEnded(false);
-          }}
-          onEnded={() => {
-            setEnded(true);
-            setIdle(false);
-            report(false, true);
-          }}
-          onError={(e) => {
-            if (hlsRef.current) return; // hls.js reports its own errors
-            const err = e.currentTarget.error;
-            if (!err || !info) return;
-            if (err.code === MediaError.MEDIA_ERR_NETWORK) setFailure({ kind: "network" });
-            else unsupported(err.message || undefined);
-          }}
-        >
-          {info?.subtitles
-            .filter((x) => x.format === "text" && x.url)
-            .map((x) => (
-              <track key={`${info.sessionId ?? "direct"}-${x.key}`} id={x.key} kind="subtitles" src={x.url ?? undefined} srcLang={x.language ?? undefined} label={subtitleLabel(x)} />
-            ))}
-        </video>
+          onClick={() => togglePlay(player)}
+          onDoubleClick={() => platform.fullscreen.toggle(rootRef.current)}
+        />
         {topBar}
         {!failure && (
           <PlayerControls
             hidden={idle}
-            videoRef={videoRef}
+            player={player}
             rootRef={rootRef}
             durationMs={durationMs}
             chapters={info?.chapters ?? file.chapters ?? []}
@@ -819,6 +755,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
               )}
               <dt>{t("player.infoSource")}</dt>
               <dd>{joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), videoStream && `${videoStream.width}×${videoStream.height}`, file.size ? formatBytes(file.size) : null])}</dd>
+              <dt>{t("player.infoPlayer")}</dt>
+              <dd>{joinMeta([stream.engine, platform.name !== "browser" && platform.name])}</dd>
               <dt>{t("player.infoPlaying")}</dt>
               <dd>{joinMeta([levelHeight ? `${levelHeight}p` : null, levels.find((l) => l.height === levelHeight) && formatBitrate(levels.find((l) => l.height === levelHeight)!.bitrate), info.encoder])}</dd>
               <dt>{t("player.infoBuffer")}</dt>
@@ -849,8 +787,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
                 <Button
                   variant="primary"
                   onClick={() => {
-                    const v = videoRef.current;
-                    if (v && v.currentTime > 0) setStartAt(v.currentTime * 1000);
+                    resume();
                     setAttempt((a) => a + 1);
                   }}
                   autoFocus
