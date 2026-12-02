@@ -8,6 +8,7 @@ import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { errorText } from "@/lib/errors";
 import s from "@/routes/Auth.module.css";
 import { AuthPage } from "./AuthPage";
+import "@/i18n/account";
 
 /**
  * Set a new password from a reset link (`?token=`). The link works once, for an hour; every

@@ -12,6 +12,7 @@ import { errorText, tooManyText } from "@/lib/errors";
 import { browserName } from "@/routes/Login";
 import s from "@/routes/Auth.module.css";
 import { AuthPage } from "./AuthPage";
+import "@/i18n/account";
 
 /**
  * Create an account (DESIGN.md §11, signed-out pages): with an invite link (`?invite=`), or by

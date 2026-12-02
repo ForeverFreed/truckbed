@@ -11,6 +11,7 @@ import { errorText, tooManyText } from "@/lib/errors";
 import { browserName } from "@/routes/Login";
 import s from "@/routes/Auth.module.css";
 import { AuthPage } from "./AuthPage";
+import "@/i18n/account";
 
 const POLL_MS = 2000;
 

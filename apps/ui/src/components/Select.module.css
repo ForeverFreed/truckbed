@@ -81,3 +81,9 @@
   color: var(--text-2);
   font: var(--text-small);
 }
+@media (pointer: coarse) {
+  .trigger,
+  .item {
+    min-block-size: var(--hit-min);
+  }
+}

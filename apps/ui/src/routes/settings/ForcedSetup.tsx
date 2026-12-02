@@ -9,6 +9,7 @@ import a from "@/routes/Auth.module.css";
 import { usePageTitle } from "@/lib/pageTitle";
 import { AuthenticatorSection, PasskeySection } from "./Security";
 import s from "./Security.module.css";
+import "@/i18n/account";
 
 /**
  * The server requires a second sign-in step this user hasn't set up (DESIGN.md §11): nothing

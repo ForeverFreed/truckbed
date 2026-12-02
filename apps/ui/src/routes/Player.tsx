@@ -19,6 +19,8 @@ import { detectCapabilities, prefersNativeHls, screenHeight } from "@/lib/capabi
 import { errorDetail } from "@/lib/errors";
 import { channelsLabel, codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta, languageName } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
+import { arrowDir, closeOverlay, isBackKey, moveFocus } from "@/lib/spatialNav";
+import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
 import s from "./Player.module.css";
 
@@ -98,6 +100,25 @@ export default function Player({ id }: { id: number }) {
 }
 
 /** Loads what the viewer chose for this series before the player picks its first tracks. */
+/**
+ * The remote's D-pad in the player (DESIGN.md §8, §12.4). On a control, arrows move between
+ * controls (Left/Right on the scrub bar and volume seek and set them instead). With no control
+ * focused, Left/Right seek (`handlePlayerKey`); on a TV, Up/Down bring focus to Play/Pause.
+ */
+function dpad(e: KeyboardEvent, root: HTMLElement | null): boolean {
+  const dir = arrowDir(e.key);
+  const target = e.target as HTMLElement;
+  if (!dir || !root || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || target.closest("[role=menu]")) return false;
+  if (target !== root && root.contains(target) && target.tabIndex >= 0) {
+    if (target.getAttribute("role") === "slider") return false;
+    moveFocus(dir, target, root);
+    return true;
+  }
+  if (!isTv() || dir === "left" || dir === "right") return false;
+  root.querySelector<HTMLElement>("[data-player-primary]")?.focus();
+  return true;
+}
+
 function PlayerSetup({ item, onBack }: { item: ItemDetail; onBack: () => void }) {
   const series = item.parents.find((p) => p.kind === "series");
   const prefs = useSeriesTrackPreferences(series?.id);
@@ -417,14 +438,27 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
         setShowPlaybackInfo((v) => !v);
         return;
       }
-      if (e.key === "Escape" || e.key === "GoBack" || e.key === "BrowserBack") {
+      // A remote's Back (webOS, Tizen, Backspace) works like Esc, but also closes menus and
+      // leaves full screen by leaving the player.
+      if (e.key === "Escape" || isBackKey(e)) {
         if (showPlaybackInfo) {
           setShowPlaybackInfo(false);
           return;
         }
-        if (document.fullscreenElement || menuOpen) return;
+        if (menuOpen) {
+          if (e.key !== "Escape") {
+            e.preventDefault();
+            closeOverlay();
+          }
+          return;
+        }
+        if (document.fullscreenElement && e.key === "Escape") return;
         e.preventDefault();
         onBack();
+        return;
+      }
+      if (dpad(e, rootRef.current)) {
+        e.preventDefault();
         return;
       }
       if (handlePlayerKey(e, videoRef.current, rootRef.current, keyActionsRef.current)) e.preventDefault();
@@ -440,7 +474,12 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     const timer = window.setTimeout(() => {
       if (!videoRef.current || videoRef.current.paused) return;
       const active = document.activeElement as HTMLElement | null;
-      if (lastInput.current === "pointer" && active && rootRef.current?.contains(active)) active.blur();
+      const root = rootRef.current;
+      if (active && root && active !== root && root.contains(active)) {
+        // On a TV the controls hide with focus on the player, so Left/Right seek again.
+        if (isTv()) root.focus({ preventScroll: true });
+        else if (lastInput.current === "pointer") active.blur();
+      }
       setIdle(true);
     }, 3000);
     return () => window.clearTimeout(timer);
@@ -674,6 +713,9 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           setRoot(el);
         }}
         className={idle ? `${s.player} ${s.idle}` : s.player}
+        // Its keys are its own (see `dpad`); the app's remote navigation stays out.
+        data-nav-manual=""
+        tabIndex={-1}
         onMouseMove={() => setIdle(false)}
         onPointerDown={() => {
           lastInput.current = "pointer";

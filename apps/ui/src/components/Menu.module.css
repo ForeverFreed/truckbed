@@ -97,3 +97,35 @@
   letter-spacing: var(--tracking-micro);
   text-transform: uppercase;
 }
+/* Touch: every item is at least a fingertip tall (DESIGN.md §6.1). */
+@media (pointer: coarse) {
+  .item {
+    min-block-size: var(--hit-min);
+  }
+}
+
+/* Phones: the menu's items in a bottom sheet (Menu.tsx), full width. */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  margin-inline-start: calc(var(--space-2) * -1);
+  margin-inline-end: calc(var(--space-2) * -1);
+}
+
+.sheetItem {
+  inline-size: 100%;
+  min-block-size: var(--hit-min);
+  border: 0;
+  background: none;
+  text-align: start;
+}
+
+.sheetItem:hover,
+.sheetItem:active {
+  background: var(--surface-2);
+}
+
+.sheetItem:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

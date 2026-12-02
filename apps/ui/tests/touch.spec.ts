@@ -1,0 +1,149 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * Touch (DESIGN.md §12.2) on a phone (the xs tier: touch, coarse pointer): pull-to-refresh,
+ * long-press menus as bottom sheets, and 44×44 touch targets on the main screens.
+ */
+
+// eslint-disable-next-line no-empty-pattern
+test.beforeEach(({}, info) => test.skip(info.project.name !== "xs", "touch: phone tier"));
+
+async function signIn(page: Page) {
+  const res = await page.request.post("/api/v1/auth/login", {
+    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+type Point = { x: number; y: number };
+
+/** A finger: down at `from`, optionally held, then moved to `to` and lifted (CDP touch events). */
+async function touch(page: Page, from: Point, to: Point = from, holdMs = 0) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+  if (holdMs) await page.waitForTimeout(holdMs);
+  const steps = to.x === from.x && to.y === from.y ? 0 : 10;
+  for (let i = 1; i <= steps; i++)
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }],
+    });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+
+const isLibraries = (url: string) => new URL(url).pathname === "/api/v1/libraries";
+
+test("pull-to-refresh refetches the page; a mouse drag doesn't", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
+  await page.waitForTimeout(500);
+
+  // A mouse dragging down from the top does nothing.
+  let fetched = 0;
+  page.on("request", (r) => {
+    if (isLibraries(r.url())) fetched++;
+  });
+  await page.mouse.move(195, 150);
+  await page.mouse.down();
+  await page.mouse.move(195, 500, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+  expect(fetched).toBe(0);
+
+  // A finger pulling down past the distance refetches the page's queries.
+  const refetch = page.waitForRequest((r) => isLibraries(r.url()));
+  await touch(page, { x: 195, y: 150 }, { x: 195, y: 450 });
+  await refetch;
+  // A short pull doesn't.
+  fetched = 0;
+  await touch(page, { x: 195, y: 150 }, { x: 195, y: 190 });
+  await page.waitForTimeout(800);
+  expect(fetched).toBe(0);
+});
+
+test("long-press on a card opens its menu as a bottom sheet", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
+  const card = page.locator("main a[href^='/item/'][title]").first();
+  const title = await card.getAttribute("title");
+  const box = (await card.boundingBox())!;
+  await touch(page, { x: box.x + box.width / 2, y: box.y + box.height / 3 }, undefined, 800);
+  const sheet = page.getByRole("dialog", { name: `More actions for ${title}` });
+  await expect(sheet).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  // A bottom sheet: full width, flush with the bottom of the screen.
+  const viewport = page.viewportSize()!;
+  const at = (await sheet.boundingBox())!;
+  expect(Math.abs(at.y + at.height - viewport.height)).toBeLessThan(2);
+  expect(at.width).toBeGreaterThan(viewport.width - 2);
+  await page.screenshot({ path: "/state/screens/d7/xs-card-sheet.png" });
+  // Choosing an item closes the sheet, then acts.
+  await sheet.getByRole("button", { name: "Go to details" }).tap();
+  await expect(page).toHaveURL(/\/item\/\d+$/);
+  await expect(sheet).toHaveCount(0);
+  // Back returns to Home (the sheet left no history entry behind).
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+/** Interactive elements on screen smaller than 44×44 (DESIGN.md §6.1, §12.2). */
+const smallTargets = (page: Page) =>
+  page.evaluate(() => {
+    const MIN = 44 - 0.5;
+    const SEL =
+      "a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=checkbox], [role=switch], [role=radio], [role=slider], [role=tab], [role=combobox]";
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>(SEL))) {
+      if (el.closest("[aria-hidden=true]")) continue; // duplicates of a bigger target (card captions)
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden" || style.pointerEvents === "none") continue;
+      if (el.tagName === "A" && el.closest("p")) continue; // links inside a sentence (WCAG 2.5.8 inline)
+      let r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
+      // A control with its own <label>: the label is part of the target.
+      const label = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+      if (label) {
+        const l = label.getBoundingClientRect();
+        const left = Math.min(r.left, l.left), top = Math.min(r.top, l.top);
+        r = new DOMRect(left, top, Math.max(r.right, l.right) - left, Math.max(r.bottom, l.bottom) - top);
+      }
+      if (r.width < MIN || r.height < MIN) {
+        const name = el.getAttribute("aria-label") || el.textContent?.trim().slice(0, 30) || el.getAttribute("title") || "";
+        out.push(`${el.tagName.toLowerCase()}${el.getAttribute("role") ? `[${el.getAttribute("role")}]` : ""} "${name}" ${Math.round(r.width)}×${Math.round(r.height)}`);
+      }
+    }
+    return out;
+  });
+
+const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
+  { name: "home", path: "/", ready: (p) => expect(p.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible() },
+  { name: "library", path: "/library/1", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
+  { name: "library-list", path: "/library/1?view=list", ready: (p) => expect(p.getByRole("row").nth(1)).toBeVisible() },
+  { name: "item", path: "/item/1", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
+  { name: "search", path: "/search?q=test", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
+  { name: "settings", path: "/settings", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
+  { name: "settings-display", path: "/settings/display", ready: (p) => expect(p.getByText("TV layout")).toBeVisible() },
+  { name: "settings-subtitles", path: "/settings/subtitles", ready: (p) => expect(p.getByText("Subtitle size")).toBeVisible() },
+];
+
+for (const screen of SCREENS) {
+  test(`touch targets ≥ 44×44: ${screen.name}`, async ({ page }) => {
+    await signIn(page);
+    await page.goto(screen.path);
+    await screen.ready(page);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "a coarse pointer").toBe(true);
+    // Whole page, a screen at a time.
+    const found = new Set<string>();
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    for (let y = 0; y < Math.min(height, 6000); y += 700) {
+      await page.evaluate((top) => window.scrollTo(0, top), y);
+      await page.waitForTimeout(150);
+      for (const t of await smallTargets(page)) found.add(t);
+    }
+    expect([...found]).toEqual([]);
+  });
+}

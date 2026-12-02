@@ -90,3 +90,9 @@
   padding-block-end: var(--space-2);
   resize: vertical;
 }
+
+@media (pointer: coarse) {
+  .input {
+    min-block-size: var(--hit-min);
+  }
+}

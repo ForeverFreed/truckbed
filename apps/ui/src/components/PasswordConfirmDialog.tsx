@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Field, Form, FormError, TextInput } from "./Field";
 import s from "./Dialog.module.css";
+import "@/i18n/account";
 
 /**
  * Asks for your current password before a change to how you sign in (DESIGN.md §11, Security):

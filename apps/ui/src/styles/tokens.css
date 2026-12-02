@@ -136,7 +136,21 @@
   --tabbar-h: 64px;
   --poster-min: 140px;
   --landscape-min: 240px;
+  /* Row cards grow with the viewport up to these widths (DESIGN.md §6.3). */
+  --poster-max: 200px;
+  --landscape-max: 360px;
   --page-gutter: var(--space-4);
+  /* A hovered or focused card's artwork grows by this much (DESIGN.md §6.2). */
+  --card-scale: 1.03;
+  /* Room above row cards, so a grown card and its focus ring aren't clipped by the shelf. */
+  --row-pad-top: var(--space-2);
+  /* Overscan-safe margins around the shell: none on monitors and phones (TV: §12.4). */
+  --overscan-x: 0px;
+  --overscan-y: 0px;
+  --dialog-w: 480px;
+  --dialog-w-wide: 720px;
+  /* Pull-to-refresh (DESIGN.md §12.2): how far to pull before letting go refreshes. */
+  --pull-distance: 64px;
 }
 
 @media (min-width: 900px) {
@@ -151,4 +165,35 @@
   :root {
     --page-gutter: var(--space-7);
   }
+}
+
+/*
+ * 10-foot mode (DESIGN.md §12.4), `data-tv` on <html> (lib/tv.ts). Type scales ×1.5 through
+ * the root font size (base.css); these scale what's sized in px the same way, make cards
+ * bigger, grow a focused card to 1.08 and keep the shell 5% in from the screen edges.
+ */
+html[data-tv] {
+  --icon-sm: 24px;
+  --icon-md: 30px;
+  --icon-lg: 36px;
+  --control-sm: 48px;
+  --control-md: 60px;
+  --control-lg: 72px;
+  --avatar-lg: 120px;
+  --hit-min: 66px;
+  --progress-h: 5px;
+  --sidebar-w: 360px;
+  --sidebar-w-collapsed: 108px;
+  --topbar-h: 84px;
+  --poster-min: 240px;
+  --poster-max: 300px;
+  --landscape-min: 420px;
+  --landscape-max: 540px;
+  --page-gutter: var(--space-6);
+  --card-scale: 1.08;
+  --row-pad-top: var(--space-5);
+  --overscan-x: 5vw;
+  --overscan-y: 5vh;
+  --dialog-w: 720px;
+  --dialog-w-wide: 1080px;
 }

@@ -19,7 +19,8 @@
 }
 
 .filterInput {
-  padding-inline-start: var(--space-6);
+  /* Clear of the search icon at any icon size (10-foot mode's is bigger). */
+  padding-inline-start: calc(var(--icon-sm) + var(--space-3) * 2);
 }
 
 .sort {

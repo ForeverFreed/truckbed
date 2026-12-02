@@ -5,7 +5,8 @@ import { useLatest, useLibraries, useResume } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { MediaCard, ResumeCard } from "@/components/MediaCard";
 import { Page } from "@/components/Page";
-import { Row, RowItem, ROW_WIDTH } from "@/components/Row";
+import { PullToRefresh } from "@/components/PullToRefresh";
+import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { useIsAdmin } from "@/lib/session";
@@ -52,13 +53,14 @@ export function Home() {
   return (
     <Page title={t("nav.home")} hideTitle wide>
       <h1 className={s.srOnly}>{t("nav.home")}</h1>
+      <PullToRefresh />
       <div className={s.rows}>
         {/* Rows with nothing in them are hidden, never shown empty (DESIGN.md §6.3). */}
         {resume.data && resume.data.length > 0 && (
           <Row title={t("home.continueWatching")} shape="landscape">
             {resume.data.map((item) => (
               <RowItem key={item.id}>
-                <ResumeCard item={item} width={ROW_WIDTH.landscape} />
+                <ResumeCard item={item} width={rowWidth("landscape")} />
               </RowItem>
             ))}
           </Row>
@@ -92,7 +94,7 @@ function LatestRow({ library }: { library: Library }) {
     <Row title={title} seeAll={`/library/${library.id}`} shape="poster">
       {latest.data.map((item) => (
         <RowItem key={item.id}>
-          <MediaCard item={item} width={ROW_WIDTH.poster} />
+          <MediaCard item={item} width={rowWidth("poster")} />
         </RowItem>
       ))}
     </Row>

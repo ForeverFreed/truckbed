@@ -39,3 +39,10 @@
 .content {
   padding-block-start: var(--space-3);
 }
+
+@media (pointer: coarse) {
+  .trigger,
+  .triggerSm {
+    min-block-size: var(--hit-min);
+  }
+}

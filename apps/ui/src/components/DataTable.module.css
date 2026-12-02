@@ -176,3 +176,15 @@
     box-shadow: inset calc(var(--focus-ring) * -1) 0 0 var(--accent);
   }
 }
+
+/* Touch: header buttons are fingertip-sized; column widths are dragged with a mouse or set
+   with the keyboard, so the 8px handles stay out of a finger's way. */
+@media (pointer: coarse) {
+  .sortButton {
+    min-block-size: var(--hit-min);
+  }
+
+  .resize {
+    display: none;
+  }
+}

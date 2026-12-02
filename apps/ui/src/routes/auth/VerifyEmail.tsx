@@ -10,6 +10,7 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
 import s from "@/routes/Auth.module.css";
 import { AuthPage } from "./AuthPage";
+import "@/i18n/account";
 
 /**
  * Confirm an email address from its link (`?token=`): sent on sign-up, and when someone changes

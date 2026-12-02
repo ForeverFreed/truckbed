@@ -8,6 +8,7 @@ import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { MediaCard } from "@/components/MediaCard";
 import { Page } from "@/components/Page";
+import { PullToRefresh } from "@/components/PullToRefresh";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import grid from "./Grid.module.css";
@@ -62,6 +63,7 @@ export default function Search() {
         </div>
       }
     >
+      {q && <PullToRefresh />}
       {!q ? null : results.error && !results.data ? (
         <ErrorState error={results.error} onRetry={() => void results.refetch()} />
       ) : !results.data ? (
@@ -79,7 +81,7 @@ export default function Search() {
           <p className={s.count} aria-live="polite">
             {t("search.count", { count: results.data.length })}
           </p>
-          <ul className={grid.posters}>
+          <ul className={grid.posters} data-nav-group="grid">
             {results.data.map((item) => (
               <li key={item.id}>
                 <MediaCard item={item} width={200} shape="poster" />

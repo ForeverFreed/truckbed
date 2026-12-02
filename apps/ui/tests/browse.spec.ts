@@ -103,9 +103,11 @@ test("card menu opens from the keyboard", async ({ page }) => {
   const card = cards(page).first();
   await card.focus();
   await page.keyboard.press("Shift+F10");
-  const menu = page.getByRole("menu");
+  // Phones get the menu as a bottom sheet (DESIGN.md §12.2): a dialog of buttons.
+  const phone = page.viewportSize()!.width < 600;
+  const menu = page.getByRole(phone ? "dialog" : "menu");
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: /Mark (un)?watched/ })).toBeVisible();
+  await expect(menu.getByRole(phone ? "button" : "menuitem", { name: /Mark (un)?watched/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 });

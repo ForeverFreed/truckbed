@@ -8,6 +8,7 @@ import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { errorText, tooManyText } from "@/lib/errors";
 import s from "@/routes/Auth.module.css";
 import { AuthPage } from "./AuthPage";
+import "@/i18n/account";
 
 /**
  * Forgot password (DESIGN.md §11, signed-out pages): asks for a reset link. The answer is the

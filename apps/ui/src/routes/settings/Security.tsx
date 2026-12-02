@@ -33,6 +33,7 @@ import { useUser } from "@/lib/session";
 import { createPasskey, PasskeyCancelled, webauthnAvailable } from "@/lib/webauthn";
 import { browserName } from "@/routes/Login";
 import s from "./Security.module.css";
+import "@/i18n/account";
 
 /**
  * My settings → Security (DESIGN.md §11): two-step sign-in with an authenticator app (QR code,
