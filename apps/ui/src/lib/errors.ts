@@ -1,4 +1,4 @@
-import { ApiError } from "@/api/client";
+import { ApiError, retryAfter } from "@/api/client";
 import { i18n } from "@/i18n";
 
 /**
@@ -32,4 +32,11 @@ export function errorDetail(e: unknown): string | undefined {
   if (e instanceof ApiError) return e.status ? `${e.status} ${e.code}: ${e.message}` : e.message;
   if (e instanceof Error) return e.message;
   return e === undefined || e === null ? undefined : String(e);
+}
+
+/** "Too many failed attempts. Try again in N minutes." for a 429 (from `Retry-After`), else null. */
+export function tooManyText(e: unknown): string | null {
+  if (!(e instanceof ApiError) || e.status !== 429) return null;
+  const wait = retryAfter(e);
+  return wait ? i18n.t("auth.tooManyAttemptsWait", { count: Math.max(1, Math.ceil(wait / 60)) }) : i18n.t("errors.rateLimited");
 }

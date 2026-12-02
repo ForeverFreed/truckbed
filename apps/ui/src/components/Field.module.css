@@ -84,3 +84,9 @@
 .mono {
   font: var(--text-mono);
 }
+
+.textarea {
+  padding-block-start: var(--space-2);
+  padding-block-end: var(--space-2);
+  resize: vertical;
+}

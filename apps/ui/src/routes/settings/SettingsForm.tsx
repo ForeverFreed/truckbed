@@ -8,7 +8,7 @@ import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
 import { Disclosure } from "@/components/Disclosure";
-import { Field, FormError, TextInput } from "@/components/Field";
+import { Field, FormError, TextArea, TextInput } from "@/components/Field";
 import { Section } from "@/components/Page";
 import { Select } from "@/components/Select";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
@@ -26,8 +26,12 @@ import {
   sameValue,
   settingFields,
   typesOf,
+  type FieldSchema,
   type SettingField,
 } from "@/lib/settingsSchema";
+
+/** A list of strings (e.g. trusted proxies), edited one per line. */
+const isList = (f: FieldSchema) => typesOf(f).includes("array");
 import s from "./Settings.module.css";
 
 /**
@@ -46,6 +50,7 @@ export function SettingsForm({
   page,
   title,
   renderNodes = [],
+  sectionActions,
 }: {
   category: string;
   /** Page id, for the remembered Advanced state. */
@@ -54,6 +59,8 @@ export function SettingsForm({
   title?: string;
   /** GPU device nodes the server sees (the Graphics card device picker). */
   renderNodes?: string[];
+  /** Extra controls under a section's heading, by section key (e.g. "Send test email" for `email`). */
+  sectionActions?: Record<string, ReactNode>;
 }) {
   const settings = useSettings();
   if (settings.error && !settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
@@ -65,7 +72,16 @@ export function SettingsForm({
     );
   const fields = settingFields(settings.data).filter((f) => f.category === category);
   if (fields.length === 0) return null;
-  const form = <FormBody view={settings.data} fields={fields} page={page} renderNodes={renderNodes} onReload={() => void settings.refetch()} />;
+  const form = (
+    <FormBody
+      view={settings.data}
+      fields={fields}
+      page={page}
+      renderNodes={renderNodes}
+      sectionActions={sectionActions}
+      onReload={() => void settings.refetch()}
+    />
+  );
   return title ? (
     <Section title={title} id={`settings-${page}`}>
       {form}
@@ -75,9 +91,14 @@ export function SettingsForm({
   );
 }
 
-/** The value to save for what's in the draft: numbers parsed, empty optional values `null`. */
+/** The value to save for what's in the draft: numbers parsed, lists split into lines, empty optional values `null`. */
 function toValue(f: SettingField, v: unknown): unknown {
   if (v === null) return null;
+  if (isList(f.schema) && typeof v === "string")
+    return v
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
   if (isNumeric(f.schema) && typeof v === "string") {
     const raw = v.trim();
     if (raw === "") return isNullable(f.schema) ? null : v;
@@ -93,12 +114,14 @@ function FormBody({
   fields,
   page,
   renderNodes,
+  sectionActions,
   onReload,
 }: {
   view: SettingsView;
   fields: SettingField[];
   page: string;
   renderNodes: string[];
+  sectionActions?: Record<string, ReactNode>;
   onReload: () => void;
 }) {
   const { t } = useTranslation();
@@ -253,7 +276,10 @@ function FormBody({
     if (new Set(fields.map((f) => f.section)).size <= 1) return <div className={s.fields}>{list.map(row)}</div>;
     return sections.map((sec) => (
       <div key={sec} className={s.fields}>
-        <h3 className={s.sectionTitle}>{sectionTitleOf(sec)}</h3>
+        <div className={s.sectionHead}>
+          <h3 className={s.sectionTitle}>{sectionTitleOf(sec)}</h3>
+          {sectionActions?.[sec]}
+        </div>
         {list.filter((f) => f.section === sec).map(row)}
       </div>
     ));
@@ -354,6 +380,7 @@ function failureText(e: unknown): ReactNode {
 function formatValue(v: unknown, t: (k: "settings.on" | "settings.off" | "settings.notSet") => string): string {
   if (v === null || v === undefined || v === "") return t("settings.notSet");
   if (typeof v === "boolean") return v ? t("settings.on") : t("settings.off");
+  if (Array.isArray(v)) return v.length ? v.join(", ") : t("settings.notSet");
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
@@ -402,7 +429,10 @@ function SettingRow({
               {description} {t("settings.secretSaved")}
             </>
           ) : (
-            description
+            <>
+              {description}
+              {isList(schema) && ` ${t("settings.onePerLine")}`}
+            </>
           )
         }
         error={error}
@@ -439,6 +469,20 @@ function SettingRow({
               </div>
             );
           }
+          if (isList(schema))
+            // A list of strings (trusted proxies): one per line.
+            return (
+              <TextArea
+                {...p}
+                className={s.input}
+                mono
+                rows={Math.min(8, Math.max(3, (Array.isArray(value) ? value.length : String(value ?? "").split("\n").length) + 1))}
+                spellCheck={false}
+                value={Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : ""}
+                disabled={disabled}
+                onChange={(e) => onChange(e.target.value)}
+              />
+            );
           if (isNumeric(schema))
             return (
               <TextInput

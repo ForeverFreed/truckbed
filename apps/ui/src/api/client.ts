@@ -7,21 +7,41 @@ import { reportReachable, reportUnreachable } from "./connection";
  */
 export const api = createClient();
 
-/** Requests whose 401 means "wrong input", not "session expired". */
-const AUTH_PROBES = ["/api/v1/auth/login", "/api/v1/auth/me", "/api/v1/setup", "/api/v1/auth/password"];
+/**
+ * Requests whose 401 means "wrong input" (a password, a code, an expired sign-in step), not
+ * "session expired": everything under `/auth/` (sign-in, sign-up, links, quick connect) and setup.
+ */
+const isAuthProbe = (path: string) => path.startsWith("/api/v1/auth/") || path === "/api/v1/setup";
 let onUnauthorized: () => void = () => {};
+let onMfaSetupRequired: () => void = () => {};
 
 /** Called whenever the server answers 401 outside of the auth probes: the session is gone. */
 export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler;
 }
 
+/**
+ * Called when the server answers 403 `mfa_setup_required`: the sign-in policy now asks this
+ * user for a second step (it can change while they're signed in), so `me` needs refetching.
+ */
+export function setMfaSetupRequiredHandler(handler: () => void) {
+  onMfaSetupRequired = handler;
+}
+
 api.use({
-  onResponse({ response }) {
+  async onResponse({ response }) {
     reportReachable();
+    if (response.status === 403) {
+      const body: unknown = await response
+        .clone()
+        .json()
+        .catch(() => null);
+      if (isErrorBody(body) && body.code === "mfa_setup_required") onMfaSetupRequired();
+      return undefined;
+    }
     if (response.status !== 401) return undefined;
     const path = new URL(response.url, location.href).pathname;
-    if (!AUTH_PROBES.includes(path)) onUnauthorized();
+    if (!isAuthProbe(path)) onUnauthorized();
     return undefined;
   },
 });
@@ -68,6 +88,30 @@ export async function call<T>(request: Promise<Result<T>>): Promise<T> {
     throw new ApiError(response.status, "http", `HTTP ${response.status}`, response);
   }
   return data as T;
+}
+
+/** Like `call`, with the response status, for endpoints whose answers differ by status (200/202). */
+export async function callStatus<T>(request: Promise<Result<T>>): Promise<{ data: T; status: number }> {
+  let status = 0;
+  const data = await call(
+    request.then((r) => {
+      status = r.response.status;
+      return r;
+    }),
+  );
+  return { data, status };
+}
+
+/** Whether `e` is an `ApiError` with this machine-readable `code`. */
+export function hasCode(e: unknown, code: string): e is ApiError {
+  return e instanceof ApiError && e.code === code;
+}
+
+/** Seconds from a 429's `Retry-After`, if it said. */
+export function retryAfter(e: unknown): number | null {
+  if (!(e instanceof ApiError)) return null;
+  const n = Number(e.response?.headers.get("Retry-After"));
+  return n > 0 ? n : null;
 }
 
 export function isApiError(e: unknown, status?: number): e is ApiError {

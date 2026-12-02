@@ -1,8 +1,18 @@
-import { Captions, ImageUp, Keyboard, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, Trash2, User as UserIcon } from "lucide-react";
+import { Captions, ImageUp, Keyboard, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, ShieldCheck, Trash2, User as UserIcon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
-import { useDeviceMutations, useDevices, useLogout, usePreferences, useSetAvatar, useUpdateMe, useUpdatePreferences } from "@/api/queries";
+import { hasCode, isApiError } from "@/api/client";
+import {
+  useApproveDevice,
+  useDeviceMutations,
+  useDevices,
+  useLogout,
+  usePreferences,
+  useSetAvatar,
+  useUpdateMe,
+  useUpdatePreferences,
+} from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/Dialog";
@@ -14,7 +24,7 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { RadioGroup, Switch } from "@/components/Toggle";
-import { errorText } from "@/lib/errors";
+import { errorText, tooManyText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { openOverlay } from "@/lib/globalShortcuts";
 import { useIsAdmin, useUser } from "@/lib/session";
@@ -24,6 +34,8 @@ import { SettingsArea, type AreaPage } from "./SettingsArea";
 import s from "./Settings.module.css";
 
 const ChangePasswordDialog = lazy(() => import("@/components/ChangePasswordDialog"));
+// Two-step sign-in and passkeys: opened once in a while, so its own chunk (with the WebAuthn helper).
+const SecurityPage = lazy(() => import("./Security"));
 
 /**
  * My settings (DESIGN.md §11): anyone's own account and preferences. Preferences save as you
@@ -32,9 +44,17 @@ const ChangePasswordDialog = lazy(() => import("@/components/ChangePasswordDialo
 export default function MySettings() {
   const { t } = useTranslation();
   const admin = useIsAdmin();
-  const icons: Record<string, AreaPage["icon"]> = { profile: UserIcon, playback: Play, subtitles: Captions, display: Monitor, devices: MonitorSmartphone };
+  const icons: Record<string, AreaPage["icon"]> = {
+    profile: UserIcon,
+    security: ShieldCheck,
+    playback: Play,
+    subtitles: Captions,
+    display: Monitor,
+    devices: MonitorSmartphone,
+  };
   const content: Record<string, ReactNode> = {
     profile: <ProfilePage />,
+    security: <SecurityPage />,
     playback: <PlaybackPage />,
     subtitles: <SubtitlesPage />,
     display: <DisplayPage />,
@@ -131,6 +151,9 @@ function ProfilePage() {
       </Section>
       <div id="setting-display-name">
         <NameEditor current={name} username={user.username} />
+      </div>
+      <div id="setting-email">
+        <EmailEditor current={user.email ?? ""} verified={user.emailVerified} />
       </div>
       <Section title={t("me.account")}>
         <p className={s.muted}>
@@ -284,6 +307,79 @@ function NameEditor({ current, username }: { current: string; username: string }
   );
 }
 
+function EmailEditor({ current, verified }: { current: string; verified: boolean }) {
+  const { t } = useTranslation();
+  const update = useUpdateMe();
+  const [value, setValue] = useState(current);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Changed elsewhere (another device, an admin): follow it unless you're editing.
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    if (value === seen) setValue(current);
+  }
+  const trimmed = value.trim();
+  const pending = Boolean(current) && !verified && trimmed === current;
+  return (
+    <form
+      className={s.profileForm}
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        setSaved(null);
+        if (trimmed && !/^[^\s@]+@[^\s@]+$/.test(trimmed)) return setError(t("me.emailInvalid"));
+        setError(null);
+        update.mutate(
+          { email: trimmed },
+          {
+            onSuccess: (user) => {
+              setValue(user.email ?? "");
+              setSaved(user.email ? t("profile.saved") : t("me.emailRemoved"));
+            },
+            onError: (err) =>
+              setError(isApiError(err, 409) ? t("me.emailTaken") : isApiError(err, 400) ? t("me.emailInvalid") : errorText(err)),
+          },
+        );
+      }}
+    >
+      <Field
+        label={
+          <>
+            {t("me.email")} {pending && <Badge tone="warning">{t("me.notConfirmed")}</Badge>}
+          </>
+        }
+        helper={pending ? t("me.notConfirmedHelp") : t("me.emailHelp")}
+        error={error}
+      >
+        {(props) => (
+          <div className={s.inlineControl}>
+            <TextInput
+              {...props}
+              type="email"
+              value={value}
+              maxLength={254}
+              autoComplete="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setSaved(null);
+              }}
+            />
+            <Button type="submit" disabled={trimmed === current} loading={update.isPending}>
+              {t("me.saveEmail")}
+            </Button>
+          </div>
+        )}
+      </Field>
+      <p className={s.saved} role="status">
+        {saved ?? ""}
+      </p>
+    </form>
+  );
+}
+
 function PlaybackPage() {
   const { t } = useTranslation();
   const { prefs, update, status } = usePrefs();
@@ -421,9 +517,7 @@ function DevicesPage() {
   const others = list.filter((d) => !d.current).length;
   return (
     <MyPage title={t("me.devices")}>
-      <p className={s.muted} id="setting-devices">
-        {t("me.devicesHelp")}
-      </p>
+      <ApproveDevice />
       {devices.error && !devices.data ? (
         <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />
       ) : !devices.data ? (
@@ -445,6 +539,9 @@ function DevicesPage() {
               )
             }
           >
+            <p className={s.muted} id="setting-devices">
+              {t("me.devicesHelp")}
+            </p>
             <ul className={s.devices}>
               {list.map((d) => (
                 <li key={d.id} className={s.device}>
@@ -501,5 +598,74 @@ function DevicesPage() {
         }
       />
     </MyPage>
+  );
+}
+
+/**
+ * Quick connect, on the signed-in side (DESIGN.md §11): enter the code another device (a TV)
+ * shows, and it signs in as you on its next check.
+ */
+function ApproveDevice() {
+  const { t } = useTranslation();
+  const approve = useApproveDevice();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  return (
+    <Section title={t("me.approveTitle")} id="approve-title">
+      <form
+        id="setting-approve-device"
+        className={s.profileForm}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          setDone(null);
+          // Case, spaces and dashes don't matter ("abc-def", "ABC DEF").
+          const value = code.replace(/[\s-]/g, "").toUpperCase();
+          if (!/^[A-Z0-9]{6}$/.test(value)) return setError(t("me.approveFormat"));
+          setError(null);
+          approve.mutate(value, {
+            onSuccess: (r) => {
+              setCode("");
+              setDone(t("me.approved", { device: r.deviceName || t("me.unnamedDevice") }));
+            },
+            onError: (err) =>
+              setError(
+                hasCode(err, "code_not_found")
+                  ? t("me.codeNotFound")
+                  : hasCode(err, "quick_connect_disabled")
+                    ? t("me.quickConnectOff")
+                    : (tooManyText(err) ?? errorText(err)),
+              ),
+          });
+        }}
+      >
+        <Field label={t("me.approveCode")} helper={t("me.approveHelp")} error={error}>
+          {(props) => (
+            <div className={s.inlineControl}>
+              <TextInput
+                {...props}
+                mono
+                value={code}
+                maxLength={9}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                onChange={(e) => {
+                  setCode(e.target.value);
+                  setDone(null);
+                }}
+              />
+              <Button type="submit" variant="primary" loading={approve.isPending}>
+                {t("me.approve")}
+              </Button>
+            </div>
+          )}
+        </Field>
+        <p className={s.saved} role="status">
+          {done ?? ""}
+        </p>
+      </form>
+    </Section>
   );
 }

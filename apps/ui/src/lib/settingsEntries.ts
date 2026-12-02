@@ -11,6 +11,7 @@ export type SearchEntry = { page: string; id: string; title: string; description
 /** My settings pages, in sub-nav order. */
 export const myPages = (t: TFunction) => [
   { id: "profile", label: t("me.profile") },
+  { id: "security", label: t("me.security") },
   { id: "playback", label: t("me.playback") },
   { id: "subtitles", label: t("me.subtitles") },
   { id: "display", label: t("me.display") },
@@ -20,7 +21,10 @@ export const myPages = (t: TFunction) => [
 export const myEntries = (t: TFunction): SearchEntry[] => [
   { page: "profile", id: "picture", title: t("me.picture"), terms: [t("me.pictureTerms")] },
   { page: "profile", id: "display-name", title: t("me.displayName"), description: t("me.displayNameHelpShort") },
+  { page: "profile", id: "email", title: t("me.email"), description: t("me.emailHelp"), terms: [t("me.emailTerms")] },
   { page: "profile", id: "password", title: t("profile.changePassword"), terms: [t("auth.password")] },
+  { page: "security", id: "two-step", title: t("security.twoStep"), description: t("security.twoStepHelp"), terms: [t("security.app"), t("security.newCodes")] },
+  { page: "security", id: "passkeys", title: t("security.passkeys"), description: t("security.passkeysHelp") },
   { page: "profile", id: "signout", title: t("profile.signOut") },
   { page: "playback", id: "autoplay", title: t("profile.autoplayNext"), description: t("profile.autoplayNextHelp") },
   { page: "subtitles", id: "subtitle-size", title: t("me.subtitleSize"), terms: [t("me.subtitles")] },
@@ -29,6 +33,7 @@ export const myEntries = (t: TFunction): SearchEntry[] => [
   { page: "subtitles", id: "subtitle-edge", title: t("me.subtitleEdge"), description: t("me.subtitleEdgeTerms"), terms: [t("me.subtitles")] },
   { page: "display", id: "badges", title: t("profile.techBadges"), description: t("profile.techBadgesHelp") },
   { page: "display", id: "shortcuts", title: t("profile.shortcuts"), description: t("profile.shortcutsHelp") },
+  { page: "devices", id: "approve-device", title: t("me.approveTitle"), description: t("me.approveHelp"), terms: [t("auth.withCode")] },
   { page: "devices", id: "devices", title: t("me.devicesTitle"), description: t("me.devicesHelp") },
   { page: "devices", id: "signout-others", title: t("me.signOutOthers") },
 ];
@@ -58,6 +63,7 @@ export const serverEntries = (t: TFunction, view: SettingsView | undefined): Sea
     : []),
   { page: "libraries", id: "add-library", title: t("admin.libraries.add") },
   { page: "users", id: "add-user", title: t("admin.users.add") },
+  { page: "users", id: "invite", title: t("admin.invites.create"), description: t("admin.invites.createBody"), terms: [t("admin.invites.title")] },
   { page: "activity", id: "scan-all", title: t("admin.libraries.scanAll"), terms: [t("activity.scans")] },
   { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop")] },
   { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")] },

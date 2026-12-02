@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/reac
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate, useParams } from "react-router";
-import { isApiError, setUnauthorizedHandler } from "@/api/client";
-import { signedOut, useMe, useSetupStatus } from "@/api/queries";
+import { isApiError, setMfaSetupRequiredHandler, setUnauthorizedHandler } from "@/api/client";
+import { keys, signedOut, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
@@ -25,6 +25,13 @@ const Item = lazy(() => import("./routes/Item"));
 const Player = lazy(() => import("./routes/Player"));
 const MySettings = lazy(() => import("./routes/settings/MySettings"));
 const ServerSettings = lazy(() => import("./routes/settings/ServerSettings"));
+// Signed-out pages besides sign-in (DESIGN.md §11): each its own small chunk.
+const Signup = lazy(() => import("./routes/auth/Signup"));
+const ForgotPassword = lazy(() => import("./routes/auth/ForgotPassword"));
+const ResetPassword = lazy(() => import("./routes/auth/ResetPassword"));
+const VerifyEmail = lazy(() => import("./routes/auth/VerifyEmail"));
+const QuickConnect = lazy(() => import("./routes/auth/QuickConnect"));
+const ForcedSetup = lazy(() => import("./routes/settings/ForcedSetup"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -65,6 +72,9 @@ function Boot() {
   useEffect(() => {
     // The session ended (expired, revoked, signed out elsewhere): drop user data, ask again.
     setUnauthorizedHandler(() => signedOut(qc));
+    // The server now wants a second sign-in step from this user: `me` says so, and the app
+    // switches to the setup screen.
+    setMfaSetupRequiredHandler(() => void qc.invalidateQueries({ queryKey: keys.me }));
   }, [qc]);
 
   if (setup.error) return <Centered><ErrorState error={setup.error} onRetry={() => void setup.refetch()} page /></Centered>;
@@ -75,11 +85,34 @@ function Boot() {
         <Setup onDone={() => void navigate("/admin/libraries?welcome=1", { replace: true })} />
       </Suspense>
     );
+  if (me.data?.mfaSetupRequired)
+    return (
+      <Suspense fallback={null}>
+        <ForcedSetup user={me.data} />
+      </Suspense>
+    );
   if (me.data) return <SignedIn user={me.data} />;
   if (me.error && !isApiError(me.error, 401))
     return <Centered><ErrorState error={me.error} onRetry={() => void me.refetch()} page /></Centered>;
-  if (me.error) return <Login />;
+  if (me.error) return <SignedOut />;
   return null;
+}
+
+/** Signed out: sign-in, and the pages links and buttons on it lead to. */
+function SignedOut() {
+  return (
+    <Suspense fallback={null}>
+      <Routes>
+        <Route path="/signup" element={<Signup />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/quick-connect" element={<QuickConnect />} />
+        {/* Any other address: sign in, then the app opens that page. */}
+        <Route path="*" element={<Login />} />
+      </Routes>
+    </Suspense>
+  );
 }
 
 function Centered({ children }: { children?: ReactNode }) {
@@ -90,6 +123,26 @@ function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]
   return (
     <UserContext.Provider value={user}>
       <Routes>
+        {/* Signed-out pages: a signed-in visitor goes home, except for email links. */}
+        <Route path="/signup" element={<Navigate to="/" replace />} />
+        <Route path="/forgot-password" element={<Navigate to="/" replace />} />
+        <Route path="/quick-connect" element={<Navigate to="/" replace />} />
+        <Route
+          path="/verify-email"
+          element={
+            <Suspense fallback={null}>
+              <VerifyEmail signedInAlready />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/reset-password"
+          element={
+            <Suspense fallback={null}>
+              <ResetPassword />
+            </Suspense>
+          }
+        />
         <Route
           path="/play/:id"
           element={

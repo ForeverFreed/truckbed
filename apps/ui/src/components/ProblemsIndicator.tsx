@@ -18,7 +18,16 @@ import s from "./ProblemsIndicator.module.css";
  * where it's fixed.
  */
 
-const KNOWN = ["gpu_unavailable", "ffmpeg_missing", "ffprobe_missing", "library_folder_missing", "scan_failures", "errors_logged", "restart_required"] as const;
+const KNOWN = [
+  "gpu_unavailable",
+  "ffmpeg_missing",
+  "ffprobe_missing",
+  "library_folder_missing",
+  "scan_failures",
+  "errors_logged",
+  "restart_required",
+  "email_links_unavailable",
+] as const;
 type Known = (typeof KNOWN)[number];
 
 const FIX: Record<Known, string> = {
@@ -29,7 +38,17 @@ const FIX: Record<Known, string> = {
   scan_failures: "/admin/logs?level=warn",
   errors_logged: "/admin/logs?level=error",
   restart_required: "/admin/about",
+  email_links_unavailable: "/admin/users?field=email.smtp_host",
 };
+
+/** Where a problem is fixed; some depend on what's missing. */
+function fixOf(p: Problem, known: Known): string {
+  if (known === "email_links_unavailable" && missingOf(p).join() === "publicUrl") return "/admin/networking?field=server.public_url";
+  return FIX[known];
+}
+
+/** `email_links_unavailable`: what's missing, `smtp` and/or `publicUrl`. */
+const missingOf = (p: Problem) => (p.params.missing ?? "").split(",").filter(Boolean);
 
 const isKnown = (code: string): code is Known => (KNOWN as readonly string[]).includes(code);
 
@@ -51,6 +70,16 @@ function problemText(p: Problem, t: TFunction): string {
       return t("problems.errors_logged", { count: Number(v.count ?? 0) });
     case "restart_required":
       return t("problems.restart_required");
+    case "email_links_unavailable": {
+      const missing = missingOf(p);
+      const smtp = missing.includes("smtp");
+      const url = missing.includes("publicUrl");
+      return smtp && url
+        ? t("problems.email_links_unavailable_both")
+        : url
+          ? t("problems.email_links_unavailable_url")
+          : t("problems.email_links_unavailable_smtp");
+    }
     default:
       return t("problems.unknown", { code: p.code });
   }
@@ -104,8 +133,8 @@ function ProblemItem({ problem: p, onNavigate }: { problem: Problem; onNavigate:
           {text}
         </p>
         {known && (
-          <Link to={FIX[known]} className={s.fix} onClick={onNavigate}>
-            {t(`problems.fix.${known}`)}
+          <Link to={fixOf(p, known)} className={s.fix} onClick={onNavigate}>
+            {known === "email_links_unavailable" && fixOf(p, known) !== FIX[known] ? t("problems.fix.public_url") : t(`problems.fix.${known}`)}
           </Link>
         )}
         {p.detail && (

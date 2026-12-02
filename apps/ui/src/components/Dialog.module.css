@@ -107,3 +107,10 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+/* A form's buttons inside the body (when the form spans fields and actions). */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

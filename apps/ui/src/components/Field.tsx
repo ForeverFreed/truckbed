@@ -56,6 +56,11 @@ export function TextInput({ className, mono, ...props }: ComponentProps<"input">
   return <input className={cx(s.input, mono && s.mono, className)} {...props} />;
 }
 
+/** Multi-line text (e.g. a list, one entry per line). */
+export function TextArea({ className, mono, ...props }: ComponentProps<"textarea"> & { mono?: boolean }) {
+  return <textarea className={cx(s.input, s.textarea, mono && s.mono, className)} {...props} />;
+}
+
 /** An error for a whole form (not tied to one field), shown above its actions. */
 export function FormError({ children }: { children: ReactNode }) {
   if (!children) return null;

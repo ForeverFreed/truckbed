@@ -8,6 +8,8 @@ import { expect, test, type Page } from "@playwright/test";
  */
 
 const SHOTS = "/state/screens/e2e";
+/** Phase 4b screens, also kept apart for review (DESIGN.md §19). */
+const P4_SHOTS = "/state/screens/p4";
 
 async function signIn(page: Page) {
   const res = await page.request.post("/api/v1/auth/login", {
@@ -25,7 +27,7 @@ function trackErrors(page: Page) {
   return errors;
 }
 
-async function audit(page: Page, name: string, project: string) {
+async function audit(page: Page, name: string, project: string, p4 = false) {
   // Let skeletons resolve and the 300 ms progress line settle. (Not "networkidle": the live
   // event stream keeps a request open for as long as the page is.)
   await page.waitForLoadState("load");
@@ -36,40 +38,65 @@ async function audit(page: Page, name: string, project: string) {
   const violations = axe.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
   expect(violations, `${name}: axe`).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/pw-${project}-${name}.png`, fullPage: false });
+  if (p4) await page.screenshot({ path: `${P4_SHOTS}/${name}-${project}.png`, fullPage: true });
 }
 
 test("sign-in screen", async ({ page }, info) => {
   const errors = trackErrors(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await audit(page, "login", info.project.name);
+  // The other ways in: a passkey (127.0.0.1 is a secure context) and a code (on by default).
+  await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in with a code" })).toBeVisible();
+  await audit(page, "login", info.project.name, true);
   // Wrong password: plain-language error, focus stays usable.
-  await page.getByLabel("Username").fill("nobody");
+  await page.getByLabel("Username or email").fill("nobody");
   await page.getByLabel("Password").fill("wrong-password");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Wrong username or password");
   expect(errors).toEqual([]);
 });
 
-const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
+// Signed-out pages besides sign-in (Phase 4b), in their default server configuration.
+const PUBLIC_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
+  { name: "signup-closed", path: "/signup", ready: (p) => expect(p.getByRole("heading", { name: "This server doesn't take sign-ups" })).toBeVisible() },
+  { name: "signup-bad-invite", path: "/signup?invite=nope", ready: (p) => expect(p.getByRole("heading", { name: /invite link doesn't work/ })).toBeVisible() },
+  { name: "forgot-password", path: "/forgot-password", ready: (p) => expect(p.getByRole("button", { name: "Send link" })).toBeVisible() },
+  { name: "reset-password", path: "/reset-password?token=nope", ready: (p) => expect(p.getByLabel("New password")).toBeVisible() },
+  { name: "verify-email-invalid", path: "/verify-email?token=nope", ready: (p) => expect(p.getByRole("heading", { name: "This link doesn't work any more" })).toBeVisible() },
+  { name: "quick-connect", path: "/quick-connect", ready: (p) => expect(p.getByText(/^Your code: /)).toBeAttached() },
+];
+
+for (const screen of PUBLIC_SCREENS) {
+  test(`signed out: ${screen.name}`, async ({ page }, info) => {
+    const errors = trackErrors(page);
+    await page.goto(screen.path);
+    await screen.ready(page);
+    await audit(page, screen.name, info.project.name, true);
+    expect(errors.filter((e) => !/40[34]/.test(e))).toEqual([]);
+  });
+}
+
+const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; p4?: boolean }[] = [
   { name: "home", path: "/", ready: (p) => expect(p.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible() },
   { name: "library", path: "/library/1", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
   { name: "item", path: "/item/1", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
   { name: "search", path: "/search?q=test", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
   // My settings (any user) and the Server area (admins), every page.
   { name: "settings", path: "/settings", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
-  { name: "settings-profile", path: "/settings/profile", ready: (p) => expect(p.getByRole("button", { name: "Change password" })).toBeVisible() },
+  { name: "settings-profile", path: "/settings/profile", ready: (p) => expect(p.getByRole("button", { name: "Change password" })).toBeVisible(), p4: true },
   { name: "settings-playback", path: "/settings/playback", ready: (p) => expect(p.getByText("Play the next episode automatically")).toBeVisible() },
   { name: "settings-subtitles", path: "/settings/subtitles", ready: (p) => expect(p.getByText("Subtitle size")).toBeVisible() },
   { name: "settings-display", path: "/settings/display", ready: (p) => expect(p.getByText("Show 4K and HDR badges")).toBeVisible() },
-  { name: "settings-devices", path: "/settings/devices", ready: (p) => expect(p.getByText("This device")).toBeVisible() },
+  { name: "settings-devices", path: "/settings/devices", ready: (p) => expect(p.getByText("This device")).toBeVisible(), p4: true },
+  { name: "settings-security", path: "/settings/security", ready: (p) => expect(p.getByRole("button", { name: "Set up authenticator app" })).toBeVisible(), p4: true },
   { name: "settings-search", path: "/settings?q=subtitle", ready: (p) => expect(p.getByRole("link", { name: /Subtitle size/ })).toBeVisible() },
   { name: "admin", path: "/admin", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
   { name: "admin-general", path: "/admin/general", ready: (p) => expect(p.getByLabel("Server name")).toBeVisible() },
   { name: "admin-libraries", path: "/admin/libraries", ready: (p) => expect(p.getByRole("heading", { name: "Movies" })).toBeVisible() },
-  { name: "admin-users", path: "/admin/users", ready: (p) => expect(p.getByText("@admin")).toBeVisible() },
+  { name: "admin-users", path: "/admin/users", ready: (p) => expect(p.getByText(/^@admin/)).toBeVisible(), p4: true },
   { name: "admin-transcoding", path: "/admin/transcoding", ready: (p) => expect(p.getByRole("heading", { name: "Transcoding hardware" })).toBeVisible() },
-  { name: "admin-networking", path: "/admin/networking", ready: (p) => expect(p.getByLabel("Listen address")).toBeVisible() },
+  { name: "admin-networking", path: "/admin/networking", ready: (p) => expect(p.getByLabel("Listen address")).toBeVisible(), p4: true },
   { name: "admin-activity", path: "/admin/activity", ready: (p) => expect(p.getByRole("heading", { name: "Playing now" })).toBeVisible() },
   { name: "admin-logs", path: "/admin/logs", ready: (p) => expect(p.getByRole("region", { name: "Server log" }).getByRole("button").first()).toBeVisible() },
   { name: "admin-about", path: "/admin/about", ready: (p) => expect(p.getByRole("heading", { name: "Settings history" })).toBeVisible() },
@@ -83,7 +110,7 @@ for (const screen of SCREENS) {
     await signIn(page);
     await page.goto(screen.path);
     await screen.ready(page);
-    await audit(page, screen.name, info.project.name);
+    await audit(page, screen.name, info.project.name, screen.p4);
     expect(errors).toEqual([]);
   });
 }

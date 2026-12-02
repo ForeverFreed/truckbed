@@ -1,0 +1,133 @@
+/* My settings → Security (DESIGN.md §11): two-step sign-in and passkeys. */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-inline-size: 720px;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.status,
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.statusLine {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.statusIcon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.statusText {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.statusName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--text-h3);
+  overflow-wrap: anywhere;
+}
+
+.actions,
+.itemActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* The setup and recovery-code steps: one raised panel, not a card in a card. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.panelTitle {
+  font: var(--text-h3);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  list-style: decimal;
+  gap: var(--space-5);
+  padding-inline-start: var(--space-5);
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* Scanners need dark modules on a light ground with a quiet zone around them. */
+.qr {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--qr-ground);
+}
+
+.qrImage {
+  display: block;
+  inline-size: 200px;
+  block-size: 200px;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.inline > :first-child {
+  flex: 1 1 140px;
+  max-inline-size: 200px;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: var(--space-2) var(--space-6);
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font: var(--text-mono);
+  font-size: 1rem;
+  list-style: none;
+}

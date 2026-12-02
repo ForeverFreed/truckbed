@@ -1,0 +1,203 @@
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router";
+import { useInviteInfo, useSignup } from "@/api/account";
+import { hasCode, isApiError } from "@/api/client";
+import { useAuthOptions } from "@/api/queries";
+import { Button } from "@/components/Button";
+import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
+import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { ErrorState } from "@/components/States";
+import { errorText, tooManyText } from "@/lib/errors";
+import { browserName } from "@/routes/Login";
+import s from "@/routes/Auth.module.css";
+import { AuthPage } from "./AuthPage";
+
+/**
+ * Create an account (DESIGN.md §11, signed-out pages): with an invite link (`?invite=`), or by
+ * anyone when the server has open sign-up. Signs in at once, or asks to confirm the email
+ * address first when the server requires it.
+ */
+export default function Signup() {
+  const { t } = useTranslation();
+  const [params] = useSearchParams();
+  const token = params.get("invite");
+  const options = useAuthOptions();
+  const invite = useInviteInfo(token);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [closed, setClosed] = useState(false);
+  const [badInvite, setBadInvite] = useState(false);
+  const back = (
+    <Link to="/" className={s.link}>
+      {t("auth.backToSignIn")}
+    </Link>
+  );
+
+  if (sentTo)
+    return (
+      <AuthPage title={t("signup.checkEmailTitle")} lead={t("signup.checkEmailBody", { email: sentTo })}>
+        {back}
+      </AuthPage>
+    );
+  if ((token && invite.error && hasCode(invite.error, "invite_invalid")) || badInvite)
+    return (
+      <AuthPage title={t("signup.inviteInvalidTitle")} lead={t("signup.inviteInvalidBody")}>
+        {back}
+      </AuthPage>
+    );
+  const error = token ? invite.error : options.error;
+  if (error)
+    return (
+      <AuthPage title={t("signup.title")}>
+        <ErrorState error={error} onRetry={() => void (token ? invite.refetch() : options.refetch())} />
+        {back}
+      </AuthPage>
+    );
+  if ((token && !invite.data) || (!token && !options.data))
+    return (
+      <AuthPage title={t("signup.title")}>
+        <Delayed>
+          <SkeletonText lines={5} />
+        </Delayed>
+      </AuthPage>
+    );
+  if ((!token && !options.data?.openSignup) || closed)
+    return (
+      <AuthPage title={t("signup.closedTitle")} lead={t("signup.closedBody")}>
+        {back}
+      </AuthPage>
+    );
+
+  return (
+    <AuthPage title={t("signup.title")} lead={invite.data ? t("signup.invitedTo", { server: invite.data.serverName }) : undefined} wide>
+      <SignupForm
+        token={token}
+        prefillEmail={invite.data?.email ?? ""}
+        emailRequired={Boolean(options.data?.verifyEmail)}
+        onCheckEmail={setSentTo}
+        onClosed={() => setClosed(true)}
+        onBadInvite={() => setBadInvite(true)}
+      />
+      <p className={s.muted}>
+        {t("signup.haveAccount")}{" "}
+        <Link to="/" className={s.link}>
+          {t("auth.signIn")}
+        </Link>
+      </p>
+    </AuthPage>
+  );
+}
+
+type Errors = { username?: string; email?: string; password?: string; confirm?: string; form?: string };
+
+function SignupForm({
+  token,
+  prefillEmail,
+  emailRequired,
+  onCheckEmail,
+  onClosed,
+  onBadInvite,
+}: {
+  token: string | null;
+  prefillEmail: string;
+  emailRequired: boolean;
+  onCheckEmail: (email: string) => void;
+  onClosed: () => void;
+  onBadInvite: () => void;
+}) {
+  const { t } = useTranslation();
+  const signup = useSignup();
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState(prefillEmail);
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [errors, setErrors] = useState<Errors>({});
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const errs: Errors = {};
+    if (!username.trim()) errs.username = t("auth.usernameRequired");
+    if (emailRequired && !email.trim()) errs.email = t("signup.emailRequired");
+    else if (email.trim() && !/^[^\s@]+@[^\s@]+$/.test(email.trim())) errs.email = t("signup.emailInvalid");
+    if (password.length < 8) errs.password = t("auth.passwordTooShort");
+    if (password !== confirm) errs.confirm = t("auth.passwordsDiffer");
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
+    signup.mutate(
+      {
+        username: username.trim(),
+        password,
+        displayName: displayName.trim() || null,
+        email: email.trim() || null,
+        inviteToken: token,
+        deviceName: browserName(),
+      },
+      {
+        onSuccess: (res) => {
+          if (res.kind === "checkEmail") onCheckEmail(res.email);
+        },
+        onError: (err) => {
+          if (hasCode(err, "signup_closed")) onClosed();
+          else if (hasCode(err, "invite_invalid")) onBadInvite();
+          else if (isApiError(err, 409)) setErrors({ form: t("signup.taken") });
+          else if (isApiError(err, 400)) setErrors({ form: t("signup.rejected", { reason: err.message }) });
+          else setErrors({ form: tooManyText(err) ?? errorText(err) });
+        },
+      },
+    );
+  };
+
+  return (
+    <Form onSubmit={submit}>
+      <FieldRow>
+        <Field label={t("auth.username")} error={errors.username}>
+          {(p) => (
+            <TextInput
+              {...p}
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoFocus
+            />
+          )}
+        </Field>
+        <Field label={t("setup.displayName")} optional={t("common.optional")}>
+          {(p) => <TextInput {...p} autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />}
+        </Field>
+      </FieldRow>
+      <Field
+        label={t("signup.email")}
+        optional={emailRequired ? undefined : t("common.optional")}
+        helper={emailRequired ? t("signup.emailHelpRequired") : t("signup.emailHelp")}
+        error={errors.email}
+      >
+        {(p) => (
+          <TextInput
+            {...p}
+            type="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        )}
+      </Field>
+      <FieldRow>
+        <Field label={t("auth.password")} helper={t("auth.passwordHelp")} error={errors.password}>
+          {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+        </Field>
+        <Field label={t("profile.confirmPassword")} error={errors.confirm}>
+          {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}
+        </Field>
+      </FieldRow>
+      <FormError>{errors.form}</FormError>
+      <Button type="submit" variant="primary" size="lg" loading={signup.isPending}>
+        {t("auth.createAccount")}
+      </Button>
+    </Form>
+  );
+}

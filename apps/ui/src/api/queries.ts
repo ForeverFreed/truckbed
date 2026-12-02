@@ -1,7 +1,7 @@
-import type { BulkResult, ItemSummary, Library, LibraryActivity, LogLevel, SavedQuery, User, UserPreferences } from "@nitrate/api-client";
+import type { BulkResult, components, ItemSummary, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@nitrate/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
-import { api, call } from "./client";
+import { api, call, callStatus } from "./client";
 import { isLive, setStreamsPaused, waitForRestart } from "./live";
 
 /**
@@ -12,6 +12,7 @@ import { isLive, setStreamsPaused, waitForRestart } from "./live";
 export const keys = {
   setup: ["setup"] as const,
   me: ["me"] as const,
+  authOptions: ["auth", "options"] as const,
   libraries: ["libraries"] as const,
   activity: ["libraries", "activity"] as const,
   resume: ["items", "resume"] as const,
@@ -52,15 +53,46 @@ export function useMe(enabled: boolean) {
   });
 }
 
+/** What the sign-in page can offer (create account, forgot password, sign in with a code). */
+export function useAuthOptions() {
+  return useQuery({
+    queryKey: keys.authOptions,
+    queryFn: ({ signal }) => call(api.GET("/api/v1/auth/options", { signal })),
+    staleTime: 60_000,
+  });
+}
+
+/** The client id every sign-in from this app sends (the device list shows it). */
+export const CLIENT = "nitrate-web";
+
+export type MfaChallenge = components["schemas"]["MfaChallenge"];
+export type LoginResult = { kind: "signedIn"; user: User } | { kind: "mfa"; challenge: MfaChallenge };
+
+/**
+ * Password sign-in. 200 signs in; 202 means a second step is needed (`{mfaToken, methods}`):
+ * the sign-in page asks for a code or a passkey and finishes with `useMfaLogin`/a passkey.
+ */
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { username: string; password: string; deviceName: string }) =>
-      call(api.POST("/api/v1/auth/login", { body: { ...body, client: "nitrate-web" } })),
-    // A 202 (second sign-in step needed) carries no user; the sign-in page handles it.
-    onSuccess: (res) => {
-      if ("user" in res) signedIn(qc, res.user);
+    mutationFn: async (body: { username: string; password: string; deviceName: string }): Promise<LoginResult> => {
+      const { data, status } = await callStatus(api.POST("/api/v1/auth/login", { body: { ...body, client: CLIENT } }));
+      if (status === 202 && "mfaToken" in data) return { kind: "mfa", challenge: data };
+      if ("user" in data) return { kind: "signedIn", user: data.user };
+      throw new Error("unexpected sign-in answer");
     },
+    onSuccess: (res) => {
+      if (res.kind === "signedIn") signedIn(qc, res.user);
+    },
+  });
+}
+
+/** The second sign-in step: an authenticator code or a recovery code. */
+export function useMfaLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { mfaToken: string; code: string }) => call(api.POST("/api/v1/auth/login/mfa", { body })),
+    onSuccess: (res) => signedIn(qc, res.user),
   });
 }
 
@@ -91,7 +123,8 @@ export function signedOut(qc: QueryClient) {
   void qc.resetQueries({ queryKey: keys.me });
 }
 
-function signedIn(qc: QueryClient, user: User) {
+/** Someone signed in on this page (password, code, passkey, sign-up, quick connect). */
+export function signedIn(qc: QueryClient, user: User) {
   // A different user may sign in on the same page: drop everything cached for the old one.
   clearUserData(qc);
   qc.setQueryData(keys.me, user);
@@ -109,7 +142,7 @@ export function useLogout() {
 export function useUpdateMe() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { displayName: string }) => call(api.PATCH("/api/v1/me", { body })),
+    mutationFn: (body: { displayName?: string; email?: string }) => call(api.PATCH("/api/v1/me", { body })),
     onSuccess: (user) => {
       qc.setQueryData(keys.me, user);
       void qc.invalidateQueries({ queryKey: keys.users });
@@ -457,6 +490,7 @@ export function useUserMutations() {
         username: string;
         password: string;
         displayName: string | null;
+        email?: string | null;
         role: User["role"];
         allLibraries: boolean;
         libraryIds: number[];
@@ -464,18 +498,7 @@ export function useUserMutations() {
       onSuccess: changed,
     }),
     update: useMutation({
-      mutationFn: ({
-        id,
-        ...body
-      }: {
-        id: number;
-        displayName: string;
-        role: User["role"];
-        allLibraries: boolean;
-        libraryIds: number[];
-        disabled: boolean;
-        password: string | null;
-      }) => call(api.PATCH("/api/v1/users/{id}", { params: { path: { id } }, body })),
+      mutationFn: ({ id, ...body }: { id: number } & UpdateUserRequest) => call(api.PATCH("/api/v1/users/{id}", { params: { path: { id } }, body })),
       onSuccess: changed,
     }),
     remove: useMutation({
@@ -602,6 +625,20 @@ export function useDeviceMutations() {
       onSuccess: changed,
     }),
   };
+}
+
+/**
+ * Approve a quick-connect code shown on another device: it signs in as you on its next check,
+ * so the device list is refreshed a few seconds later.
+ */
+export function useApproveDevice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => call(api.POST("/api/v1/me/quick-connect", { body: { code } })),
+    onSuccess: () => {
+      window.setTimeout(() => void qc.invalidateQueries({ queryKey: keys.devices }), 4000);
+    },
+  });
 }
 
 /** Admins: sign a user out on every device. */

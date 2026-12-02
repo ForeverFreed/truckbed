@@ -6,6 +6,7 @@ import { useHardware, useSettings } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { serverEntries } from "@/lib/settingsEntries";
 import { extraCategories } from "@/lib/settingsSchema";
+import { TestEmailButton } from "@/routes/admin/TestEmail";
 import { RefreshMetadataNotice, RestartNotice } from "./Restart";
 import { ServerPage } from "./ServerPage";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
@@ -29,7 +30,7 @@ export default function ServerSettings() {
   const pages: AreaPage[] = [
     { id: "general", label: t("server.general"), icon: SlidersHorizontal, content: <ServerPage title={t("server.general")}><SettingsForm category="general" page="general" /></ServerPage> },
     { id: "libraries", label: t("server.libraries"), icon: FolderCog, content: <AdminLibraries><SettingsForm category="libraries" page="libraries" title={t("server.librarySettings")} /></AdminLibraries> },
-    { id: "users", label: t("server.users"), icon: Users, content: <AdminUsers><SettingsForm category="users" page="users" title={t("server.userSettings")} /></AdminUsers> },
+    { id: "users", label: t("server.users"), icon: Users, content: <AdminUsers><SettingsForm category="users" page="users" title={t("server.userSettings")} sectionActions={{ email: <TestEmailButton /> }} /></AdminUsers> },
     { id: "transcoding", label: t("server.transcoding"), icon: Cpu, content: <TranscodingPage /> },
     { id: "networking", label: t("server.networking"), icon: Network, content: <ServerPage title={t("server.networking")}><SettingsForm category="networking" page="networking" /></ServerPage> },
     { id: "activity", label: t("server.activity"), icon: Activity, content: <ActivityPage /> },
