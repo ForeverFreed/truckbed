@@ -1,0 +1,88 @@
+/* Pinned to the bottom of the screen while anything is selected (DESIGN.md §10); above the
+   phone tab bar. A floating layer, so it gets the floating surface and shadow (§4.6). */
+.bar {
+  position: fixed;
+  z-index: var(--z-sticky);
+  bottom: var(--space-4);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  /* Centred and as wide as its content, wrapping only when the screen is narrower. */
+  inline-size: max-content;
+  max-inline-size: calc(100vw - var(--space-5));
+  margin-inline-start: auto;
+  margin-inline-end: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+  animation: enter var(--dur-fast) var(--ease-out);
+}
+
+@media (max-width: 899px) {
+  .bar {
+    bottom: calc(var(--tabbar-h) + var(--space-2));
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+  }
+}
+
+.count {
+  font: var(--text-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.failed {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.failures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-block-size: 50vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.failures li {
+  display: flex;
+  flex-direction: column;
+}
+
+.failedTitle {
+  font-weight: 600;
+}
+
+.failedWhy {
+  color: var(--text-2);
+  font: var(--text-small);
+}

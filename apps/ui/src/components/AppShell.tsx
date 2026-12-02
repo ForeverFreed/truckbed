@@ -3,6 +3,7 @@ import {
   Film,
   House,
   Library as LibraryIcon,
+  ListFilter,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -13,7 +14,8 @@ import {
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
-import { useLibraries, usePlaybackSessions, usePreferences } from "@/api/queries";
+import { useLibraries, usePlaybackSessions, usePreferences, useViews } from "@/api/queries";
+import { savedQueryParams } from "@/lib/libraryView";
 import { cx } from "@/lib/cx";
 import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalShortcuts";
 import { useCurrentPage } from "@/lib/pageTitle";
@@ -113,9 +115,9 @@ function SideLink({
   collapsed: boolean;
   end?: boolean;
   /** Custom “this is the current page” test, when the URL prefix isn't enough. */
-  match?: (path: string) => boolean;
+  match?: (path: string, search: URLSearchParams) => boolean;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const inner = (
     <>
       <Icon icon={icon} size="lg" />
@@ -123,7 +125,7 @@ function SideLink({
     </>
   );
   const link = match ? (
-    <Link to={to} className={s.sideLink} aria-label={collapsed ? label : undefined} aria-current={match(pathname) ? "page" : undefined}>
+    <Link to={to} className={s.sideLink} aria-label={collapsed ? label : undefined} aria-current={match(pathname, new URLSearchParams(search)) ? "page" : undefined}>
       {inner}
     </Link>
   ) : (
@@ -139,6 +141,7 @@ function SideLink({
 function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   const libraries = useLibraries().data ?? [];
+  const views = useViews().data ?? [];
   return (
     <aside className={s.sidebar} aria-label={t("nav.sidebar")}>
       <Brand collapsed={collapsed} />
@@ -150,7 +153,29 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         {libraries.length > 0 && (
           <ul className={s.sideList} aria-label={t("nav.libraries")}>
             {libraries.map((lib) => (
-              <SideLink key={lib.id} to={`/library/${lib.id}`} icon={lib.kind === "movies" ? Film : Tv} label={lib.name} collapsed={collapsed} />
+              <SideLink
+                key={lib.id}
+                to={`/library/${lib.id}`}
+                icon={lib.kind === "movies" ? Film : Tv}
+                label={lib.name}
+                collapsed={collapsed}
+                // A smart view of the library is its own entry below.
+                match={(path, q) => path === `/library/${lib.id}` && !q.has("sv")}
+              />
+            ))}
+          </ul>
+        )}
+        {views.length > 0 && (
+          <ul className={s.sideList} aria-label={t("views.sidebar")}>
+            {views.map((v) => (
+              <SideLink
+                key={v.id}
+                to={`/library/${v.libraryId}?${savedQueryParams(v.id, v.query).toString()}`}
+                icon={ListFilter}
+                label={v.name}
+                collapsed={collapsed}
+                match={(path, q) => path === `/library/${v.libraryId}` && q.get("sv") === String(v.id)}
+              />
             ))}
           </ul>
         )}

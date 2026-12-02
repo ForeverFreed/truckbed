@@ -30,6 +30,19 @@
   font: var(--text-h3);
 }
 
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding-block-start: var(--space-2);
+  padding-block-end: var(--space-2);
+}
+
+.sub {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
 .chevron {
   color: var(--text-3);
 }

@@ -1,6 +1,6 @@
 import type { SortOrder } from "@nitrate/api-client";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, ArrowUp, Columns3 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Columns3 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/lib/cx";
@@ -16,7 +16,20 @@ import s from "./DataTable.module.css";
  * toggleable columns (menu, remembered by the caller), right-aligned tabular numbers, mono
  * technical values. Rows are virtualized against the window, so it scales to any count;
  * `rowAt` may return `undefined` for rows still loading (drawn as skeletons).
+ *
+ * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads; `X` or the box
+ * selects a row, and while anything is selected a click, Enter or Space selects instead of
+ * opening (Shift: a range).
  */
+
+export type TableSelection<T> = {
+  /** Anything selected: clicks select rather than open. */
+  selecting: boolean;
+  isSelected: (row: T) => boolean;
+  toggle: (row: T, index: number, range: boolean) => void;
+  /** Single-key shortcuts are on (`X`). */
+  keys: boolean;
+};
 
 export type Column<T> = {
   id: string;
@@ -58,6 +71,7 @@ export function DataTable<T>({
   onSort,
   storageKey,
   onRangeChange,
+  selection,
 }: {
   label: string;
   columns: Column<T>[];
@@ -75,6 +89,7 @@ export function DataTable<T>({
   storageKey: string;
   /** Visible row range, for paged data. */
   onRangeChange?: (first: number, last: number) => void;
+  selection?: TableSelection<T>;
 }) {
   // A mutable virtualizer instance: opt out of the compiler's memoization (as in the grid).
   "use no memo";
@@ -85,6 +100,7 @@ export function DataTable<T>({
   const shown = visible.map((id) => columns.find((c) => c.id === id)).filter((c): c is Column<T> => Boolean(c));
   // The title column (first) takes spare room; the last track holds the columns menu.
   const template =
+    (selection ? "var(--control-md) " : "") +
     shown
       .map((c, i) => {
         const w = Math.max(c.minWidth ?? 60, widths[c.id] ?? c.width);
@@ -136,6 +152,11 @@ export function DataTable<T>({
       <div className={s.header} role="rowgroup">
         <div ref={headScroll} className={s.headScroll}>
           <div className={s.row} role="row" style={{ gridTemplateColumns: template }}>
+            {selection && (
+              <div role="columnheader" className={s.headerCell}>
+                <span className="visually-hidden">{t("select.column")}</span>
+              </div>
+            )}
             {shown.map((c) => (
               <HeaderCell
                 key={c.id}
@@ -181,23 +202,47 @@ export function DataTable<T>({
                 </div>
               );
             const open = () => onRowOpen(row);
+            const selected = selection?.isSelected(row) ?? false;
+            const select = (range: boolean) => selection?.toggle(row, v.index, range);
             return (
               <div
                 key={rowKey(row)}
-                className={cx(s.row, s.bodyRow)}
+                className={cx(s.row, s.bodyRow, selected && s.selectedRow)}
                 style={style}
                 role="row"
                 aria-rowindex={v.index + 2}
+                aria-selected={selection ? selected : undefined}
                 tabIndex={0}
-                onClick={open}
+                onClick={(e) => {
+                  if (selection && (selection.selecting || e.shiftKey)) select(e.shiftKey && selection.selecting);
+                  else open();
+                }}
                 onKeyDown={(e: KeyboardEvent) => {
-                  if (e.key === "Enter") open();
+                  const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
+                  if (selection && plain && ((selection.keys && (e.key === "x" || e.key === "X")) || (selection.selecting && (e.key === "Enter" || e.key === " "))))
+                    select(e.shiftKey);
+                  else if (e.key === "Enter") open();
                   else if (e.key === "ArrowDown") (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
                   else if (e.key === "ArrowUp") (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
                   else return;
                   e.preventDefault();
                 }}
               >
+                {selection && (
+                  <div role="cell" className={s.cell}>
+                    {/* The row itself is the control (X, Enter, click); this box only shows the state. */}
+                    <span
+                      className={cx(s.selectBox, selected && s.selectBoxOn)}
+                      aria-hidden="true"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        select(e.shiftKey);
+                      }}
+                    >
+                      {selected && <Icon icon={Check} size="sm" />}
+                    </span>
+                  </div>
+                )}
                 {shown.map((c) => (
                   <div key={c.id} role="cell" className={cx(s.cell, c.align === "end" && s.end, c.mono && s.mono)}>
                     {c.render(row)}

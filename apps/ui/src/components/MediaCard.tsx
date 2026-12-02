@@ -1,6 +1,6 @@
 import type { ItemSummary } from "@nitrate/api-client";
 import { Check, Ellipsis, Play } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { usePreferences, useRefreshItem } from "@/api/queries";
@@ -10,6 +10,7 @@ import { errorText } from "@/lib/errors";
 import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta } from "@/lib/format";
 import { useIsAdmin } from "@/lib/session";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
+import { SelectionContext, useIsSelected, useSelecting } from "@/lib/selection";
 import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { Artwork, type ArtShape } from "./Artwork";
 import { Icon } from "./Icon";
@@ -101,6 +102,10 @@ const LONG_PRESS_MS = 500;
  * optional 4K/HDR badges. Hover or focus scales it and shows Play (centre) and ⋯ (top
  * right). Touch: tap opens, long-press opens the menu. Keys on a focused card: `W` toggles
  * watched; `.`, the context-menu key or Shift+F10 open the menu (DESIGN.md §10).
+ *
+ * Inside a selectable list (`SelectionContext`), `X`, the corner checkbox or the menu's
+ * "Select" pick the card; while anything is selected, clicking (Shift: a range), tapping or
+ * Enter selects instead of opening (§10 multi-select).
  */
 export function MediaCard({
   item,
@@ -109,6 +114,7 @@ export function MediaCard({
   to,
   subtitle,
   playOnOpen,
+  index,
 }: {
   item: ItemSummary;
   shape?: ArtShape;
@@ -118,6 +124,8 @@ export function MediaCard({
   subtitle?: string;
   /** The card itself starts playback ("Continue watching"). */
   playOnOpen?: boolean;
+  /** Position in a selectable list (Shift+click ranges). */
+  index?: number;
 }) {
   const prefs = usePreferences().data;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -127,11 +135,33 @@ export function MediaCard({
   const sub = subtitle ?? cardSubtitle(item);
   const imageKind = shape === "poster" ? "poster" : item.kind === "episode" ? "thumb" : "backdrop";
   const href = to ?? (playOnOpen ? playUrl(item) : `/item/${item.id}`);
-  const label = joinMeta([item.title, sub]);
+  const list = useContext(SelectionContext);
+  const sel = list?.selection ?? null;
+  const selecting = useSelecting(sel);
+  const selected = useIsSelected(sel, item.id);
+  const { t } = useTranslation();
+  const label = joinMeta([item.title, sub, selected ? t("select.selected") : null]);
+  const toggleSelected = (range = false) => {
+    if (!list) return;
+    if (range && index !== undefined) list.selection.extend(index, list.idAt);
+    else list.selection.toggle(item.id, index);
+  };
+
+  const onClick = (e: MouseEvent) => {
+    if (!list || !(selecting || e.shiftKey)) return;
+    e.preventDefault();
+    toggleSelected(e.shiftKey && selecting);
+  };
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (shortcuts && (e.key === "w" || e.key === "W")) {
+    if (list && shortcuts && (e.key === "x" || e.key === "X")) {
+      e.preventDefault();
+      toggleSelected(e.shiftKey);
+    } else if (list && selecting && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      toggleSelected(e.shiftKey);
+    } else if (shortcuts && (e.key === "w" || e.key === "W")) {
       e.preventDefault();
       toggleWatched();
     } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || (shortcuts && e.key === ".")) {
@@ -154,7 +184,7 @@ export function MediaCard({
 
   return (
     <div
-      className={cx(s.card, menuOpen && s.active)}
+      className={cx(s.card, menuOpen && s.active, selecting && s.selecting, selected && s.selected)}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuOpen(true);
@@ -167,7 +197,14 @@ export function MediaCard({
       <div className={s.media}>
         {/* The name comes from the content (title, subtitle, then the watched state), so
             voice-control users can say what they see. */}
-        <Link to={href} className={s.link} title={item.title} onKeyDown={onKeyDown} aria-keyshortcuts={shortcuts ? "W . Shift+F10" : "Shift+F10"}>
+        <Link
+          to={href}
+          className={s.link}
+          title={item.title}
+          onClick={onClick}
+          onKeyDown={onKeyDown}
+          aria-keyshortcuts={shortcuts ? (list ? "W X . Shift+F10" : "W . Shift+F10") : "Shift+F10"}
+        >
           <span className={s.srOnly}>{label}</span>
           <span className={s.art} aria-hidden="true">
             <Artwork item={item} kind={imageKind} shape={shape} width={width} />
@@ -176,15 +213,40 @@ export function MediaCard({
           {prefs?.showTechBadges && <TechBadges item={item} />}
           <ProgressBar value={progressOf(item)} />
         </Link>
-        {playable(item) && !playOnOpen && <PlayButton item={item} />}
+        {playable(item) && !playOnOpen && !selecting && <PlayButton item={item} />}
+        {list && (
+          // A pointer shortcut: keyboards use X, touch and remotes the menu's "Select".
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={selected}
+            aria-hidden="true"
+            tabIndex={-1}
+            className={s.selectBox}
+            title={t("select.selectTitle", { title: item.title })}
+            onClick={(e) => {
+              e.preventDefault();
+              toggleSelected(e.shiftKey);
+            }}
+          >
+            {selected && <Icon icon={Check} size="sm" />}
+          </button>
+        )}
         {playOnOpen && (
           <span className={s.playHint} aria-hidden="true">
             <Icon icon={Play} size="lg" />
           </span>
         )}
-        <CardMenu item={item} open={menuOpen} onOpenChange={setMenuOpen} onToggleWatched={toggleWatched} />
+        <CardMenu
+          item={item}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          onToggleWatched={toggleWatched}
+          onSelect={list ? () => toggleSelected() : undefined}
+          selected={selected}
+        />
       </div>
-      <Link to={href} className={s.caption} tabIndex={-1} aria-hidden="true">
+      <Link to={href} className={s.caption} tabIndex={-1} aria-hidden="true" onClick={onClick}>
         <span className={s.title}>{item.title}</span>
         <span className={s.sub}>{sub || "\u00a0"}</span>
       </Link>
@@ -207,11 +269,16 @@ function CardMenu({
   open,
   onOpenChange,
   onToggleWatched,
+  onSelect,
+  selected,
 }: {
   item: ItemSummary;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onToggleWatched: () => void;
+  /** Selectable lists: pick (or drop) this card for a bulk action. */
+  onSelect?: () => void;
+  selected: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -236,6 +303,11 @@ function CardMenu({
       <MenuItem onSelect={onToggleWatched} shortcut="W">
         {isWatched(item) ? t("item.markUnwatched") : t("item.markWatched")}
       </MenuItem>
+      {onSelect && (
+        <MenuItem onSelect={onSelect} shortcut="X">
+          {selected ? t("select.unselect") : t("select.select")}
+        </MenuItem>
+      )}
       <MenuItem onSelect={() => void navigate(`/item/${item.id}`)}>{t("media.details")}</MenuItem>
       {item.kind === "episode" && item.parentId != null && (
         <MenuItem onSelect={() => void navigate(`/item/${item.parentId}`)}>{t("media.goToSeason")}</MenuItem>

@@ -7,6 +7,9 @@
 //   admin JS:   chunks only admins ever load (the Server area and the problems indicator).
 //               Everyday clients, TVs included, never fetch them, so they're budgeted apart
 //               and can't hide growth in what everyone downloads (DESIGN.md §16).
+//   on-demand JS: the power-user layer (DESIGN.md §10), fetched only when someone opens it:
+//               the command palette, the shortcut sheet, "More filters", the bulk action bar,
+//               the smart-view dialog. A remote-driven TV never loads them.
 //   HLS engine: hls.js, fetched only to play a transcoded/remuxed stream in a browser without
 //               native HLS. Kept separate so it can't hide growth in the app itself.
 //   CSS:        every stylesheet.
@@ -18,9 +21,18 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 // PLAN.md §0 (2026-11-30): re-set for the DESIGN.md stack; DESIGN.md §16 caps initial JS at 200.
-const BUDGET_KB = { initialJs: 180, totalJs: 300, adminJs: 60, hlsEngine: 130, css: 30, fonts: 80 };
+// PLAN.md §0 (2026-12-01): on-demand JS budgeted apart from total JS (Track D6).
+const BUDGET_KB = { initialJs: 180, totalJs: 300, adminJs: 60, onDemandJs: 30, hlsEngine: 130, css: 30, fonts: 80 };
 // Lazy roots that only admins reach (see `admin JS` above).
 const ADMIN_ROOTS = ["src/routes/settings/ServerSettings.tsx", "src/components/ProblemsIndicator.tsx"];
+// Lazy roots of the power-user layer (see `on-demand JS` above).
+const ON_DEMAND_ROOTS = [
+  "src/components/CommandPalette.tsx",
+  "src/components/ShortcutSheet.tsx",
+  "src/components/FilterBuilder.tsx",
+  "src/components/BulkBar.tsx",
+  "src/components/SmartViewDialog.tsx",
+];
 const dist = new URL("../dist/", import.meta.url).pathname;
 const manifestPath = join(dist, ".vite/manifest.json");
 
@@ -63,11 +75,13 @@ const reach = (roots, stop) => {
   return new Set([...seen].map((k) => manifest[k].file.split("/").pop()));
 };
 const entries = Object.keys(manifest).filter((k) => manifest[k].isEntry);
-const everyday = reach(entries, new Set(ADMIN_ROOTS));
-const adminFiles = new Set([...reach(ADMIN_ROOTS, new Set())].filter((f) => !everyday.has(f)));
-if (ADMIN_ROOTS.some((r) => !manifest[r])) console.log(`note an admin root is missing from the manifest: ${ADMIN_ROOTS.join(", ")}`);
+const everyday = reach(entries, new Set([...ADMIN_ROOTS, ...ON_DEMAND_ROOTS]));
+const onDemandFiles = new Set([...reach(ON_DEMAND_ROOTS, new Set(ADMIN_ROOTS))].filter((f) => !everyday.has(f)));
+const adminFiles = new Set([...reach(ADMIN_ROOTS, new Set())].filter((f) => !everyday.has(f) && !onDemandFiles.has(f)));
+for (const [what, roots] of [["admin", ADMIN_ROOTS], ["on-demand", ON_DEMAND_ROOTS]])
+  if (roots.some((r) => !manifest[r])) console.log(`note a ${what} root is missing from the manifest: ${roots.filter((r) => !manifest[r]).join(", ")}`);
 
-const totals = { initialJs: 0, totalJs: 0, adminJs: 0, hlsEngine: 0, css: 0, fonts: 0 };
+const totals = { initialJs: 0, totalJs: 0, adminJs: 0, onDemandJs: 0, hlsEngine: 0, css: 0, fonts: 0 };
 for (const file of initial) if (file.endsWith(".js")) totals.initialJs += gz(join(dist, file));
 
 const assets = join(dist, "assets");
@@ -76,13 +90,14 @@ for (const name of readdirSync(assets)) {
   if (!statSync(path).isFile()) continue;
   if (name.endsWith(".js") && hlsFiles.has(name)) totals.hlsEngine += gz(path);
   else if (name.endsWith(".js") && adminFiles.has(name)) totals.adminJs += gz(path);
+  else if (name.endsWith(".js") && onDemandFiles.has(name)) totals.onDemandJs += gz(path);
   else if (name.endsWith(".js")) totals.totalJs += gz(path);
   else if (name.endsWith(".css")) totals.css += gz(path);
   else if (name.endsWith(".woff2") && /-latin-\d+-/.test(name)) totals.fonts += statSync(path).size;
 }
 
 if (hlsFiles.size === 0) console.log("note no hls.js chunk found");
-const labels = { initialJs: "initial JS", totalJs: "total JS", adminJs: "admin JS", hlsEngine: "HLS engine", css: "CSS", fonts: "fonts (latin)" };
+const labels = { initialJs: "initial JS", totalJs: "total JS", adminJs: "admin JS", onDemandJs: "on-demand JS", hlsEngine: "HLS engine", css: "CSS", fonts: "fonts (latin)" };
 let failed = false;
 for (const [kind, bytes] of Object.entries(totals)) {
   const kb = bytes / 1024;

@@ -1,17 +1,23 @@
-import { ChevronRight, Film, Tv } from "lucide-react";
+import { ChevronRight, Film, ListFilter, Tv } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { useLibraries } from "@/api/queries";
+import { useLibraries, useViews } from "@/api/queries";
 import { Icon } from "@/components/Icon";
-import { Page } from "@/components/Page";
+import { Page, Section } from "@/components/Page";
+import { savedQueryParams } from "@/lib/libraryView";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import s from "./Libraries.module.css";
 
-/** Every library, as a list: the phone "Libraries" tab (the sidebar shows them on larger screens). */
+/**
+ * Every library and your smart views, as lists: the phone "Libraries" tab (the sidebar shows
+ * them on larger screens).
+ */
 export default function Libraries() {
   const { t } = useTranslation();
   const libraries = useLibraries();
+  const views = useViews().data ?? [];
+  const libraryName = (id: number) => libraries.data?.find((l) => l.id === id)?.name ?? "";
   return (
     <Page title={t("nav.libraries")}>
       {libraries.error && !libraries.data ? (
@@ -34,6 +40,24 @@ export default function Libraries() {
             </li>
           ))}
         </ul>
+      )}
+      {views.length > 0 && (
+        <Section title={t("views.sidebar")}>
+          <ul className={s.list}>
+            {views.map((v) => (
+              <li key={v.id}>
+                <Link to={`/library/${v.libraryId}?${savedQueryParams(v.id, v.query).toString()}`} className={s.link}>
+                  <Icon icon={ListFilter} size="lg" className={s.icon} />
+                  <span className={s.text}>
+                    <span className={s.name}>{v.name}</span>
+                    <span className={s.sub}>{t("views.inLibrary", { library: libraryName(v.libraryId) })}</span>
+                  </span>
+                  <Icon icon={ChevronRight} size="md" className={s.chevron} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
       )}
     </Page>
   );

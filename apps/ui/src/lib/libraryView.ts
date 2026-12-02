@@ -1,10 +1,11 @@
-import type { LibraryFilters, LibraryView, LibraryViewPrefs, Resolution, SortField, SortOrder } from "@nitrate/api-client";
+import type { FilterGroup, FilterRule, LibraryFilters, LibraryView, LibraryViewPrefs, Resolution, SavedQuery, SortField, SortOrder } from "@nitrate/api-client";
 
 /**
  * A library's view (sort, order, filters, grid/list) as it lives in the URL (DESIGN.md §5.2:
  * every filter and sort has a URL) and in the user's remembered preferences (§5.2 SHOULD).
  * URL keys: `sort`, `order`, `view`, `q`, `played` (1/0), `res` (comma list), `codec`
- * (comma list), `hdr` (1/0), `added` (days), `missing` (1).
+ * (comma list), `hdr` (1/0), `added` (days), `missing` (1), `where` (the "More filters"
+ * rules, JSON) and `sv` (the smart view it was opened from).
  */
 export type LibraryViewState = {
   sort: SortField;
@@ -12,6 +13,8 @@ export type LibraryViewState = {
   view: LibraryView;
   q: string;
   filters: LibraryFilters;
+  /** The filter builder's rules, possibly with rules still being filled in. */
+  filter: FilterGroup | null;
 };
 
 export const SORTS: { value: SortField; defaultOrder: SortOrder }[] = [
@@ -27,7 +30,7 @@ export const RESOLUTIONS: Resolution[] = ["uhd", "fhd", "hd", "sd"];
 export const ADDED_DAYS = [7, 30, 90] as const;
 
 /** URL keys that make up the view; if none is present, remembered preferences apply. */
-export const VIEW_KEYS = ["sort", "order", "view", "played", "res", "codec", "hdr", "added", "missing"] as const;
+export const VIEW_KEYS = ["sort", "order", "view", "played", "res", "codec", "hdr", "added", "missing", "where", "sv"] as const;
 
 const bool = (v: string | null) => (v === "1" ? true : v === "0" ? false : null);
 const list = (v: string | null) => (v ? v.split(",").filter(Boolean) : []);
@@ -55,13 +58,55 @@ export function parseView(params: URLSearchParams): LibraryViewState {
       addedWithinDays: added > 0 ? added : null,
       missingMetadata: params.get("missing") === "1" ? true : null,
     },
+    filter: parseFilter(params.get("where")),
   };
 }
 
+/** A filter group from the URL, or `null` when it's missing or not one. */
+function parseFilter(raw: string | null): FilterGroup | null {
+  if (!raw) return null;
+  try {
+    const g = JSON.parse(raw) as FilterGroup;
+    return isGroup(g) ? g : null;
+  } catch {
+    return null;
+  }
+}
+
+const isGroup = (g: unknown): g is FilterGroup => {
+  const x = g as FilterGroup | null;
+  return (
+    Boolean(x) &&
+    (x!.match === "all" || x!.match === "any") &&
+    (x!.rules ?? []).every((r) => r && typeof r.field === "string" && typeof r.op === "string") &&
+    (x!.groups ?? []).every(isGroup)
+  );
+};
+
+/** A rule the user hasn't finished (no value yet) doesn't filter anything. */
+const complete = (r: FilterRule) => r.value !== null && r.value !== undefined && r.value !== "" && !(typeof r.value === "number" && Number.isNaN(r.value));
+
+/** The rules that actually filter: unfinished rules and empty groups left out; `null` if none. */
+export function cleanFilter(g: FilterGroup | null | undefined): FilterGroup | null {
+  if (!g) return null;
+  const rules = (g.rules ?? []).filter(complete).map((r) => ({ field: r.field, op: r.op, value: r.value }));
+  const groups = (g.groups ?? []).map(cleanFilter).filter((x): x is FilterGroup => x !== null);
+  return rules.length || groups.length ? { match: g.match, rules, groups } : null;
+}
+
+/** Rules in effect (for the "More filters" count). */
+export function filterRuleCount(g: FilterGroup | null | undefined): number {
+  const c = cleanFilter(g);
+  if (!c) return 0;
+  return (c.rules ?? []).length + (c.groups ?? []).reduce((n, x) => n + filterRuleCount(x), 0);
+}
+
 /** The view as URL params (defaults left out, so URLs stay short). `q` is kept as is. */
-export function viewParams(v: Omit<LibraryViewState, "q">): Record<string, string | null> {
+export function viewParams(v: Omit<LibraryViewState, "q" | "filter"> & { filter?: FilterGroup | null }): Record<string, string | null> {
   const f = v.filters;
   return {
+    // Kept while rules are being filled in (unfinished ones survive a reload).
+    where: v.filter && ((v.filter.rules ?? []).length || (v.filter.groups ?? []).length) ? JSON.stringify(v.filter) : null,
     sort: v.sort === "title" ? null : v.sort,
     order: v.order === defaultOrder(v.sort) ? null : v.order,
     view: v.view === "grid" ? null : v.view,
@@ -97,7 +142,9 @@ export function activeFilterCount(f: LibraryFilters): number {
 /** Query parameters for `GET /libraries/{id}/items`. */
 export function libraryQueryParams(v: LibraryViewState) {
   const f = v.filters;
+  const filter = cleanFilter(v.filter);
   return {
+    filter: filter ? JSON.stringify(filter) : undefined,
     sort: v.sort,
     order: v.order,
     search: v.q || undefined,
@@ -109,3 +156,38 @@ export function libraryQueryParams(v: LibraryViewState) {
     missingMetadata: f.missingMetadata ?? undefined,
   };
 }
+
+/** A smart view's saved query, from a library view. */
+export function toSavedQuery(v: LibraryViewState): SavedQuery {
+  return { sort: v.sort, order: v.order, search: v.q || null, filters: v.filters, filter: cleanFilter(v.filter) };
+}
+
+/** URL params that open a smart view (its query, plus `sv` to name it). */
+export function savedQueryParams(id: number, q: SavedQuery): URLSearchParams {
+  const p = new URLSearchParams();
+  const v = viewParams({ sort: q.sort, order: q.order, view: "grid", filters: q.filters, filter: q.filter ?? null });
+  for (const [k, val] of Object.entries(v)) if (val !== null && k !== "view") p.set(k, val);
+  if (q.search) p.set("q", q.search);
+  p.set("sv", String(id));
+  return p;
+}
+
+/** Whether a view shows what a saved query does (so there's nothing to save). */
+export function sameQuery(v: LibraryViewState, q: SavedQuery): boolean {
+  return JSON.stringify(normalize(toSavedQuery(v))) === JSON.stringify(normalize(q));
+}
+
+const normalize = (q: SavedQuery): SavedQuery => ({
+  sort: q.sort,
+  order: q.order,
+  search: q.search || null,
+  filters: {
+    played: q.filters.played ?? null,
+    resolutions: [...(q.filters.resolutions ?? [])].sort(),
+    codecs: [...(q.filters.codecs ?? [])].sort(),
+    hdr: q.filters.hdr ?? null,
+    addedWithinDays: q.filters.addedWithinDays ?? null,
+    missingMetadata: q.filters.missingMetadata ?? null,
+  },
+  filter: cleanFilter(q.filter),
+});

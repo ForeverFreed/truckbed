@@ -1,0 +1,97 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.title {
+  font: var(--text-h3);
+}
+
+.group,
+.nested {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* A nested group sits on the next surface up, indented by its edge (DESIGN.md §3: tone, not borders). */
+.nested {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.matchRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.matchLabel {
+  color: var(--text-2);
+}
+
+.matchSelect {
+  inline-size: 160px;
+}
+
+.empty {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fieldSelect {
+  inline-size: 168px;
+}
+
+.opSelect {
+  inline-size: 168px;
+}
+
+.value {
+  display: flex;
+  flex: 1 1 160px;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: 320px;
+}
+
+.unit {
+  color: var(--text-2);
+  font: var(--text-small);
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

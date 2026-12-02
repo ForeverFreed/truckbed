@@ -1,4 +1,4 @@
-import type { ItemSummary, Library, LibraryActivity, LogLevel, User, UserPreferences } from "@nitrate/api-client";
+import type { BulkResult, ItemSummary, Library, LibraryActivity, LogLevel, SavedQuery, User, UserPreferences } from "@nitrate/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call } from "./client";
@@ -34,6 +34,7 @@ export const keys = {
   audit: ["settings", "audit"] as const,
   devices: ["devices"] as const,
   directories: (path: string) => ["system", "directories", path] as const,
+  views: ["views"] as const,
 };
 
 // ---- session ---------------------------------------------------------------------------
@@ -185,6 +186,13 @@ export function libraryPageQuery(libraryId: number, view: LibraryViewState, page
   };
 }
 
+/** Ids of every item a library view shows, in its order (select all, DESIGN.md §10). */
+export function libraryIds(libraryId: number, view: LibraryViewState): Promise<number[]> {
+  return call(
+    api.GET("/api/v1/libraries/{id}/items/ids", { params: { path: { id: libraryId }, query: libraryQueryParams(view) } }),
+  ).then((r) => r.ids);
+}
+
 /** Values the library's filter chips can offer. */
 export function useFilterOptions(libraryId: number) {
   return useQuery({
@@ -280,6 +288,69 @@ export function useRefreshItem() {
     mutationFn: (id: number) => call(api.POST("/api/v1/items/{id}/refresh", { params: { path: { id } } })),
     onSettled: (_d, _e, id) => qc.invalidateQueries({ queryKey: keys.item(id) }),
   });
+}
+
+/** The server takes at most this many ids per bulk request. */
+const BULK_CHUNK = 1000;
+
+/**
+ * Runs a bulk action over any number of items, 1000 per request, carrying on past failures
+ * (DESIGN.md §17: "Marked 497 of 500. 3 failed."). `onProgress` gets the count done so far.
+ */
+async function inChunks(ids: number[], run: (chunk: number[]) => Promise<BulkResult>, onProgress?: (done: number) => void): Promise<BulkResult> {
+  const total: BulkResult = { succeeded: [], failed: [] };
+  for (let i = 0; i < ids.length; i += BULK_CHUNK) {
+    const r = await run(ids.slice(i, i + BULK_CHUNK));
+    total.succeeded.push(...r.succeeded);
+    total.failed.push(...r.failed);
+    onProgress?.(Math.min(ids.length, i + BULK_CHUNK));
+  }
+  return total;
+}
+
+/** Bulk actions for a selection: mark watched/unwatched, refresh metadata (admins). */
+export function useBulkActions() {
+  const qc = useQueryClient();
+  const done = () => qc.invalidateQueries({ queryKey: ["items"] });
+  return {
+    played: useMutation({
+      mutationFn: ({ ids, played, onProgress }: { ids: number[]; played: boolean; onProgress?: (done: number) => void }) =>
+        inChunks(ids, (chunk) => call(api.POST("/api/v1/items/bulk/played", { body: { ids: chunk, played } })), onProgress),
+      onSettled: done,
+    }),
+    refresh: useMutation({
+      mutationFn: ({ ids, onProgress }: { ids: number[]; onProgress?: (done: number) => void }) =>
+        inChunks(ids, (chunk) => call(api.POST("/api/v1/items/bulk/refresh", { body: { ids: chunk } })), onProgress),
+      onSettled: done,
+    }),
+  };
+}
+
+// ---- smart views -----------------------------------------------------------------------
+
+/** Your saved library views (DESIGN.md §10, Smart views), in sidebar order. */
+export function useViews() {
+  return useQuery({ queryKey: keys.views, queryFn: ({ signal }) => call(api.GET("/api/v1/me/views", { signal })), staleTime: 5 * 60_000 });
+}
+
+export function useViewMutations() {
+  const qc = useQueryClient();
+  const changed = () => qc.invalidateQueries({ queryKey: keys.views });
+  return {
+    create: useMutation({
+      mutationFn: (body: { libraryId: number; name: string; query: SavedQuery }) => call(api.POST("/api/v1/me/views", { body })),
+      onSuccess: changed,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, ...body }: { id: number; libraryId: number; name: string; query: SavedQuery }) =>
+        call(api.PUT("/api/v1/me/views/{id}", { params: { path: { id } }, body })),
+      onSuccess: changed,
+    }),
+    remove: useMutation({
+      mutationFn: (id: number) => call(api.DELETE("/api/v1/me/views/{id}", { params: { path: { id } } })),
+      onSuccess: changed,
+    }),
+  };
 }
 
 // ---- preferences -----------------------------------------------------------------------

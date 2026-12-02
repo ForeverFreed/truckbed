@@ -1,0 +1,271 @@
+import type { FilterField, FilterGroup, FilterOp, FilterRule, LibraryFilterOptions } from "@nitrate/api-client";
+import { Plus, Trash2, X } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { codecName } from "@/lib/format";
+import { RESOLUTIONS } from "@/lib/libraryView";
+import { Button, IconButton } from "./Button";
+import { TextInput } from "./Field";
+import s from "./FilterBuilder.module.css";
+import { Select } from "./Select";
+
+/**
+ * "More filters" (DESIGN.md §10): rules on any field, matched all together or any one, with
+ * one level of nested groups (e.g. "4K, and either Drama or before 1980"). Changes apply as
+ * you make them; a rule without a value yet doesn't filter. The rules live in the URL (§5.2)
+ * and can be saved as a smart view. A lazy chunk, loaded when opened.
+ */
+
+type Kind = "text" | "number" | "choice" | "bool";
+type FieldSpec = { field: FilterField; ops: FilterOp[]; kind: Kind; unit?: "minutes" | "gb" | "days" };
+
+const FIELDS: FieldSpec[] = [
+  { field: "title", ops: ["contains", "notContains"], kind: "text" },
+  { field: "genre", ops: ["is", "isNot"], kind: "choice" },
+  { field: "year", ops: ["is", "isNot", "gt", "lt"], kind: "number" },
+  { field: "rating", ops: ["gt", "lt"], kind: "number" },
+  { field: "runtime", ops: ["gt", "lt"], kind: "number", unit: "minutes" },
+  { field: "resolution", ops: ["is", "isNot"], kind: "choice" },
+  { field: "codec", ops: ["is", "isNot"], kind: "choice" },
+  { field: "hdr", ops: ["is"], kind: "bool" },
+  { field: "added", ops: ["lt", "gt"], kind: "number", unit: "days" },
+  { field: "size", ops: ["gt", "lt"], kind: "number", unit: "gb" },
+  { field: "played", ops: ["is"], kind: "bool" },
+  { field: "missingMetadata", ops: ["is"], kind: "bool" },
+];
+
+const spec = (f: FilterField) => FIELDS.find((x) => x.field === f) ?? FIELDS[0]!;
+const GB = 1_000_000_000;
+
+export default function FilterBuilder({
+  value,
+  onChange,
+  options,
+  onClose,
+}: {
+  value: FilterGroup | null;
+  onChange: (next: FilterGroup | null) => void;
+  /** What occurs in the library (genres, codecs, resolutions). */
+  options: LibraryFilterOptions | undefined;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const group: FilterGroup = value ?? { match: "all", rules: [], groups: [] };
+  const choices = (f: FilterField): { value: string; label: string }[] => {
+    if (f === "genre") return (options?.genres ?? []).map((g) => ({ value: g, label: g }));
+    if (f === "codec") return (options?.videoCodecs ?? []).map((c) => ({ value: c, label: codecName(c) }));
+    const res: Record<string, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
+    return RESOLUTIONS.map((r) => ({ value: r, label: res[r]! }));
+  };
+  // Fields with nothing to choose from (no genres yet) aren't offered.
+  const fields = FIELDS.filter((f) => f.kind !== "choice" || choices(f.field).length > 0);
+  const newRule = (field: FilterField = fields[0]?.field ?? "title"): FilterRule => {
+    const sp = spec(field);
+    const value = sp.kind === "bool" ? true : sp.kind === "choice" ? (choices(field)[0]?.value ?? "") : "";
+    return { field, op: sp.ops[0]!, value };
+  };
+  const empty = (g: FilterGroup) => !(g.rules ?? []).length && !(g.groups ?? []).length;
+  const set = (g: FilterGroup) => onChange(empty(g) ? null : g);
+
+  return (
+    <section className={s.panel} aria-labelledby="more-filters-title">
+      <div className={s.head}>
+        <h2 id="more-filters-title" className={s.title}>
+          {t("filters.title")}
+        </h2>
+        <IconButton icon={X} label={t("filters.close")} onClick={onClose} size="sm" />
+      </div>
+      <GroupEditor
+        group={group}
+        onChange={set}
+        fields={fields}
+        choices={choices}
+        newRule={newRule}
+        top
+        onRemove={() => onChange(null)}
+      />
+    </section>
+  );
+}
+
+function GroupEditor({
+  group,
+  onChange,
+  fields,
+  choices,
+  newRule,
+  top,
+  onRemove,
+}: {
+  group: FilterGroup;
+  onChange: (g: FilterGroup) => void;
+  fields: FieldSpec[];
+  choices: (f: FilterField) => { value: string; label: string }[];
+  newRule: (field?: FilterField) => FilterRule;
+  top?: boolean;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  const rules = group.rules ?? [];
+  const groups = group.groups ?? [];
+  const setRule = (i: number, r: FilterRule) => onChange({ ...group, rules: rules.map((x, j) => (j === i ? r : x)) });
+  return (
+    <div className={top ? s.group : s.nested} role="group" aria-label={top ? t("filters.title") : t("filters.group")}>
+      <div className={s.matchRow}>
+        <span className={s.matchLabel}>{top ? t("filters.matchTop") : t("filters.matchGroup")}</span>
+        <div className={s.matchSelect}>
+          <Select
+            aria-label={t("filters.match")}
+            value={group.match}
+            onValueChange={(m) => onChange({ ...group, match: m === "any" ? "any" : "all" })}
+            options={[
+              { value: "all", label: t("filters.all") },
+              { value: "any", label: t("filters.any") },
+            ]}
+          />
+        </div>
+        {!top && <IconButton icon={Trash2} label={t("filters.removeGroup")} onClick={onRemove} size="sm" />}
+      </div>
+      {rules.length === 0 && groups.length === 0 && <p className={s.empty}>{t("filters.empty")}</p>}
+      <ol className={s.rules}>
+        {rules.map((r, i) => (
+          <li key={i}>
+            <RuleEditor
+              rule={r}
+              n={i + 1}
+              fields={fields}
+              choices={choices}
+              newRule={newRule}
+              onChange={(next) => setRule(i, next)}
+              onRemove={() => onChange({ ...group, rules: rules.filter((_, j) => j !== i) })}
+            />
+          </li>
+        ))}
+      </ol>
+      {groups.map((g, i) => (
+        <GroupEditor
+          key={i}
+          group={g}
+          fields={fields}
+          choices={choices}
+          newRule={newRule}
+          onChange={(next) => onChange({ ...group, groups: groups.map((x, j) => (j === i ? next : x)) })}
+          onRemove={() => onChange({ ...group, groups: groups.filter((_, j) => j !== i) })}
+        />
+      ))}
+      <div className={s.actions}>
+        <Button size="sm" variant="secondary" icon={Plus} onClick={() => onChange({ ...group, rules: [...rules, newRule()] })}>
+          {t("filters.addRule")}
+        </Button>
+        {top && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={Plus}
+            onClick={() => onChange({ ...group, groups: [...groups, { match: group.match === "all" ? "any" : "all", rules: [newRule()], groups: [] }] })}
+          >
+            {t("filters.addGroup")}
+          </Button>
+        )}
+        {top && (rules.length > 0 || groups.length > 0) && (
+          <Button size="sm" variant="ghost" onClick={onRemove}>
+            {t("filters.clear")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RuleEditor({
+  rule,
+  n,
+  fields,
+  choices,
+  newRule,
+  onChange,
+  onRemove,
+}: {
+  rule: FilterRule;
+  n: number;
+  fields: FieldSpec[];
+  choices: (f: FilterField) => { value: string; label: string }[];
+  newRule: (field?: FilterField) => FilterRule;
+  onChange: (r: FilterRule) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  const sp = spec(rule.field);
+  const fieldLabel = (f: FilterField) => t(`filters.field.${f}`);
+  const opLabel = (op: FilterOp) => {
+    if (op === "gt" || op === "lt") return t(`filters.op.${rule.field}.${op}` as "filters.op.year.gt");
+    return t(`filters.op.${op}`);
+  };
+  const unit = sp.unit === "days" ? (rule.op === "gt" ? t("filters.unit.daysAgo") : t("filters.unit.days")) : sp.unit ? t(`filters.unit.${sp.unit}`) : null;
+
+  return (
+    <div className={s.rule} role="group" aria-label={t("filters.rule", { n })}>
+      <div className={s.fieldSelect}>
+        <Select aria-label={t("filters.fieldLabel")} value={rule.field} onValueChange={(f) => onChange(newRule(f as FilterField))} options={fields.map((f) => ({ value: f.field, label: fieldLabel(f.field) }))} />
+      </div>
+      {sp.ops.length > 1 && (
+        <div className={s.opSelect}>
+          <Select aria-label={t("filters.condition")} value={rule.op} onValueChange={(op) => onChange({ ...rule, op: op as FilterOp })} options={sp.ops.map((op) => ({ value: op, label: opLabel(op) }))} />
+        </div>
+      )}
+      <div className={s.value}>
+        {sp.kind === "bool" ? (
+          <Select
+            aria-label={t("filters.value")}
+            value={rule.value === false ? "no" : "yes"}
+            onValueChange={(v) => onChange({ ...rule, value: v === "yes" })}
+            options={[
+              { value: "yes", label: t("filters.yes") },
+              { value: "no", label: t("filters.no") },
+            ]}
+          />
+        ) : sp.kind === "choice" ? (
+          <Select aria-label={t("filters.value")} value={String(rule.value ?? "")} onValueChange={(v) => onChange({ ...rule, value: v })} options={choices(rule.field)} />
+        ) : sp.kind === "text" ? (
+          <TextInput aria-label={t("filters.value")} maxLength={200} value={String(rule.value ?? "")} onChange={(e) => onChange({ ...rule, value: e.target.value })} />
+        ) : (
+          <NumberInput
+            key={rule.field}
+            value={typeof rule.value === "number" ? (sp.unit === "gb" ? Math.round((rule.value / GB) * 100) / 100 : rule.value) : null}
+            decimals={rule.field === "rating" || sp.unit === "gb"}
+            max={rule.field === "rating" ? 10 : undefined}
+            onChange={(n) => onChange({ ...rule, value: n === null ? "" : sp.unit === "gb" ? Math.round(n * GB) : n })}
+          />
+        )}
+        {unit && <span className={s.unit}>{unit}</span>}
+      </div>
+      <IconButton icon={X} label={t("filters.removeRule", { n })} onClick={onRemove} size="sm" />
+    </div>
+  );
+}
+
+/**
+ * A number field that keeps what you type ("2." on the way to "2.5") and reports the number,
+ * or `null` while it's empty or not a number yet.
+ */
+function NumberInput({ value, decimals, max, onChange }: { value: number | null; decimals: boolean; max?: number; onChange: (n: number | null) => void }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(value === null ? "" : String(value));
+  return (
+    <TextInput
+      aria-label={t("filters.value")}
+      type="number"
+      inputMode={decimals ? "decimal" : "numeric"}
+      min={0}
+      max={max}
+      step={decimals ? "0.1" : "1"}
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value.trim() === "" || !Number.isFinite(n) || n < 0) onChange(null);
+        else onChange(decimals ? Math.min(max ?? Infinity, n) : Math.round(n));
+      }}
+    />
+  );
+}

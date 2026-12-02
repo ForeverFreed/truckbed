@@ -63,6 +63,7 @@ Turns `IDEA.md` into a project sketch. Status: **draft**. Anything marked *(prop
 
   TV smoothness is protected by lazy routes, virtualization, the React Compiler, and the Chromium 85 smoke test plus real-TV profiling (D7, Phase 7), not by a tighter byte cap.
 - **2026-12-01: Admin-only JS has its own budget** (D5). The Server area (settings, activity, logs, about, libraries, users) and the problems indicator are lazy chunks that only admins load, so the budget script counts them as **admin JS: 60 KB** instead of total JS. TVs and everyday clients never download them. Without the split, D5 would have pushed total JS to ~318/300 KB with no effect on what a TV loads. Initial JS (what every device pays) stays 180 KB.
+- **2026-12-01: On-demand JS has its own budget** (D6). The power-user layer (command palette, shortcut sheet, "More filters", bulk bar, smart-view dialog) loads only when someone opens it, so the budget script counts it as **on-demand JS: 30 KB** instead of total JS. A remote-driven TV never fetches it. Without the split, D6 put total JS at ~305/300 KB; initial JS stays 180 KB.
 - **2026-11-29: Default port is 8420** (Jellyfin uses 8096, so both can run side by side during testing).
 
 ## 1. Goals, restated as requirements
@@ -395,11 +396,13 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
       - a restart action;
       - an SSE event stream from the event bus (scan/job progress, logs, sessions, and watch-state changes from other devices);
       - bulk endpoints that report partial failures.
-  - **D6. Power-user layer (§10).**
-    - A command palette (`Ctrl/⌘+K`: titles, people, settings, actions, recents).
-    - Global shortcuts with a `?` cheat sheet; single-letter shortcuts can be turned off.
-    - Multi-select with a bulk action bar.
-    - The "More filters" builder (AND/OR) and Smart views in the sidebar. Server: a filter query model and stored views.
+  - **D6. Power-user layer (§10).** Done 2026-12-01 (D6a palette/shortcuts, D6 server, D6b/c UI). DESIGN.md v0.9 records the details.
+    - **Command palette** (`Ctrl/⌘+K`, lazy): titles (quick search), pages, every My settings and Server setting, actions (scan, refresh all metadata, restart via About's confirmation, sign out), shortcut hints, recent choices first. Choosing replaces its history entry, so Back returns to where it was opened.
+    - **Global shortcuts** (`lib/globalShortcuts.ts`): `/` (the page's own search field, else Search), `G then H/L/S`, `?` cheat sheet (also a button in My settings > Display). Single-key ones follow the preference; none fire while typing or in an overlay.
+    - **Multi-select:** `X`, the corner checkbox, the card menu's "Select", or a checkbox column in list view; while selecting, click/Enter select (Shift: range), `Ctrl/⌘+A` selects the whole view (`GET /libraries/{id}/items/ids`), `Esc` clears. A selection store keeps a card's re-render local (§16). The bulk bar marks watched/unwatched and refreshes metadata (admins), 1000 ids per request with progress; failures stay selected with "View details".
+    - **More filters:** a rule builder (all/any, one level of nested groups) over title, genre, year, rating, runtime, resolution, codec, HDR, added, size, watched, missing info; server model in `nitrate_db::items::FilterExpr`, sent as `filter` JSON, kept in the URL (`where`).
+    - **Smart views:** `smart_views` (migration 0009), `/me/views`; "Save view" on a library, listed in the sidebar (and the phone Libraries tab), with save changes, rename, save as new, delete with Undo. A smart view's changes aren't remembered as the library's view.
+    - **Not done:** "Add to collection" and "Delete" bulk actions (no collections or item deletion yet); people in the palette (no people data yet); Storybook and pixel baselines (moved to D7, when TV mode stops changing the screens); reordering smart views.
   - **D7. TV and touch (§12).** Must land before v1.
     - **10-foot mode:** auto-detected for webOS, Tizen and Android TV, or set by the user. Text scales 1.5×, cards are bigger, focus scales to 1.08 with a ring, and margins stay overscan-safe.
     - **Spatial navigation:** roving focus within rows and grids; focus is never lost; Back always works.

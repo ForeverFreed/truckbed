@@ -123,6 +123,8 @@
   --hit-min: 44px;
   --hairline: 1px;
   --focus-ring: 2px;
+  /* A selected card's accent ring (multi-select, DESIGN.md §10): wider than focus, so both read. */
+  --selection-ring: 3px;
   --progress-h: 3px;
   --sidebar-w: 240px;
   --sidebar-w-collapsed: 72px;

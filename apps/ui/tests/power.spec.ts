@@ -123,3 +123,87 @@ test("global shortcuts: ?, G then L, / and none while typing", async ({ page }) 
   await page.keyboard.press("/");
   await expect(page).toHaveURL(/\/search$/);
 });
+
+/** A user of its own per tier: these tests change watch state and smart views. */
+async function signInAs(page: Page, name: string) {
+  const admin = await page.request.post("/api/v1/auth/login", {
+    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
+  });
+  expect(admin.ok()).toBeTruthy();
+  const created = await page.request.post("/api/v1/users", { data: { username: name, password: process.env.E2E_PASSWORD } });
+  expect([201, 409]).toContain(created.status());
+  const res = await page.request.post("/api/v1/auth/login", { data: { username: name, password: process.env.E2E_PASSWORD, client: "playwright" } });
+  expect(res.ok()).toBeTruthy();
+}
+
+test("multi-select: X, Shift+click, bulk mark watched, Esc", async ({ page }, info) => {
+  await signInAs(page, `select-${info.project.name}`);
+  await page.goto(await libraryPath(page, "Catalog"));
+  const cards = page.locator("main a[href^='/item/'][aria-keyshortcuts]");
+  await expect(cards.first()).toBeVisible();
+  await cards.first().focus();
+  await page.keyboard.press("x");
+  const bar = page.getByRole("region", { name: "Selection" });
+  await expect(bar).toContainText("1 selected");
+  // While selecting, a click selects instead of opening; Shift extends a range.
+  await cards.nth(3).click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText("4 selected");
+  await expect(page).toHaveURL(/\/library\/\d+$/);
+  await bar.getByRole("button", { name: "Mark watched" }).click();
+  await expect(page.getByText("Marked 4 titles as watched", { exact: true })).toBeVisible();
+  await expect(bar).toBeHidden();
+  const lib = (await libraryPath(page, "Catalog")).split("/").pop();
+  const watched = (await (await page.request.get(`/api/v1/libraries/${lib}/items/ids?played=true`)).json()) as { ids: number[] };
+  expect(watched.ids).toHaveLength(4);
+
+  // Ctrl+A selects the whole view; Esc leaves selection mode.
+  await cards.first().focus();
+  await page.keyboard.press("x");
+  await page.keyboard.press("Control+a");
+  await expect(bar).toContainText("260 selected");
+  await bar.getByRole("button", { name: "Mark unwatched" }).click();
+  await expect(page.getByText("Marked 260 titles as unwatched", { exact: true })).toBeVisible();
+  await cards.first().focus();
+  await page.keyboard.press("x");
+  await expect(bar).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeHidden();
+});
+
+test("more filters narrow the library and save as a smart view in the sidebar", async ({ page }, info) => {
+  await signInAs(page, `views-${info.project.name}`);
+  const movies = await libraryPath(page, "Movies");
+  await page.goto(movies);
+  await page.getByRole("button", { name: "More filters" }).click();
+  const panel = page.getByRole("region", { name: "More filters" });
+  await panel.getByRole("button", { name: "Add rule" }).click();
+  await panel.getByRole("textbox", { name: "Value" }).pressSequentially("pattern", { delay: 30 });
+  await expect(page.getByText("2 items", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/where=/);
+  // The rules live in the URL: a reload keeps them.
+  await page.reload();
+  await expect(page.getByText("2 items", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Save view" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save this view" });
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Patterns");
+  await dialog.getByRole("button", { name: "Save view" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Patterns" })).toBeVisible();
+  const link = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Patterns" });
+  await expect(link).toHaveAttribute("aria-current", "page");
+
+  // From the library, the sidebar entry opens the view again.
+  await page.goto(movies);
+  await expect(page.getByText("4 items", { exact: true })).toBeVisible();
+  await link.click();
+  await expect(page.getByText("2 items", { exact: true })).toBeVisible();
+
+  // Delete, with Undo.
+  await page.getByRole("button", { name: "Actions for view Patterns" }).click();
+  await page.getByRole("menuitem", { name: "Delete view" }).click();
+  await expect(link).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(link).toBeVisible();
+  const views = (await (await page.request.get("/api/v1/me/views")).json()) as { id: number }[];
+  for (const v of views) await page.request.delete(`/api/v1/me/views/${v.id}`);
+});

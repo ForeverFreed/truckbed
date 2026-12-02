@@ -227,6 +227,65 @@
   }
 }
 
+/* Multi-select (DESIGN.md §10): a checkbox in the top-left corner, shown on hover and focus,
+   and on every card while anything is selected. Selected cards get an accent ring. */
+.selectBox {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--icon-lg);
+  block-size: var(--icon-lg);
+  padding: 0;
+  border: var(--focus-ring) solid var(--text-1);
+  border-radius: var(--radius-sm);
+  background: var(--scrim);
+  color: var(--on-accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+
+  [dir="rtl"] & {
+    left: auto;
+    right: var(--space-2);
+  }
+}
+
+.card:hover .selectBox,
+.card:focus-within .selectBox,
+.selecting .selectBox {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.selected .selectBox {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.selected .media {
+  box-shadow: 0 0 0 var(--selection-ring) var(--accent);
+}
+
+/* While selecting, a click selects: the centre Play hint would only mislead. */
+.selecting .playHint {
+  display: none;
+}
+
+@media (hover: none) {
+  .card:hover:not(:focus-within) .selectBox {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .selecting.card:hover:not(:focus-within) .selectBox {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .srOnly {
   position: absolute;
   inline-size: 1px;

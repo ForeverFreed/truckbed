@@ -149,3 +149,30 @@
   margin-inline-start: var(--space-3);
   margin-inline-end: var(--space-3);
 }
+/* Multi-select (DESIGN.md §10): the leading checkbox column and selected rows. */
+.selectBox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--icon-md);
+  block-size: var(--icon-md);
+  border: var(--focus-ring) solid var(--text-2);
+  border-radius: var(--radius-sm);
+  color: var(--on-accent);
+  vertical-align: middle;
+}
+
+.selectBoxOn {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.selectedRow,
+.selectedRow:hover {
+  background: var(--surface-2);
+  box-shadow: inset var(--focus-ring) 0 0 var(--accent);
+
+  [dir="rtl"] & {
+    box-shadow: inset calc(var(--focus-ring) * -1) 0 0 var(--accent);
+  }
+}

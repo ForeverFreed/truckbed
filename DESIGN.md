@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.8.
+> **Status:** Living document. Version 0.9.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -403,6 +403,9 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
   - Logs: the level filter ("Everything", "Debug and above" … "Errors only") and text search live in the URL. New lines follow only while you're at the bottom; scrolling up stays put. **Pause** keeps collecting and says "Paused. N new lines waiting" until **Resume**. **Download** saves the lines shown as `nitrate.log`. Click a line to copy it. At most ~5,000 lines are kept. Error lines are bold with a `--danger` edge (as text, `--danger` is under 4.5:1 on our surfaces).
   - Activity: the running scan with a determinate bar and its phase in plain words, the queue, **Scan all**; a table of what's playing (title "Show · S1 · E4 · Title", user, how: Direct / Repackaged / Converting (GPU or CPU), quality, converter speed flagged "Slow" when it can't keep up, progress) with **Stop** behind a confirmation naming the user and title.
 - **Shortcuts MUST NOT fire** while typing in an input, and single-letter shortcuts must be disable-able (accessibility).
+- **Palette details:** the palette is a combobox over one list grouped as Recent, Titles, Go to, Actions, Settings (at most 6 per group while searching). Enter or click chooses; choosing replaces the palette's history entry, so Back returns to where it was opened. Actions that interrupt others (restart) open their page's confirmation instead of running. `/` focuses the page's own search field (library filter, settings search) and otherwise opens Search. The `?` sheet is also a button in My settings > Display.
+- **Multi-select details:** selected cards get a `--selection-ring` accent ring and a filled checkbox top-left (shown on hover/focus, and on every card while selecting); list view gets a checkbox column and an accent edge on selected rows. While selecting, a click, Enter or Space selects (Shift: a range) and the centre Play hint hides. The bulk bar floats at the bottom (above the phone tab bar): count, "Select all N", actions (icon-only below `md`). Over 1000 items run in batches with "Working… N of M"; items that fail stay selected: "Done for 497 of 500. 3 failed and stay selected." + "View details".
+- **More filters and Smart views:** "More filters" is a chip (with the rule count) that opens a panel under the chips: "Show titles matching All rules / Any rule", rules as field · condition · value (+ unit), one level of nested groups, "Clear rules". A rule without a value doesn't filter. Rules live in the URL. "Save view" (page header) names the view; a smart view's page is titled with its name (crumb: its library), offers "Save changes to view" when the view was changed, and a ⋯ menu (Rename, Save as a new view, Delete view with Undo). Smart views are listed under the libraries in the sidebar and on the phone Libraries tab.
 
 ---
 
@@ -488,6 +491,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 ## 16. Performance budgets
 
 - Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling; the CI budget (`apps/ui/scripts/check-budget.mjs`) is stricter and is what's enforced. Route-level code splitting. The HLS engine is lazy and budgeted separately, and so are admin-only screens (the Server area, the problems indicator): everyday clients and TVs never download them, so they mustn't hide growth in what everyone loads.
+- The power-user layer (§10: palette, shortcut sheet, More filters, bulk bar, smart-view dialog) loads only when opened and has its own on-demand budget, for the same reason.
 - Prefer a small hand-rolled hook over a library mode that costs initial JS: the unsaved-changes guard uses the router's navigator and a guard history entry instead of a data router (`useBlocker` would add ~18 KB gzip to the initial bundle).
 - Largest Contentful Paint on home (LAN, mid-range laptop): ≤ 1.5s. Interaction to Next Paint: ≤ 200ms.
 - No layout shift from images, fonts or late-loading rows (CLS ≈ 0).
@@ -620,3 +624,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-01 | v0.6: Sections 5.1, 6.5, 10, 11, 13 and 16 describe the settings areas (sub-nav, phone page list, search, field anatomy, sticky save bar, leave guard, conflict dialog, restart flow), the logs and activity views, the problems indicator, subtitle size/background tokens, and a separate admin JS budget | Written down while building D5 (settings and admin); the admin dashboard would otherwise have eaten the everyday clients' total JS budget |
 | 2026-12-01 | v0.7: Sections 5.1 and 11: the sidebar is for watching only (Server settings and Activity moved to the profile menu); no breadcrumb in the settings areas (phones get a back link); Change password left the profile menu; Profile page gains picture and display name | Owner review of D5: the admin links and the "Server ›" crumb were confusing, and users couldn't change their own name or picture |
 | 2026-12-01 | v0.8: `--danger-text` token (Section 4.1) for destructive/failed text, used by the Danger button, menu items, badges, field errors and error toasts; Sections 11 and 13: metadata-refresh notice for `x-rescan` settings, subtitle colour and letter-edge choices with their tokens | D5 cleanup: `--danger` text was 3.9:1 on `--surface-3` (under AA); the §13 caption options and §11 "say so and offer to do it" for rescans were still open |
+| 2026-12-01 | v0.9: Section 10 spells out the command palette, `/`, multi-select (selection ring token `--selection-ring`, checkbox, bulk bar, batches and partial failures), More filters and Smart views; Section 16 adds the on-demand JS budget | Written down while building D6 (power-user layer) |
