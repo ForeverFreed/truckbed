@@ -1,0 +1,11 @@
+{
+  "appId": "dev.nitrate.c1.capacitor",
+  "appName": "Nitrate C1 Capacitor",
+  "webDir": "../shared/picker",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true,
+    "allowNavigation": ["10.0.2.2"]
+  },
+  "android": { "allowMixedContent": true }
+}
