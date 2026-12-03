@@ -1808,6 +1808,13 @@ export interface components {
              */
             audioCodecs: string[];
             /**
+             * @description Its HLS player can switch video codec mid-stream (with Media Source Extensions:
+             *     `SourceBuffer.changeType`). Without it, a remuxed HEVC/AV1/VP9 video gets no
+             *     lower H.264 renditions, since stepping down to one would stall the player.
+             * @default true
+             */
+            codecSwitch: boolean;
+            /**
              * @description Containers it plays directly from a URL: `mp4`, `webm`, `mkv`, ...
              * @default [
              *       "mp4"

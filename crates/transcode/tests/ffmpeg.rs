@@ -94,6 +94,7 @@ fn spec(
         frame_rate: video.frame_rate,
         source_bitrate: file.bitrate.map(|b| b as u64),
         source_hdr: video.hdr.is_some(),
+        codec_switch: true,
     }
 }
 

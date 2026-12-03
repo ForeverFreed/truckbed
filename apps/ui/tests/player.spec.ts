@@ -217,6 +217,43 @@ test("a bridge older than the UI supports is ignored: the browser's player plays
   await expect.poll(() => page.evaluate(() => document.querySelector("video")!.currentTime), { timeout: 15_000 }).toBeGreaterThan(1);
 });
 
+test("a picture size that arrives just after the metadata isn't taken for sound only", async ({ page }) => {
+  const movie = await setUp(page, "player-late-size");
+  // WebKit (WebKitGTK, spike C2) sometimes fires `loadedmetadata` with no size and reports it
+  // ~7 ms later in `resize`. Replay that: no size until 50 ms after the metadata.
+  await page.addInitScript(() => {
+    const width = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, "videoWidth")!;
+    const sized = new WeakSet<HTMLVideoElement>();
+    Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", {
+      configurable: true,
+      get(this: HTMLVideoElement) {
+        return sized.has(this) ? (width.get!.call(this) as number) : 0;
+      },
+    });
+    document.addEventListener(
+      "loadedmetadata",
+      (e) => {
+        const video = e.target as HTMLVideoElement;
+        if (sized.has(video)) return;
+        setTimeout(() => {
+          sized.add(video);
+          video.dispatchEvent(new Event("resize"));
+        }, 50);
+      },
+      true,
+    );
+  });
+  const requests: { forceTranscode?: boolean }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/api\/v1\/items\/\d+\/playback$/.test(r.url())) requests.push((r.postDataJSON() ?? {}) as { forceTranscode?: boolean });
+  });
+  await page.goto(`/play/${movie}?t=0`);
+  // A failed start can leave the screen without a video element.
+  await expect.poll(() => page.evaluate(() => document.querySelector("video")?.currentTime ?? 0), { timeout: 15_000 }).toBeGreaterThan(1);
+  // One playback request, as decided: no fallback to a forced transcode.
+  expect(requests.map((r) => Boolean(r.forceTranscode))).toEqual([false]);
+});
+
 test("the browser's player shows text subtitles as tracks, at the chosen timing", async ({ page }) => {
   await setUp(page, "player-subtitles");
   const found = (await (await page.request.get("/api/v1/search?q=Subtitle%20Test&limit=5")).json()) as { id: number; title: string }[];

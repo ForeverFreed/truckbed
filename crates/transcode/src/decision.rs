@@ -25,6 +25,10 @@ pub struct ClientCapabilities {
     /// Total bits per second the connection should carry.
     pub max_bitrate: Option<u64>,
     pub max_audio_channels: Option<u32>,
+    /// Its HLS player can switch video codec mid-stream (with Media Source Extensions:
+    /// `SourceBuffer.changeType`). Without it, a remuxed HEVC/AV1/VP9 video gets no
+    /// lower H.264 renditions, since stepping down to one would stall the player.
+    pub codec_switch: bool,
 }
 
 impl Default for ClientCapabilities {
@@ -38,6 +42,7 @@ impl Default for ClientCapabilities {
             max_height: None,
             max_bitrate: None,
             max_audio_channels: Some(2),
+            codec_switch: true,
         }
     }
 }

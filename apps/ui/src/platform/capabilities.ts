@@ -46,7 +46,16 @@ export function detectCapabilities(): ClientCapabilities {
     maxBitrate: null,
     // Browsers play surround AAC but most listen in stereo; keep downmixing on the server.
     maxAudioChannels: 2,
+    // hls.js changes codec mid-stream with `SourceBuffer.changeType`, which WebKitGTK lacks;
+    // without Media Source Extensions the browser's own HLS player handles it.
+    codecSwitch: !usesMse() || (typeof SourceBuffer !== "undefined" && "changeType" in SourceBuffer.prototype),
   };
+}
+
+/** Whether HLS plays through Media Source Extensions (hls.js) rather than the browser's own player. */
+function usesMse(): boolean {
+  const w = window as { MediaSource?: unknown; ManagedMediaSource?: unknown };
+  return Boolean(w.MediaSource || w.ManagedMediaSource);
 }
 
 /** Height (in device pixels) worth sending to this screen when the server converts video. */

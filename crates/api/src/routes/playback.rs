@@ -224,6 +224,7 @@ pub async fn start_playback(
     if matches!(d.video, VideoPlan::Encode { .. }) {
         info.encoder = Some(state.transcoder.encoder_name().to_owned());
     }
+    let codec_switch = req.capabilities.codec_switch;
     let session = state
         .transcoder
         .create(SessionSpec {
@@ -242,6 +243,7 @@ pub async fn start_playback(
             frame_rate: video.and_then(|v| v.frame_rate),
             source_bitrate: file.bitrate.map(|b| b.max(0) as u64),
             source_hdr: video.is_some_and(|v| v.hdr.is_some()),
+            codec_switch,
         })
         .await?;
     info.url = format!("/api/v1/playback/{}/master.m3u8", session.id);

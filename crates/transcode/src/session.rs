@@ -104,6 +104,8 @@ pub struct SessionSpec {
     pub source_bitrate: Option<u64>,
     /// HDR source: lower ABR renditions are tone-mapped to SDR H.264.
     pub source_hdr: bool,
+    /// The client can switch video codec mid-stream (`ClientCapabilities::codec_switch`).
+    pub codec_switch: bool,
 }
 
 /// A live playback session, as listed for admins.
@@ -1092,6 +1094,8 @@ impl TranscodeManager {
                 height: spec.source_height,
                 hdr: spec.source_hdr,
                 bitrate: spec.source_bitrate,
+                h264: spec.source_codec.eq_ignore_ascii_case("h264"),
+                codec_switch: spec.codec_switch,
             },
             config.abr_renditions.max(1),
         );

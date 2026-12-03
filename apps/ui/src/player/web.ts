@@ -26,6 +26,13 @@ const STATE_EVENTS = [
 const FORWARDED = ["play", "pause", "seeking", "seeked", "ended"];
 
 /**
+ * How long a video source may report no picture size after its metadata before it counts as
+ * sound only. WebKit (WebKitGTK, maybe Safari) sometimes fires `loadedmetadata` a few ms before
+ * the size; Chromium playing a codec it lacks never reports one.
+ */
+const PICTURE_WAIT_MS = 1500;
+
+/**
  * Play HLS with the browser's own player instead of hls.js: only without Media Source
  * Extensions (older iPhones). Recent Chromium answers "maybe" for HLS but doesn't play fMP4
  * playlists reliably, and hls.js behaves the same everywhere.
@@ -57,6 +64,8 @@ export class WebPlayer implements Player {
   private shownSubtitle: string | null = null;
   private offsetMs = 0;
   private destroyed: { time: number } | null = null;
+  /** Pending "no picture" verdict for a source whose metadata came without a size. */
+  private pictureTimer: number | undefined;
   private detach: () => void;
 
   constructor(private video: HTMLVideoElement) {
@@ -71,10 +80,18 @@ export class WebPlayer implements Player {
       this.emit("state");
     };
     const applyModes = () => this.applySubtitle();
+    const onResize = () => {
+      if (this.pictureTimer !== undefined && video.videoWidth > 0) {
+        this.clearPictureWait();
+        this.becomeReady();
+      }
+    };
     for (const e of STATE_EVENTS) video.addEventListener(e, onEvent);
+    video.addEventListener("resize", onResize);
     video.textTracks.addEventListener("addtrack", applyModes);
     this.detach = () => {
       for (const e of STATE_EVENTS) video.removeEventListener(e, onEvent);
+      video.removeEventListener("resize", onResize);
       video.textTracks.removeEventListener("addtrack", applyModes);
     };
     const remote = video.remote;
@@ -104,6 +121,7 @@ export class WebPlayer implements Player {
   load(source: PlayerSource) {
     const video = this.video;
     const generation = ++this.generation;
+    this.clearPictureWait();
     this.hls?.destroy();
     this.hls = null;
     this.error = null;
@@ -227,6 +245,7 @@ export class WebPlayer implements Player {
   destroy() {
     this.destroyed = { time: this.video.currentTime };
     this.generation++;
+    this.clearPictureWait();
     this.hls?.destroy();
     this.hls = null;
     this.detach();
@@ -245,13 +264,31 @@ export class WebPlayer implements Player {
   private metadataLoaded() {
     const source = this.source;
     if (!source) return;
-    // Chromium may "play" a file whose video codec it lacks as audio only.
+    this.clearPictureWait();
     if (source.hasVideo && this.video.videoWidth === 0) {
-      this.fail({ kind: "unsupported", code: "no-picture" });
+      // Chromium may "play" a file whose video codec it lacks as audio only, but WebKit can
+      // also report the size just after the metadata: give the picture a moment (`resize`).
+      const generation = this.generation;
+      this.pictureTimer = window.setTimeout(() => {
+        this.pictureTimer = undefined;
+        if (generation !== this.generation) return;
+        if (this.video.videoWidth > 0) this.becomeReady();
+        else this.fail({ kind: "unsupported", code: "no-picture" });
+      }, PICTURE_WAIT_MS);
       return;
     }
+    this.becomeReady();
+  }
+
+  private clearPictureWait() {
+    if (this.pictureTimer === undefined) return;
+    window.clearTimeout(this.pictureTimer);
+    this.pictureTimer = undefined;
+  }
+
+  private becomeReady() {
     // hls.js seeks by itself (startPosition); files and native HLS need it here.
-    if (!this.hls && source.startSec > 0) this.video.currentTime = source.startSec;
+    if (!this.hls && this.source && this.source.startSec > 0) this.video.currentTime = this.source.startSec;
     this.emit("ready");
   }
 

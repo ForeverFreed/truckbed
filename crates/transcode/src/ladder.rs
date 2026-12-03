@@ -31,6 +31,11 @@ pub struct LadderSource {
     pub hdr: bool,
     /// Whole-file bits per second, if known (the top rendition's bitrate when copying).
     pub bitrate: Option<u64>,
+    /// The source video is H.264, like the lower renditions.
+    pub h264: bool,
+    /// The player can switch video codec mid-stream
+    /// ([`crate::decision::ClientCapabilities::codec_switch`]).
+    pub codec_switch: bool,
 }
 
 fn even(x: u32) -> u32 {
@@ -42,6 +47,11 @@ fn even(x: u32) -> u32 {
 pub fn ladder(top: &Decision, source: &LadderSource, max_renditions: usize) -> Vec<Decision> {
     let mut out = vec![top.clone()];
     if top.mode == PlayMode::Direct || max_renditions <= 1 {
+        return out;
+    }
+    // Lower renditions are H.264: below a copied HEVC/AV1/VP9 video they'd change the codec
+    // mid-stream, which stalls players that can't (WebKitGTK's MSE has no `changeType`).
+    if top.video == VideoPlan::Copy && !source.h264 && !source.codec_switch {
         return out;
     }
     let (mut above_height, mut above_bitrate, tonemap) = match &top.video {
@@ -154,6 +164,8 @@ mod tests {
         height: 2160,
         hdr: true,
         bitrate: Some(40_000_000),
+        h264: false,
+        codec_switch: true,
     };
 
     #[test]
@@ -193,6 +205,8 @@ mod tests {
             height: 1080,
             hdr: false,
             bitrate: Some(10_000_000),
+            h264: true,
+            codec_switch: true,
         };
         let l = ladder(&top(enc, PlayMode::Transcode), &src, 6);
         assert_eq!(
@@ -218,6 +232,8 @@ mod tests {
             height: 1080,
             hdr: false,
             bitrate: Some(2_000_000),
+            h264: true,
+            codec_switch: true,
         };
         let l = ladder(&top(VideoPlan::Copy, PlayMode::Remux), &src, 8);
         assert_eq!(
@@ -242,6 +258,37 @@ mod tests {
             heights(&ladder(&top(VideoPlan::Copy, PlayMode::Remux), &odd, 2))[1].0,
             720
         );
+    }
+
+    #[test]
+    fn no_codec_change_for_players_that_cant_switch() {
+        let stuck = LadderSource {
+            codec_switch: false,
+            ..UHD
+        };
+        // A copied HEVC top: H.264 rungs below it would change the codec mid-stream.
+        assert_eq!(
+            ladder(&top(VideoPlan::Copy, PlayMode::Remux), &stuck, 4).len(),
+            1
+        );
+        // A copied H.264 top keeps its rungs: they're H.264 too.
+        let h264 = LadderSource {
+            h264: true,
+            ..stuck
+        };
+        assert_eq!(
+            ladder(&top(VideoPlan::Copy, PlayMode::Remux), &h264, 4).len(),
+            4
+        );
+        // So does a transcoded top, whatever the source: every rung is H.264.
+        let enc = VideoPlan::Encode {
+            codec: "h264".into(),
+            width: 1920,
+            height: 1080,
+            bitrate: 8_000_000,
+            tonemap: true,
+        };
+        assert_eq!(ladder(&top(enc, PlayMode::Transcode), &stuck, 4).len(), 4);
     }
 
     #[test]

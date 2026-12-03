@@ -5377,6 +5377,11 @@
               "mp3"
             ]
           },
+          "codecSwitch": {
+            "type": "boolean",
+            "description": "Its HLS player can switch video codec mid-stream (with Media Source Extensions:\n`SourceBuffer.changeType`). Without it, a remuxed HEVC/AV1/VP9 video gets no\nlower H.264 renditions, since stepping down to one would stall the player.",
+            "default": true
+          },
           "containers": {
             "type": "array",
             "items": {

@@ -167,7 +167,7 @@ Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for peopl
 | Phase 3: adaptive bitrate | ✅ Done |
 | Phase 4: sign-up, invites, email, two-step sign-in, passkeys, quick connect | ✅ Done |
 | Phase 5 and Track D: dashboard, UI rework, TV and touch | ✅ Done |
-| Track C: `Player`/`Platform` interfaces, then spikes for Tauri mobile, Android TV, Linux desktop and native TV players | Next |
+| Track C: `Player`/`Platform` interfaces, then client spikes (mobile: Capacitor; Linux desktop: Tauri with the web player) | ✅ Interfaces and mobile/desktop spikes done; Android TV next |
 | Phase 6: WebAssembly plugin host | Done |
 | Phase 7: packaged apps for webOS, Tizen, Android TV, desktop and mobile | Planned |
 | Later: light theme, intro/credit markers, trickplay, offline downloads, SyncPlay, music, books | Planned |
