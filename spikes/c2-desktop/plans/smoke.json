@@ -1,0 +1,7 @@
+{
+  "probe": true,
+  "browse": true,
+  "items": [
+    { "title": "C2 H264 AAC51", "shot": "h264", "seek": true }
+  ]
+}

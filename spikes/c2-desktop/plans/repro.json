@@ -1,0 +1,16 @@
+{
+  "hlsChunk": "/assets/hls-GPhxlETt.js",
+  "items": [
+    { "title": "C2 FLAC71", "secs": 3 },
+    { "title": "C2 FLAC71", "secs": 3 },
+    { "title": "C2 FLAC71", "secs": 3 },
+    { "title": "C2 AAC71", "secs": 3 },
+    { "title": "C2 AAC71", "secs": 3 },
+    { "title": "C2 AAC71", "secs": 3 },
+    { "title": "C2 H264 AAC51", "secs": 3 },
+    { "title": "C2 H264 AAC51", "secs": 3 },
+    { "title": "C2 H264 AAC51", "secs": 3 },
+    { "title": "C2 FLAC71", "hls": true, "secs": 6 },
+    { "title": "C2 AAC71", "hls": true, "secs": 6 }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "probe": true,
+  "browse": true,
+  "items": [
+    { "title": "C2 H264 AAC51", "shot": "h264", "seek": true },
+    { "title": "Test Pattern One", "seek": true, "subtitle": "English", "shot": "tp1" },
+    { "title": "C2 HEVC8 AC3" },
+    { "title": "C2 HEVC10 EAC3", "shot": "hevc10" },
+    { "title": "C2 HEVC HDR10 1080p", "shot": "hdr1080" },
+    { "title": "HDR Test Pattern", "shot": "hdr4k", "seek": true },
+    { "title": "C2 AV1 Opus51", "shot": "av1", "seek": true },
+    { "title": "C2 AV1 HDR10 4K", "shot": "av1hdr4k" },
+    { "title": "C2 VP9 Opus", "shot": "vp9" },
+    { "title": "C2 H264 4K", "shot": "h264-4k", "secs": 10 },
+    { "title": "C2 FLAC71" },
+    { "title": "C2 AAC71" },
+    { "title": "C2 TrueHD71" },
+    { "title": "C2 DTS51" },
+    { "title": "Test Pattern One", "force": true, "abr": true, "seek": true, "shot": "abr" },
+    { "title": "Subtitle Test", "shot": "subs" }
+  ]
+}

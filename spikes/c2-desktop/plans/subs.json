@@ -1,0 +1,7 @@
+{
+  "items": [
+    { "title": "Test Pattern One", "secs": 18 },
+    { "title": "Subtitle Test", "shot": "subs", "seek": true },
+    { "title": "Test Pattern One", "subtitle": "Spanish", "shot": "tp1es" }
+  ]
+}

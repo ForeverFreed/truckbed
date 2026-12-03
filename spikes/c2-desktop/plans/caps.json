@@ -1,0 +1,15 @@
+{
+  "probe": false,
+  "browse": false,
+  "items": [
+    { "title": "C2 H264 AAC51", "caps": { "maxAudioChannels": 8 } },
+    { "title": "Test Pattern One", "caps": { "containers": ["mp4", "webm", "mkv"] }, "shot": "caps-tp1" },
+    { "title": "C2 AV1 Opus51", "caps": { "containers": ["mp4", "webm", "mkv"], "maxAudioChannels": 8 }, "seek": true },
+    { "title": "C2 HEVC10 EAC3", "caps": { "maxAudioChannels": 8 } },
+    { "title": "C2 FLAC71", "caps": { "containers": ["mp4", "webm", "mkv"], "maxAudioChannels": 8 } },
+    { "title": "C2 AAC71", "caps": { "maxAudioChannels": 8 } },
+    { "title": "C2 TrueHD71", "caps": { "containers": ["mp4", "webm", "mkv"], "audioCodecs": ["aac", "mp3", "opus", "flac", "ac3", "eac3", "truehd", "dts"], "maxAudioChannels": 8 } },
+    { "title": "C2 DTS51", "caps": { "containers": ["mp4", "webm", "mkv"], "audioCodecs": ["aac", "mp3", "opus", "flac", "ac3", "eac3", "truehd", "dts"], "maxAudioChannels": 8 } },
+    { "title": "HDR Test Pattern", "caps": { "containers": ["mp4", "webm", "mkv"], "hdr": true, "maxAudioChannels": 8 }, "shot": "caps-hdr4k", "seek": true }
+  ]
+}
