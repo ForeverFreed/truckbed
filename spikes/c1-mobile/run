@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# C1 mobile spike runner (PLAN.md Track C1). Everything runs in containers named nitrate-c1-*,
+# C1 mobile spike runner (docs/decisions.md). Everything runs in containers named nitrate-c1-*,
 # as the host uid, with the worktree at /src and dev/state at /state (like dev/nitrate).
 #   spikes/c1-mobile/run image          build the Android toolchain image (nitrate-c1-android)
 #   spikes/c1-mobile/run server         start a throwaway server on 127.0.0.1:8421 (own data dir, seeded admin)

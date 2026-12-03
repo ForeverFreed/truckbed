@@ -1,7 +1,8 @@
 /**
- * Notices a stream that keeps running out of buffer. The player screen watches streams with
- * nothing to switch down to (the original file, or a single rendition) while Auto is on, and
- * moves to a stream with lower renditions when this says so (PLAN.md Phase 3, Auto fallback).
+ * Notices a stream that keeps running out of buffer. The player screen watches streams with nothing
+ * to switch down to (the original file, or a single rendition) while Auto is on, and moves to a
+ * stream with lower renditions when this says so (docs/decisions.md, "Quality switching works like
+ * YouTube's").
  *
  * Pure: the caller feeds in the engine's state and the time.
  */

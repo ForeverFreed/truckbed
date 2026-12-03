@@ -4,7 +4,7 @@ import { api, call, callStatus, isApiError } from "./client";
 import { keys } from "./queries";
 
 /**
- * Plugin hooks (PLAN.md Phase 6, `docs/plugins.md`), admins only. Kept out of `queries.ts` so
+ * Plugin hooks (`docs/plugins.md`), admins only. Kept out of `queries.ts` so
  * only the Server → Plugins pages (and the command palette, which lists them) download them.
  */
 

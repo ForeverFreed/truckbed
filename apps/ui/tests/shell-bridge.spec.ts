@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The optional members of shell bridge v1 (PLAN.md §0, 2026-12-02; `src/platform/bridge.ts`
- * and `src/player/types.ts`): capabilities that extend the browser's, stream tokens, media
- * metadata, a native surface under the page, the picture-in-picture hint, controls
- * visibility, safe-area insets, the shell's events, Switch server and native subtitle
+ * The optional members of shell bridge v1 (docs/decisions.md, "Player and Platform interfaces";
+ * `src/platform/bridge.ts` and `src/player/types.ts`): capabilities that extend the browser's,
+ * stream tokens, media metadata, a native surface under the page, the picture-in-picture hint,
+ * controls visibility, safe-area insets, the shell's events, Switch server and native subtitle
  * formats. A fake shell is injected the way a real one would be (`window.nitrateShell`).
  */
 

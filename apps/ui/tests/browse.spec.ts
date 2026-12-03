@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 /**
- * Browse and details (DESIGN.md §6.2, §6.4, §7, PLAN.md Track D3): filter chips and sort in
+ * Browse and details (DESIGN.md §6.2, §6.4, §7): filter chips and sort in
  * the URL, the grid/list toggle remembered per library, the list's sortable headers, card
  * keys, and the details page. Each tier signs in as its own viewer (dev/scripts/ui-e2e.sh)
  * and the tests run in order, because they change that user's remembered preferences.

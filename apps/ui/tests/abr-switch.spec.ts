@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * ABR on top of a remux (PLAN.md Phase 3): the sample MKV is stream-copied as the top rendition
- * and re-encoded below it, every rendition cut at the source's keyframes, which are ~10.4 s apart
- * (x264's default GOP). Picking a quality replaces the buffer around the playhead; the new
- * rendition's picture must show from there, not only from the next keyframe.
+ * ABR on top of a remux (docs/architecture.md, "Streaming and adaptive bitrate"): the sample MKV is
+ * stream-copied as the top rendition and re-encoded below it, every rendition cut at the source's
+ * keyframes, which are ~10.4 s apart (x264's default GOP). Picking a quality replaces the buffer
+ * around the playhead; the new rendition's picture must show from there, not only from the next
+ * keyframe.
  */
 
 // The engine is the same at every tier; the layout tiers are covered by the other specs.

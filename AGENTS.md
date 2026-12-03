@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Notes for AI agents (and humans) working in this repo. Read `PLAN.md` first. §0 lists decisions that are already made; don't relitigate them in code.
+Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`](docs/decisions.md) first: it lists decisions that are already made; don't relitigate them in code.
 
-**Docs map:** `README.md` (what Nitrate is, running it, developing it), `PLAN.md` (decisions, architecture, phase status, open questions), `DESIGN.md` (UI source of truth), `docs/settings.md` (user-facing setting details), `IDEA.md` (the original brief, kept as written), `spikes/*/README.md` (spike verdicts, historical). When work changes what a doc says, update the doc in the same commit: phase status in `PLAN.md` §5, UI rules in `DESIGN.md` (bump its version, add a §20 row), and the README's feature list and screenshots when the user-visible app changes.
+**Docs map:** `README.md` (what Nitrate is, running it, developing it), `docs/architecture.md` (how Nitrate is built and why), `docs/decisions.md` (decisions already made), `docs/roadmap.md` (status, what's next, open questions), `DESIGN.md` (UI source of truth), `docs/settings.md` (user-facing setting details), `docs/plugins.md` (plugin reference), `plugin-api/README.md` (writing plugins), `IDEA.md` (the original brief, kept as written), `spikes/*/README.md` (spike verdicts, historical). When work changes what a doc says, update the doc in the same commit: status in `docs/roadmap.md`, UI rules in `DESIGN.md` (bump its version, add a §20 row), and the README's feature list and screenshots when the user-visible app changes.
 
 ## Hard rules
 
@@ -14,9 +14,70 @@ Notes for AI agents (and humans) working in this repo. Read `PLAN.md` first. §0
 
 ## Conventions
 
-- **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart, `x-rescan` if existing titles only pick it up from a metadata refresh), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files. The only exceptions are the bootstrap paths `NITRATE_{CONFIG,DATA,CACHE}_DIR`. A technical setting's `x-docs` link points at a heading in `docs/settings.md`; renaming a heading breaks that link.
+- **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart, `x-rescan` if existing titles only pick it up from a metadata refresh), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files; the env vars that do exist are listed under *Environment variables* below, and a new one gets added there. A technical setting's `x-docs` link points at a heading in `docs/settings.md`; renaming a heading breaks that link.
 - **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Every handler carries a `#[utoipa::path]`, so it appears in the contract.
-- **UI:** `DESIGN.md` is the source of truth for all UI work (read §0–3 first, finish with the §19 checklist); it's a living document, so change it when the owner changes the design. Build from `@/components` (Radix wrappers), CSS Modules over `src/styles/tokens.css`, Lucide icons, React Router, and the TanStack Query hooks in `src/api/`, which are the only path to the server (through `@nitrate/api-client`). The player screen talks to its engine only through `Player` (`src/player/`), and anything device-specific (TV detection, Back keys, full screen, media keys, capabilities) goes through `src/platform/`, which a native shell can override via its versioned bridge; new members of that bridge are optional and feature-detected. Every string goes in `src/i18n/` (`en.ts`, or for strings only lazy pages use, a module those pages import, like `account.ts` and `admin.ts`). A text field whose value lives in the URL keeps a draft with `useDraft` (`src/lib/useDraft.ts`): bound straight to the URL, it drops keystrokes on slow devices. Must run on Chromium 85 (2022 TVs): no logical shorthands or start/end offsets in CSS (DESIGN.md §18.1; stylelint and the budget script enforce it). `dev/nitrate ui-e2e` runs the Chromium 85 smoke and the Playwright axe/layout sweep. Virtualize long lists. The JS/CSS size budgets (`apps/ui/scripts/check-budget.mjs`) are report-only until the app is more finished (PLAN.md §0, 2026-12-02): read the numbers, but don't trade features or React Compiler memoization for them; its Chromium 85 CSS guards still fail the build. Keep the initial chunk small: `Home`, `ProfileMenu`, `Toaster` and the Radix tooltip implementation are deliberately deferred with `lazy()` + `Suspense`. Don't statically import them from the app entry or shell; `Tooltip` renders its children while its implementation loads, and the toast store retains early messages.
+- **UI:** `DESIGN.md` is the source of truth for all UI work (read §0–3 first, finish with the §19 checklist); it's a living document, so change it when the owner changes the design. Build from `@/components` (Radix wrappers), CSS Modules over `src/styles/tokens.css`, Lucide icons, React Router, and the TanStack Query hooks in `src/api/`, which are the only path to the server (through `@nitrate/api-client`). The player screen talks to its engine only through `Player` (`src/player/`), and anything device-specific (TV detection, Back keys, full screen, media keys, capabilities) goes through `src/platform/`, which a native shell can override via its versioned bridge; new members of that bridge are optional and feature-detected. Every string goes in `src/i18n/` (`en.ts`, or for strings only lazy pages use, a module those pages import, like `account.ts` and `admin.ts`). A text field whose value lives in the URL keeps a draft with `useDraft` (`src/lib/useDraft.ts`): bound straight to the URL, it drops keystrokes on slow devices. Must run on Chromium 85 (2022 TVs): no logical shorthands or start/end offsets in CSS (DESIGN.md §18.1; stylelint and the budget script enforce it). `dev/nitrate ui-e2e` runs the Chromium 85 smoke and the Playwright axe/layout sweep. Virtualize long lists. The JS/CSS size budgets (`apps/ui/scripts/check-budget.mjs`) are report-only until the app is more finished (`docs/decisions.md`, *Size budgets are report-only*): read the numbers, but don't trade features or React Compiler memoization for them; its Chromium 85 CSS guards still fail the build. Keep the initial chunk small: `Home`, `ProfileMenu`, `Toaster` and the Radix tooltip implementation are deliberately deferred with `lazy()` + `Suspense`. Don't statically import them from the app entry or shell; `Tooltip` renders its children while its implementation loads, and the toast store retains early messages.
 - **Dev server for owner checks:** when asked to leave it running, use `NITRATE_DEV_VAAPI=1 dev/nitrate server` as a persistent background process and verify `http://127.0.0.1:8420/health`. `dev/nitrate check` can stop the container, so re-check health afterward and restart it if needed (unless the owner asks for it to stay down).
 - **Platforms:** Linux first (x86_64 + aarch64), Windows must build and pass its tests. Wrap Unix-only code in `#[cfg(unix)]` with a Windows fallback.
 - **Media in tests:** synthetic only (`dev/nitrate gen-media`). Never commit real media.
+
+## Environment variables
+
+These are the only env vars Nitrate reads. Anything else is a setting.
+
+- **Bootstrap paths:** `NITRATE_{CONFIG,DATA,CACHE}_DIR`.
+- **Setting overrides:** `NITRATE__<SECTION>__<KEY>` (e.g. `NITRATE__SERVER__BIND`), applied by the settings registry on top of `nitrate.toml`.
+- **Runtime:** `RUST_LOG` overrides `logging.level` when it is set and not empty.
+- **Build time:** `NITRATE_TMDB_API_KEY` (`option_env!`) replaces the bundled TMDB key.
+- **Dev tooling:**
+  - `NITRATE_DEV_VAAPI`, `NITRATE_DEV_VAAPI_DEVICE` and `NITRATE_DEV_HOSTNET` (`dev/nitrate`).
+  - `NITRATE_DEV_MEDIA_SECONDS` (`gen-media.sh`).
+  - `NITRATE_API_PROXY` (Vite).
+  - `NITRATE_ENFORCE_BUDGETS` (`check-budget.mjs`).
+- **Tests:**
+  - `NITRATE_SAMPLE_MEDIA`, `NITRATE_TEST_PLUGINS` and `NITRATE_VAAPI_DEVICE`.
+  - The `E2E_*` variables in `dev/scripts/ui-e2e.sh` and `apps/ui/tests`.
+  - `dev/nitrate` forwards none of these into the container; set them inside it with `dev/nitrate sh -c '...'`.
+
+## Comments and docs
+
+Comments are documentation, and the repo is public.
+
+- **Describe the code as it is now.** Comments and docs don't cite plan phases or stage codes (Phase 4, D3, C0, 6d), commit hashes, dates or chat options, and don't narrate history ("now", "previously", "changed to"). Name the feature or link the doc section instead.
+- **When a decision changes, update every place that states the old behaviour.** Don't append a correction elsewhere.
+- **Label what isn't built.** Anything not built yet is marked *(planned)*. Never describe it as existing.
+- **Every path or command a doc names must exist.** When you add a crate, a top-level folder or a doc file, update the README's layout and docs tables and the docs map above in the same commit.
+- **Keep personal details out of tracked files.** That covers the maintainer's machines, hostnames, network, hardware and schedule, in docs, comments, fixtures and screenshots alike.
+- **Keep bullets short.** One rule or fact per bullet, under about 300 characters. Link to the authoritative section instead of restating it.
+
+## Code hygiene
+
+- **Reuse before adding.** Search `src/lib`, `src/platform`, existing CSS modules, Rust sibling modules and test helpers before writing a helper, class or harness. If something needs a second copy, turn it into a shared component, token or module.
+- **One source of truth.** Use the API types generated in `@nitrate/api-client`; never redeclare them or cast with `as unknown as`/`as never`. If a type is wrong, fix the Rust schema.
+- **Derived lists.** Rust lists and names come from their enum or constant, or an exhaustive test ties them to it. Don't document values the code can't produce.
+- **Dead code.** When you remove the last user of an export, dependency, CSS class, i18n key or config entry, delete it in the same commit. A crate goes under `[dependencies]` only if non-test code uses it.
+
+## Server correctness
+
+- **Atomic limits.** Enforce limits and invariants in one step: one SQL statement, an `IMMEDIATE` transaction, or a permit taken before the first `.await`. Never count, await, then insert (transcode slots, the last-admin guard, first-run setup).
+- **ffmpeg runs.** Every ffmpeg/ffprobe run goes through a shared concurrency limit, and identical runs already in flight are merged. Temp files get unique names, never a fixed `<name>.tmp`.
+- **Blocking I/O.** No `std::fs` or blocking `Path::exists`/`is_dir` calls inside async functions. Use `tokio::fs` or `spawn_blocking`.
+- **Secret files.** A file that can hold secrets (`nitrate.toml`, tokens) is written with mode 0600 on Unix, and a rewrite keeps the existing file's mode.
+
+## Tests and CI
+
+- **Fail, don't silently pass.** A test or script that can't do its job fails or shows as skipped; it never returns early as a pass. Gate real-tool tests with `#[ignore = "needs …"]` and run them with `--include-ignored` where the tool exists. Every wait loop ends with an explicit failure.
+- **No fixed sleeps.** Wait for something observable (`expect.poll`, `waitForFunction`, a status endpoint). To assert that something did *not* happen, first wait for a later event that does.
+- **Status before body.** Check the HTTP status before asserting on body fields, and never turn a failed JSON parse into `Null`.
+- **Pin build inputs.** Actions are pinned by commit SHA and base images by version or digest; Dependabot updates them.
+
+## UI rules
+
+These add to the **UI** convention above.
+
+- **Focus.** Never set `outline: none` without a replacement at least as visible as the 2px focus ring (DESIGN.md §12.3). That includes invalid, selected and highlighted states.
+- **Screen edges.** Anything sticky or fixed to a screen edge adds the safe-area and overscan insets, not just `--topbar-h`/`--tabbar-h`.
+- **i18n strings.** Every value is a complete phrase translators can reorder: no fragments glued together in JSX, no leading spaces or colons. A key from a lazy bundle (`admin.ts`, `account.ts`) is used only in a module that imports that bundle.
+- **Live regions.** A live region stays mounted (only its text changes), and never sits on a value that changes more than about once a second.
+- **Mutations.** Toasts, Undo and cache writes go in `useMutation`'s own callbacks (or after `mutateAsync`), not per-call `mutate` callbacks that die on unmount. Mutations that write the same resource share a `scope`, so they run in order.
+- **Offline state.** Only a real network failure marks the server unreachable. A proxy's 502/503/504 is an HTTP error, not "offline".

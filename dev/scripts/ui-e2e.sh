@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end UI checks against a real, throwaway server (PLAN.md Track D1):
+# End-to-end UI checks against a real, throwaway server :
 #   1. builds and starts nitrate-server on a temp config/data/cache, serving apps/ui/dist;
 #   2. creates the admin through the first-run setup API and adds the synthetic sample
 #      libraries (dev/scripts/gen-media.sh), then waits for the scan;

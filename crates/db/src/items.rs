@@ -128,7 +128,7 @@ const ITEM_COLUMNS: &str =
 /// then recomputes every stored key once at startup.
 pub const SORT_KEY_VERSION: i64 = 2;
 
-/// Sort key derived from a title (DESIGN.md §6, PLAN.md D3):
+/// Sort key derived from a title (DESIGN.md §6):
 /// - case-folded, with accents removed (“Élite” sorts with “Elite”);
 /// - leading English articles dropped (“The Matrix” sorts under M);
 /// - runs of digits zero-padded, so numbers sort naturally (“Part 2” before “Part 10”).

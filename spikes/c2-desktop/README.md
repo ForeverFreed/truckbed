@@ -2,12 +2,12 @@
 
 > **Evidence from the 2026-12-02 run:** the screenshots and logs cited below lived in the spike's worktree under `dev/state/` and were deleted when the worktree was removed after merging. The figures and verdicts here are as recorded during the run; `run.sh` regenerates the evidence.
 
-> Throwaway spike for PLAN.md Track C2 (2026-12-02). Nothing here ships; the code exists to
+> Throwaway spike for the desktop shell decision ([`docs/decisions.md`](../../docs/decisions.md#desktop-shell-tauri-with-the-web-player), 2026-12-02). Nothing here ships; the code exists to
 > produce the evidence below. Windows WebView2 was deferred by the owner: **untested**.
 
 **Question.** For a Tauri 2 desktop app on Linux, should playback use the existing web player
 (`WebPlayer`: WebKitGTK `<video>` + hls.js/MSE, decoding through GStreamer) or libmpv behind the
-UI's `Player` bridge? And (PLAN §6 Q14) should the desktop app bundle the UI or load it from the
+UI's `Player` bridge? And (an open question at the time) should the desktop app bundle the UI or load it from the
 server like the other shells?
 
 **Short answer.** Web player by default; it plays every codec we threw at it with VA-API hardware
@@ -178,7 +178,7 @@ master was not available.)
    each rendition by its own video reordering delay, so hls.js put the 360p rendition's first
    keyframe at −0.02 s, and WebKit drops a GOP whose keyframe is before the append window (all of
    segment 0). The server now offsets every job by a constant 10 s; 0/11 jumps after
-   (PLAN.md, Phase 3 C2 bullet).
+   ([`docs/architecture.md`](../../docs/architecture.md#streaming-and-adaptive-bitrate), "One timeline").
 4. **One stall after a manual level switch** in the player screen (1080p → 360p → 1080p, forced
    transcode; "Loading…" for 60 s, `web-abr-abr-window.png`, `matrix-web-shim.log`). The same
    sequence passed in the debug matrix and 3/3 direct hls.js runs; not reproduced, cause unknown.

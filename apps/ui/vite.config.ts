@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 // The oldest engine we support is Samsung Tizen 6.5 (2022 TVs, Chromium M85); LG webOS 22
-// is Chromium 87. JS and CSS are compiled down to that (DESIGN.md §18.1, PLAN.md §0).
+// is Chromium 87. JS and CSS are compiled down to that (DESIGN.md §18.1, docs/decisions.md).
 const TV_FLOOR = "chrome85";
 /** Lightning CSS's version encoding: major << 16. */
 const LIGHTNING_TARGETS = { chrome: 85 << 16 };

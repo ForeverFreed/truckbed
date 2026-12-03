@@ -1,0 +1,285 @@
+# Decisions
+
+Decisions that are already made, so code and reviews don't relitigate them. Each entry gives the current state: where a later decision amended an earlier one, they're merged. Decisions that no longer hold are listed under [Superseded](#superseded).
+
+Entries are grouped by topic. The date is when the decision was made or last amended. To change a decision, edit its entry (and every doc that states the old behaviour) in the same commit as the code.
+
+For how the pieces fit together, see [`architecture.md`](architecture.md); for status and what's next, [`roadmap.md`](roadmap.md).
+
+## Project and licence
+
+### Licence
+
+*2026-11-29, amended 2026-12-02*
+
+- **Decision:** the server and UI are GPL-3.0-or-later. The plugin interface and SDK (`plugin-api/`) are MIT OR Apache-2.0.
+- **Why:** plugins can then use any licence. They are separate WebAssembly components that talk to the server only through the WIT interface, never linked into it.
+
+### Ground-up design and clean room
+
+*2026-11-29*
+
+- **Decision:** the native API is designed fresh. Jellyfin compatibility, if it happens, is a separate, optional translation layer *(planned, late)*, off by default; the core never bends to fit it.
+- **Clean-room rules:** no Jellyfin (or Emby/Plex) source is copied, translated or consulted for implementation. A compat layer would be written only from Jellyfin's published API spec and observed client traffic.
+- **Naming:** "Jellyfin" is used only descriptively ("works with Jellyfin clients"), never in product names or branding.
+
+### Project name
+
+*2026-11-30, amended 2026-12-02*
+
+- **Decision:** the project is called **Nitrate** (after nitrate film stock). Identifiers follow it: `nitrate-*` crates, `@nitrate/*` packages, `NITRATE_*`/`NITRATE__*` env vars, the `nitrate_session` cookie, `dev/nitrate`.
+- **Why:** the earlier working name, MyFlix, collided with an existing trademark and media projects.
+- **Open:** a proper trademark check before the first release or store listing ([roadmap](roadmap.md#open-questions)).
+
+### Scope: movies and TV first
+
+*2026-11-29*
+
+- **Decision:** v1 covers movies and TV. Music and books come after v1, but the design leaves room for them.
+- **Consequences:** the schema uses a generic `items` table (`kind`, `parent_id`) plus kind-specific detail tables, so new kinds need no migration of existing data. Provider, scanner and UI interfaces take a media kind rather than assuming video. Nothing music- or book-specific is built before v1.
+
+### Repository boundaries
+
+*2026-12-02*
+
+- **Decision:** this repo holds the server, `apps/ui`, the generated clients and the thin shells (Tauri, webOS, Tizen, Android TV, mobile): everything that shares the UI or builds against the same contract.
+- **Consequences:** clients that share only the HTTP API (tvOS, Roku, a fully native phone app if ever needed) live in their own repos and consume the published `openapi.json` like any third-party client. Their toolchains stay out of `dev/nitrate`.
+
+### Decisions for going public
+
+*2026-12-03*
+
+- **Git history** is kept as it is. Private details are removed from the current files only.
+- **Spikes:** `spikes/c2-desktop` stays (it's still used for WebKitGTK re-checks). The mobile and UI-stack spikes move to an archive tag; their verdicts are recorded here.
+- **The planning log** was split into [`architecture.md`](architecture.md), this file and [`roadmap.md`](roadmap.md). The full work log is kept in the git tag `archive/plan-worklog`, not on `main`.
+- **Bundled TMDB key**, **trusted proxies** and **server event keys:** see their own entries below.
+
+## Server
+
+### Linux and Docker first
+
+*2026-11-29*
+
+- **Decision:** Linux (x86_64 and aarch64) and the OCI image are the primary targets. Windows x86_64 is secondary but supported: it must build and pass its tests, with no Windows-only features.
+- **Consequences:** Unix-only code is wrapped in `#[cfg(unix)]` with a Windows fallback.
+
+### Default port 8420
+
+*2026-11-29*
+
+- **Decision:** the server listens on 8420 by default.
+- **Why:** Jellyfin uses 8096, so both can run side by side while people compare them.
+
+### Bundled TMDB key
+
+*2026-11-29, amended 2026-12-02 and 2026-12-03*
+
+- **Decision:** TMDB is the default metadata source, using a project API key committed in `crates/metadata/src/lib.rs`, so every build works out of the box. Local NFO and sidecar files always win over it.
+- **Why committed:** TMDB's API terms have no confidentiality clause, and TMDB staff call it the publisher's choice (<https://www.themoviedb.org/talk/58ff62be925141080b0094f9>). Any shipped binary contains the key anyway.
+- **Consequences:** abuse could get the key blocked. `NITRATE_TMDB_API_KEY` at build time replaces it (forks), and an owner's own key in settings wins over both. TMDB's terms require its logo and notice in the app (About), not only in the README. The e2e harness runs with `metadata.tmdb_enabled = false`, so CI never calls TMDB.
+
+### Trusted proxies default to loopback
+
+*2026-12-03*
+
+- **Decision:** `server.trusted_proxies` defaults to loopback only (`127.0.0.0/8`, `::1`). `docs/settings.md` explains how to add a reverse proxy's address.
+- **Why:** trusting every private network let any LAN client spoof its IP past the per-IP sign-in throttle.
+- **Status:** not implemented yet; the default still includes private networks ([roadmap](roadmap.md#before-going-public), RUST-008).
+
+### Server event keys are camelCase
+
+*2026-12-03*
+
+- **Decision:** server events use camelCase keys, like the rest of the API.
+- **Why:** plugins depend on them, so the change has to land before anyone builds on the current keys. Server, UI (`apps/ui/src/api/events.ts`), `docs/plugins.md`, the example plugins and the test probe change in one commit.
+- **Status:** not implemented yet ([roadmap](roadmap.md#before-going-public), RUST-005).
+
+## Streaming
+
+### GPU backends and test hardware
+
+*2026-11-29*
+
+- **Decision:** backend order is software (libx264, the reference) → VAAPI (AMD and Intel on Linux) → NVENC → QSV as an Intel-specific optimisation. AMF and VideoToolbox are community-supported until the project has hardware for them.
+- **Consequences:** CI encodes in software only, so every hardware backend has a scripted manual test in `dev/hwtest`.
+- **NVENC floor:** Pascal (6th-generation NVENC): H.264 and 8/10-bit HEVC encode, no HEVC B-frames, no AV1. Ladders target H.264 or HEVC, and AV1 sources decode on the CPU. Segment alignment is tested there with a fixed GOP and forced IDR frames.
+
+### Quality switching works like YouTube's
+
+*2026-12-03*
+
+- **Decision:** Auto adapts quietly and shows what it plays; a picked quality stays fixed even if it buffers. A stream with nothing to switch down to (direct play, or a copy with no renditions below it) keeps its benefits until it keeps running out of buffer under Auto. Then the player asks once per playback for `adaptive: true` and continues at the same position on a stream with lower renditions.
+- **Rejected:** always sending a ladder (loses direct play's zero cost and casting) and a per-user setting for it.
+- **Consequences:** while Auto plays the original picture with nothing to switch to, the quality menu calls it "Source".
+
+## Accounts
+
+### Account settings apply when saved
+
+*2026-12-01*
+
+- **Decision:** sign-up, email, two-step sign-in, quick connect, the public address and trusted proxies carry no `x-restart`. Saving them swaps the live sign-in policy.
+- **Consequences:** "restart required" compares only `x-restart` fields, so other settings can apply live the same way. Email links are built only from `server.public_url`, never from the request's `Host` (a forged header would send reset links elsewhere).
+
+### Passkeys, TOTP and email libraries
+
+*2026-12-01*
+
+- **Decision:** passkeys through `webauthn-rs` 0.6 (MPL-2.0, no OpenSSL), TOTP through `totp-rs`, mail through `lettre` with rustls.
+- **Consequences:** short-lived sign-in state (second-step challenges, passkey ceremonies, quick-connect codes) stays in memory. A restart only means starting that step again.
+
+### No sign-in tokens in URLs
+
+*2026-12-02*
+
+- **Decision:** there is no `?token=<sign-in token>` fallback. Media elements use the session cookie; players that can't send it (native engines) use a scoped stream token (`?st=`).
+- **Why:** a full account credential in URLs ends up in logs and history.
+- **Stream tokens:** per playback session and only when the client asks (`streamToken: true`). They cover that playback's own URLs, end with its session and live 24 hours at most.
+
+## Plugins
+
+### Plugin model
+
+*2026-12-02*
+
+- **Install:** upload a `.wasm` file in the dashboard, or drop it into the plugins folder. Installing from repository URLs waits for a signing and trust model *(planned)*.
+- **Capabilities:** the manifest declares them (network hosts, storage, the events it sees). An admin approves that list when turning the plugin on; an update that asks for more stops the plugin until it's approved again.
+- **Interface:** one WIT world, `nitrate:plugin@1.0.0`, with every export; the SDK fills in what a plugin doesn't provide. 1.x versions only add interfaces and functions. Events cross as kind + JSON, so new events and fields never change the WIT types.
+- **Sandbox:** network access is a host function (`http-fetch`) checked against the approved hosts, redirects included; WASI sockets, files and environment stay off. Each plugin runs in its own store with a memory cap and a time budget per call; three crashes in a row turn it off.
+- **Ids** are `snake_case`, because they name the settings table (`[plugin.<id>]`) and env vars (`NITRATE__PLUGIN__<ID>__<KEY>`).
+- **Examples:** a webhook notifier, Wikidata metadata, and TheTVDB metadata with the owner's own key (a plugin setting). There is no project TVDB key.
+
+## UI
+
+### Web-first TypeScript UI
+
+*2026-11-29*
+
+- **Decision:** one web UI in TypeScript, shared by every client. It must be snappy and must not break between clients.
+- **Consequences:** platform differences live only behind the `Player` and `Platform` interfaces. Playwright tests run against the web runtimes, including a Chromium 85 profile.
+
+### React as the UI framework
+
+*2026-11-29*
+
+- **Decision:** React 19 with the React Compiler, built with Vite.
+- **Why:** it runs fine on 2022-era TVs with discipline (virtualized rows and grids, no runtime CSS-in-JS, CSS transforms for focus animation, lazy routes), and it keeps React Native (including `react-native-tvos`) open for targets with no WebView.
+- **Escape hatch:** if a TV profile misses its budget, alias `react` → `preact/compat` for that build only.
+
+### Chromium 85 is the oldest engine
+
+*2026-11-29*
+
+- **Decision:** the minimum smart TVs are 2022 models: LG webOS 22 (Chromium 87) and Samsung Tizen 6.5 (Chromium 85). The JS build target is `chrome85`.
+- **Consequences:** everything relied on (ES2020, MSE, fMP4 HLS through hls.js, IntersectionObserver) exists there. CSS rules for this floor are in `DESIGN.md` §18.1; CI runs a real Chromium 85 build.
+
+### DESIGN.md is the UI source of truth
+
+*2026-11-30*
+
+- **Decision:** [`DESIGN.md`](../DESIGN.md) decides the UI. Where another doc disagrees, it wins.
+- **Look:** dark only for v1, warm amber accent (`#E8A23A`), Atkinson Hyperlegible Next and JetBrains Mono (self-hosted), Lucide icons. A light theme comes after v1.
+- **Stack:** React Router, TanStack Query, react-i18next, Radix Primitives behind our own wrappers, and CSS Modules over one global token file.
+- **Scope:** desktop, tablet, phone and TV (10-foot) are all v1 requirements.
+
+### Size budgets are report-only
+
+*2026-11-30, amended 2026-12-01 and 2026-12-02*
+
+- **Decision:** `apps/ui/scripts/check-budget.mjs` reports JS and CSS sizes per class, but going over doesn't fail `dev/nitrate check` until the app is more finished. `NITRATE_ENFORCE_BUDGETS=1` brings enforcement back. Its Chromium 85 CSS guards always fail the build.
+- **Classes:** initial JS 180 KB (under `DESIGN.md`'s 200 KB ceiling), total JS 300 KB, admin-only JS 60 KB, on-demand JS 30 KB, HLS engine 130 KB, CSS 30 KB, fonts 80 KB. Admin and on-demand chunks are counted apart because TVs and everyday clients never download them.
+- **Why:** the locked libraries alone are ~146 KB gzip. TV smoothness comes from lazy routes, virtualization, the React Compiler, the Chromium 85 smoke test and real-TV profiling, not from a tighter byte cap.
+- **Consequences:** don't trade features or React Compiler memoization for bytes. Revisit before a release, together with the proposed account JS class ([roadmap](roadmap.md#open-questions)).
+
+## Clients
+
+### TV and mobile apps load the UI from the server
+
+*2026-12-02*
+
+- **Decision:** the webOS, Tizen, Android TV, Android, iOS and desktop shells don't bundle `apps/ui`. A shell is a server picker, the native `Player`/`Platform` bridge, and what a store requires; after a server is picked, it opens that server's UI.
+- **Why:** the UI always matches the server, and UI fixes ship with a server update instead of store re-approval on five platforms.
+- **Consequences:** the first load needs the server, and version skew moves to the UI–shell boundary, so the bridge is versioned and feature-detected. Offline downloads *(planned)* will need shells to cache a UI build; that's designed with downloads.
+
+### API and bridge compatibility policy
+
+*2026-12-02. The principle is decided; the numbers are proposed ([open question](roadmap.md#open-questions)).*
+
+- **HTTP API:** `/api/v1` changes are additive only (new endpoints, optional fields, enum values clients must tolerate). Removing or changing meaning needs a deprecation of at least two minor releases or six months, whichever is longer, ending in `/api/v2`.
+- **Discovery** *(planned)*: the public `GET /system/info` reports the supported API version range and feature flags, so clients check features instead of versions.
+- **Client identification** *(planned)*: clients send their kind and version in a header; the server can refuse one below a minimum version with a clear error code.
+- **Shell bridge:** the server-hosted UI keeps working with shells at least one major bridge version old.
+- **CI** *(planned)*: a check compares `openapi.json` against the last release and fails on breaking changes without a deprecation.
+
+### Player and Platform interfaces
+
+*2026-12-02*
+
+- **Decision:** the player screen talks to its engine only through `Player` (`apps/ui/src/player/`), and device-specific behaviour goes through `Platform` (`apps/ui/src/platform/`). hls.js is the first `Player`; native engines (Media3, AVPlayer, AVPlay, webOS video, possibly mpv) plug in through the shell.
+- **Bridge:** a shell injects `window.nitrateShell` before the UI loads. `version` is the bridge's major; the UI accepts one major behind the current and ignores an older bridge with a console warning rather than half-using it.
+- **Optional members:** every other member is optional and detected one by one (a missing one falls back to the browser), so additions keep the major version. `apps/ui/src/platform/bridge.ts` documents them.
+- **Shape:** `Player` is media-element-shaped with methods for every action (no setters), so bridges forward calls naturally and React Compiler can treat state objects as immutable.
+
+### Mobile shell: Capacitor
+
+*2026-12-02*
+
+- **Decision:** the Android and iOS shell uses Capacitor, with Media3 (Android) or AVPlayer (iOS) under a transparent WebView.
+- **Why:** both Capacitor and Tauri 2 passed everything an Android emulator could show. Capacitor won narrowly: a smaller APK (2.5 vs 10.9 MB per ABI), less memory, no Rust in the Android build, and no per-origin capability list for servers chosen at run time.
+- **Consequences:** the native code and `shell.js` are framework-neutral, so switching later is cheap. Real-phone behaviour and all of iOS are untested ([roadmap](roadmap.md#desktop-and-mobile-apps)).
+
+### Desktop shell: Tauri with the web player
+
+*2026-12-02*
+
+- **Decision:** the desktop app is Tauri 2 with the web player by default, loading the UI from the server. libmpv may come later as an optional engine for a "play the original" mode.
+- **Why:** on Linux, WebKitGTK with GStreamer decoded H.264, HEVC 8/10-bit, AV1, VP9 and 4K on VA-API with no extra dependencies, and the server covers its gaps (HDR tone mapping, stereo downmix). libmpv plays everything direct but costs ~50 MB and has no ABR.
+- **Details:** [`spikes/c2-desktop/README.md`](../spikes/c2-desktop/README.md).
+
+### Native TV players are shelved
+
+*2026-12-02*
+
+- **Decision:** without a webOS 22 or Tizen 6.5 TV to test on, those TVs use hls.js in the server UI, and the server tone-maps or transcodes what MSE can't carry. Their shells and real-TV passes are on hold.
+- **Consequences:** the Chromium 85 floor and the 10-foot UI stay, since Android TV and TV browsers use them too.
+
+## Build, CI and container
+
+### Debian 13 base
+
+*2026-11-30*
+
+- **Decision:** the dev, build and release images use Debian 13 "trixie".
+- **Why:** it ships ffmpeg 7.1 and Mesa 25, so current AMD and Intel GPUs work without backports. A pinned ffmpeg build with every hardware backend remains the long-term plan *(planned)*.
+
+### CI scope
+
+*2026-12-02*
+
+- **Current state:** the Linux checks (x86_64 and aarch64, the same `dev/nitrate check` as locally) run on pushes and PRs to `main`, except docs-only changes. Windows builds and runs its tests weekly, on version tags and on demand. The release image (amd64 + arm64) is built only for `v*` tags and on demand, so nothing is published from `main`.
+- **Why:** this was sized for a private repo's free Actions minutes. Running Windows on every PR and building the image more often are on the [pre-public checklist](roadmap.md#before-going-public).
+
+### Image name
+
+*2026-11-29*
+
+- **Decision:** the image is `ghcr.io/foreverfreed/nitrate`, from the repo `ForeverFreed/nitrate`.
+
+### The container keeps all state in /config
+
+*2026-12-03*
+
+- **Decision:** settings, `setup-token`, `nitrate.db`, `metadata/` and `plugins/` all live in one volume, `/config` (the image sets `NITRATE_CONFIG_DIR` and `NITRATE_DATA_DIR` to it). `/cache` (transcodes) stays separate and isn't a declared volume; mount a tmpfs there.
+- **Why:** one folder to mount and back up, and no anonymous cache volumes piling up.
+- **Consequences:** native installs keep the platform's separate config and data folders; the server code doesn't care.
+
+## Superseded
+
+- **MyFlix** (2026-11-29): the first working name, replaced by [Nitrate](#project-name).
+- **"Midnight" purple theme and Light/OLED/High-contrast themes** (2026-11-29): replaced by [`DESIGN.md`](#designmd-is-the-ui-source-of-truth)'s dark amber look.
+- **wouter, hand-rolled fetching and four global stylesheets** (2026-11-29): replaced by React Router, TanStack Query and CSS Modules over `tokens.css`.
+- **Size budgets enforced in CI** (2026-11-30): now [report-only](#size-budgets-are-report-only).
+- **Plugin pages opted out of the React Compiler** to fit the admin budget (2026-12-02): reverted when budgets became report-only.
+- **Capacitor only as a fallback for mobile** (2026-12-02): both were built and compared; see [Mobile shell: Capacitor](#mobile-shell-capacitor).
+- **`/config` plus `/data` volumes:** replaced by [one `/config` volume](#the-container-keeps-all-state-in-config).
+- **Debian 12 "bookworm"** (the first base, never a decision): replaced by [Debian 13](#debian-13-base).

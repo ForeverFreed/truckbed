@@ -132,7 +132,7 @@ dev/nitrate cargo test -p nitrate-transcode   # any other command
 
 `NITRATE_DEV_VAAPI=1 dev/nitrate server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests.
 
-Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`PLAN.md`](PLAN.md) §0 (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/nitrate check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. Nitrate is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
+Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/nitrate check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. Nitrate is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
 ### Repository layout
 
@@ -172,14 +172,18 @@ Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for peopl
 | Phase 7: packaged apps for webOS, Tizen, Android TV, desktop and mobile | Planned |
 | Later: light theme, intro/credit markers, trickplay, offline downloads, SyncPlay, music, books | Planned |
 
-Every decision and the reasons behind it are in [`PLAN.md`](PLAN.md).
+The detailed status, what's next and open questions are in [`docs/roadmap.md`](docs/roadmap.md); every decision and the reasons behind it are in [`docs/decisions.md`](docs/decisions.md).
 
 ## Documentation
 
 | File | For |
 |---|---|
 | [`docs/settings.md`](docs/settings.md) | Server owners: the technical settings explained |
-| [`PLAN.md`](PLAN.md) | Decisions log, architecture, phase status, open questions |
+| [`docs/plugins.md`](docs/plugins.md) | Server owners and plugin authors: the plugin reference |
+| [`plugin-api/README.md`](plugin-api/README.md) | Plugin authors: writing a plugin with the SDK |
+| [`docs/architecture.md`](docs/architecture.md) | Contributors: how Nitrate is built and why |
+| [`docs/decisions.md`](docs/decisions.md) | Decisions already made, and the reasons |
+| [`docs/roadmap.md`](docs/roadmap.md) | Status, what's next, open questions |
 | [`DESIGN.md`](DESIGN.md) | The UI source of truth: principles, tokens, components, input methods, accessibility |
 | [`AGENTS.md`](AGENTS.md) | Working rules for contributors and AI agents |
 | [`IDEA.md`](IDEA.md) | The original brief |

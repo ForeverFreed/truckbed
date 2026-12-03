@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The player screen talks to its engine only through the `Player` interface (PLAN.md Track
- * C0). Here a fake engine, injected the way a native shell would (`window.nitrateShell`,
- * `src/platform/bridge.ts`), stands in for hls.js: if the screen works against it, a
- * Media3/AVPlayer/AVPlay bridge can be plugged in the same way.
+ * The player screen talks to its engine only through the `Player` interface (docs/decisions.md,
+ * "Player and Platform interfaces"). Here a fake engine, injected the way a native shell would
+ * (`window.nitrateShell`, `src/platform/bridge.ts`), stands in for hls.js: if the screen works
+ * against it, a Media3/AVPlayer/AVPlay bridge can be plugged in the same way.
  */
 
 // The engine is the same at every tier; the layout tiers are covered by the other specs.

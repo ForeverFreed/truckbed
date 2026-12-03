@@ -3,9 +3,10 @@ import type { Player } from "@/player/types";
 
 /**
  * The bridge a native shell (Tauri, webOS, Tizen, Android TV, mobile) injects as
- * `window.nitrateShell` before the server-hosted UI loads (PLAN.md §0, 2026-12-02). Every
- * member but `version` and `name` is optional: the UI checks for a member before using it
- * and falls back to the browser's behaviour, so an older shell keeps working.
+ * `window.nitrateShell` before the server-hosted UI loads (docs/decisions.md, "TV and mobile apps
+ * load the UI from the server"). Every member but `version` and `name` is optional: the UI checks
+ * for a member before using it and falls back to the browser's behaviour, so an older shell keeps
+ * working.
  *
  * Versioning: `version` is the bridge's major version. A major bump means a member changed
  * meaning; adding members doesn't need one. The UI accepts bridges from

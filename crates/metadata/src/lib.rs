@@ -24,8 +24,9 @@ pub mod tmdb;
 use nfo::Nfo;
 use tmdb::{SeasonDetails, TmdbClient, TmdbError};
 
-/// Nitrate's project key for The Movie Database (a v3 API key), shipped so metadata works out
-/// of the box, as PLAN.md §0 decided. It's public by nature: any shipped binary contains it.
+/// Nitrate's project key for The Movie Database (a v3 API key), shipped so metadata works out of
+/// the box, as docs/decisions.md ("Bundled TMDB key") records. It's public by nature: any shipped
+/// binary contains it.
 const PROJECT_TMDB_KEY: &str = "b9e63257c6feceb88b8e33bae7561474";
 
 /// The TMDB key built into this binary: `NITRATE_TMDB_API_KEY` at build time when it's set and

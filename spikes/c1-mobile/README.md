@@ -2,7 +2,7 @@
 
 > **Evidence from the 2026-12-02 run:** the screenshots and logs cited below lived in the spike's worktree under `dev/state/` and were deleted when the worktree was removed after merging. The figures and verdicts here are as recorded during the run; `run` regenerates the evidence.
 
-Throwaway spike for PLAN.md Track C1 (2026-12-02/03). Two shells, **Tauri 2** and **Capacitor 9**,
+Throwaway spike for the mobile shell decision ([`docs/decisions.md`](../../docs/decisions.md#mobile-shell-capacitor), 2026-12-02/03). Two shells, **Tauri 2** and **Capacitor 9**,
 built the same way: a bundled server picker opens the server's own UI in the WebView, the shell
 injects `window.nitrateShell` (bridge v1, `apps/ui/src/platform/bridge.ts`) at document start, and
 its `createPlayer` hands the `Player` interface to one ExoPlayer (AndroidX Media3 1.8.0) drawn on a
@@ -11,7 +11,7 @@ its `createPlayer` hands the `Player` interface to one ExoPlayer (AndroidX Media
 Everything ran on an **Android 15 (API 35, Google APIs, x86_64) emulator, headless** (`-no-window
 -no-audio -gpu swiftshader_indirect`, KVM) in Docker, against a throwaway server on 127.0.0.1:8421
 with synthetic media only. Software rendering and a headless emulator make every time/frame number
-here rough; real decode, PiP feel and audio are for a real phone. iOS: **untested** (no Mac).
+here rough; real decode, PiP feel and audio need a real phone. iOS: **untested** (no Mac).
 
 ## Layout
 
@@ -146,7 +146,7 @@ Rust runtime only adds size and the remote-origin ACL, and the plugin model forc
 Fallback status: not needed; a native phone app in its own repo stays the fallback only if real
 devices show WebView/SurfaceView compositing problems.
 
-### Untested here (a real phone)
+### Untested here (needs a real phone)
 - Hardware decode of HEVC 10-bit/HDR10, Dolby Vision, AV1 on real silicon; HDR display capability.
 - Audio actually heard: Bluetooth, audio focus with calls/other apps, becoming-noisy.
 - PiP gestures/feel, PiP controls, auto-enter from the gesture nav; `screenrecord` didn't show video in PiP.

@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from "@playwright/test";
 
 /**
- * Server → Plugins (PLAN.md Phase 6d, DESIGN.md §11.2) against the real plugin host: install
+ * Server → Plugins (DESIGN.md §11.2) against the real plugin host: install
  * (a file that isn't a plugin, then the probe test plugin built by dev/scripts/plugins.sh),
  * turning it on through the approval dialog, its page with settings (save, secret masked, the
  * server's error), tasks (Run now, a failure showing up), turning it off and removing it. The

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * Settings areas and admin operations (DESIGN.md §11, §6.5, PLAN.md Track D5): the explicit
+ * Settings areas and admin operations (DESIGN.md §11, §6.5): the explicit
  * save flow with its sticky bar, the unsaved-changes guard, settings search, the live log and
  * activity pages, and that non-admins never see the Server area. Runs at every tier; the one
  * test that saves a server setting runs on one tier only (the tiers share a server).

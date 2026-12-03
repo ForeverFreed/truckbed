@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hardware transcoding tests on a real GPU. CI can only test software encoding, so run this
-# by hand on each kind of GPU (and record the result in PLAN.md).
+# by hand on each kind of GPU (and record the result under "Transcoding" in docs/roadmap.md).
 #
 #   dev/hwtest vaapi [/dev/dri/renderD128]   AMD/Intel via VAAPI
 #

@@ -1,11 +1,11 @@
 /**
- * The player engine behind the player screen (PLAN.md Track C0). `routes/Player.tsx` and
- * `PlayerControls` talk only to this; the engine is the browser's video element with hls.js
- * (`./web.ts`), or a native player a shell provides (Media3, AVPlayer, Tizen AVPlay, webOS
- * video, mpv) through `ShellBridge.createPlayer`. Shaped like a small media element, so a
- * native bridge maps onto it directly: read-only properties give the current state, methods
- * act, and events say when to read again. (Methods rather than setters: a bridge forwards
- * calls naturally, and React Compiler treats state objects as immutable.)
+ * The player engine behind the player screen (docs/decisions.md, "Player and Platform interfaces").
+ * `routes/Player.tsx` and `PlayerControls` talk only to this; the engine is the browser's video
+ * element with hls.js (`./web.ts`), or a native player a shell provides (Media3, AVPlayer, Tizen
+ * AVPlay, webOS video, mpv) through `ShellBridge.createPlayer`. Shaped like a small media element,
+ * so a native bridge maps onto it directly: read-only properties give the current state, methods
+ * act, and events say when to read again. (Methods rather than setters: a bridge forwards calls
+ * naturally, and React Compiler treats state objects as immutable.)
  *
  * Members marked optional may be left out by a native engine; the player screen then does
  * without (see each). A shell's engine is created once per player screen and destroyed when

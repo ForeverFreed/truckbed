@@ -4,9 +4,10 @@ import { api, call, callStatus } from "./client";
 import { CLIENT, keys, signedIn } from "./queries";
 
 /**
- * Account hooks (PLAN.md Phase 4): sign-up and invites, email links, quick connect, two-step
- * sign-in and passkeys, admin invites. Kept out of `queries.ts` so only the screens that use
- * them (all lazy) download them; the sign-in page itself needs only `useLogin`/`useMfaLogin`.
+ * Account hooks (docs/architecture.md, "Accounts and sign-in"): sign-up and invites, email links,
+ * quick connect, two-step sign-in and passkeys, admin invites. Kept out of `queries.ts` so only the
+ * screens that use them (all lazy) download them; the sign-in page itself needs only
+ * `useLogin`/`useMfaLogin`.
  */
 
 type Schemas = components["schemas"];

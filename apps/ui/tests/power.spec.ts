@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The power-user layer (DESIGN.md §10, PLAN.md Track D6): the command palette, global
+ * The power-user layer (DESIGN.md §10): the command palette, global
  * shortcuts and the cheat sheet. Keyboard features, so they run on the desktop tiers.
  */
 

@@ -1,0 +1,180 @@
+# Architecture
+
+What Nitrate is built from, and why. This is for contributors; [`decisions.md`](decisions.md) records the decisions behind it and [`roadmap.md`](roadmap.md) what's built and what's next. Anything not built yet is marked *(planned)*.
+
+## Requirements
+
+From the original brief ([`IDEA.md`](../IDEA.md)):
+
+| # | Requirement | In practice |
+|---|---|---|
+| R1 | A Rust server that shares a library, like Jellyfin | Scan movies and TV, serve them to signed-in users, track watch state |
+| R2 | GPU transcoding, owner picks the GPU | Hardware backends plus a software fallback; the device is picked in the dashboard |
+| R3 | Fast adaptive bitrate, nothing re-encoded on disk ahead of time | An HLS ladder built on the fly; only the quality being watched is encoded; segments line up so switches are seamless |
+| R4 | Metadata from open sources | Pluggable metadata providers, local NFO and sidecar files first |
+| R5 | Subtitle and audio track management | Track selection, external subtitles, burn-in only when the client can't draw them |
+| R6 | One dashboard for every setting | A typed settings registry; the dashboard is generated from it, so nothing is left out |
+| R7 | A strong plugin API, no reinstall needed | Sandboxed plugins, loaded at run time, behind a stable interface |
+| R8 | Optional email sign-up, password reset, MFA | Each one toggled by the owner, SMTP configured in the dashboard |
+| R9 | Themes | Dark with an amber accent for v1 ([`DESIGN.md`](../DESIGN.md)); every colour is a semantic token, so a light theme is a second token block *(planned)* |
+| R10 | One repo for server, web, desktop, mobile and TV | Server, shared UI, generated clients and thin shells share one API contract; clients that share only the API live in their own repos |
+
+## Overview
+
+```
+                ┌──────────────────────── nitrate-server (Rust) ────────────────────────┐
+ clients ──HTTP─►  api (axum)  ── auth ── settings registry ── plugin host (wasmtime)   │
+  (web/TV/      │      │                                                               │
+   mobile/      │      ├── library (scanner, watcher, probing)                         │
+   desktop)     │      ├── metadata (local files, TMDB, plugins)                       │
+                │      └── transcode (direct play │ remux │ HLS ABR transcode)         │
+                │                └── ffmpeg subprocesses (software, VAAPI)             │
+                └────────────────────────────────────── SQLite ────────────────────────┘
+```
+
+## Server
+
+### Server stack
+
+- **Runtime and web:** tokio, axum and tower. The OpenAPI document is generated from the handlers with `utoipa`; it's the contract every client is generated from.
+- **Database:** `sqlx` with SQLite (WAL mode, no setup). All SQL lives in `crates/db`, behind repository functions. Some of it uses SQLite-specific syntax (`INSERT OR IGNORE`, `COLLATE NOCASE`), so a Postgres backend *(planned)* means porting those queries.
+- **Probing and transcoding:** ffmpeg and ffprobe run as subprocesses behind a `VideoEncoder` backend trait (`crates/transcode`). Subprocesses keep hardware coverage broad and isolate crashes: a bad file kills a child process, not the server.
+- **Background work:** library scans and metadata refreshes go through a de-duplicated queue (`crates/library`); plugins' scheduled tasks run in the plugin host. Progress shows in the dashboard's Activity page.
+- **Single binary:** the web UI is embedded with `rust-embed`, so `nitrate-server` alone gives a working server and UI.
+- **Event bus:** a tokio broadcast bus (`crates/events`) carries events such as `ItemAdded`, `PlaybackProgress` and `UserCreated`. Server features, the live event stream (`GET /events`) and plugins all subscribe to it.
+
+### Deployment
+
+- **Tier 1:** Linux x86_64 and aarch64, and a multi-arch OCI image (`ghcr.io/foreverfreed/nitrate`). See [CI](#tooling-and-ci) for what's checked when.
+- **Tier 2:** Windows x86_64. It builds and runs its tests; there's no hardware transcoding on Windows yet (NVENC, QSV or AMF through D3D11 *(planned)*). No Windows-only features.
+- **Container:**
+  - One volume, `/config`, for all state (settings, database, images, plugins); `/cache` for transcodes (disposable, not a volume, tmpfs recommended); read-only media mounts.
+  - `PUID`/`PGID` support: the entrypoint drops root before starting the server.
+  - A `HEALTHCHECK` on `/health`.
+  - On SIGTERM, active encodes are stopped and the database is checkpointed.
+  - Logs go to stdout as pretty text or JSON (`logging.format`).
+  - Every setting can be overridden by an environment variable (`NITRATE__<SECTION>__<KEY>`).
+- **GPU in containers:** for VAAPI, pass `/dev/dri`; the entrypoint adds the render and video groups. NVIDIA through the NVIDIA Container Toolkit is prepared in `docker/compose.nvidia.yaml` for when NVENC lands *(planned)*. The image uses Debian's ffmpeg; a pinned build with every backend is *(planned)*.
+- **Bare metal** *(planned)*: a hardened systemd unit, a tarball and an Arch PKGBUILD; Deb and RPM packages later.
+- **File systems:** network shares (NFS, SMB) don't report changes, so periodic rescans (`library.scan_interval_minutes`) back up the file watcher. Paths go through the platform's separator, so Windows paths work.
+
+### Streaming and adaptive bitrate
+
+- **HLS with fMP4 segments** only. It plays natively on Apple platforms, through hls.js on the web, Tizen and webOS, and through Media3 on Android. No DASH.
+- **Playback decision:** each playback is direct play, remux (only the container changes) or transcode, decided from the client's reported capabilities, with the reasons in the API.
+- **Rendition identity is in every URL and path** (`/api/v1/playback/{session}/{rendition}/{file}`), so renditions never share output.
+- **Lazy per-rendition encoding:** only a rendition being fetched has a running ffmpeg job. A switch or seek starts a job at the requested segment; an unused job stops after 30 s, and its finished segments are kept so switching back is cheap.
+- **Ladder:** the client's best rendition on top (a stream copy when it can play the codec), H.264 rungs below it at 1080p/720p/480p/360p, each at most 60 % of the bitrate above, with the same audio and burn-in. `transcoding.abr_renditions` sets the count.
+- **One codec per ladder** when the player can't switch codecs inside Media Source (no `SourceBuffer.changeType`, e.g. WebKitGTK): a copied HEVC or AV1 top gets no H.264 rungs below it.
+- **Segment alignment:** transcoded segments are 6 s with forced keyframes and scene-cut off. Remux segments follow the source's keyframes (indexed at scan time), and rungs under a remux use `-force_key_frames source` so their segments cut in the same places. Encoders that ignore it get a fixed GOP per backend.
+- **One timeline:** every job runs a constant 10 s ahead of playlist time (`MEDIA_TIME_OFFSET_MS`), so the muxer never shifts a job by its encoder's reordering delay. Every rendition and every restarted job carries the source's timestamps.
+- **Two ABR signals:** the player's own bandwidth estimate, and the server's encode speed. A rendition that runs under realtime is reported as `slow`, and the player caps Auto below it. Measured speeds are remembered across sessions.
+- **GPU:** at startup the server probes VAAPI (`vainfo`, then a one-frame test encode and a tone-mapping test). The owner picks `transcoding.hardware_acceleration` (`auto`, `none`, `vaapi`) and the device; Server → Transcoding shows what was found and why a backend is missing. A session whose GPU job fails before its first segment continues in software. NVENC and QSV probing *(planned)*.
+- **Limits:** `transcoding.max_transcodes` caps concurrent conversions server-wide. Per-device limits *(planned)*.
+- **HDR to SDR:** tone mapping runs on the GPU where the driver has a filter (Intel VAAPI), otherwise on the CPU after GPU scaling. CPU tone mapping is capped at 1080p.
+
+### Library and metadata
+
+- **Scanning:** a scanner plus a file watcher (`notify`), with periodic rescans as the fallback. ffprobe reads every audio and subtitle stream, chapters and the keyframe index.
+- **Metadata providers,** in order: local files (Kodi-style NFO, sidecar artwork), then TMDB with the project's bundled key ([decision](decisions.md#bundled-tmdb-key)), then metadata plugins, which fill only empty fields. Other sources (Wikidata, TheTVDB, …) come as plugins. A subtitle provider such as OpenSubtitles *(planned)* would be a plugin too.
+- **Tracks:** external `.srt`, `.ass` and `.vtt` files are picked up by file name. Text subtitles are converted to WebVTT once per track and cached. Image subtitles (PGS, VobSub) and styled ASS are burned in only when the client can't draw them. Audio and subtitle choices are remembered per user per series; per-user language preferences *(planned)*.
+
+### Accounts and sign-in
+
+- **Passwords** are hashed with argon2id. Sessions are opaque tokens stored hashed in the database, listed per user as devices and revocable.
+- **Owner toggles,** all off by default: open sign-up, email confirmation, password reset (needs SMTP) and required two-step sign-in (`off`, `admins`, `everyone`). Invite links always work; quick connect is on by default.
+- **Two-step sign-in:** TOTP with recovery codes, or passkeys (`webauthn-rs`), which can also sign in without a password.
+- **Email** through `lettre` over SMTP, configured in the dashboard with a "Send test email" button.
+- **Quick connect:** a TV shows a code, and someone signed in approves it on another device. Typing passwords with a remote is miserable.
+- **Roles:** admin and user, with per-library access. A restricted (kids) role *(planned)*.
+- **Behind a proxy:** `X-Forwarded-For` is believed only from `server.trusted_proxies`.
+
+### Settings registry and dashboard
+
+- **Declared once in Rust:** every setting is a field on a `SettingsSection` struct whose JSON Schema comes from `schemars`. The doc comment is the help text; schema extensions add the dashboard page (`x-category`), `x-advanced`, `x-restart`, `x-rescan` and `x-docs`.
+- **Layering:** defaults, then `nitrate.toml`, then `NITRATE__<SECTION>__<KEY>` environment variables.
+- **The dashboard renders forms from the schema** (`settings.schema.json`), so a new setting appears without frontend work. Plugin settings use the same form on each plugin's own page.
+- **Changes** are versioned per section (a stale save gets a 412), audit-logged, and can be exported and imported (without secrets).
+
+### Plugins
+
+Reference: [`docs/plugins.md`](plugins.md); writing one: [`plugin-api/README.md`](../plugin-api/README.md).
+
+- **WebAssembly components** run by `wasmtime`, with the interface in WIT (`plugin-api/wit/`).
+- **Why not native Rust plugins:** Rust has no stable ABI, so native plugins break with every compiler or server update. WebAssembly is sandboxed, language-agnostic, and can be loaded and unloaded without a restart.
+- **Extension points:** event hooks, metadata providers, scheduled tasks and settings. Custom HTTP routes, auth providers (LDAP, OIDC) and UI extensions *(planned)*, as new 1.x interfaces.
+- **Sandbox:** no files, sockets or environment. Network only to approved hosts, through a host function. Memory cap and time budget per call ([decision](decisions.md#plugin-model)).
+- **Out-of-process plugins** over HTTP for work WebAssembly can't do (e.g. machine learning) *(planned)*.
+
+## Clients
+
+### Platforms
+
+| Platform | Runtime | Shares the web UI? | Notes |
+|---|---|---|---|
+| Web | browser | yes | |
+| LG webOS / Samsung Tizen | web apps | yes | hls.js and MSE cover the basics; Dolby Vision, HDR10+ and audio passthrough would need the TV's own player ([shelved](decisions.md#native-tv-players-are-shelved)) |
+| Desktop (Windows, macOS, Linux) | Tauri 2 *(planned)* | yes, loaded from the server | Web player by default; on Linux WebKitGTK played every codec with VA-API. Windows (WebView2) untested |
+| Android / iOS | Capacitor *(planned)* with Media3 / AVPlayer | yes, loaded from the server | Validated on an Android emulator; real phones and iOS untested |
+| Android TV / Google TV | WebView shell *(planned)* with Media3 | yes | Speed on low-end sticks is the open risk |
+| Apple tvOS | no WebView | no | Native app in its own repo *(planned)* |
+| Roku | BrightScript | no | Out of scope for now |
+
+### One UI, thin shells
+
+- **One TypeScript UI** (`apps/ui`, React and Vite) with a responsive layout, a 10-foot TV layout and spatial navigation.
+- **Shells load that UI from the user's server** instead of bundling it ([decision](decisions.md#tv-and-mobile-apps-load-the-ui-from-the-server)). A shell is a server picker plus the native bridge.
+- **Generated API clients:** `packages/api-client-ts` is generated from `openapi.json`, and CI fails if the committed copy drifts, so in-repo clients and the server agree at build time. Deployed clients meet servers of other versions; the [compatibility policy](decisions.md#api-and-bridge-compatibility-policy) covers that.
+- **The player is the one piece that goes native,** behind the `Player` interface: hls.js on the web, Media3 on Android, AVPlayer on Apple, possibly the TVs' own players. Everything else that differs (Back key, media keys, full screen, TV detection, capabilities, safe areas) sits behind `Platform`. A shell overrides either through the versioned bridge (`window.nitrateShell`, [decision](decisions.md#player-and-platform-interfaces)).
+- **A shared Rust client core** (`crates/client-core`, compiled to native for Tauri and through UniFFI for Swift) *(planned)*, if a native client needs it.
+- **tvOS** gets its own repo *(planned)*: a thin SwiftUI app or `react-native-tvos`, decided when it's built.
+
+Alternatives considered: Flutter with flutter_rust_bridge (good on mobile and Android TV, no webOS or Tizen), and Dioxus or Slint (all Rust, but video playback and TV support are immature). The web-first approach covers the most platforms with one UI.
+
+### Theming
+
+- Defined by `DESIGN.md` §3–4. All tokens (colour, type, space, radius, elevation, motion, z-index) live in `apps/ui/src/styles/tokens.css`; components use semantic tokens only, enforced by stylelint.
+- v1 is dark only. A light theme *(planned)* is a second token block, with System/Dark/Light per user. Native shells would get constants generated from `tokens.css` when they need them.
+
+## Repository layout
+
+```
+nitrate/
+├── Cargo.toml                 # Cargo workspace
+├── crates/
+│   ├── server/                # binary: nitrate-server (CLI, config, UI embedding, lifecycle)
+│   ├── api/                   # axum routes and the OpenAPI contract (utoipa)
+│   ├── core/                  # domain types and events shared across crates
+│   ├── db/                    # sqlx, SQLite migrations and queries
+│   ├── events/                # internal event bus (tokio broadcast), log buffer
+│   ├── library/               # scanner, watcher, probing, scan queue
+│   ├── metadata/              # local NFO and artwork, TMDB, plugin providers
+│   ├── transcode/             # playback decision, ffmpeg driver, VAAPI, HLS sessions, ABR ladder
+│   ├── auth/                  # passwords, sessions, TOTP, passkeys, email
+│   ├── settings/              # settings registry and schema export
+│   └── plugin-host/           # wasmtime host: sandbox, manifests, capabilities, events, tasks
+├── plugin-api/                # WIT interface, Rust SDK, example and test plugins (MIT OR Apache-2.0, own workspace)
+├── apps/
+│   └── ui/                    # React UI shared by every client (layout: DESIGN.md §18)
+├── packages/
+│   └── api-client-ts/         # TS client, GENERATED from openapi.json
+├── openapi.json               # GENERATED, committed, checked in CI
+├── settings.schema.json       # GENERATED, committed, checked in CI
+├── docker/                    # release Dockerfile, entrypoint, compose examples (VAAPI, NVIDIA)
+├── dev/                       # sandboxed toolchain (dev/nitrate), scripts, sample media, dev/hwtest
+├── docs/                      # architecture, decisions, roadmap, settings and plugin references, screenshots
+└── spikes/
+    └── c2-desktop/            # Linux desktop playback spike (Tauri: WebKitGTK vs libmpv), kept for re-checks
+```
+
+*(planned)*: `crates/client-core`, `apps/tauri`, `apps/capacitor`, `apps/webos`, `apps/tizen`, `apps/android-tv` and `packaging/` (systemd unit, PKGBUILD, Windows). Earlier spikes (mobile shells, the UI stack on Chromium 85) are archived out of `main`; their verdicts are in [`decisions.md`](decisions.md).
+
+## Tooling and CI
+
+- **One entry point:** `dev/nitrate` runs everything in the Docker dev image (`dev/Dockerfile`), so nothing is installed on the host: `image`, `check`, `codegen`, `ui`, `ui-e2e`, `server`, `ui-dev`, `gen-media`, or any other command.
+- **`dev/nitrate check`** is what CI runs: fmt, clippy, tests, codegen drift, plugin builds, UI lint, build, size report and end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines).
+- **CI** (`.github/workflows/ci.yml`):
+  - the Linux check (x86_64 and aarch64) on pushes and PRs to `main`, skipping docs-only changes;
+  - Windows build and tests weekly, on `v*` tags and on demand;
+  - the multi-arch release image on `v*` tags and on demand.
+- **Hardware tests:** CI encodes in software only. `dev/hwtest vaapi` runs the GPU tests on a real render node.

@@ -1,4 +1,4 @@
-//! The Nitrate plugin host (PLAN.md Phase 6).
+//! The Nitrate plugin host (`docs/plugins.md`).
 //!
 //! Plugins are WebAssembly components built against `plugin-api/wit` (the
 //! `nitrate:plugin@1` world). They live as `.wasm` files in the plugins folder, either

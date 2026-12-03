@@ -1,12 +1,12 @@
 import { resolveBridge, type PlatformFullscreen, type ShellBridge, type ShellEvent } from "./bridge";
 
 /**
- * Where the UI runs (PLAN.md Track C0): a plain browser, or a native shell that injected a
- * bridge (`./bridge.ts`). Everything that depends on the device goes through here: TV
- * detection, the remote's Back key, full screen, media keys, safe-area insets, the server
- * switcher, the picture-in-picture hint and the shell's events. Playback capabilities are
- * in `./capabilities.ts` (loaded with the pages that need them) and the player in
- * `@/player`. The browser's behaviour is the default; a shell overrides what it provides.
+ * Where the UI runs (docs/decisions.md, "Player and Platform interfaces"): a plain browser, or a
+ * native shell that injected a bridge (`./bridge.ts`). Everything that depends on the device goes
+ * through here: TV detection, the remote's Back key, full screen, media keys, safe-area insets, the
+ * server switcher, the picture-in-picture hint and the shell's events. Playback capabilities are in
+ * `./capabilities.ts` (loaded with the pages that need them) and the player in `@/player`. The
+ * browser's behaviour is the default; a shell overrides what it provides.
  */
 
 /** TV engines: LG webOS, Samsung Tizen, generic smart TVs, Android/Google TV, Fire TV, Sony. */

@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * 10-foot mode and remote control (DESIGN.md §12.4, PLAN.md Track D7). The `tv` project
+ * 10-foot mode and remote control (DESIGN.md §12.4). The `tv` project
  * presents itself as an LG webOS TV (playwright.config.ts), so 10-foot mode switches on by
  * itself, and everything here is driven by arrow keys, Enter and the remotes' Back keys.
  */

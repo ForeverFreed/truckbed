@@ -1,8 +1,8 @@
-// Reports what the UI ships against the TV performance budgets, measured gzip-compressed
-// (what clients download), and fails on built CSS that Chromium 85 can't use.
-// The size budgets are REPORT-ONLY until the app is closer to finished (PLAN.md §0,
-// 2026-12-02): going over prints `over` but doesn't fail. Set NITRATE_ENFORCE_BUDGETS=1 to
-// make them fail again.
+// Reports what the UI ships against the TV performance budgets, measured gzip-compressed (what
+// clients download), and fails on built CSS that Chromium 85 can't use. The size budgets are
+// REPORT-ONLY until the app is closer to finished (docs/decisions.md, "Size budgets are
+// report-only"): going over prints `over` but doesn't fail. Set NITRATE_ENFORCE_BUDGETS=1 to make
+// them fail again.
 //   initial JS: the entry chunk plus everything it imports statically (what the first
 //               paint waits for; lazy routes are excluded). Read from the Vite manifest.
 //   total JS:   every chunk, including lazily loaded routes, except the HLS engine and the
@@ -16,7 +16,7 @@
 //   account JS: pages a device opens once in a while, not every day: first-run setup, the
 //               signed-out pages besides sign-in (sign-up, reset and confirmation links, sign in
 //               with a code), the passkey helper and account API, and My settings → Security.
-//               PROPOSED in Phase 4b (PLAN.md Phase 4, pending a §0 decision): without it the
+//               PROPOSED, pending a decision (docs/roadmap.md, "Open questions"): without it the
 //               account pages put total JS over 300 KB while a TV's everyday download is unchanged.
 //   HLS engine: hls.js and the web player's glue for it (src/player/hls.ts, which the bundler
 //               merges with it), fetched only to play a transcoded/remuxed stream in a browser
@@ -29,8 +29,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-// PLAN.md §0 (2026-11-30): re-set for the DESIGN.md stack; DESIGN.md §16 caps initial JS at 200.
-// PLAN.md §0 (2026-12-01): on-demand JS budgeted apart from total JS (Track D6).
+// docs/decisions.md, "Size budgets are report-only": set for the DESIGN.md stack, with admin and
+// on-demand JS budgeted apart from total JS; DESIGN.md §16 caps initial JS at 200.
 const BUDGET_KB = { initialJs: 180, totalJs: 300, adminJs: 60, onDemandJs: 30, accountJs: 40, hlsEngine: 130, css: 30, fonts: 80 };
 // Lazy roots that only admins reach (see `admin JS` above).
 const ADMIN_ROOTS = ["src/routes/settings/ServerSettings.tsx", "src/components/ProblemsIndicator.tsx"];

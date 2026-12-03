@@ -1,4 +1,4 @@
-# Throwaway toolchain for the C1 mobile spike (PLAN.md Track C1): the Nitrate dev image
+# Throwaway toolchain for the C1 mobile spike (docs/decisions.md): the Nitrate dev image
 # (Rust, node, pnpm) plus a JDK, the Android SDK/NDK, the emulator and an x86_64 system image.
 # Built with `spikes/c1-mobile/run image` (host networking: apt over the default bridge stalls).
 FROM nitrate-dev:latest

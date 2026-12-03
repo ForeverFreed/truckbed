@@ -1,4 +1,4 @@
-// UI lint (PLAN.md Track D1). Runs in `dev/nitrate check`.
+// UI lint. Runs in `dev/nitrate check`.
 import js from "@eslint/js";
 import i18next from "eslint-plugin-i18next";
 import jsxA11y from "eslint-plugin-jsx-a11y";

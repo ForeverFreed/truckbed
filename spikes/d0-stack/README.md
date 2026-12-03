@@ -1,10 +1,10 @@
 # D0: Does the DESIGN.md stack run on Chromium 85 within budget?
 
-> **Historical record.** This spike was done on 2026-11-30 and its verdict was adopted (PLAN.md
-> Track D0 and §0). The real UI lives in `apps/ui`; figures below describe the app as it was
-> then, not today. Current budgets are in PLAN.md (Track D).
+> **Historical record.** This spike was done on 2026-11-30 and its verdict was adopted
+> ([`docs/decisions.md`](../../docs/decisions.md#size-budgets-are-report-only)). The real UI lives in `apps/ui`; figures below describe the app as it was
+> then, not today. Current budgets are in `apps/ui/scripts/check-budget.mjs`.
 
-Throwaway spike for PLAN.md Track D0. A minimal app using exactly the stack `DESIGN.md` locks in:
+Throwaway spike for the UI stack decision. A minimal app using exactly the stack `DESIGN.md` locks in:
 React 19, React Router 8, TanStack Query 5, i18next/react-i18next, Radix (`radix-ui`: dropdown
 menu, dialog, slider, tooltip), lucide-react, CSS Modules through Lightning CSS, and self-hosted
 fonts from `@fontsource`. Built with `target: chrome85` and run in a real Chromium 85 build.
@@ -74,7 +74,7 @@ declared with `unicode-range`, so they download only for titles that need them.
 - Lightning CSS lowers what DESIGN.md asks for (logical properties, `inset`, nesting).
 
 ### What didn't
-- The 100 KB initial-JS budget. New budget, logged in PLAN.md §0: **180 KB** initial JS (DESIGN.md
+- The 100 KB initial-JS budget. New budget, logged in the decisions log: **180 KB** initial JS (DESIGN.md
   ceiling 200 KB), 300 KB total JS, 130 KB for the HLS engine (unchanged), 30 KB CSS, 80 KB fonts.
 
 ### Surprises

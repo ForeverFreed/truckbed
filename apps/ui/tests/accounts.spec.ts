@@ -3,11 +3,12 @@ import { createServer, type Server } from "node:net";
 import { expect, request, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 /**
- * Account flows end to end (PLAN.md Phase 4b): invite → sign-up, password reset through a real
- * (fake) SMTP conversation, authenticator setup and two-step sign-in (with a recovery code too),
- * quick connect between two browsers, and passkeys with Chromium's virtual authenticator.
- * Each flow uses an account of its own, made through the admin API. They run on one tier: the
- * tiers share one server, and the reset flow changes server settings (put back at the end).
+ * Account flows end to end (docs/architecture.md, "Accounts and sign-in"): invite → sign-up,
+ * password reset through a real (fake) SMTP conversation, authenticator setup and two-step sign-in
+ * (with a recovery code too), quick connect between two browsers, and passkeys with Chromium's
+ * virtual authenticator. Each flow uses an account of its own, made through the admin API. They run
+ * on one tier: the tiers share one server, and the reset flow changes server settings (put back at
+ * the end).
  */
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8431";

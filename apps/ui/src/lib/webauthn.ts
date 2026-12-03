@@ -1,5 +1,5 @@
 /**
- * WebAuthn (passkeys) for the server's JSON options (DESIGN.md §11, PLAN.md Phase 4). The
+ * WebAuthn (passkeys) for the server's JSON options (DESIGN.md §11). The
  * server sends `{publicKey: {...}}` with binary fields as base64url and expects the browser's
  * credential back in the same form. Chromium 85 (2022 TVs) has neither
  * `PublicKeyCredential.parseCreationOptionsFromJSON` nor `toJSON`, so the conversion is by hand.

@@ -1,8 +1,10 @@
 # IDEA: the original brief
 
-> This is the project's founding brief, kept as it was written. [`PLAN.md`](PLAN.md) turns it
-> into requirements (§1) and records every place the project has since moved on from it (§0),
-> e.g. the v1 theme is dark with a warm amber accent rather than deep purple (see
+> This is the project's founding brief, kept as it was written.
+> [`docs/architecture.md`](docs/architecture.md) turns it into requirements and an architecture,
+> [`docs/roadmap.md`](docs/roadmap.md) tracks what's built, and
+> [`docs/decisions.md`](docs/decisions.md) records every place the project has since moved on
+> from it, e.g. the v1 theme is dark with a warm amber accent rather than deep purple (see
 > [`DESIGN.md`](DESIGN.md)), and clients that can't share the web UI (tvOS, Roku) get their
 > own repositories.
 

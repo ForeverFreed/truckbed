@@ -1,6 +1,6 @@
 //! Stream tokens: short-lived, narrowly scoped credentials for native players (mpv, Media3,
-//! AVPlayer, AVPlay) that can't send the browser's HttpOnly session cookie (PLAN.md §0,
-//! 2026-12-02, bridge v1 additions).
+//! AVPlayer, AVPlay) that can't send the browser's HttpOnly session cookie (docs/decisions.md,
+//! "No sign-in tokens in URLs").
 //!
 //! `POST /items/{id}/playback` with `streamToken: true` returns one. It's valid only as
 //! `?st=<token>` on GET/HEAD requests for that playback's own URLs: the HLS session's master
