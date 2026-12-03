@@ -1,0 +1,57 @@
+{
+ "items": [
+  {
+   "title": "C2 H264 AAC51",
+   "mse": {
+    "prefill": false,
+    "tso": -0.06208333333333333,
+    "seek": false
+   }
+  },
+  {
+   "title": "C2 H264 AAC51",
+   "mse": {
+    "prefill": false,
+    "tso": -0.06208333333333333,
+    "seek": false,
+    "play": false
+   }
+  },
+  {
+   "title": "C2 H264 AAC51",
+   "mse": {
+    "tso": -0.03,
+    "seek": false
+   }
+  },
+  {
+   "title": "C2 H264 AAC51",
+   "mse": {
+    "tso": -0.04170833333333333,
+    "seek": false
+   }
+  },
+  {
+   "title": "C2 H264 AAC51",
+   "mse": {
+    "tso": -0.045,
+    "seek": false
+   }
+  },
+  {
+   "title": "C2 H264 AAC51",
+   "mse": {
+    "tso": -0.06208333333333333,
+    "seek": false,
+    "to": "720p"
+   }
+  },
+  {
+   "title": "C2 H264 AAC51",
+   "mse": {
+    "tso": 0.5,
+    "seek": false
+   }
+  }
+ ]
+}

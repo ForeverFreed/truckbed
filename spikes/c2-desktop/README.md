@@ -74,6 +74,21 @@ spikes/c2-desktop/run.sh server-stop
 
 Without `C2_HARNESS` the shell is a normal app on your desktop (`C2_SERVER` unset → picker).
 
+**Headless (no window on your desktop):** `C2_HEADLESS=1` before `run.sh shell` or `run.sh exec`
+runs a headless Weston (GL renderer on the render node, so dmabuf and VA-API still work) inside the
+container and points the shell at its private socket; the host Wayland socket isn't mounted and
+`DISPLAY` is unset. Audio still goes to PipeWire/Pulse. `C2_PRINT=1` prints the `docker run`
+command instead of running it, to check what's mounted. WebKit's `snapshot` screenshots still work.
+
+```sh
+C2_HEADLESS=1 C2_RELEASE=1 C2_PLAYER=web C2_SHIM=0 C2_HARNESS=/src/spikes/c2-desktop/plans/bug3.json \
+    spikes/c2-desktop/run.sh shell > dev/state/c2/bug3-web.log
+```
+
+Plans for spike bug 3: `bug3.json` (quality picks measured: jumps, freezes, stalls; `"sbTrace": true`
+adds every SourceBuffer append/remove), `bug3-short.json`, and `bug3-mse.json` (the switch replayed
+on a bare MediaSource, one variable at a time: `prefill`, `flush`, `seek`, `tso`, `play`, `to`).
+
 **Stack measured:** Debian trixie, WebKitGTK 2.54.3 (webkit2gtk-4.1), GStreamer 1.26.2 (with the
 `va` plugin), mpv 0.40.0 / libplacebo 7.349 / FFmpeg 7.1, Mesa 25.0.7 radeonsi VA-API on an AMD
 Radeon 860M (gfx1152), KDE Plasma (KWin) Wayland, PipeWire 1.6, Tauri 2.11.6 / wry 0.55.
@@ -159,6 +174,11 @@ master was not available.)
    transcoded rung at t=1.0 s jumped the playhead to 10.6 s (`bufferStalledError`, buffered from
    10.4 s; `abr-web.log`). Not WebKit-specific: the server's copy segments follow source keyframes
    and the transcoded ones don't line up with them. Server follow-up, not a C2 decision.
+   *Resolved 2026-12-03:* segments were aligned; their timestamps weren't. At t=0 the muxer shifted
+   each rendition by its own video reordering delay, so hls.js put the 360p rendition's first
+   keyframe at −0.02 s, and WebKit drops a GOP whose keyframe is before the append window (all of
+   segment 0). The server now offsets every job by a constant 10 s; 0/11 jumps after
+   (PLAN.md, Phase 3 C2 bullet).
 4. **One stall after a manual level switch** in the player screen (1080p → 360p → 1080p, forced
    transcode; "Loading…" for 60 s, `web-abr-abr-window.png`, `matrix-web-shim.log`). The same
    sequence passed in the debug matrix and 3/3 direct hls.js runs; not reproduced, cause unknown.

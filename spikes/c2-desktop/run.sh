@@ -8,6 +8,8 @@
 #   spikes/c2-desktop/run.sh shell [env...]  run the shell on your Wayland desktop, e.g.
 #        C2_PLAYER=mpv-embed C2_HARNESS=/src/spikes/c2-desktop/plans/matrix.json spikes/c2-desktop/run.sh shell
 #   spikes/c2-desktop/run.sh exec <cmd...>   one-off command in the spike image (GPU + Wayland + audio)
+#   C2_HEADLESS=1 before shell/exec: a headless Weston inside the container instead of your desktop
+#        (no host Wayland socket mounted, no window anywhere); C2_PRINT=1 prints the docker command
 # Needs the UI and server built first: dev/nitrate ui && dev/nitrate cargo build -p nitrate-server
 set -euo pipefail
 SPIKE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,6 +36,24 @@ desktop=(
     -e PULSE_SERVER=unix:/run/c2/pulse/native -e NO_AT_BRIDGE=1
     -e CARGO_TARGET_DIR=/state/c2/target
 )
+wrap=()
+if [ "${C2_HEADLESS:-0}" = 1 ]; then
+    # Same session minus the display: no host Wayland socket, headless.sh starts a private Weston.
+    desktop=(
+        --network host --shm-size 1g
+        --tmpfs "/run/c2:mode=0700,uid=$(id -u),gid=$(id -g)"
+        -v "$RUNTIME/pipewire-0:/run/c2/pipewire-0"
+        -v "$RUNTIME/pulse/native:/run/c2/pulse/native"
+        -e XDG_RUNTIME_DIR=/run/c2 -e C2_HEADLESS=1
+        -e PULSE_SERVER=unix:/run/c2/pulse/native -e NO_AT_BRIDGE=1
+        -e CARGO_TARGET_DIR=/state/c2/target
+    )
+    wrap=(bash /src/spikes/c2-desktop/headless.sh)
+fi
+dockerrun() {
+    if [ "${C2_PRINT:-0}" = 1 ]; then printf '%q ' docker run "$@"; echo; exit 0; fi
+    exec docker run "$@"
+}
 
 case "${1:-}" in
 image) exec docker build --network host -t "$IMAGE" "$SPIKE" ;;
@@ -79,14 +99,14 @@ shell)
         [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
     done
     [ -f "$C2/admin.env" ] && envs+=(--env-file "$C2/admin.env")
-    docker rm -f nitrate-c2-shell >/dev/null 2>&1 || true
-    exec docker run --name nitrate-c2-shell "${base[@]}" "${gpu[@]}" "${desktop[@]}" "${envs[@]}" \
+    [ "${C2_PRINT:-0}" = 1 ] || docker rm -f nitrate-c2-shell >/dev/null 2>&1 || true
+    dockerrun --name nitrate-c2-shell "${base[@]}" "${gpu[@]}" "${desktop[@]}" "${envs[@]}" \
         -e C2_SERVER="${C2_SERVER:-http://127.0.0.1:$PORT}" -e C2_SHOTS=/state/c2/shots \
-        "$IMAGE" "/state/c2/target/$profile/nitrate-c2-shell" "$@"
+        "$IMAGE" "${wrap[@]}" "/state/c2/target/$profile/nitrate-c2-shell" "$@"
     ;;
 exec)
     shift
-    exec docker run "${base[@]}" "${gpu[@]}" "${desktop[@]}" "$IMAGE" "$@"
+    dockerrun "${base[@]}" "${gpu[@]}" "${desktop[@]}" "$IMAGE" "${wrap[@]}" "$@"
     ;;
-*) sed -n '2,12p' "$0"; exit 2 ;;
+*) sed -n '2,14p' "$0"; exit 2 ;;
 esac

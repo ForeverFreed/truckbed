@@ -207,6 +207,17 @@ fn strings(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).to_owned()).collect()
 }
 
+/// How far every job's media timestamps run ahead of the playlist time they cover. The muxer
+/// shifts a stream that would start below zero (the video encoder's frame-reordering delay, the
+/// audio encoder's priming) by that stream's own delay, which differs between a stream copy and
+/// each encoder. Renditions of one ladder then disagreed by a frame or two at t=0; hls.js keeps
+/// the first rendition's offset for all, so a rendition whose first keyframe sat earlier landed
+/// below zero, and WebKit's Media Source drops a GOP whose keyframe is before the append window
+/// (all of segment 0 under a remux). Offsetting every job by more than any such delay keeps the
+/// muxer from shifting anything: every rendition, and every restarted job, has the source's
+/// timestamps plus this. Players map the first segment's time to its playlist time.
+pub const MEDIA_TIME_OFFSET_MS: i64 = 10_000;
+
 fn secs(ms: i64) -> String {
     format!("{}.{:03}", ms / 1000, ms % 1000)
 }
@@ -365,8 +376,11 @@ impl JobSpec<'_> {
             "4096",
         ]));
         // The hls muxer starts every job at t=0. This (with frag_discont below) keeps
-        // segments on the source timeline wherever the job started.
-        a.extend(["-output_ts_offset".into(), secs(self.start_ms)]);
+        // segments on the source timeline wherever the job started, `MEDIA_TIME_OFFSET_MS` on.
+        a.extend([
+            "-output_ts_offset".into(),
+            secs(self.start_ms + MEDIA_TIME_OFFSET_MS),
+        ]);
         let hls_time = if copy_video || self.keyframes == Keyframes::Source {
             // Cut at every keyframe: segments are the file's GOPs.
             "0.1".to_owned()
@@ -497,7 +511,7 @@ mod tests {
         assert!(s.contains("-maxrate 4000000 -bufsize 8000000"));
         assert!(s.contains("expr:gte(t,n_forced*6)"));
         assert!(s.contains("-map 0:2 -c:a aac -ac 2 -b:a 192000"));
-        assert!(s.contains("-output_ts_offset 12.000 -f hls -hls_time 6 "));
+        assert!(s.contains("-output_ts_offset 22.000 -f hls -hls_time 6 "));
         // Output paths use the platform's separator (`\` on Windows).
         let out = |name: &str| Path::new("/t/s/r").join(name).display().to_string();
         assert!(s.contains(&format!(

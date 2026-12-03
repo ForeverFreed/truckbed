@@ -8,6 +8,7 @@ use std::time::Duration;
 use nitrate_core::model::StreamKind;
 use nitrate_db::items::{MediaFile, MediaStream};
 use nitrate_library::Prober;
+use nitrate_transcode::command::MEDIA_TIME_OFFSET_MS;
 use nitrate_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};
 use nitrate_transcode::mp4;
 use nitrate_transcode::vaapi::{self, Vaapi};
@@ -104,6 +105,32 @@ fn start_of(init: &Path, segment: &Path) -> i64 {
     mp4::segment_start_ms(&tracks, &std::fs::read(segment).unwrap()).unwrap()
 }
 
+/// Earliest video presentation time (s) in a served segment, by ffprobe.
+fn first_video_pts(init: &Path, segment: &Path) -> f64 {
+    let dir = tempfile::tempdir().unwrap();
+    let joined = dir.path().join("s.mp4");
+    let mut bytes = std::fs::read(init).unwrap();
+    bytes.extend(std::fs::read(segment).unwrap());
+    std::fs::write(&joined, bytes).unwrap();
+    let out = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=pts_time",
+        ])
+        .args(["-of", "csv=p=0"])
+        .arg(&joined)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().trim_end_matches(',').parse::<f64>().ok())
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// Every track of `segment` starts within 200 ms of `expect_ms`.
 fn assert_tracks_aligned(init: &Path, segment: &Path, expect_ms: i64) {
     let tracks = mp4::parse_init(&std::fs::read(init).unwrap());
@@ -114,7 +141,7 @@ fn assert_tracks_aligned(init: &Path, segment: &Path, expect_ms: i64) {
             .iter()
             .find(|(id, _)| *id == track.id)
             .unwrap_or_else(|| panic!("no fragment of track {} in {times:?}", track.id));
-        let ms = (time * 1000 / u64::from(track.timescale)) as i64;
+        let ms = (time * 1000 / u64::from(track.timescale)) as i64 - MEDIA_TIME_OFFSET_MS;
         let id = track.id;
         assert!(
             (ms - expect_ms).abs() < 200,
@@ -266,6 +293,17 @@ async fn abr_renditions_align_with_the_remux() {
     assert_ne!(
         std::fs::read(&top_seg).unwrap(),
         std::fs::read(low.segment(mid).await.unwrap()).unwrap()
+    );
+    // From a job that starts at 0 as well: the same media timestamps as the stream copy (to
+    // within the half frame the encoder's frame-rate time base rounds), not shifted by each
+    // encoder's reordering delay (2 frames here): hls.js would place the re-encoded first
+    // keyframe before zero, and WebKit drops that whole GOP.
+    let top_init = s.init_segment().await.unwrap();
+    let top0 = first_video_pts(&top_init, &s.segment(0).await.unwrap());
+    let low0 = first_video_pts(&low_init, &low.segment(0).await.unwrap());
+    assert!(
+        (top0 - low0).abs() < 0.025,
+        "segment 0 starts at {top0} s in the remux, {low0} s re-encoded"
     );
     let info = m.list().await;
     // Its job may have finished already (short sample); it produced segments.
