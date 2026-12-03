@@ -6,11 +6,27 @@
  * native bridge maps onto it directly: read-only properties give the current state, methods
  * act, and events say when to read again. (Methods rather than setters: a bridge forwards
  * calls naturally, and React Compiler treats state objects as immutable.)
+ *
+ * Members marked optional may be left out by a native engine; the player screen then does
+ * without (see each). A shell's engine is created once per player screen and destroyed when
+ * the screen closes; every playback start or restart (track, quality, burn-in, capability
+ * change, Retry) is a new `load`.
  */
 export interface Player {
   /** Which engine is playing, for the playback info overlay ("html5", "hls.js", a shell's name). */
   readonly engine: string;
-  /** Start a new source (replacing the current one) at `startSec`. */
+  /**
+   * Where the picture is drawn. `page` (the default): in the page, e.g. the `<video>` element.
+   * `under-page`: a native surface below a transparent WebView; the player screen then hides
+   * its `<video>`, drops its own background and sets `data-player-surface="under-page"` on
+   * `<html>` while it's open, so the document and body backgrounds go transparent too. Read
+   * once, when the screen creates the engine.
+   */
+  readonly surface?: "page" | "under-page";
+  /**
+   * Start a new source (replacing the current one) at `startSec`. With
+   * `ShellBridge.streamToken`, `url` and the subtitle URLs already carry `st=`.
+   */
   load(source: PlayerSource): void;
   play(): void;
   pause(): void;
@@ -40,10 +56,23 @@ export interface Player {
   readonly playingLevel: number;
   /** Highest rendition automatic selection may pick, or -1 for no cap. */
   setLevelCap(index: number): void;
-  /** Show a text subtitle (a key from the source's `subtitles`), or none. */
+  /**
+   * Show a subtitle the engine draws (a key from the source's `subtitles`), or none. Burned-in
+   * subtitles are part of the picture and never come through here.
+   */
   setSubtitle(key: string | null): void;
-  /** Text subtitle timing, positive = later. */
-  setSubtitleOffset(ms: number): void;
+  /**
+   * Timing of the subtitle the engine draws, positive = later. Optional: without it the player
+   * screen hides the timing controls for engine-drawn subtitles (burned-in ones are re-timed
+   * by the server either way).
+   */
+  setSubtitleOffset?(ms: number): void;
+  /**
+   * The player screen's controls appeared (`true`) or faded out when idle. Called once at the
+   * start and on every change, so an engine drawing its own subtitles can lift them clear of
+   * the controls. Optional.
+   */
+  setControlsVisible?(visible: boolean): void;
   /** Set when an `error` event fired; cleared by `load`. */
   readonly error: PlayerError | null;
   /** Frames decoded and dropped so far, for the playback info overlay. */
@@ -72,8 +101,36 @@ export type PlayerSource = {
   startSec: number;
   /** The file has a picture: an engine that decodes only its audio fails with `no-picture`. */
   hasVideo: boolean;
-  /** Text subtitles as WebVTT, for engines that draw them (keys match `subtitle`). */
-  subtitles: { key: string; url: string; language?: string; label: string }[];
+  /**
+   * Subtitles the engine draws (keys match `setSubtitle`). WebVTT unless `format` says
+   * otherwise: `ass` and `pgs` tracks come only to engines whose `playbackCapabilities` list
+   * them in `subtitleFormats` (the original `.ass` / `.sup` file). An engine skips formats it
+   * doesn't know.
+   */
+  subtitles: PlayerSubtitle[];
+  /**
+   * What's playing, for the lock screen and media notification. `artworkUrl` is absolute but
+   * needs the page's session cookie (it's not covered by a stream token), so a shell fetches it
+   * through the page or its cookie store.
+   */
+  metadata?: PlayerMetadata;
+};
+
+export type PlayerSubtitle = {
+  key: string;
+  url: string;
+  /** Absent: `vtt`. */
+  format?: "vtt" | "ass" | "pgs";
+  language?: string;
+  label: string;
+};
+
+export type PlayerMetadata = {
+  /** The movie's or episode's own title. */
+  title: string;
+  /** The series and episode number for an episode ("Series · Season 1 · Episode 2"), the year for a movie. */
+  subtitle?: string;
+  artworkUrl?: string;
 };
 
 export type PlayerLevel = { height: number; bitrate: number };

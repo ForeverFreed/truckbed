@@ -1,17 +1,32 @@
 .shell {
   min-block-size: 100vh;
-  /* Overscan-safe margins (TV, DESIGN.md §12.4); 0 elsewhere. */
+  /* Overscan-safe margins (TV, DESIGN.md §12.4); 0 elsewhere. Left and right also keep clear
+     of a notch in landscape (safe-area insets, §4.9.1). */
   padding-block-start: var(--overscan-y);
   padding-block-end: var(--overscan-y);
-  padding-inline-end: var(--overscan-x);
+  padding-inline-start: var(--safe-left);
+  padding-inline-end: calc(var(--overscan-x) + var(--safe-right));
+
+  [dir="rtl"] & {
+    padding-inline-start: var(--safe-right);
+    padding-inline-end: calc(var(--overscan-x) + var(--safe-left));
+  }
 }
 
 .expanded {
-  padding-inline-start: var(--sidebar-w);
+  padding-inline-start: calc(var(--sidebar-w) + var(--safe-left));
+
+  [dir="rtl"] & {
+    padding-inline-start: calc(var(--sidebar-w) + var(--safe-right));
+  }
 }
 
 .collapsed {
-  padding-inline-start: var(--sidebar-w-collapsed);
+  padding-inline-start: calc(var(--sidebar-w-collapsed) + var(--safe-left));
+
+  [dir="rtl"] & {
+    padding-inline-start: calc(var(--sidebar-w-collapsed) + var(--safe-right));
+  }
 }
 
 .column {
@@ -61,9 +76,9 @@ html[data-tv] .column {
 .sidebar {
   position: fixed;
   z-index: var(--z-sidebar);
-  top: var(--overscan-y);
-  bottom: var(--overscan-y);
-  left: var(--overscan-x);
+  top: calc(var(--overscan-y) + var(--safe-top));
+  bottom: calc(var(--overscan-y) + var(--safe-bottom));
+  left: calc(var(--overscan-x) + var(--safe-left));
   display: flex;
   flex-direction: column;
   inline-size: var(--sidebar-w);
@@ -72,7 +87,7 @@ html[data-tv] .column {
 
   [dir="rtl"] & {
     left: auto;
-    right: var(--overscan-x);
+    right: calc(var(--overscan-x) + var(--safe-right));
   }
 }
 
@@ -179,7 +194,9 @@ html[data-tv] .sidebar {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  block-size: var(--topbar-h);
+  /* Under a status bar or notch (safe-area inset), the bar grows to cover it. */
+  block-size: calc(var(--topbar-h) + var(--safe-top));
+  padding-block-start: var(--safe-top);
   padding-inline-start: var(--page-gutter);
   padding-inline-end: var(--space-3);
   background: var(--bg);
@@ -266,12 +283,19 @@ html[data-tv] .topbar {
   left: 0;
   right: 0;
   inset-block-end: 0;
-  padding-block-end: env(safe-area-inset-bottom);
+  padding-block-end: var(--safe-bottom);
+  padding-inline-start: var(--safe-left);
+  padding-inline-end: var(--safe-right);
   background: var(--surface-1);
+
+  [dir="rtl"] & {
+    padding-inline-start: var(--safe-right);
+    padding-inline-end: var(--safe-left);
+  }
 }
 
 .phone .column {
-  padding-block-end: var(--tabbar-h);
+  padding-block-end: calc(var(--tabbar-h) + var(--safe-bottom));
 }
 
 .tabList {

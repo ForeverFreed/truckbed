@@ -147,6 +147,12 @@
   /* Overscan-safe margins around the shell: none on monitors and phones (TV: §12.4). */
   --overscan-x: 0px;
   --overscan-y: 0px;
+  /* Safe-area insets (notch, status and gesture bars) at the screen's edges: a shell's own
+     values (`--shell-safe-*` on <html>, from ShellBridge.safeArea) or the browser's. */
+  --safe-top: var(--shell-safe-top, env(safe-area-inset-top, 0px));
+  --safe-right: var(--shell-safe-right, env(safe-area-inset-right, 0px));
+  --safe-bottom: var(--shell-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--shell-safe-left, env(safe-area-inset-left, 0px));
   --dialog-w: 480px;
   --dialog-w-wide: 720px;
   /* Pull-to-refresh (DESIGN.md §12.2): how far to pull before letting go refreshes. */

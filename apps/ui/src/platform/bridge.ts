@@ -22,17 +22,70 @@ export type ShellBridge = {
   name: string;
   /** The device is a TV: 10-foot mode's "Automatic" turns on without a TV user agent. */
   tv?: boolean;
-  /** A native player for the video surface. The `<video>` element is the browser's; a native player may leave it empty. */
+  /**
+   * A native player for the video surface (see `Player` in `@/player/types` for what it must
+   * do). The `<video>` element is the page's; a native player may leave it empty, and with
+   * `Player.surface: "under-page"` the player screen hides it.
+   */
   createPlayer?(video: HTMLVideoElement): Player;
-  /** What `createPlayer`'s player can decode, sent to the server's playback decision. */
-  playbackCapabilities?(): ClientCapabilities;
+  /**
+   * What `createPlayer`'s player can decode, sent to the server's playback decision. Gets the
+   * browser's own detection, so a shell can extend it (`{ ...detected, maxAudioChannels: 8,
+   * subtitleFormats: ["ass", "pgs"] }`) or replace it. Called synchronously on every playback
+   * start: a shell whose answer comes from native code must work it out ahead of time (and
+   * again before firing the `capabilities` event), not wait for it here.
+   */
+  playbackCapabilities?(detected: ClientCapabilities): ClientCapabilities;
+  /**
+   * The shell's player can't send the page's session cookie (it's HttpOnly) or an
+   * `Authorization` header. The player screen then asks the server for a stream token per
+   * playback and adds `st=<token>` to the URL it passes to `Player.load` and to every subtitle
+   * URL in it; playlists fetched with the token carry it on to the URIs they list. The token
+   * works for that playback's URLs only, ends with its session (or after 24 hours), and is
+   * never issued unless asked for. Other requests (artwork) still need the cookie.
+   */
+  streamToken?: boolean;
+  /**
+   * Insets (CSS pixels) the page must keep clear: status bar, notch, gesture bar. For
+   * edge-to-edge WebViews where `env(safe-area-inset-*)` reports nothing. Read at start-up and
+   * again on the `safeArea` event; the UI puts them in `--shell-safe-top/right/bottom/left`
+   * on `<html>`. Without it the UI uses `env(safe-area-inset-*)`.
+   */
+  safeArea?(): SafeAreaInsets;
+  /** Lets the viewer pick another server (the shell's own server picker): "Switch server" in the account menu. */
+  changeServer?(): void;
+  /**
+   * Whether picture-in-picture would make sense now: `true` while a source with a picture is
+   * playing (not paused, ended, failed or loading-failed), `false` otherwise and when the
+   * player screen closes. Called on changes only. A hint: the shell decides whether to enter
+   * PiP (e.g. on Home with auto-PiP on); the UI never asks for it.
+   */
+  pipHint?(eligible: boolean): void;
   /** Extra remote Back keys beyond the browser's (webOS 461, Tizen 10009, BrowserBack…). */
   isBackKey?(e: KeyboardEvent): boolean;
   /** Full screen handled by the shell (e.g. the app window), instead of the element's. */
   fullscreen?: PlatformFullscreen;
   /** The player opened (`true`) or closed: claim or release the remote's media keys (Tizen `registerKey`). They arrive as `Media*` key events. */
   mediaKeys?(active: boolean): void;
+  /**
+   * Shell-to-page events. The page subscribes once per listener and calls the returned
+   * function to unsubscribe. The shell calls `fn` with no arguments: the data is read through
+   * the matching member (e.g. `safeArea()`). Events the UI doesn't know are ignored, so a
+   * shell may send ones a newer UI understands.
+   */
+  on?(event: ShellEvent, fn: () => void): () => void;
 };
+
+/**
+ * - `safeArea`: the insets changed (rotation, a keyboard or system bar): `safeArea()` is read again;
+ * - `capabilities`: what the device can play changed (an HDMI sink or AV receiver connected or
+ *   left, an audio route changed). An open player screen restarts the playback where it is, with
+ *   fresh `playbackCapabilities()`.
+ */
+export type ShellEvent = "safeArea" | "capabilities";
+
+/** CSS pixels from each edge of the viewport. */
+export type SafeAreaInsets = { top: number; right: number; bottom: number; left: number };
 
 export type PlatformFullscreen = {
   active(): boolean;

@@ -129,6 +129,17 @@
   color: var(--text-1);
 }
 
+/* A phone-list entry that acts rather than navigates (Switch server). */
+.phoneButton {
+  inline-size: 100%;
+  border: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 .chevron {
   color: var(--text-2);
 }

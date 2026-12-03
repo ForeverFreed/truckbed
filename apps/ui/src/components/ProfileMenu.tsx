@@ -1,10 +1,11 @@
-import { Activity, LogOut, Server, Settings } from "lucide-react";
+import { Activity, ArrowLeftRight, LogOut, Server, Settings } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useLogout } from "@/api/queries";
 import { cx } from "@/lib/cx";
 import { useUser } from "@/lib/session";
+import { platform } from "@/platform";
 import { Icon } from "./Icon";
 import { Menu, MenuItem, MenuLabel, MenuLinkItem, MenuSeparator } from "./Menu";
 import s from "./ProfileMenu.module.css";
@@ -25,7 +26,8 @@ export function Avatar({ name, src, size = "sm" }: { name: string; src?: string 
 
 /**
  * The account menu in the top bar (desktop/tablet): where My settings, and for admins the
- * Server area and Activity, live (DESIGN.md §5.1). Phones use the Profile tab.
+ * Server area and Activity, live (DESIGN.md §5.1), plus "Switch server" inside a shell that
+ * can pick another server. Phones use the Profile tab.
  */
 export function ProfileMenu() {
   const { t } = useTranslation();
@@ -70,6 +72,14 @@ export function ProfileMenu() {
             </Link>
           </MenuLinkItem>
         </>
+      )}
+      {platform.changeServer && (
+        <MenuItem onSelect={platform.changeServer}>
+          <span className={s.item}>
+            <Icon icon={ArrowLeftRight} size="sm" />
+            {t("profile.switchServer")}
+          </span>
+        </MenuItem>
       )}
       <MenuSeparator />
       <MenuItem onSelect={() => logout.mutate()}>

@@ -1,4 +1,4 @@
-import { Captions, ImageUp, Keyboard, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, ShieldCheck, Trash2, User as UserIcon } from "lucide-react";
+import { ArrowLeftRight, Captions, ImageUp, Keyboard, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, ShieldCheck, Trash2, User as UserIcon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
@@ -72,16 +72,27 @@ export default function MySettings() {
       pages={pages}
       entries={entries}
       phoneFooter={
-        admin && (
+        (admin || platform.changeServer) && (
           <div className={s.footerGroup}>
             <p className={s.areaTitle}>{t("nav.server")}</p>
             <ul className={s.phoneList}>
-              <li>
-                <NavLink to="/admin" className={s.phoneLink}>
-                  <Icon icon={Server} size="md" />
-                  <span className={s.navLabel}>{t("nav.serverSettings")}</span>
-                </NavLink>
-              </li>
+              {admin && (
+                <li>
+                  <NavLink to="/admin" className={s.phoneLink}>
+                    <Icon icon={Server} size="md" />
+                    <span className={s.navLabel}>{t("nav.serverSettings")}</span>
+                  </NavLink>
+                </li>
+              )}
+              {/* The account menu's "Switch server" (DESIGN.md §5.1), inside a shell that can. */}
+              {platform.changeServer && (
+                <li>
+                  <button type="button" className={cx(s.phoneLink, s.phoneButton)} onClick={platform.changeServer}>
+                    <Icon icon={ArrowLeftRight} size="md" />
+                    <span className={s.navLabel}>{t("profile.switchServer")}</span>
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
         )

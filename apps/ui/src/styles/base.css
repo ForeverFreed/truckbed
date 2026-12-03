@@ -15,7 +15,7 @@ html {
   /* The app's own pull-to-refresh replaces the browser's pull-to-reload (DESIGN.md §12.2). */
   overscroll-behavior-y: contain;
   /* Focus moved by keys or a remote scrolls clear of the sticky top bar. */
-  scroll-padding-block-start: calc(var(--topbar-h) + var(--overscan-y) + var(--space-3));
+  scroll-padding-block-start: calc(var(--topbar-h) + var(--safe-top) + var(--overscan-y) + var(--space-3));
   font-size: 100%;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -34,6 +34,13 @@ body {
   font: var(--text-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* A shell's native player draws below a transparent page (Player.surface "under-page",
+   DESIGN.md §8): nothing behind the player screen may paint over it. */
+html[data-player-surface="under-page"],
+html[data-player-surface="under-page"] body {
+  background: transparent;
 }
 
 h1,

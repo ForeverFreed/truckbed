@@ -471,12 +471,12 @@ async fn libraries_browse_stream_and_watch_state() {
         .await;
     assert_eq!(partial.status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(partial.body, b"4567");
-    // <video src> can't send headers: token in the query works for GET.
+    // A sign-in token is never accepted in the query (it would end up in logs and history);
+    // players without the cookie use a scoped stream token (`?st=`) instead.
     let via_query = h
         .get(&format!("/api/v1/items/{item}/stream?token={admin}"), None)
         .await;
-    assert_eq!(via_query.status, StatusCode::OK);
-    assert_eq!(via_query.body.len(), 16);
+    assert_eq!(via_query.status, StatusCode::UNAUTHORIZED);
 
     // Watch state.
     let progress = h

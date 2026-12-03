@@ -44,6 +44,8 @@
     right: 0;
     inline-size: auto;
     max-block-size: 90vh;
+    /* Clear of the gesture bar (safe-area inset, §4.9.1). */
+    padding-block-end: calc(var(--space-5) + var(--safe-bottom));
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
     transform: none;

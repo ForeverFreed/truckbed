@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.16.
+> **Status:** Living document. Version 0.17.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -214,7 +214,7 @@ Dark UIs show elevation through **lighter surfaces**, not shadows.
 Grids are fluid: posters have a **min width** (e.g. 140px phone, 160px desktop) and fill columns; never fixed column counts.
 
 ### 4.9.1 Layout and 10-foot tokens
-Sizes that aren't type live in `tokens.css` too: controls (`--control-sm/md/lg` 32/40/48), `--hit-min` 44, icons (`--icon-sm/md/lg` 16/20/24), `--sidebar-w` 240 / `--sidebar-w-collapsed` 72, `--topbar-h` 56, card widths (`--poster-min`/`--poster-max` 140–160/200, `--landscape-min`/`--landscape-max` 240–280/360), `--card-scale` 1.03 (a hovered or focused card's artwork), `--row-pad-top` 8 (room above row cards for that growth and the focus ring), `--overscan-x`/`--overscan-y` 0 (safe-area margins around the shell), `--dialog-w` 480 / `--dialog-w-wide` 720, `--pull-distance` 64 (pull-to-refresh, §12.2).
+Sizes that aren't type live in `tokens.css` too: controls (`--control-sm/md/lg` 32/40/48), `--hit-min` 44, icons (`--icon-sm/md/lg` 16/20/24), `--sidebar-w` 240 / `--sidebar-w-collapsed` 72, `--topbar-h` 56, card widths (`--poster-min`/`--poster-max` 140–160/200, `--landscape-min`/`--landscape-max` 240–280/360), `--card-scale` 1.03 (a hovered or focused card's artwork), `--row-pad-top` 8 (room above row cards for that growth and the focus ring), `--overscan-x`/`--overscan-y` 0 (overscan margins around the shell, TV), `--safe-top/right/bottom/left` (safe-area insets: notch, status and gesture bars; a native shell's own values from `--shell-safe-*` on `<html>`, set by the UI from `ShellBridge.safeArea`, else `env(safe-area-inset-*)`; anything placed at a screen edge adds the inset of that edge: the top bar grows by `--safe-top`, the sidebar, tab bar, bottom sheets and the player's top bar, controls and panels keep clear of them), `--dialog-w` 480 / `--dialog-w-wide` 720, `--pull-distance` 64 (pull-to-refresh, §12.2).
 
 **10-foot mode** (`html[data-tv]`, §12.4) overrides them in one block: the root font size is 150% (every rem-based type token scales ×1.5), and the px tokens scale to match: icons 24/30/36, controls 48/60/72, `--hit-min` 66, `--progress-h` 5, sidebar 360/108, top bar 84, posters 240–300, landscape cards 420–540, `--card-scale` 1.08, `--row-pad-top` 24, `--overscan-x` 5vw, `--overscan-y` 5vh, dialogs 720/1080. Components don't test for 10-foot mode in CSS beyond these tokens, except to place things inside the overscan margin.
 
@@ -233,7 +233,7 @@ Sizes that aren't type live in `tokens.css` too: controls (`--control-sm/md/lg` 
 - **Desktop (`lg`+):** Left sidebar (Home, Search, each library) + content area. Sidebar collapsible to icons; state remembered. It's for watching only: settings and admin pages are reached from the profile menu, never the sidebar.
 - **Tablet (`md`):** Sidebar collapsed to icons by default.
 - **Phone (`xs`/`sm`):** Bottom tab bar with max 5 items (Home, Search, Libraries, Downloads/Queue, Profile). Overflow goes in Profile.
-- **Top bar:** page title / breadcrumb, search trigger, server-problems indicator (admins, only while there are problems, §2.4), active-sessions indicator (admins; links to Activity), profile menu. Nothing else. The settings areas show no breadcrumb: their sub-nav already says where you are. The profile menu (showing your picture or initial) holds My settings, and for admins Server settings and Activity, then Sign out; nothing that's already a setting (no Change password). On phones the Profile tab opens My settings, whose page list ends with a link to the Server area for admins.
+- **Top bar:** page title / breadcrumb, search trigger, server-problems indicator (admins, only while there are problems, §2.4), active-sessions indicator (admins; links to Activity), profile menu. Nothing else. The settings areas show no breadcrumb: their sub-nav already says where you are. The profile menu (showing your picture or initial) holds My settings, and for admins Server settings and Activity, then Switch server inside a native shell that can pick another server (never in a browser), then Sign out; nothing that's already a setting (no Change password). On phones the Profile tab opens My settings, whose page list ends with a "Server" group: the Server area for admins, and Switch server inside such a shell.
 
 ### 5.2 URLs & state
 - **MUST:** Every view, filter, sort, tab and opened item has a URL. Reload, share and back/forward all restore exact state.
@@ -374,6 +374,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - Cast/output: the top-bar slot is empty unless the browser reports a device that can take this stream (Remote Playback API). Never show a cast button that can't work.
 - Subtitle timing (Advanced): "Earlier"/"Later" in 0.25 s steps plus Reset; the menu stays open while stepping and shows the current offset. Burned-in subtitles apply after the user stops stepping, because each change restarts the stream.
 - **MUST:** Remember position, subtitle and audio choice per series (and per user).
+- **Native players (shells):** a native engine that draws below a transparent page (`Player.surface: "under-page"`) gets a transparent player screen: no background on the player, `<html>` or `<body>` (`html[data-player-surface="under-page"]`), and an invisible `<video>` that still takes taps; the controls and menus look the same. An engine that draws ASS/PGS itself shows those tracks instead of the server burning them in; "original styling" stays on offer for styled text. Without engine timing support the subtitle-timing items hide for engine-drawn tracks.
 
 ### 8.1 Keyboard (player)
 `Space`/`K` play-pause · `←/→` ±10s · `Shift+←/→` previous/next chapter (±60s without chapters) · `↑/↓` volume · `M` mute · `F` fullscreen · `C` subtitles cycle · `A` audio cycle · `N` next · `I` playback info · `0–9` jump to 0–90% · `Esc` exit fullscreen, then exit player.
@@ -679,3 +680,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-02 | v0.14: new §11.2 for Server → Plugins: install (our button, hidden file input, errors in place), the plugin rows and state words, the approval dialog (capabilities in plain words, New for an update's additions, exactly the list shown is approved), a plugin's page with tasks and its settings through the server settings form, and the compiler opt-out for these admin pages | Written down while building Phase 6d (plugins UI) |
 | 2026-12-02 | v0.15: §16 size budgets are report-only until the app is more finished; the plugins pages are compiled by React Compiler again | Owner decision: budgets were starting to drive design choices (the compiler opt-out) this early |
 | 2026-12-02 | v0.16: §12.4 spatial navigation: Up/Down stay inside a grid that goes on that way, waiting for a virtualized grid to render the next row instead of leaving it | Found by debugging the intermittent `dpad.spec.ts` failure: presses that outran the virtualizer (busy machine, held key, slow TV) jumped from the grid to the toolbar |
+| 2026-12-02 | v0.17: §5.1 adds Switch server (account menu and the phone Profile page, only inside a shell that offers it); §4.9.1 adds the `--safe-*` safe-area tokens and where edges use them; §8 describes the transparent player surface for native engines and native subtitle drawing | Shell bridge v1 additions (PLAN.md §0): native shells need these without overriding the UI's CSS |

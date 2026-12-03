@@ -292,10 +292,10 @@ export class WebPlayer implements Player {
     this.emit("ready");
   }
 
-  /** One `<track>` per text subtitle of the source, at most one showing. */
+  /** One `<track>` per WebVTT subtitle of the source, at most one showing (the browser draws no other format). */
   private setTracks(source: PlayerSource) {
     for (const el of this.tracks) el.remove();
-    this.tracks = source.subtitles.map((s) => {
+    this.tracks = source.subtitles.filter((s) => (s.format ?? "vtt") === "vtt").map((s) => {
       const el = document.createElement("track");
       el.id = s.key;
       el.kind = "subtitles";

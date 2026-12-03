@@ -170,6 +170,7 @@ export const en = {
     handle: "@{{username}}",
     changePassword: "Change password",
     signOut: "Sign out",
+    switchServer: "Switch server",
     currentPassword: "Current password",
     newPassword: "New password",
     confirmPassword: "Confirm password",

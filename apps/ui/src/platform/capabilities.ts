@@ -2,14 +2,17 @@ import type { ClientCapabilities } from "@nitrate/api-client";
 import { shell } from "./index";
 
 /**
- * What this device can play, so the server only converts what's needed. A shell with its
- * own player says so itself (`ShellBridge.playbackCapabilities`); in a browser the codec
+ * What this device can play, so the server only converts what's needed. The browser's codec
  * strings are probed with Media Source Extensions (what hls.js plays through), or with the
- * video element where MSE is missing (native HLS, e.g. Safari/iOS).
+ * video element where MSE is missing (native HLS, e.g. Safari/iOS). A shell with its own
+ * player gets that detection and extends or replaces it (`ShellBridge.playbackCapabilities`).
  */
 export function detectCapabilities(): ClientCapabilities {
-  const native = shell?.playbackCapabilities?.();
-  if (native) return native;
+  const detected = browserCapabilities();
+  return shell?.playbackCapabilities?.(detected) ?? detected;
+}
+
+function browserCapabilities(): ClientCapabilities {
   const video = document.createElement("video");
   const MSE = (window as { MediaSource?: typeof MediaSource }).MediaSource;
   const nativeHls = video.canPlayType("application/vnd.apple.mpegurl") !== "";

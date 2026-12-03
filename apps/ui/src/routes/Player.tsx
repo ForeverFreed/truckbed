@@ -1,4 +1,4 @@
-import type { ItemDetail, MediaStream, PlaybackInfo, PlaybackRequest, SessionInfo, SubtitleTrack } from "@nitrate/api-client";
+import { itemImageUrl, type ImageKind, type ItemDetail, type MediaStream, type PlaybackInfo, type PlaybackRequest, type SessionInfo, type SubtitleTrack } from "@nitrate/api-client";
 import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +15,7 @@ import { handlePlayerKey, PlayerControls, togglePlay, type PlayerKeyActions } fr
 import { PortalContainer } from "@/components/portal";
 import { ErrorState } from "@/components/States";
 import { i18n } from "@/i18n";
+import { cx } from "@/lib/cx";
 import { errorDetail } from "@/lib/errors";
 import { channelsLabel, codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta, languageName } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
@@ -23,7 +24,7 @@ import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
 import { platform } from "@/platform";
 import { detectCapabilities, screenHeight } from "@/platform/capabilities";
-import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel } from "@/player";
+import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel, type PlayerMetadata, type PlayerSubtitle } from "@/player";
 import s from "./Player.module.css";
 
 /** Progress is reported this often while playing (plus on pause, seek, end and page hide). */
@@ -47,12 +48,46 @@ type Choice = {
   audio: number | null;
   quality: QualityId;
   subtitle: string | null;
-  /** Draw the subtitle into the picture (always the case for image subtitles). */
+  /** Draw a text subtitle into the picture (original styling). Image subtitles the engine can't draw are always drawn in (`burnsIn`). */
   burn: boolean;
   forceTranscode: boolean;
 };
 
 type Failure = { kind: "unsupported" | "network" | "server"; detail?: string };
+
+/** A URL with the playback's stream token (`ShellBridge.streamToken`), or as is without one. */
+function withToken(url: string, token: string | null | undefined): string {
+  if (!token) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}st=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Whether the server draws a track into the picture: an image track the engine can't draw
+ * itself (no `nativeUrl`), or a text track the viewer asked to burn in (original styling).
+ */
+function burnsIn(track: SubtitleTrack, burn: boolean): boolean {
+  return track.format === "image" ? !track.nativeUrl : burn;
+}
+
+/** The subtitles the engine can draw: WebVTT for text tracks, the original file where it draws that format (`nativeUrl`). */
+function engineSubtitles(tracks: SubtitleTrack[], token: string | null | undefined): PlayerSubtitle[] {
+  return tracks.flatMap((x): PlayerSubtitle[] => {
+    const base = { key: x.key, language: x.language ?? undefined, label: subtitleLabel(x) };
+    if (x.nativeUrl) return [{ ...base, url: withToken(x.nativeUrl, token), format: /\.sup$/i.test(x.nativeUrl) ? "pgs" : "ass" }];
+    return x.format === "text" && x.url ? [{ ...base, url: withToken(x.url, token) }] : [];
+  });
+}
+
+/** What's playing, for a shell's lock screen and media notification. */
+function mediaMetadata(item: ItemDetail): PlayerMetadata {
+  const series = item.parents.find((p) => p.kind === "series");
+  const season = item.parents.find((p) => p.kind === "season");
+  const subtitle =
+    item.kind === "episode" ? joinMeta([series?.title, episodeLabel(season?.indexNumber, item.indexNumber, item.indexNumberEnd)]) : item.year ? String(item.year) : "";
+  const kinds: ImageKind[] = item.kind === "episode" ? ["thumb", "poster", "backdrop"] : ["poster", "thumb", "backdrop"];
+  const artworkUrl = kinds.map((k) => itemImageUrl(item, k, 512, window.location.origin)).find(Boolean) ?? undefined;
+  return { title: item.title, ...(subtitle ? { subtitle } : {}), ...(artworkUrl ? { artworkUrl } : {}) };
+}
 
 /**
  * Whether the player can send the current source to another screen (the browser's Remote
@@ -231,7 +266,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   usePageTitle(heading);
 
   const subtitleTrack = info?.subtitles.find((x) => x.key === choice.subtitle) ?? null;
-  const burnKey = subtitleTrack && (subtitleTrack.format === "image" || choice.burn) ? subtitleTrack.key : null;
+  const burnKey = subtitleTrack && burnsIn(subtitleTrack, choice.burn) ? subtitleTrack.key : null;
   const castAvailable = useCastAvailable(player, info?.url ?? null);
 
   // The engine lives as long as the player screen; it claims the remote's media keys meanwhile.
@@ -264,6 +299,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       forceTranscode: choice.forceTranscode,
       preferredMaxHeight: screenHeight(),
       capabilities: { ...detectCapabilities(), maxHeight: quality.maxHeight, maxBitrate: quality.maxBitrate },
+      // Only a shell's player that can't send the session cookie asks for a token.
+      ...(platform.streamToken ? { streamToken: true } : {}),
     };
     void (async () => {
       let started: PlaybackInfo;
@@ -284,19 +321,21 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       if (initialSubtitle.current !== undefined) {
         const selected = pickSubtitleTrack(initialSubtitle.current, started.subtitles);
         initialSubtitle.current = undefined;
-        if (selected.key) {
-          setChoice((c) => ({ ...c, subtitle: selected.key, burn: selected.burn }));
-          if (selected.burn) return;
+        const track = started.subtitles.find((x) => x.key === selected.key);
+        if (track) {
+          // `burn` records only an explicit burn-in of a text track (the menu's "original styling").
+          setChoice((c) => ({ ...c, subtitle: track.key, burn: track.format === "text" && selected.burn }));
+          if (burnsIn(track, selected.burn)) return;
         }
       }
+      const token = started.streamToken;
       player.load({
-        url: started.url,
+        url: withToken(started.url, token),
         kind: started.mode === "direct" ? "file" : "hls",
         startSec: startAt / 1000,
         hasVideo: Boolean(videoStream),
-        subtitles: started.subtitles.flatMap((x) =>
-          x.format === "text" && x.url ? [{ key: x.key, url: x.url, language: x.language ?? undefined, label: subtitleLabel(x) }] : [],
-        ),
+        subtitles: engineSubtitles(started.subtitles, token),
+        metadata: mediaMetadata(item),
       });
     })();
     return () => {
@@ -345,6 +384,41 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   // End the session when leaving the player.
   useEffect(() => () => stopPlayback(sessionRef.current), []);
 
+  // A native picture under a transparent page: everything behind the player screen goes
+  // transparent too while it's open (`Player.surface`).
+  const underPage = player?.surface === "under-page";
+  useEffect(() => {
+    if (!underPage) return;
+    const html = document.documentElement;
+    html.setAttribute("data-player-surface", "under-page");
+    return () => html.removeAttribute("data-player-surface");
+  }, [underPage]);
+
+  // Picture-in-picture hint for the shell: while a source with a picture plays.
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!player) return;
+    const update = () => setPlaying(!player.paused && !player.ended && !player.error);
+    update();
+    const offs = (["play", "pause", "ended", "error", "state"] as const).map((e) => player.on(e, update));
+    return () => offs.forEach((off) => off());
+  }, [player]);
+  const pipEligible = playing && Boolean(videoStream) && !failure;
+  const pipSent = useRef(false);
+  useEffect(() => {
+    if (pipEligible === pipSent.current) return;
+    pipSent.current = pipEligible;
+    platform.pipHint(pipEligible);
+  }, [pipEligible]);
+  useEffect(
+    () => () => {
+      if (pipSent.current) platform.pipHint(false);
+      pipSent.current = false;
+    },
+    [],
+  );
+
+
   /** Restart the stream at the current position with new choices. */
   const restart = (patch: Partial<Choice>) => {
     resume();
@@ -358,6 +432,18 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     setFailure(null);
     setShowDetails(false);
   };
+
+  // What the device plays changed (a shell's `capabilities` event): restart where playback
+  // is, so the server decides again with fresh capabilities.
+  const onCapabilities = () => {
+    resume();
+    setAttempt((a) => a + 1);
+  };
+  const capabilitiesRef = useRef(onCapabilities);
+  useEffect(() => {
+    capabilitiesRef.current = onCapabilities;
+  });
+  useEffect(() => platform.on("capabilities", () => capabilitiesRef.current()), []);
 
   const report = (keepalive = false, atEnd = false) => {
     const p = playerRef.current;
@@ -456,10 +542,16 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     return () => window.clearTimeout(timer);
   }, [idle, menuOpen]);
 
-  // Show the chosen text subtitle, at the chosen timing.
-  const showKey = subtitleTrack?.format === "text" && !burnKey ? subtitleTrack.key : null;
+  // Show the chosen subtitle the engine draws (WebVTT, or its own format), at the chosen timing.
+  const showKey = subtitleTrack && !burnKey && (subtitleTrack.nativeUrl || subtitleTrack.format === "text") ? subtitleTrack.key : null;
   useEffect(() => player?.setSubtitle(showKey), [player, showKey]);
-  useEffect(() => player?.setSubtitleOffset(subtitleOffsetMs), [player, subtitleOffsetMs]);
+  useEffect(() => player?.setSubtitleOffset?.(subtitleOffsetMs), [player, subtitleOffsetMs]);
+  // Timing works for burned-in subtitles (the server) and for engines that can shift theirs.
+  const canTime = Boolean(burnKey) || Boolean(player?.setSubtitleOffset);
+
+  // A native engine lifts its subtitles clear of the controls while they show.
+  const controlsVisible = !idle && !failure;
+  useEffect(() => player?.setControlsVisible?.(controlsVisible), [player, controlsVisible]);
 
   // Subtitle timing for burn-in: the server redraws the stream, so restart once the user
   // stops stepping rather than on every step.
@@ -535,7 +627,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       saved.current = { ...saved.current, subtitle: track ? toSubtitlePreference(track, burn) : null };
       savePreferences.mutate(saved.current);
     }
-    const willBurn = Boolean(track && (track.format === "image" || burn));
+    const willBurn = Boolean(track && burnsIn(track, burn));
     // The stream changes only when burn-in starts, stops or switches track.
     if (willBurn || burnKey) restart({ subtitle: key, burn });
     else setChoice((c) => ({ ...c, subtitle: key, burn }));
@@ -613,20 +705,24 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
             </MenuRadioItem>
           ))}
       </MenuRadioGroup>
-      <MenuSeparator />
-      <MenuLabel>{t("player.advanced")}</MenuLabel>
-      <p className={s.mode} aria-live="polite">
-        {t("player.subtitleTiming", { offset: formatOffset(subtitleOffsetMs) })}
-      </p>
-      <MenuItem keepOpen disabled={!choice.subtitle} onSelect={() => setSubtitleOffsetMs((o) => clampOffset(o - OFFSET_STEP_MS))}>
-        {t("player.subtitlesEarlier", { step: formatOffset(OFFSET_STEP_MS, false) })}
-      </MenuItem>
-      <MenuItem keepOpen disabled={!choice.subtitle} onSelect={() => setSubtitleOffsetMs((o) => clampOffset(o + OFFSET_STEP_MS))}>
-        {t("player.subtitlesLater", { step: formatOffset(OFFSET_STEP_MS, false) })}
-      </MenuItem>
-      <MenuItem keepOpen disabled={subtitleOffsetMs === 0} onSelect={() => setSubtitleOffsetMs(0)}>
-        {t("player.subtitleTimingReset")}
-      </MenuItem>
+      {canTime && (
+        <>
+          <MenuSeparator />
+          <MenuLabel>{t("player.advanced")}</MenuLabel>
+          <p className={s.mode} aria-live="polite">
+            {t("player.subtitleTiming", { offset: formatOffset(subtitleOffsetMs) })}
+          </p>
+          <MenuItem keepOpen disabled={!choice.subtitle} onSelect={() => setSubtitleOffsetMs((o) => clampOffset(o - OFFSET_STEP_MS))}>
+            {t("player.subtitlesEarlier", { step: formatOffset(OFFSET_STEP_MS, false) })}
+          </MenuItem>
+          <MenuItem keepOpen disabled={!choice.subtitle} onSelect={() => setSubtitleOffsetMs((o) => clampOffset(o + OFFSET_STEP_MS))}>
+            {t("player.subtitlesLater", { step: formatOffset(OFFSET_STEP_MS, false) })}
+          </MenuItem>
+          <MenuItem keepOpen disabled={subtitleOffsetMs === 0} onSelect={() => setSubtitleOffsetMs(0)}>
+            {t("player.subtitleTimingReset")}
+          </MenuItem>
+        </>
+      )}
     </Menu>
   );
 
@@ -697,7 +793,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           rootRef.current = el;
           setRoot(el);
         }}
-        className={idle ? `${s.player} ${s.idle}` : s.player}
+        className={cx(s.player, idle && s.idle, underPage && s.underPage)}
         // Its keys are its own (see `dpad`); the app's remote navigation stays out.
         data-nav-manual=""
         tabIndex={-1}

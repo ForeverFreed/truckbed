@@ -1,9 +1,10 @@
-import { resolveBridge, type PlatformFullscreen, type ShellBridge } from "./bridge";
+import { resolveBridge, type PlatformFullscreen, type ShellBridge, type ShellEvent } from "./bridge";
 
 /**
  * Where the UI runs (PLAN.md Track C0): a plain browser, or a native shell that injected a
  * bridge (`./bridge.ts`). Everything that depends on the device goes through here: TV
- * detection, the remote's Back key, full screen and media keys. Playback capabilities are
+ * detection, the remote's Back key, full screen, media keys, safe-area insets, the server
+ * switcher, the picture-in-picture hint and the shell's events. Playback capabilities are
  * in `./capabilities.ts` (loaded with the pages that need them) and the player in
  * `@/player`. The browser's behaviour is the default; a shell overrides what it provides.
  */
@@ -43,4 +44,34 @@ export const platform = {
   fullscreen: shell?.fullscreen ?? browserFullscreen,
   /** The player claims the remote's media keys while it's open. */
   mediaKeys: (active: boolean) => shell?.mediaKeys?.(active),
+  /** The shell's player needs a stream token in its URLs (`ShellBridge.streamToken`). */
+  streamToken: shell?.streamToken === true,
+  /** Opens the shell's server picker, or `null` outside a shell that has one. */
+  changeServer: shell?.changeServer ? () => shell?.changeServer?.() : null,
+  /** Whether picture-in-picture would make sense now (the shell decides). */
+  pipHint: (eligible: boolean) => shell?.pipHint?.(eligible),
+  /** Subscribes to a shell event; returns the unsubscribe (a no-op without a shell). */
+  on: (event: ShellEvent, fn: () => void): (() => void) => shell?.on?.(event, fn) ?? (() => {}),
 };
+
+const SIDES = ["top", "right", "bottom", "left"] as const;
+
+/**
+ * The shell's safe-area insets as `--shell-safe-*` on `<html>` (tokens.css turns them into
+ * `--safe-*`, falling back to `env(safe-area-inset-*)`), kept up to date on its `safeArea`
+ * event. Nothing happens without a shell that reports insets.
+ */
+export function initShellSafeArea() {
+  const read = shell?.safeArea;
+  if (!read) return;
+  const apply = () => {
+    const insets = read.call(shell);
+    for (const side of SIDES) {
+      const px = Number(insets?.[side]);
+      if (Number.isFinite(px) && px >= 0) document.documentElement.style.setProperty(`--shell-safe-${side}`, `${px}px`);
+      else document.documentElement.style.removeProperty(`--shell-safe-${side}`);
+    }
+  };
+  apply();
+  platform.on("safeArea", apply);
+}

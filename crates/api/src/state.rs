@@ -178,8 +178,6 @@ impl AppState {
 /// * the `nitrate_session` cookie (browsers);
 /// * `?st=<stream token>` on GET/HEAD requests for one playback's own URLs only (native
 ///   players, see [`crate::stream_tokens`]);
-/// * `?token=<token>` on GET/HEAD requests only, for media URLs used by `<video>`/`<img>`
-///   elements and players that can't send headers.
 ///
 /// Cookie-authenticated state changes must come from the server's own origin (CSRF).
 ///
@@ -223,16 +221,6 @@ pub fn cookie(parts: &Parts, name: &str) -> Option<String> {
         .filter_map(|pair| pair.trim().split_once('='))
         .find(|(k, _)| *k == name)
         .map(|(_, v)| v.to_owned())
-}
-
-fn query_token(parts: &Parts) -> Option<String> {
-    if parts.method != Method::GET && parts.method != Method::HEAD {
-        return None;
-    }
-    parts.uri.query()?.split('&').find_map(|pair| {
-        let (k, v) = pair.split_once('=')?;
-        (k == "token").then(|| v.to_owned())
-    })
 }
 
 fn stream_token(parts: &Parts) -> Option<String> {
@@ -310,8 +298,6 @@ where
             (token, true)
         } else if let Some(token) = stream_token(parts) {
             return stream_user(&state, parts, &token).await;
-        } else if let Some(token) = query_token(parts) {
-            (token, false)
         } else {
             return Err(ApiError::unauthorized());
         };
