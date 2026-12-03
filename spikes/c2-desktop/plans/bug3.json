@@ -1,0 +1,25 @@
+{
+  "hlsChunk": "/assets/hls-Mz0hBYqA.js",
+  "items": [
+    { "title": "C2 H264 AAC51", "secs": 0.3, "picks": [{ "which": "low", "at": 1.0, "watch": 5, "shot": true }, { "which": "high", "watch": 5 }, { "which": "low", "watch": 5 }, { "which": "720", "watch": 5 }] },
+    { "title": "C2 H264 AAC51", "secs": 0.3, "picks": [{ "which": "low", "at": 1.0, "watch": 5 }, { "which": "high", "watch": 5 }, { "which": "low", "watch": 5 }, { "which": "720", "watch": 5 }] },
+    { "title": "C2 H264 AAC51", "secs": 0.3, "picks": [{ "which": "low", "at": 1.0, "watch": 5 }, { "which": "high", "watch": 5 }, { "which": "low", "watch": 5 }, { "which": "720", "watch": 5 }] },
+    { "title": "C2 H264 AAC51", "secs": 0.3, "picks": [{ "which": "low", "at": 1.0, "watch": 5 }, { "which": "high", "watch": 5 }, { "which": "low", "watch": 5 }, { "which": "720", "watch": 5 }] },
+    { "title": "C2 H264 AAC51", "secs": 0.3, "picks": [{ "which": "low", "at": 1.0, "watch": 5 }, { "which": "high", "watch": 5 }, { "which": "low", "watch": 5 }, { "which": "720", "watch": 5 }] },
+    { "title": "C2 H264 AAC51", "secs": 0.3, "picks": [{ "which": "low", "at": 1.0, "watch": 5 }, { "which": "high", "watch": 5 }, { "which": "low", "watch": 5 }, { "which": "720", "watch": 5 }] },
+    { "title": "C2 H264 AAC51", "hls": true, "startHeight": 1080, "secs": 1, "steps": [{ "height": 360, "at": 1.0, "watch": 6 }, { "height": 1080, "watch": 6 }, { "height": 720, "watch": 6 }] },
+    { "title": "C2 H264 AAC51", "hls": true, "startHeight": 1080, "secs": 1, "steps": [{ "height": 360, "at": 1.0, "watch": 6 }, { "height": 1080, "watch": 6 }, { "height": 720, "watch": 6 }] },
+    { "title": "C2 H264 AAC51", "hls": true, "startHeight": 1080, "secs": 1, "steps": [{ "height": 360, "at": 1.0, "watch": 6 }, { "height": 1080, "watch": 6 }, { "height": 720, "watch": 6 }] },
+    { "title": "C2 H264 AAC51", "hls": true, "startHeight": 1080, "secs": 1, "steps": [{ "height": 360, "at": 1.0, "watch": 6 }, { "height": 1080, "watch": 6 }, { "height": 720, "watch": 6 }] },
+    { "title": "C2 H264 AAC51", "hls": true, "startHeight": 1080, "secs": 1, "steps": [{ "height": 360, "at": 1.0, "watch": 6 }, { "height": 1080, "watch": 6 }, { "height": 720, "watch": 6 }] },
+    { "title": "Test Pattern One", "force": true, "secs": 0.3, "picks": [{ "which": "high", "watch": 4 }, { "which": "low", "watch": 5 }, { "which": "high", "watch": 5, "shot": true }] },
+    { "title": "Test Pattern One", "force": true, "secs": 0.3, "picks": [{ "which": "high", "watch": 4 }, { "which": "low", "watch": 5 }, { "which": "high", "watch": 5 }] },
+    { "title": "Test Pattern One", "force": true, "secs": 0.3, "picks": [{ "which": "high", "watch": 4 }, { "which": "low", "watch": 5 }, { "which": "high", "watch": 5 }] },
+    { "title": "Test Pattern One", "force": true, "secs": 0.3, "picks": [{ "which": "high", "watch": 4 }, { "which": "low", "watch": 5 }, { "which": "high", "watch": 5 }] },
+    { "title": "Test Pattern One", "force": true, "secs": 0.3, "picks": [{ "which": "high", "watch": 4 }, { "which": "low", "watch": 5 }, { "which": "high", "watch": 5 }] },
+    { "title": "Test Pattern One", "force": true, "secs": 0.3, "picks": [{ "which": "high", "watch": 4 }, { "which": "low", "watch": 5 }, { "which": "high", "watch": 5 }] },
+    { "title": "Test Pattern One", "force": true, "abr": true, "seek": true, "shot": "abr" },
+    { "title": "Test Pattern One", "force": true, "abr": true, "seek": true },
+    { "title": "Test Pattern One", "force": true, "abr": true, "seek": true }
+  ]
+}

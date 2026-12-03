@@ -13,4 +13,5 @@ RUN apt-get update \
         libmpv-dev mpv libepoxy-dev \
         libgl1-mesa-dri libegl1 libegl-mesa0 mesa-vulkan-drivers libvulkan1 \
         libpulse0 pipewire-bin procps time fonts-dejavu fonts-noto-core \
+        weston \
     && rm -rf /var/lib/apt/lists/*

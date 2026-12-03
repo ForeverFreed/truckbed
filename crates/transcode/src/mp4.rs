@@ -216,8 +216,9 @@ pub fn decode_times(segment: &[u8]) -> Vec<(u32, u64)> {
         .collect()
 }
 
-/// Start time of a segment in milliseconds: the first video fragment's decode time, or the
-/// first track's if there's no video.
+/// Start time of a segment on the playlist timeline, in milliseconds: the first video fragment's
+/// decode time (or the first track's if there's no video) less the jobs' constant offset
+/// ([`crate::command::MEDIA_TIME_OFFSET_MS`]).
 pub fn segment_start_ms(tracks: &[Track], segment: &[u8]) -> Option<i64> {
     let times = decode_times(segment);
     let pick = tracks
@@ -226,7 +227,7 @@ pub fn segment_start_ms(tracks: &[Track], segment: &[u8]) -> Option<i64> {
         .or_else(|| tracks.first())?;
     let (_, time) = times.iter().find(|(id, _)| *id == pick.id)?;
     let ms = u128::from(*time) * 1000 / u128::from(pick.timescale.max(1));
-    i64::try_from(ms).ok()
+    Some(i64::try_from(ms).ok()? - crate::command::MEDIA_TIME_OFFSET_MS)
 }
 
 /// `CODECS` attribute for a master playlist.
@@ -307,12 +308,12 @@ mod tests {
             mk(b"traf", &b)
         };
         let mut moof = mk(b"mfhd", &[0u8; 8]);
-        moof.extend(traf(2, 48000 * 12));
-        moof.extend(traf(1, 24000 * 12 + 1001));
+        moof.extend(traf(2, 48000 * 22));
+        moof.extend(traf(1, 24000 * 22 + 1001));
         let mut seg = mk(b"styp", b"msdh");
         seg.extend(mk(b"moof", &moof));
         seg.extend(mk(b"mdat", &[0u8; 16]));
-        assert_eq!(decode_times(&seg), vec![(2, 576_000), (1, 289_001)]);
+        assert_eq!(decode_times(&seg), vec![(2, 1_056_000), (1, 529_001)]);
         assert_eq!(segment_start_ms(&tracks, &seg), Some(12_041));
     }
 
