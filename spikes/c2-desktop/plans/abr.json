@@ -1,0 +1,12 @@
+{
+  "hlsChunk": "/assets/hls-GPhxlETt.js",
+  "items": [
+    { "title": "Test Pattern One", "hls": true, "force": true, "switches": [0, 3, 0, 3, 1, 2], "secs": 1 },
+    { "title": "Test Pattern One", "hls": true, "force": true, "switches": [0, 3, 0, 3, 1, 2], "secs": 1 },
+    { "title": "Test Pattern One", "hls": true, "force": true, "switches": [0, 3, 0, 3, 1, 2], "secs": 1 },
+    { "title": "C2 H264 AAC51", "hls": true, "switches": [0, 3, 0, 3, 1, 2], "secs": 1 },
+    { "title": "C2 H264 AAC51", "hls": true, "switches": [0, 3, 0, 3, 1, 2], "secs": 1 },
+    { "title": "C2 HEVC10 EAC3", "hls": true, "switches": [0, 3, 0, 3, 1, 2], "secs": 1 },
+    { "title": "C2 AV1 Opus51", "hls": true, "switches": [0, 3, 0, 3, 1, 2], "secs": 1 }
+  ]
+}

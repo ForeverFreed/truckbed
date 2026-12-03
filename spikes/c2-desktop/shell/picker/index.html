@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nitrate</title>
+<style>
+  body { background: #0e0f13; color: #e8e8ec; font: 16px system-ui, sans-serif; display: grid; place-items: center; height: 100vh; margin: 0; }
+  form { display: grid; gap: 12px; width: 360px; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #333; background: #181a20; color: inherit; }
+  button { background: #6d5dfc; border: 0; }
+</style>
+</head>
+<body>
+<!-- The whole shell UI: pick a server, then the shell opens that server's own web UI. -->
+<form id="f">
+  <h1>Connect to a Nitrate server</h1>
+  <input id="u" type="url" placeholder="http://192.168.1.10:8420" required>
+  <button>Connect</button>
+</form>
+<script>
+  const u = document.getElementById("u");
+  u.value = localStorage.getItem("server") || "";
+  document.getElementById("f").onsubmit = (e) => {
+    e.preventDefault();
+    localStorage.setItem("server", u.value);
+    location.href = u.value.replace(/\/$/, "") + "/";
+  };
+</script>
+</body>
+</html>
