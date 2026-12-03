@@ -1,6 +1,3 @@
-// Not compiled by React Compiler: these admin pages aren't render-hot (a short list, one plugin),
-// and memoization would add about a third to them, against the admin JS budget (DESIGN.md §11.2, §16).
-"use no memo";
 import { Bell, CircleAlert, CircleCheck, CircleOff, Database, Ellipsis, Globe, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useState } from "react";

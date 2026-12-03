@@ -36,7 +36,7 @@ pnpm -r typecheck
 pnpm --filter @nitrate/ui lint
 pnpm --filter @nitrate/ui build
 
-step "UI budget + Chromium 85 CSS guards"
+step "UI size report (budgets report-only) + Chromium 85 CSS guards"
 pnpm --filter @nitrate/ui budget
 
 step "UI end-to-end (Chromium 85 smoke, Playwright axe + layout at xs/md/lg/TV)"

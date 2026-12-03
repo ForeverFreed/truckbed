@@ -1,6 +1,3 @@
-// Not compiled by React Compiler: these admin pages aren't render-hot (a short list, one plugin),
-// and memoization would add about a third to them, against the admin JS budget (DESIGN.md §11.2, §16).
-"use no memo";
 import { FolderSync, Puzzle, Upload } from "lucide-react";
 import { lazy, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

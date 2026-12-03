@@ -1,6 +1,6 @@
 # DESIGN.md — Nitrate UI Source of Truth
 
-> **Status:** Living document. Version 0.14.
+> **Status:** Living document. Version 0.15.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -453,7 +453,6 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - **Approval:** turning a plugin on always shows the dialog of what it asks for, in plain words and nothing else: "Contact these sites:" (hosts in mono) or "Contact any site", "Keep its own data on this server", "Find out when:" with each event as a phrase ("New titles are added", "Someone finishes watching something"). For an update waiting for approval the title says "Approve", and what wasn't approved before is marked **New** (an info badge). The confirm sends exactly the list shown; if the plugin changed meanwhile the dialog says so and shows the new list.
 - **A plugin's page** (`/admin/plugins/:id`) starts with a "‹ Plugins" link on every tier (the area's phone back link steps aside for it): name, state, version and author, description, the problem line, then **What it can do** (the same list), **Tasks** (title, "Every hour"/"Only when started here", "Last started 2 minutes ago", **Run now** with a "Started" toast; it runs in the background, so its outcome shows later as the plugin's error), **Plugin settings** and **About** (author, website, file, size, installed and updated dates).
 - **Plugin settings** use the server settings form (`SchemaForm`): the same field anatomy, Advanced section, sticky save bar, leave guard and conflict dialog; fields without a saved value show their default; saving restarts the plugin ("Saved. The plugin restarted with them."). Saved settings the plugin can't use are shown above the form as an error with the server's text.
-- These admin pages opt out of React Compiler (`"use no memo"`): they aren't render-hot, and memoization made them a third bigger against the admin budget (§16).
 
 ---
 
@@ -532,6 +531,8 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 ---
 
 ## 16. Performance budgets
+
+**Report-only for now (owner, 2026-12-02):** until the app is more finished, `check-budget.mjs` prints the size classes below without failing the build (`over` instead of `FAIL`; `NITRATE_ENFORCE_BUDGETS=1` enforces them). Don't cut features or opt out of React Compiler to fit them; they'll be revisited before a release. The Chromium 85 CSS guards in the same script still fail the build, and the runtime targets further down (LCP, INP, CLS, local re-renders) still apply.
 
 - Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling; the CI budget (`apps/ui/scripts/check-budget.mjs`) is stricter and is what's enforced. Route-level code splitting. The HLS engine is lazy and budgeted separately, and so are admin-only screens (the Server area, the problems indicator): everyday clients and TVs never download them, so they mustn't hide growth in what everyone loads.
 - The power-user layer (§10: palette, shortcut sheet, More filters, bulk bar, smart-view dialog) loads only when opened and has its own on-demand budget, for the same reason.
@@ -676,3 +677,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-02 | v0.12: Section 8 puts the playback-info overlay behind the player's top-bar info button (not a ⋯ menu); Section 10's palette example drops "Toggle theme" (dark only in v1, §4.2); Section 16 says the account JS class is in use but awaiting a decision; Section 18 marks Storybook as not built yet | Documentation pass: the document now matches what was built |
 | 2026-12-02 | v0.13: Section 18's structure adds `src/player/` (the `Player` interface; screens never use an engine directly) and `src/platform/` (device-specific behaviour and the shell bridge) | Track C0: native players (Media3, AVPlayer, Tizen AVPlay, webOS) must plug in behind the same player screen |
 | 2026-12-02 | v0.14: new §11.2 for Server → Plugins: install (our button, hidden file input, errors in place), the plugin rows and state words, the approval dialog (capabilities in plain words, New for an update's additions, exactly the list shown is approved), a plugin's page with tasks and its settings through the server settings form, and the compiler opt-out for these admin pages | Written down while building Phase 6d (plugins UI) |
+| 2026-12-02 | v0.15: §16 size budgets are report-only until the app is more finished; the plugins pages are compiled by React Compiler again | Owner decision: budgets were starting to drive design choices (the compiler opt-out) this early |

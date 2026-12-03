@@ -1,5 +1,8 @@
-// Fails the build if the UI ships more than the TV performance budget allows.
-// Measured gzip-compressed, which is what clients download. See PLAN.md §0.
+// Reports what the UI ships against the TV performance budgets, measured gzip-compressed
+// (what clients download), and fails on built CSS that Chromium 85 can't use.
+// The size budgets are REPORT-ONLY until the app is closer to finished (PLAN.md §0,
+// 2026-12-02): going over prints `over` but doesn't fail. Set NITRATE_ENFORCE_BUDGETS=1 to
+// make them fail again.
 //   initial JS: the entry chunk plus everything it imports statically (what the first
 //               paint waits for; lazy routes are excluded). Read from the Vite manifest.
 //   total JS:   every chunk, including lazily loaded routes, except the HLS engine and the
@@ -130,12 +133,13 @@ for (const name of readdirSync(assets)) {
 if (hlsFiles.size === 0) console.log("note no hls.js chunk found");
 const labels = { initialJs: "initial JS", totalJs: "total JS", adminJs: "admin JS", onDemandJs: "on-demand JS", accountJs: "account JS", hlsEngine: "HLS engine", css: "CSS", fonts: "fonts (latin)" };
 let failed = false;
+const enforce = process.env.NITRATE_ENFORCE_BUDGETS === "1";
 for (const [kind, bytes] of Object.entries(totals)) {
   const kb = bytes / 1024;
   const ok = kb <= BUDGET_KB[kind];
-  failed ||= !ok;
+  if (enforce) failed ||= !ok;
   console.log(
-    `${ok ? "ok  " : "FAIL"} ${labels[kind]}: ${kb.toFixed(1)} KB${kind === "fonts" ? "" : " gzip"} (budget ${BUDGET_KB[kind]} KB)`,
+    `${ok ? "ok  " : enforce ? "FAIL" : "over"} ${labels[kind]}: ${kb.toFixed(1)} KB${kind === "fonts" ? "" : " gzip"} (budget ${BUDGET_KB[kind]} KB)`,
   );
 }
 // Chromium 85 (DESIGN.md §18.1) guards on the built CSS. Lightning CSS lowers direction-dependent properties (inset-inline-start, logical radii)

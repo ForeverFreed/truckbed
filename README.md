@@ -67,7 +67,7 @@ What works today:
 
 **One UI for every screen**
 - Desktop, tablet, phone and TV are all first-class: a 10-foot mode with spatial D-pad navigation and remote Back keys, touch gestures and bottom sheets on phones, full keyboard control, a command palette (`Ctrl/⌘+K`), multi-select with bulk actions, a filter builder and saved smart views.
-- Runs on **Chromium 85**, the engine in 2022 Samsung TVs. CI checks it on a real Chromium 85 build, holds the JS to byte budgets, and runs axe accessibility checks and pixel baselines at four screen sizes.
+- Runs on **Chromium 85**, the engine in 2022 Samsung TVs. CI checks it on a real Chromium 85 build, reports JS sizes against TV budgets, and runs axe accessibility checks and pixel baselines at four screen sizes.
 
 Not yet: NVIDIA (NVENC) and Intel QSV conversion, packaged TV/mobile/desktop apps, music and books. See the [roadmap](#roadmap).
 
@@ -120,7 +120,7 @@ Every tool runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): R
 
 ```sh
 dev/nitrate image       # build the dev image (once, and when dev/Dockerfile changes)
-dev/nitrate check       # everything CI runs: fmt, clippy, tests, codegen drift, UI lint/build/budgets/e2e
+dev/nitrate check       # everything CI runs: fmt, clippy, tests, codegen drift, UI lint/build/size report/e2e
 dev/nitrate codegen     # regenerate openapi.json, settings.schema.json and the TS client
 dev/nitrate ui          # build the web UI into apps/ui/dist
 dev/nitrate server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist
