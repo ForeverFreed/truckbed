@@ -55,6 +55,14 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+      # The dev image, the build folder and the UI test browsers need about 15 GB together,
+      # which is all a hosted runner promises. These preinstalled toolchains are never used.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      # v2: built with CI's cargo settings (see dev/nitrate). A new prefix starts clean, so
+      # artifacts built with other settings aren't restored next to the new ones.
       - name: Cache cargo and pnpm state
         uses: actions/cache@v4
         with:
@@ -62,19 +70,25 @@ jobs:
             dev/state/home/.cargo/registry
             dev/state/home/.pnpm-store
             dev/state/target
-          key: dev-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'pnpm-lock.yaml', 'dev/Dockerfile') }}
-          restore-keys: dev-${{ matrix.arch }}-
+          key: dev-v2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}
+          restore-keys: dev-v2-${{ matrix.arch }}-
       - run: dev/nitrate image
       - run: dev/nitrate check
         env:
           CI: "1"
-      # Playwright's traces, screenshots and error context for failed UI tests.
+      - name: Disk space left
+        if: always()
+        run: df -h /
+      # Playwright's traces, screenshots and error context for failed UI tests, and the log
+      # of the server they ran against.
       - name: Upload UI test results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-results-${{ matrix.arch }}
-          path: dev/state/playwright-results/
+          path: |
+            dev/state/playwright-results/
+            dev/state/e2e-server-failed.log
           retention-days: 5
           if-no-files-found: ignore
 

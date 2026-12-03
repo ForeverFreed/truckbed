@@ -76,3 +76,17 @@ all = { level = "warn", priority = -1 }
 lto = "thin"
 codegen-units = 4
 strip = "symbols"
+# The plugin host compiles WebAssembly with Cranelift when a plugin is installed or the server
+# starts. Unoptimized, that takes seconds per plugin in debug builds (the dev server and every
+# test that loads a plugin), so the compiler itself is always built optimized.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+
+[profile.dev.package.regalloc2]
+opt-level = 3
+
+[profile.dev.package.wasmtime-cranelift]
+opt-level = 3
+
+[profile.dev.package.wasmparser]
+opt-level = 3

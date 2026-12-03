@@ -36,6 +36,11 @@ common=(
     -e CI="${CI:-}"
     -w /src
 )
+# CI runners have little disk: a restored target folder plus a rebuild with full debug info and
+# incremental data doesn't fit. Line tables keep file and line in panics and backtraces.
+if [[ -n "${CI:-}" ]]; then
+    common+=(-e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only)
+fi
 [[ -t 0 && -t 1 ]] && common+=(-it)
 
 # Opt-in GPU access for hardware transcoding: NITRATE_DEV_VAAPI=1 passes only the DRM render node

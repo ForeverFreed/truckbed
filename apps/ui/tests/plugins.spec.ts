@@ -101,8 +101,11 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   await expect(page.getByRole("alert").filter({ hasText: "Couldn't install notes.wasm:" })).toBeVisible();
   expect(await probe()).toBeUndefined();
 
-  // The probe: installed, off.
+  // The probe: installed, off. Installing compiles the plugin, which takes a while on a server
+  // that's busy converting video for the other tests, so wait for the server's answer first.
+  const installed = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/plugins", { timeout: 60_000 });
   await file.setInputFiles({ name: "nitrate_plugin_probe.wasm", mimeType: "application/wasm", buffer: readFileSync(PROBE) });
+  expect((await installed).ok()).toBeTruthy();
   await expect(page.getByRole("status").filter({ hasText: "Installed Probe 1.2.3" })).toBeVisible();
   const row = page.getByRole("list", { name: "Installed plugins" }).getByRole("listitem").filter({ has: page.getByRole("link", { name: "Probe" }) });
   await expect(row).toContainText("Off");
