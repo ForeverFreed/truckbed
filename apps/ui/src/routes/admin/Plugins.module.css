@@ -1,0 +1,312 @@
+/* Server → Plugins and a plugin's page (DESIGN.md §11.2). */
+
+.muted {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.loading {
+  padding: var(--space-5) var(--page-gutter);
+}
+
+/* A plugin's page: the way back to the list, above the page header (every tier). */
+.back {
+  margin-block-start: var(--space-3);
+  margin-block-end: calc(var(--space-5) * -1);
+  margin-inline-start: var(--page-gutter);
+}
+
+.installError {
+  max-inline-size: var(--measure);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+
+.folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-inline-size: 0;
+}
+
+.folderLabel {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.docsLink {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  scroll-margin-block-start: calc(var(--topbar-h) + var(--space-4));
+  transition: background-color var(--dur-base) var(--ease-out);
+}
+
+.row[data-highlight] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--focus-ring) var(--accent);
+}
+
+.rowIcon {
+  flex: none;
+  margin-block-start: var(--space-1);
+  color: var(--text-2);
+}
+
+.rowMain {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.rowTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+}
+
+.rowName {
+  min-inline-size: 0;
+  font: var(--text-h3);
+  overflow-wrap: anywhere;
+}
+
+.nameLink {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.nameLink:hover {
+  text-decoration: underline;
+}
+
+.version {
+  color: var(--text-2);
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}
+
+.description {
+  display: -webkit-box;
+  max-inline-size: var(--measure);
+  overflow: hidden;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-inline-size: var(--measure);
+}
+
+.problemLine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.problemLine > :first-child {
+  flex: none;
+  margin-block-start: var(--space-1);
+}
+
+.iconDanger {
+  color: var(--danger);
+}
+
+.iconWarning {
+  color: var(--warning);
+}
+
+.errorText {
+  max-block-size: 240px;
+  overflow-y: auto;
+  font: var(--text-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.brokenRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  min-inline-size: 0;
+}
+
+.brokenRow > * {
+  max-inline-size: 100%;
+}
+
+/* What a plugin may do (approval dialog and its page). */
+.caps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.cap {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.capIcon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.capBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.capItems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-4);
+  list-style: disc;
+}
+
+.host {
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}
+
+.newMark {
+  margin-inline-start: var(--space-2);
+}
+
+.approve {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* A plugin's page. */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-block-start: calc(var(--space-3) * -1);
+}
+
+.leadBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.lead {
+  max-inline-size: var(--measure);
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  max-inline-size: 760px;
+}
+
+.facts dt {
+  color: var(--text-2);
+}
+
+.facts dd {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-inline-size: 760px;
+}
+
+.task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.taskMain {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.taskTitle {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settingsError {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-inline-size: var(--measure);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 var(--hairline) var(--danger);
+}
+
+.settingsError > :first-child {
+  flex: none;
+  margin-block-start: var(--space-1);
+}

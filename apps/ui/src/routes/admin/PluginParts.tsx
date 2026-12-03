@@ -1,0 +1,306 @@
+// Not compiled by React Compiler: these admin pages aren't render-hot (a short list, one plugin),
+// and memoization would add about a third to them, against the admin JS budget (DESIGN.md §11.2, §16).
+"use no memo";
+import { Bell, CircleAlert, CircleCheck, CircleOff, Database, Ellipsis, Globe, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import type { TFunction } from "i18next";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { hasCode } from "@/api/client";
+import { usePluginMutations, type Capabilities, type Plugin } from "@/api/plugins";
+import { Badge } from "@/components/Badge";
+import { Button, IconButton } from "@/components/Button";
+import { ConfirmDialog, Dialog } from "@/components/Dialog";
+import { Disclosure } from "@/components/Disclosure";
+import { FormError } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { Menu, MenuItem, MenuLinkItem, MenuSeparator } from "@/components/Menu";
+import { toast } from "@/components/Toast";
+import { errorText } from "@/lib/errors";
+import s from "./Plugins.module.css";
+import "@/i18n/admin";
+
+/**
+ * Pieces the plugins list and a plugin's page share (DESIGN.md §11.2): the state badge, the
+ * error line, what a plugin may do in plain words, and its controls (turn on through the
+ * approval dialog, turn off, remove behind a confirmation).
+ */
+
+/** A network capability that means "any host". */
+const ANY_HOST = "*";
+
+/** Turned off automatically after crashing 3 times in a row (the server keeps the last error). */
+export const stoppedAfterCrash = (p: Plugin) => p.state === "disabled" && Boolean(p.error);
+
+export function StateBadge({ plugin: p }: { plugin: Plugin }) {
+  const { t } = useTranslation();
+  if (stoppedAfterCrash(p)) return <Badge tone="danger" icon={CircleAlert}>{t("admin.plugins.stateStopped")}</Badge>;
+  switch (p.state) {
+    case "enabled":
+      return <Badge tone="success" icon={CircleCheck}>{t("admin.plugins.stateOn")}</Badge>;
+    case "needs_approval":
+      return <Badge tone="warning" icon={TriangleAlert}>{t("admin.plugins.stateApproval")}</Badge>;
+    case "misconfigured":
+      return <Badge tone="warning" icon={SlidersHorizontal}>{t("admin.plugins.stateSettings")}</Badge>;
+    default:
+      return <Badge icon={CircleOff}>{t("admin.plugins.stateOff")}</Badge>;
+  }
+}
+
+/** "reacts to server events, finds metadata, runs tasks" (empty when it says nothing). */
+export function providesList(p: Plugin, t: TFunction): string {
+  const words: Record<string, string> = {
+    events: t("admin.plugins.providesEvents"),
+    metadata: t("admin.plugins.providesMetadata"),
+    tasks: t("admin.plugins.providesTasks"),
+  };
+  return p.provides.map((x) => words[x] ?? x).join(", ");
+}
+
+/** Why a plugin isn't doing its job, in plain words, with the server's text under Details. */
+export function PluginProblem({ plugin: p, here }: { plugin: Plugin; here?: boolean }) {
+  const { t } = useTranslation();
+  const summary = stoppedAfterCrash(p)
+    ? t("admin.plugins.errorStopped")
+    : p.state === "misconfigured"
+      ? here
+        ? t("admin.plugins.errorSettingsHere")
+        : t("admin.plugins.errorSettings")
+      : p.state === "needs_approval"
+        ? t("admin.plugins.errorApproval")
+        : p.error
+          ? t("admin.plugins.errorLast")
+          : null;
+  if (!summary) return null;
+  const severe = stoppedAfterCrash(p) || (p.state === "enabled" && Boolean(p.error));
+  return (
+    <div className={s.problem}>
+      <p className={s.problemLine}>
+        <Icon icon={severe ? CircleAlert : TriangleAlert} size="sm" className={severe ? s.iconDanger : s.iconWarning} />
+        <span>{summary}</span>
+      </p>
+      {p.error && (
+        <Disclosure summary={t("admin.plugins.details")} size="sm">
+          <p className={s.errorText}>{p.error}</p>
+        </Disclosure>
+      )}
+    </div>
+  );
+}
+
+/** What a plugin may do, in plain words. With `granted`, what wasn't approved before is marked New. */
+export function CapabilityList({ caps, granted }: { caps: Capabilities; granted?: Capabilities }) {
+  const { t } = useTranslation();
+  const network = caps.network ?? [];
+  const events = caps.events ?? [];
+  const any = network.includes(ANY_HOST);
+  const isNew = (list: string[] | undefined, value: string) => granted !== undefined && !(list ?? []).includes(value) && !(list ?? []).includes(ANY_HOST);
+  const newBadge = (
+    <span className={s.newMark}>
+      <Badge tone="info">{t("admin.plugins.new")}</Badge>
+    </span>
+  );
+  if (network.length === 0 && !caps.storage && events.length === 0) return <p className={s.muted}>{t("admin.plugins.approveNothing")}</p>;
+  return (
+    <ul className={s.caps}>
+      {network.length > 0 && (
+        <li className={s.cap}>
+          <Icon icon={Globe} size="md" className={s.capIcon} />
+          <div className={s.capBody}>
+            {any ? (
+              <span>
+                {t("admin.plugins.capNetworkAny")}
+                {isNew(granted?.network, ANY_HOST) && newBadge}
+              </span>
+            ) : (
+              <>
+                <span>{t("admin.plugins.capNetworkSome")}</span>
+                <ul className={s.capItems}>
+                  {network.map((h) => (
+                    <li key={h}>
+                      <code className={s.host}>{h}</code>
+                      {isNew(granted?.network, h) && newBadge}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </li>
+      )}
+      {caps.storage && (
+        <li className={s.cap}>
+          <Icon icon={Database} size="md" className={s.capIcon} />
+          <div className={s.capBody}>
+            <span>
+              {t("admin.plugins.capStorage")}
+              {granted !== undefined && !granted.storage && newBadge}
+            </span>
+          </div>
+        </li>
+      )}
+      {events.length > 0 && (
+        <li className={s.cap}>
+          <Icon icon={Bell} size="md" className={s.capIcon} />
+          <div className={s.capBody}>
+            <span>{t("admin.plugins.capEvents")}</span>
+            <ul className={s.capItems}>
+              {events.map((e) => (
+                <li key={e}>
+                  {eventName(e, t)}
+                  {isNew(granted?.events, e) && newBadge}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+const EVENTS = [
+  "user_created",
+  "user_updated",
+  "user_deleted",
+  "library_created",
+  "library_updated",
+  "library_deleted",
+  "library_scan_started",
+  "library_scan_finished",
+  "item_added",
+  "item_updated",
+  "item_removed",
+  "metadata_refreshed",
+  "playback_progress",
+  "item_played",
+] as const;
+
+function eventName(kind: string, t: TFunction): string {
+  const known = EVENTS.find((e) => e === kind);
+  return known ? t(`admin.plugins.event.${known}`) : t("admin.plugins.eventUnknown", { kind });
+}
+
+/**
+ * Turning a plugin on approves exactly what it asks for (`docs/plugins.md`). The dialog lists
+ * that and sends the same list; if the plugin asks for more by then (updated meanwhile), the
+ * server says so (409): the dialog shows the new list and asks again.
+ */
+function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t } = useTranslation();
+  const { enable } = usePluginMutations();
+  const [changedMeanwhile, setChangedMeanwhile] = useState(false);
+  const update = p.state === "needs_approval";
+  const close = (o: boolean) => {
+    if (!o) {
+      enable.reset();
+      setChangedMeanwhile(false);
+    }
+    onOpenChange(o);
+  };
+  const failure = enable.error && !hasCode(enable.error, "capabilities_changed") ? errorText(enable.error) : null;
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={close}
+      title={update ? t("admin.plugins.approveUpdateTitle", { name: p.name, version: p.version }) : t("admin.plugins.approveTitle", { name: p.name })}
+      description={update ? t("admin.plugins.approveUpdateBody", { name: p.name }) : t("admin.plugins.approveBody", { name: p.name })}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => close(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            loading={enable.isPending}
+            onClick={() => {
+              setChangedMeanwhile(false);
+              enable.mutate(
+                { id: p.id, capabilities: p.capabilities },
+                {
+                  onSuccess: () => close(false),
+                  onError: (e) => {
+                    if (hasCode(e, "capabilities_changed")) setChangedMeanwhile(true);
+                  },
+                },
+              );
+            }}
+          >
+            {update ? t("admin.plugins.approveUpdate") : t("admin.plugins.approve")}
+          </Button>
+        </>
+      }
+    >
+      <div className={s.approve}>
+        {changedMeanwhile && (
+          <p className={s.problemLine} role="alert">
+            <Icon icon={TriangleAlert} size="sm" className={s.iconWarning} />
+            <span>{t("admin.plugins.changed", { name: p.name })}</span>
+          </p>
+        )}
+        <CapabilityList caps={p.capabilities} granted={update ? p.granted : undefined} />
+        {failure && <FormError>{failure}</FormError>}
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * A plugin's controls: Turn on (approval dialog) / Turn off / Review and approve, and a ⋯ menu
+ * with its page (`showOpen`), Turn off for one waiting for approval, and Remove.
+ */
+export function PluginControls({ plugin: p, size, showOpen, onRemoved }: { plugin: Plugin; size?: "sm"; showOpen?: boolean; onRemoved?: () => void }) {
+  const { t } = useTranslation();
+  const m = usePluginMutations();
+  const [approving, setApproving] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const running = p.state === "enabled" || p.state === "misconfigured";
+  const turnOff = () => m.disable.mutate(p.id, { onError: (e) => toast({ title: errorText(e), tone: "error" }) });
+  return (
+    <div className={s.controls}>
+      {running ? (
+        <Button size={size} loading={m.disable.isPending} onClick={turnOff}>
+          {t("admin.plugins.turnOff")}
+        </Button>
+      ) : (
+        <Button size={size} onClick={() => setApproving(true)}>
+          {p.state === "needs_approval" ? t("admin.plugins.review") : t("admin.plugins.turnOn")}
+        </Button>
+      )}
+      <Menu trigger={<IconButton icon={Ellipsis} size={size ?? "md"} label={t("admin.plugins.moreFor", { name: p.name })} />}>
+        {showOpen && (
+          <MenuLinkItem>
+            <Link to={`/admin/plugins/${encodeURIComponent(p.id)}`}>{t("admin.plugins.open")}</Link>
+          </MenuLinkItem>
+        )}
+        {p.state === "needs_approval" && <MenuItem onSelect={turnOff}>{t("admin.plugins.turnOff")}</MenuItem>}
+        {(showOpen || p.state === "needs_approval") && <MenuSeparator />}
+        <MenuItem danger onSelect={() => setRemoving(true)}>
+          {t("admin.plugins.remove")}
+        </MenuItem>
+      </Menu>
+      <ApproveDialog plugin={p} open={approving} onOpenChange={setApproving} />
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={(o) => {
+          setRemoving(o);
+          if (!o) m.remove.reset();
+        }}
+        title={t("admin.plugins.removeTitle", { name: p.name })}
+        consequence={t("admin.plugins.removeBody")}
+        confirmLabel={t("admin.plugins.remove")}
+        busy={m.remove.isPending}
+        error={m.remove.error ? <FormError>{errorText(m.remove.error)}</FormError> : null}
+        onConfirm={() =>
+          m.remove.mutate(p.id, {
+            onSuccess: () => {
+              setRemoving(false);
+              toast({ title: t("admin.plugins.removed", { name: p.name }) });
+              onRemoved?.();
+            },
+          })
+        }
+      />
+    </div>
+  );
+}

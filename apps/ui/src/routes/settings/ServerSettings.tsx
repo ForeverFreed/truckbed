@@ -19,11 +19,12 @@ const AdminUsers = lazy(() => import("@/routes/admin/AdminUsers"));
 const ActivityPage = lazy(() => import("./Activity"));
 const LogsPage = lazy(() => import("./Logs"));
 const AboutPage = lazy(() => import("./About"));
+const PluginsPage = lazy(() => import("@/routes/admin/Plugins"));
 
 /**
  * The Server area (DESIGN.md §11, admins only): one page per settings category, plus the
- * operations pages (activity, logs, about). Categories the UI doesn't know yet (plugins) get
- * a page of their own from the schema.
+ * operations pages (plugins, activity, logs, about). Categories the UI doesn't know yet get a
+ * page of their own from the schema.
  */
 export default function ServerSettings() {
   const { t } = useTranslation();
@@ -34,6 +35,8 @@ export default function ServerSettings() {
     { id: "users", label: t("server.users"), icon: Users, content: <AdminUsers><SettingsForm category="users" page="users" title={t("server.userSettings")} sectionActions={{ email: <TestEmailButton /> }} /></AdminUsers> },
     { id: "transcoding", label: t("server.transcoding"), icon: Cpu, content: <TranscodingPage /> },
     { id: "networking", label: t("server.networking"), icon: Network, content: <ServerPage title={t("server.networking")}><SettingsForm category="networking" page="networking" /></ServerPage> },
+    // The plugins and their settings; `/admin/plugins/:id` is a plugin's own page.
+    { id: "plugins", label: t("server.plugins"), icon: Puzzle, content: <PluginsPage />, subpages: true },
     { id: "activity", label: t("server.activity"), icon: Activity, content: <ActivityPage /> },
     { id: "logs", label: t("server.logs"), icon: ScrollText, content: <LogsPage /> },
     { id: "about", label: t("server.about"), icon: Info, content: <AboutPage /> },

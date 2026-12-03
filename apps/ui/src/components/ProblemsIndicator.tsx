@@ -10,6 +10,8 @@ import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import { Popover } from "./Popover";
 import s from "./ProblemsIndicator.module.css";
+// The plugin problems' strings live with the Server area's (admins only, like this indicator).
+import "@/i18n/admin";
 
 /**
  * Server-wide problems, for admins only (DESIGN.md §2.4): one unobtrusive top-bar control,
@@ -27,6 +29,11 @@ const KNOWN = [
   "errors_logged",
   "restart_required",
   "email_links_unavailable",
+  "plugins_unavailable",
+  "plugin_needs_approval",
+  "plugin_misconfigured",
+  "plugin_stopped",
+  "plugin_file_invalid",
 ] as const;
 type Known = (typeof KNOWN)[number];
 
@@ -39,11 +46,19 @@ const FIX: Record<Known, string> = {
   errors_logged: "/admin/logs?level=error",
   restart_required: "/admin/about",
   email_links_unavailable: "/admin/users?field=email.smtp_host",
+  plugins_unavailable: "/admin/plugins",
+  plugin_needs_approval: "/admin/plugins",
+  plugin_misconfigured: "/admin/plugins",
+  plugin_stopped: "/admin/plugins",
+  plugin_file_invalid: "/admin/plugins",
 };
 
 /** Where a problem is fixed; some depend on what's missing. */
 function fixOf(p: Problem, known: Known): string {
   if (known === "email_links_unavailable" && missingOf(p).join() === "publicUrl") return "/admin/networking?field=server.public_url";
+  // A plugin's own problems: its page (the plugins page when the server didn't say which).
+  if (known.startsWith("plugin_") && known !== "plugin_file_invalid" && p.params.pluginId)
+    return `/admin/plugins/${encodeURIComponent(p.params.pluginId)}`;
   return FIX[known];
 }
 
@@ -80,6 +95,14 @@ function problemText(p: Problem, t: TFunction): string {
           ? t("problems.email_links_unavailable_url")
           : t("problems.email_links_unavailable_smtp");
     }
+    case "plugins_unavailable":
+      return t("problems.plugins_unavailable", { path: v.path ?? "" });
+    case "plugin_needs_approval":
+    case "plugin_misconfigured":
+    case "plugin_stopped":
+      return t(`problems.${p.code}`, { plugin: v.plugin ?? v.pluginId ?? "" });
+    case "plugin_file_invalid":
+      return t("problems.plugin_file_invalid", { file: v.file ?? "" });
     default:
       return t("problems.unknown", { code: p.code });
   }

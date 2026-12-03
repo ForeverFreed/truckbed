@@ -1,0 +1,321 @@
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from "@playwright/test";
+
+/**
+ * Server → Plugins (PLAN.md Phase 6d, DESIGN.md §11.2) against the real plugin host: install
+ * (a file that isn't a plugin, then the probe test plugin built by dev/scripts/plugins.sh),
+ * turning it on through the approval dialog, its page with settings (save, secret masked, the
+ * server's error), tasks (Run now, a failure showing up), turning it off and removing it. The
+ * flow runs on one tier (the tiers share one server); it checks every screen it passes through
+ * at every tier on the way (axe, no sideways scrolling, screenshots in /state/screens/p6d).
+ * Plugins turned off and a crowded list are checked at every tier with the server's answers
+ * replaced, so they don't depend on (or change) what's installed.
+ */
+
+const SHOTS = "/state/screens/p6d";
+const PROBE = process.env.E2E_PROBE_PLUGIN ?? "/state/plugin-target/wasm32-wasip2/release/nitrate_plugin_probe.wasm";
+const TV_USER_AGENT =
+  "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager";
+/** The tiers of playwright.config.ts, for the screens the one-tier flow passes through. */
+const TIERS: [string, BrowserContextOptions][] = [
+  ["xs", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }],
+  ["md", { viewport: { width: 1024, height: 768 }, hasTouch: true }],
+  ["lg", { viewport: { width: 1440, height: 900 } }],
+  ["tv", { viewport: { width: 1920, height: 1080 }, userAgent: TV_USER_AGENT }],
+];
+
+async function signIn(page: Page) {
+  const res = await page.request.post("/api/v1/auth/login", {
+    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+function trackErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/40[0-9]/.test(m.text())) errors.push(m.text());
+  });
+  return errors;
+}
+
+/** No sideways scrolling, no axe violations, a screenshot for review. */
+async function audit(page: Page, name: string, tier: string) {
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(700);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, `${name} (${tier}): page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const violations = axe.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
+  expect(violations, `${name} (${tier}): axe`).toEqual([]);
+  await page.screenshot({ path: `${SHOTS}/${name}-${tier}.png`, fullPage: true });
+}
+
+/** One screen at every tier, each in a browser of its own (signed in as the e2e admin). */
+async function everyTier(browser: Browser, name: string, path: string, ready: (page: Page) => Promise<void>) {
+  for (const [tier, options] of TIERS) {
+    const context = await browser.newContext({ ...options, baseURL: process.env.E2E_BASE ?? "http://127.0.0.1:8431", locale: "en-US", colorScheme: "dark", reducedMotion: "reduce" });
+    const page = await context.newPage();
+    const errors = trackErrors(page);
+    await signIn(page);
+    await page.goto(path);
+    await ready(page);
+    await audit(page, name, tier);
+    expect(errors, `${name} (${tier})`).toEqual([]);
+    await context.close();
+  }
+}
+
+type PluginView = { plugins: { id: string; state: string; error?: string | null; tasks: { name: string; lastRunAt?: number | null }[] }[] };
+
+const PROBE_DEFAULTS = { url: null, token: null, count: null };
+
+test("plugins: install, approve, settings, tasks, turn off, remove", async ({ page, browser }, info) => {
+  test.skip(info.project.name !== "lg", "the tiers share one server: one tier installs the plugin (it screenshots every tier)");
+  test.setTimeout(300_000);
+  const errors = trackErrors(page);
+  await signIn(page);
+  const view = async () => (await (await page.request.get("/api/v1/plugins")).json()) as PluginView;
+  const probe = async () => (await view()).plugins.find((p) => p.id === "probe");
+  // A run that stopped halfway leaves the probe behind: start clean.
+  if (await probe()) {
+    await page.request.put("/api/v1/plugins/probe/settings", { data: PROBE_DEFAULTS, headers: { "If-Match": "*" } });
+    expect((await page.request.delete("/api/v1/plugins/probe")).status()).toBe(204);
+  }
+
+  // Nothing installed: the empty state says how, and links the docs.
+  const empty = (p: Page) => expect(p.getByRole("heading", { name: "No plugins yet" })).toBeVisible();
+  await everyTier(browser, "plugins-empty", "/admin/plugins", empty);
+  await page.goto("/admin/plugins");
+  await empty(page);
+  await expect(page.getByRole("link", { name: "Learn more about plugins" })).toHaveAttribute("href", /docs\/plugins\.md$/);
+  // The server's own plugin settings stay on the page.
+  await expect(page.getByText("Run plugins", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Plugins", exact: true }).first()).toHaveAttribute("aria-current", "page");
+
+  // A file that isn't a plugin: the server's reason, in place.
+  const file = page.getByLabel("Choose a plugin file (.wasm)");
+  await file.setInputFiles({ name: "notes.wasm", mimeType: "application/wasm", buffer: Buffer.from("this is not a plugin") });
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn't install notes.wasm:" })).toBeVisible();
+  expect(await probe()).toBeUndefined();
+
+  // The probe: installed, off.
+  await file.setInputFiles({ name: "nitrate_plugin_probe.wasm", mimeType: "application/wasm", buffer: readFileSync(PROBE) });
+  await expect(page.getByRole("status").filter({ hasText: "Installed Probe 1.2.3" })).toBeVisible();
+  const row = page.getByRole("list", { name: "Installed plugins" }).getByRole("listitem").filter({ has: page.getByRole("link", { name: "Probe" }) });
+  await expect(row).toContainText("Off");
+  await expect(row).toContainText("Exercises every host function");
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn't install" })).toHaveCount(0);
+  // Settings an earlier run saved stay in nitrate.toml: back to the defaults.
+  expect((await page.request.put("/api/v1/plugins/probe/settings", { data: PROBE_DEFAULTS, headers: { "If-Match": "*" } })).ok()).toBeTruthy();
+  expect((await probe())?.state).toBe("disabled");
+
+  const listed = (p: Page) => expect(p.getByRole("link", { name: "Probe" })).toBeVisible();
+  await everyTier(browser, "plugins-off", "/admin/plugins", listed);
+  // The approval dialog at every tier (cancelled: nothing is approved).
+  await everyTier(browser, "plugins-approve", "/admin/plugins", async (p) => {
+    await p.getByRole("button", { name: "Turn on" }).click();
+    await expect(p.getByRole("dialog", { name: "Turn on Probe?" })).toBeVisible();
+  });
+  expect((await probe())?.state).toBe("disabled");
+
+  // Turning it on lists exactly what it asks for, in plain words.
+  await row.getByRole("button", { name: "Turn on" }).click();
+  const approve = page.getByRole("dialog", { name: "Turn on Probe?" });
+  await expect(approve).toContainText("Contact these sites:");
+  await expect(approve).toContainText("127.0.0.1");
+  await expect(approve).toContainText("Keep its own data on this server");
+  await expect(approve).toContainText("New titles are added");
+  await expect(approve).toContainText("Library scans finish");
+  await approve.getByRole("button", { name: "Turn on" }).click();
+  await expect(approve).toBeHidden();
+  await expect(row).toContainText("On");
+  await expect.poll(async () => (await probe())?.state).toBe("enabled");
+
+  await everyTier(browser, "plugins-on", "/admin/plugins", listed);
+  await everyTier(browser, "plugin-detail", "/admin/plugins/probe", (p) => expect(p.getByLabel("Count", { exact: true })).toBeVisible());
+
+  // Its page: back link, what it can do, tasks, settings.
+  await row.getByRole("link", { name: "Probe" }).click();
+  await expect(page).toHaveURL(/\/admin\/plugins\/probe$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Probe" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Plugins", exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Every hour · Hasn't run yet").or(page.getByText(/^Every hour · Last started/))).toBeVisible();
+
+  const saveBar = page.getByRole("region", { name: "Unsaved changes" });
+  const count = page.getByLabel("Count", { exact: true });
+  await expect(count).toHaveValue("3");
+  await count.fill("7");
+  await page.getByLabel("Token", { exact: true }).fill("s3cret-token");
+  await expect(saveBar).toContainText("2 unsaved changes");
+  await saveBar.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved. The plugin restarted with them." })).toBeVisible();
+  await expect(saveBar).toHaveCount(0);
+  const saved = async () => ((await (await page.request.get("/api/v1/plugins/probe/settings")).json()) as { values: Record<string, unknown> }).values;
+  expect(await saved()).toMatchObject({ count: 7, token: "********" });
+  // The secret reads back masked: never shown, only that one is saved.
+  await expect(page.getByLabel("Token", { exact: true })).toHaveValue("");
+  await expect(page.locator("#setting-plugin\\.token")).toContainText("A value is saved; it isn't shown.");
+
+  // Out of range: said on blur, nothing sent.
+  await count.fill("50");
+  await count.blur();
+  await expect(page.getByText("Enter a number from 1 to 10.")).toBeVisible();
+  // What the server says about a value it refuses reaches the page too (the request is
+  // changed on its way, since the form itself won't send 50).
+  await count.fill("9");
+  const refuse = (route: Route) =>
+    route.request().method() === "PUT" ? route.continue({ postData: JSON.stringify({ count: 50 }) }) : route.continue();
+  await page.route("**/api/v1/plugins/probe/settings", refuse);
+  await saveBar.getByRole("button", { name: "Save changes" }).click();
+  await expect(saveBar).toContainText("These settings weren't saved:");
+  await expect(saveBar).toContainText(/count/i);
+  await page.unroute("**/api/v1/plugins/probe/settings", refuse);
+  await saveBar.getByRole("button", { name: "Discard" }).click();
+  await expect(count).toHaveValue("7");
+  expect(await saved()).toMatchObject({ count: 7 });
+
+  // Tasks: started in the background; a failure shows up as the plugin's error.
+  await page.getByRole("button", { name: "Run now: Echo the settings" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Started “Echo the settings”" })).toBeVisible();
+  await page.getByRole("button", { name: "Run now: Fail" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Started “Fail”" })).toBeVisible();
+  await expect.poll(async () => (await probe())?.error ?? "", { timeout: 15_000 }).toContain("probe failed");
+  await page.reload();
+  await expect(page.getByText("Its last run failed.")).toBeVisible();
+  await page.getByRole("button", { name: "Details" }).first().click();
+  await expect(page.getByText(/probe failed/)).toBeVisible();
+  await expect(page.getByText(/^Every hour · Last started/)).toBeVisible();
+
+  // Turn off (no confirmation: turning on again is one step away).
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
+  await expect.poll(async () => (await probe())?.state).toBe("disabled");
+
+  // Remove: the confirmation names the consequence.
+  expect((await page.request.put("/api/v1/plugins/probe/settings", { data: PROBE_DEFAULTS, headers: { "If-Match": "*" } })).ok()).toBeTruthy();
+  await page.reload();
+  await page.getByRole("button", { name: "More actions for Probe" }).click();
+  await page.getByRole("menuitem", { name: "Remove plugin" }).click();
+  const remove = page.getByRole("dialog", { name: "Remove plugin “Probe”?" });
+  await expect(remove).toContainText("the data it stored");
+  await remove.getByRole("button", { name: "Remove plugin" }).click();
+  await expect(page).toHaveURL(/\/admin\/plugins$/);
+  await expect(page.getByRole("status").filter({ hasText: "Removed Probe" })).toBeVisible();
+  await empty(page);
+  expect(await probe()).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+// ---- states that don't depend on what's installed (the server's answer replaced) ----------
+
+const LONG = "A plugin with a remarkably long name that keeps going well past what fits on one line of any screen";
+const caps = (n: number) => ({ network: n % 3 === 0 ? ["*"] : ["api.example.org", "images.example.org"], storage: n % 2 === 0, events: ["item_added", "item_played", "library_scan_finished"] });
+const STATES = ["enabled", "disabled", "needs_approval", "misconfigured"] as const;
+function fakePlugin(n: number) {
+  const state = STATES[n % 4]!;
+  return {
+    id: `fake_${n}`,
+    name: n === 0 ? LONG : `Fake plugin ${n}`,
+    version: n === 0 ? "2026.12.02-beta.1+build.98765" : `1.${n}.0`,
+    description: n === 0 ? `${LONG}. ${LONG}. ${LONG}.` : "Does one small thing.",
+    author: "Someone",
+    homepage: "https://example.org/plugins/fake",
+    provides: ["events", "metadata", "tasks"],
+    state,
+    capabilities: caps(n),
+    granted: { network: [], storage: false, events: ["item_added"] },
+    error: n % 5 === 1 ? `task failed: ${"connection refused (os error 111) ".repeat(20)}` : state === "misconfigured" ? "count: 50 is greater than the maximum of 10" : null,
+    file: `fake_${n}_${"very_long_file_name_".repeat(n === 0 ? 6 : 1)}.wasm`,
+    size: 123_456 + n,
+    installedAt: Date.now() - 86_400_000 * 30,
+    updatedAt: Date.now() - 3_600_000,
+    tasks: [
+      { name: "sync", title: n === 0 ? `${LONG} task` : "Sync", intervalMinutes: 1440, lastRunAt: Date.now() - 120_000 },
+      { name: "test", title: "Send a test message", intervalMinutes: null, lastRunAt: null },
+    ],
+    hasSettings: false,
+  };
+}
+const crowded = () => ({
+  enabled: true,
+  directory: `/config/data/${"deeply/nested/".repeat(8)}plugins`,
+  plugins: Array.from({ length: 24 }, (_, n) => fakePlugin(n)),
+  broken: [
+    { file: `old_${"really_long_name_".repeat(6)}.wasm`, error: "not a WebAssembly component: ".repeat(10) },
+    { file: "notes.wasm", error: "magic header not detected" },
+  ],
+});
+
+test("plugins turned off say how to turn them on", async ({ page }, info) => {
+  const errors = trackErrors(page);
+  await signIn(page);
+  await page.route("**/api/v1/plugins", (route) => route.fulfill({ json: { enabled: false, directory: null, plugins: [], broken: [] } }));
+  await page.goto("/admin/plugins");
+  await expect(page.getByRole("heading", { name: "Plugins are turned off" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Install plugin" })).toHaveCount(0);
+  await expect(page.getByText("Run plugins", { exact: true })).toBeVisible();
+  await audit(page, "plugins-disabled", info.project.name);
+  expect(errors).toEqual([]);
+});
+
+test("a crowded plugins list and a long plugin page fit every screen", async ({ page }, info) => {
+  const errors = trackErrors(page);
+  await signIn(page);
+  await page.route("**/api/v1/plugins", (route) => (route.request().method() === "GET" ? route.fulfill({ json: crowded() }) : route.continue()));
+  await page.route("**/api/v1/plugins/fake_0", (route) => route.fulfill({ json: fakePlugin(0) }));
+  await page.goto("/admin/plugins");
+  await expect(page.getByRole("list", { name: "Installed plugins" }).getByRole("listitem")).toHaveCount(24);
+  await expect(page.getByRole("heading", { name: "Files that couldn't be loaded" })).toBeVisible();
+  await expect(page.getByText("Needs approval").first()).toBeVisible();
+  await expect(page.getByText("Needs settings").first()).toBeVisible();
+  await audit(page, "plugins-crowded", info.project.name);
+
+  // A plugin waiting for approval marks what's new since it was approved.
+  await page.getByRole("button", { name: "Review and approve" }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Approve Fake plugin 2/ });
+  await expect(dialog).toContainText("Contact these sites:");
+  await expect(dialog.getByText("New", { exact: true }).first()).toBeVisible();
+  // Approved before: item_added. New: the hosts, storage, item_played.
+  await expect(dialog.getByText("New titles are added", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("listitem").filter({ hasText: /^Someone finishes watching/ })).toContainText("New");
+  await audit(page, "plugins-review", info.project.name);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await page.goto("/admin/plugins/fake_0");
+  await expect(page.getByRole("heading", { level: 1, name: LONG })).toBeVisible();
+  await expect(page.getByText("Contact any site")).toBeVisible();
+  await expect(page.getByText("Every day · Last started 2 minutes ago")).toBeVisible();
+  await expect(page.getByText("Only when started here · Hasn't run yet")).toBeVisible();
+  await audit(page, "plugin-long", info.project.name);
+  expect(errors).toEqual([]);
+});
+
+test("plugin problems are said in plain words and link to the plugin", async ({ page }) => {
+  const errors = trackErrors(page);
+  await signIn(page);
+  await page.route("**/api/v1/system/problems", (route) =>
+    route.fulfill({
+      json: [
+        { code: "plugin_stopped", severity: "warning", params: { plugin: "Probe", pluginId: "probe" }, detail: "wasm trap: unreachable" },
+        { code: "plugin_needs_approval", severity: "warning", params: { plugin: "Webhook", pluginId: "webhook" } },
+        { code: "plugin_file_invalid", severity: "warning", params: { file: "notes.wasm" }, detail: "magic header not detected" },
+        { code: "plugins_unavailable", severity: "error", params: { path: "/data/plugins" }, detail: "permission denied" },
+      ],
+    }),
+  );
+  await page.goto("/admin/general");
+  await page.getByRole("button", { name: "4 server problems" }).click();
+  const panel = page.getByRole("dialog", { name: "Server problems" });
+  await expect(panel).toContainText("Probe crashed 3 times in a row, so it was turned off.");
+  await expect(panel).toContainText("Webhook asks for more than you approved");
+  await expect(panel).toContainText("notes.wasm in the plugins folder isn't a plugin this server can run.");
+  await expect(panel).toContainText("their folder /data/plugins can't be used");
+  await expect(panel.getByRole("link", { name: "Go to the plugin" })).toHaveAttribute("href", "/admin/plugins/probe");
+  await expect(panel.getByRole("link", { name: "Review it" })).toHaveAttribute("href", "/admin/plugins/webhook");
+  await expect(panel.getByRole("link", { name: "Go to plugins" }).first()).toHaveAttribute("href", "/admin/plugins");
+  expect(errors).toEqual([]);
+});

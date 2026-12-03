@@ -1,4 +1,3 @@
-import type { SettingsView } from "@nitrate/api-client";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -45,6 +44,9 @@ type Draft = Record<string, unknown>;
 /** Radix Select can't use "" as a value. */
 const UNSET = "__unset__";
 
+/** Saves one section's values with `If-Match: version`; what the server answers afterwards. */
+export type SaveSection = (section: string, values: Record<string, unknown>, version: string) => Promise<{ versions: Record<string, string>; restartRequired?: boolean }>;
+
 export function SettingsForm({
   category,
   page,
@@ -63,6 +65,7 @@ export function SettingsForm({
   sectionActions?: Record<string, ReactNode>;
 }) {
   const settings = useSettings();
+  const save = useSaveSettings();
   if (settings.error && !settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   if (!settings.data)
     return (
@@ -73,8 +76,10 @@ export function SettingsForm({
   const fields = settingFields(settings.data).filter((f) => f.category === category);
   if (fields.length === 0) return null;
   const form = (
-    <FormBody
-      view={settings.data}
+    <SchemaForm
+      values={settings.data.values as Record<string, Record<string, unknown>>}
+      versions={settings.data.versions}
+      save={(section, values, version) => save.mutateAsync({ section, values, version })}
       fields={fields}
       page={page}
       renderNodes={renderNodes}
@@ -109,30 +114,39 @@ function toValue(f: SettingField, v: unknown): unknown {
   return v;
 }
 
-function FormBody({
-  view,
+/**
+ * The form itself, for any schema-described settings: the server's (above) or a plugin's
+ * (Server → Plugins → a plugin). `values` and `versions` are by section.
+ */
+export function SchemaForm({
+  values,
+  versions: initialVersions,
+  save,
+  savedText,
   fields,
   page,
-  renderNodes,
+  renderNodes = [],
   sectionActions,
   onReload,
 }: {
-  view: SettingsView;
+  values: Record<string, Record<string, unknown>>;
+  versions: Record<string, string>;
+  save: SaveSection;
+  /** The toast after saving (default: "Settings saved"). */
+  savedText?: string;
   fields: SettingField[];
   page: string;
-  renderNodes: string[];
+  renderNodes?: string[];
   sectionActions?: Record<string, ReactNode>;
   onReload: () => void;
 }) {
   const { t } = useTranslation();
-  const values = view.values as Record<string, Record<string, unknown>>;
   const savedOf = (f: SettingField) => values[f.section]?.[f.key] ?? null;
   const [draft, setDraft] = useState<Draft>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<unknown>(null);
   const [conflict, setConflict] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const save = useSaveSettings();
   const [params] = useSearchParams();
   const focused = fields.find((f) => f.id === params.get("field"));
 
@@ -231,12 +245,12 @@ function FormBody({
     setSaving(true);
     setFailure(null);
     const conflicts: string[] = [];
-    let latest: SettingsView | null = null;
-    let versions = view.versions;
+    let latest: Awaited<ReturnType<SaveSection>> | null = null;
+    let versions = initialVersions;
     try {
       for (const [section, body] of sections) {
         try {
-          latest = await save.mutateAsync({ section, values: body, version: force.includes(section) ? "*" : (versions[section] ?? "*") });
+          latest = await save(section, body, force.includes(section) ? "*" : (versions[section] ?? "*"));
           versions = latest.versions;
           // Saved: these fields aren't unsaved any more (input elsewhere stays).
           setDraft((d) => Object.fromEntries(Object.entries(d).filter(([id]) => byId.get(id)?.section !== section)));
@@ -251,7 +265,7 @@ function FormBody({
       setSaving(false);
     }
     if (conflicts.length) setConflict(conflicts);
-    else if (latest) toast({ title: latest.restartRequired ? t("settings.savedRestart") : t("settings.saved") });
+    else if (latest) toast({ title: latest.restartRequired ? t("settings.savedRestart") : (savedText ?? t("settings.saved")) });
   };
 
   const common = fields.filter((f) => !f.advanced);

@@ -7,6 +7,7 @@ import {
   Keyboard,
   Library as LibraryIcon,
   LogOut,
+  Puzzle,
   RefreshCw,
   RotateCw,
   Search,
@@ -20,6 +21,7 @@ import { Dialog as D } from "radix-ui";
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
+import { usePlugins } from "@/api/plugins";
 import { useLibraries, useLibraryMutations, useLogout, useQuickSearch, useSettings } from "@/api/queries";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
@@ -96,6 +98,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const singleKeys = useShortcutsEnabled();
   const libraries = useLibraries().data ?? [];
   const settings = useSettings(admin);
+  const plugins = usePlugins(admin);
   const { scan, scanAll, refreshAll } = useLibraryMutations();
   const logout = useLogout();
   const [query, setQuery] = useState("");
@@ -134,6 +137,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
           icon: p.id === "activity" ? Activity : Server,
           to: `/admin/${p.id}`,
         }))
+      : []),
+    ...(admin
+      ? (plugins.data?.plugins ?? []).map((p) => ({ id: `go:plugin:${p.id}`, label: p.name, hint: t("server.plugins"), icon: Puzzle, to: `/admin/plugins/${encodeURIComponent(p.id)}` }))
       : []),
   ];
 
