@@ -158,8 +158,8 @@ export function useSetAvatar() {
       picture
         ? call(
             api.PUT("/api/v1/me/avatar", {
-              // Sent as raw bytes; the generated type describes them as a byte array.
-              body: picture as unknown as number[],
+              // Sent as raw bytes (`format: binary`; the generated type says string).
+              body: picture as unknown as string,
               bodySerializer: (b) => b as unknown as Blob,
               headers: { "Content-Type": picture.type || "application/octet-stream" },
             }),

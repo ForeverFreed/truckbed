@@ -39,13 +39,14 @@ export const myEntries = (t: TFunction): SearchEntry[] => [
   { page: "devices", id: "signout-others", title: t("me.signOutOthers") },
 ];
 
-/** Server pages, in sub-nav order; categories the UI doesn't know (plugins) follow. */
+/** Server pages, in sub-nav order; categories the UI doesn't know follow. */
 export const serverPages = (t: TFunction, view: SettingsView | undefined) => [
   { id: "general", label: t("server.general") },
   { id: "libraries", label: t("server.libraries") },
   { id: "users", label: t("server.users") },
   { id: "transcoding", label: t("server.transcoding") },
   { id: "networking", label: t("server.networking") },
+  { id: "plugins", label: t("server.plugins") },
   { id: "activity", label: t("server.activity") },
   { id: "logs", label: t("server.logs") },
   { id: "about", label: t("server.about") },
@@ -65,6 +66,7 @@ export const serverEntries = (t: TFunction, view: SettingsView | undefined): Sea
   { page: "libraries", id: "add-library", title: t("admin.libraries.add") },
   { page: "users", id: "add-user", title: t("admin.users.add") },
   { page: "users", id: "invite", title: t("admin.invites.create"), description: t("admin.invites.createBody"), terms: [t("admin.invites.title")] },
+  { page: "plugins", id: "install-plugin", title: t("admin.plugins.install"), terms: [t("server.plugins")] },
   { page: "activity", id: "scan-all", title: t("admin.libraries.scanAll"), terms: [t("activity.scans")] },
   { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop")] },
   { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")] },

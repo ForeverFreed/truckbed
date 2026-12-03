@@ -23,7 +23,8 @@ import s from "./Settings.module.css";
  * page of the area; picking a result opens its page with `?field=` and focuses that field.
  */
 
-export type AreaPage = { id: string; label: string; icon: LucideIcon; content: ReactNode };
+/** `subpages`: the page also answers `base/id/:sub` (a plugin's page) and gives those their own back link. */
+export type AreaPage = { id: string; label: string; icon: LucideIcon; content: ReactNode; subpages?: boolean };
 export type { SearchEntry };
 
 export function SettingsArea({
@@ -51,12 +52,12 @@ export function SettingsArea({
   phoneFooter?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { page } = useParams();
+  const { page, sub } = useParams();
   const [params] = useSearchParams();
   const q = params.get("q") ?? "";
   const field = params.get("field");
   const phone = !useMediaQuery("(min-width: 900px)");
-  const current = pages.find((p) => p.id === page);
+  const current = pages.find((p) => p.id === page && (!sub || p.subpages));
   useHighlight(q ? null : field, page);
 
   if (!page && !phone && pages[0]) return <Navigate to={`${base}/${pages[0].id}${q ? `?q=${encodeURIComponent(q)}` : ""}`} replace />;
@@ -99,7 +100,7 @@ export function SettingsArea({
         </aside>
       )}
       <div className={s.content}>
-        {phone && (
+        {phone && !sub && (
           <Link to={base} className={s.backLink}>
             <Icon icon={ChevronLeft} size="sm" className={s.backIcon} />
             {backLabel ?? title}

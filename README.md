@@ -61,11 +61,15 @@ What works today:
 - Every server setting in one place, rendered from the typed settings registry, so nothing can be missing: search, defaults and reset per field, a restart flow, an audit log, export/import.
 - Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins.
 
+**Plugins**
+- WebAssembly plugins in a sandbox: they react to server events, add metadata sources and run scheduled tasks, and reach only the sites, storage and events an admin approved when turning them on. Install by upload in the dashboard or by dropping a file into the plugins folder; no restart.
+- Comes with a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any licence ([`docs/plugins.md`](docs/plugins.md)).
+
 **One UI for every screen**
 - Desktop, tablet, phone and TV are all first-class: a 10-foot mode with spatial D-pad navigation and remote Back keys, touch gestures and bottom sheets on phones, full keyboard control, a command palette (`Ctrl/⌘+K`), multi-select with bulk actions, a filter builder and saved smart views.
 - Runs on **Chromium 85**, the engine in 2022 Samsung TVs. CI checks it on a real Chromium 85 build, holds the JS to byte budgets, and runs axe accessibility checks and pixel baselines at four screen sizes.
 
-Not yet: NVIDIA (NVENC) and Intel QSV conversion, plugins, packaged TV/mobile/desktop apps, music and books. See the [roadmap](#roadmap).
+Not yet: NVIDIA (NVENC) and Intel QSV conversion, packaged TV/mobile/desktop apps, music and books. See the [roadmap](#roadmap).
 
 ## Running it
 
@@ -164,7 +168,7 @@ Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for peopl
 | Phase 4: sign-up, invites, email, two-step sign-in, passkeys, quick connect | ✅ Done |
 | Phase 5 and Track D: dashboard, UI rework, TV and touch | ✅ Done |
 | Track C: `Player`/`Platform` interfaces, then spikes for Tauri mobile, Android TV, Linux desktop and native TV players | Next |
-| Phase 6: WebAssembly plugin host | Planned |
+| Phase 6: WebAssembly plugin host | Done |
 | Phase 7: packaged apps for webOS, Tizen, Android TV, desktop and mobile | Planned |
 | Later: light theme, intro/credit markers, trickplay, offline downloads, SyncPlay, music, books | Planned |
 

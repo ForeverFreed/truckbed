@@ -171,6 +171,7 @@ function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]
           <Route path="admin" element={<AdminOnly />}>
             <Route path="settings" element={<Navigate to="/admin/general" replace />} />
             <Route path=":page?" element={<ServerSettings />} />
+            <Route path=":page/:sub" element={<ServerSettings />} />
           </Route>
           <Route path="*" element={<PageNotFound />} />
         </Route>

@@ -18,6 +18,9 @@ export E2E_BASE="$BASE" E2E_USER=admin E2E_PASSWORD="e2e-$(head -c 12 /dev/urand
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @nitrate/ui build)" >&2; exit 1; }
 [ -d "$MEDIA/many" ] || dev/scripts/gen-media.sh "$MEDIA"
+# The test plugin the plugins pages install (tests/plugins.spec.ts), built by dev/scripts/plugins.sh.
+export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-/state/plugin-target/wasm32-wasip2/release/nitrate_plugin_probe.wasm}"
+[ -f "$E2E_PROBE_PLUGIN" ] || dev/scripts/plugins.sh >/dev/null
 
 cargo build -q -p nitrate-server --locked
 # TMDB off: the built-in project key would otherwise look up every synthetic title online,

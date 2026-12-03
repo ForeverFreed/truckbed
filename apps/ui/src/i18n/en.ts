@@ -707,6 +707,7 @@ export const en = {
     users: "Users",
     transcoding: "Transcoding",
     networking: "Networking",
+    plugins: "Plugins",
     activity: "Activity",
     logs: "Logs",
     about: "About",
