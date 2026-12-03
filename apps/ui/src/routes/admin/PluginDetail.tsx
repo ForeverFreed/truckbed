@@ -193,8 +193,13 @@ function fallback(f: FieldSchema): unknown {
 
 /** A plugin's schema as settings fields, one section; numbers without a default may be empty. */
 function pluginFields(p: Plugin, view: PluginSettingsView): SettingField[] {
-  const props = (view.schema as { properties?: Record<string, FieldSchema> }).properties ?? {};
-  return Object.entries(props).map(([key, f]) => {
+  const schema = view.schema as { properties?: Record<string, FieldSchema>; "x-order"?: string[] };
+  const props = schema.properties ?? {};
+  // `x-order` is the manifest's order (the object's own keys come back sorted).
+  const order = schema["x-order"] ?? [];
+  const keys = [...order.filter((k) => k in props), ...Object.keys(props).filter((k) => !order.includes(k))];
+  return keys.map((key) => {
+    const f = props[key]!;
     const def = fallback(f);
     const schema: FieldSchema = { ...f, default: def ?? undefined };
     if (isNumeric(f) && def === null && !isNullable(f)) schema.type = [...typesOf(f), "null"];
