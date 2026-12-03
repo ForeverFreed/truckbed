@@ -1,5 +1,7 @@
 # C1: Can a thin Android shell drive a native Media3 player behind the server-hosted UI?
 
+> **Evidence from the 2026-12-02 run:** the screenshots and logs cited below lived in the spike's worktree under `dev/state/` and were deleted when the worktree was removed after merging. The figures and verdicts here are as recorded during the run; `run` regenerates the evidence.
+
 Throwaway spike for PLAN.md Track C1 (2026-12-02/03). Two shells, **Tauri 2** and **Capacitor 9**,
 built the same way: a bundled server picker opens the server's own UI in the WebView, the shell
 injects `window.nitrateShell` (bridge v1, `apps/ui/src/platform/bridge.ts`) at document start, and

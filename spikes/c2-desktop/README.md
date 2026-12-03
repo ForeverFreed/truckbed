@@ -1,5 +1,7 @@
 # C2: Linux desktop playback — WebKitGTK web player or libmpv?
 
+> **Evidence from the 2026-12-02 run:** the screenshots and logs cited below lived in the spike's worktree under `dev/state/` and were deleted when the worktree was removed after merging. The figures and verdicts here are as recorded during the run; `run.sh` regenerates the evidence.
+
 > Throwaway spike for PLAN.md Track C2 (2026-12-02). Nothing here ships; the code exists to
 > produce the evidence below. Windows WebView2 was deferred by the owner: **untested**.
 
