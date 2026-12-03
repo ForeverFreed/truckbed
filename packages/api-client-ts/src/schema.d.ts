@@ -1746,6 +1746,11 @@ export interface components {
             /** @description New accounts confirm their email address before they can sign in. */
             verifyEmail: boolean;
         };
+        /**
+         * Format: binary
+         * @description A request body that is a file sent as it is (`format: binary`), e.g. an image or a plugin.
+         */
+        BinaryBody: string;
         BrokenPluginDto: {
             error: string;
             file: string;
@@ -4796,7 +4801,7 @@ export interface operations {
         /** @description The picture */
         requestBody: {
             content: {
-                "image/*": number[];
+                "image/*": components["schemas"]["BinaryBody"];
             };
         };
         responses: {
@@ -5688,7 +5693,7 @@ export interface operations {
         /** @description The plugin file */
         requestBody: {
             content: {
-                "application/wasm": number[];
+                "application/wasm": components["schemas"]["BinaryBody"];
             };
         };
         responses: {

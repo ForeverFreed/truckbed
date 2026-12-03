@@ -259,7 +259,7 @@ pub async fn list_plugins(
 /// Installs or updates a plugin: send the `.wasm` file as the body (up to 64 MiB). A new
 /// plugin starts off; an update keeps running unless it asks for new capabilities.
 #[utoipa::path(post, path = "/plugins", tag = "plugins",
-    request_body(content = Vec<u8>, content_type = "application/wasm", description = "The plugin file"),
+    request_body(content = crate::dto::BinaryBody, content_type = "application/wasm", description = "The plugin file"),
     responses(
         (status = 201, body = PluginDto),
         (status = 400, description = "Not a plugin, or an invalid manifest", body = nitrate_core::ApiErrorBody),

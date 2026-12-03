@@ -2461,12 +2461,7 @@
           "content": {
             "image/*": {
               "schema": {
-                "type": "array",
-                "items": {
-                  "type": "integer",
-                  "format": "int32",
-                  "minimum": 0
-                }
+                "$ref": "#/components/schemas/BinaryBody"
               }
             }
           },
@@ -3569,12 +3564,7 @@
           "content": {
             "application/wasm": {
               "schema": {
-                "type": "array",
-                "items": {
-                  "type": "integer",
-                  "format": "int32",
-                  "minimum": 0
-                }
+                "$ref": "#/components/schemas/BinaryBody"
               }
             }
           },
@@ -5208,6 +5198,11 @@
             "description": "New accounts confirm their email address before they can sign in."
           }
         }
+      },
+      "BinaryBody": {
+        "type": "string",
+        "format": "binary",
+        "description": "A request body that is a file sent as it is (`format: binary`), e.g. an image or a plugin."
       },
       "BrokenPluginDto": {
         "type": "object",

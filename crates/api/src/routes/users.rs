@@ -391,7 +391,7 @@ fn avatar_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
 /// Sets your profile picture. Send the image itself as the body (PNG, JPEG or WebP, up to
 /// 2 MB); it's cropped to a square and stored small.
 #[utoipa::path(put, path = "/me/avatar", tag = "users",
-    request_body(content = Vec<u8>, content_type = "image/*", description = "The picture"),
+    request_body(content = crate::dto::BinaryBody, content_type = "image/*", description = "The picture"),
     responses((status = 200, body = UserDto), (status = 400, body = nitrate_core::ApiErrorBody)))]
 pub async fn put_avatar(
     State(state): State<AppState>,

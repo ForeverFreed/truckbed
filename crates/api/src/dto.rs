@@ -1232,3 +1232,8 @@ pub struct BulkResult {
     pub succeeded: Vec<i64>,
     pub failed: Vec<BulkFailure>,
 }
+
+/// A request body that is a file sent as it is (`format: binary`), e.g. an image or a plugin.
+#[derive(ToSchema)]
+#[schema(value_type = String, format = Binary)]
+pub struct BinaryBody(#[allow(dead_code)] Vec<u8>);

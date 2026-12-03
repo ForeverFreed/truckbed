@@ -107,11 +107,21 @@ pub struct TaskSpec {
 }
 
 impl Manifest {
-    /// Parses and checks a manifest.
+    /// Parses and checks a manifest. The settings' order is kept as `x-order` (the names in
+    /// the order the manifest lists them), since JSON objects here are sorted by key.
     pub fn parse(json: &str) -> Result<Self, String> {
-        let manifest: Manifest =
+        let mut manifest: Manifest =
             serde_json::from_str(json).map_err(|e| format!("invalid manifest: {e}"))?;
+        if let Some(Value::Object(schema)) = &mut manifest.settings {
+            schema.remove("x-order");
+        }
         manifest.validate()?;
+        let order: SettingsOrder = serde_json::from_str(json).unwrap_or_default();
+        if let (Some(Value::Object(schema)), Some(settings)) =
+            (&mut manifest.settings, order.settings)
+        {
+            schema.insert("x-order".into(), settings.properties.0.into());
+        }
         Ok(manifest)
     }
 
@@ -187,6 +197,47 @@ impl Manifest {
     }
 }
 
+/// Just the order of `settings.properties` in a manifest.
+#[derive(Default, Deserialize)]
+struct SettingsOrder {
+    #[serde(default)]
+    settings: Option<PropertiesOrder>,
+}
+
+#[derive(Default, Deserialize)]
+struct PropertiesOrder {
+    #[serde(default)]
+    properties: KeyOrder,
+}
+
+/// The keys of a JSON object, in document order.
+#[derive(Default)]
+struct KeyOrder(Vec<String>);
+
+impl<'de> Deserialize<'de> for KeyOrder {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Keys;
+        impl<'de> serde::de::Visitor<'de> for Keys {
+            type Value = KeyOrder;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<KeyOrder, A::Error> {
+                let mut keys = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                    keys.push(key);
+                }
+                Ok(KeyOrder(keys))
+            }
+        }
+        d.deserialize_map(Keys)
+    }
+}
+
 fn is_name(s: &str, max: usize) -> bool {
     s.len() <= max
         && s.starts_with(|c: char| c.is_ascii_lowercase())
@@ -229,6 +280,19 @@ mod tests {
 
     fn parse(value: &Value) -> Result<Manifest, String> {
         Manifest::parse(&value.to_string())
+    }
+
+    #[test]
+    fn settings_keep_their_order() {
+        let json = r#"{"id":"p","name":"P","version":"1","settings":{"type":"object","x-order":["x"],
+            "properties":{"url":{"type":"string"},"token":{"type":"string"},"count":{"type":"integer"}}}}"#;
+        let m = Manifest::parse(json).unwrap();
+        let schema = m.settings.unwrap();
+        // The plugin's own `x-order` is replaced by the real one.
+        assert_eq!(
+            schema["x-order"],
+            serde_json::json!(["url", "token", "count"])
+        );
     }
 
     #[test]
