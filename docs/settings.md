@@ -133,6 +133,27 @@ The proxy must set `X-Forwarded-For` itself (append to it, or replace it); most 
 default. When the header arrives from an address that isn't in the list, the server log says
 so once.
 
+## Sites that may embed Nitrate
+
+`server.frame_ancestors`: default empty.
+
+Browsers refuse to show Nitrate inside another site's page, so a hostile page can't put it in
+a hidden frame and trick a signed-in person into clicking something. A dashboard that shows
+your apps in frames (Homarr, Organizr and the like) has to be listed here, as the address
+you open it at:
+
+```toml
+[server]
+frame_ancestors = ["https://dash.example.com", "http://192.168.1.5:7575"]
+```
+
+`https://*.example.com` covers every subdomain, and `*` allows every site, which gives the
+protection up. Changing it needs a restart.
+
+Signing in inside the frame only works when the dashboard and Nitrate are on the same site:
+the same host name or IP address (ports may differ), or subdomains of one domain. Browsers
+don't send Nitrate's sign-in cookie to a frame on an unrelated site.
+
 ## Anyone can create an account
 
 `auth.open_signup`: default off.

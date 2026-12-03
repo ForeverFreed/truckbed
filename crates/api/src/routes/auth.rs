@@ -209,13 +209,16 @@ pub async fn setup(
 /// The username may also be the account's confirmed email address. When the account has
 /// two-step sign-in, the answer is 202 with a challenge instead: finish with
 /// `POST /auth/login/mfa` (a code) or `POST /auth/passkey/start` (a passkey).
+///
+/// After too many failures for one account (under any of its names), every attempt gets
+/// 401 until the minute is over, the right password included.
 #[utoipa::path(post, path = "/auth/login", tag = "auth", security(), request_body = LoginRequest,
     responses(
         (status = 200, body = LoginResponse),
         (status = 202, description = "A second step is needed", body = MfaChallenge),
         (status = 401, description = "Wrong username or password", body = nitrate_core::ApiErrorBody),
         (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)", body = nitrate_core::ApiErrorBody),
-        (status = 429, description = "Too many failed attempts", body = nitrate_core::ApiErrorBody),
+        (status = 429, description = "Too many failed attempts with this name or from this address", body = nitrate_core::ApiErrorBody),
     ))]
 pub async fn login(
     State(state): State<AppState>,
@@ -238,22 +241,22 @@ pub async fn login(
         found = Some((user, hash));
     }
     // One throttle per account as well: its username and its email address are two names
-    // for the same password.
+    // for the same password. While it's locked every attempt is answered like a wrong
+    // password (a 429 would tell which names belong to the same account), and the password
+    // isn't looked at.
     let account = found
         .as_ref()
         .map(|(user, _)| LoginLimiter::account_key(user.id));
-    if let Some(account) = &account
-        && let Err(wait) = state.limiter.check(account, None)
-    {
-        return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
-    }
-    // Verify against a dummy hash for unknown users so timing doesn't reveal which
-    // usernames exist.
+    let locked = account
+        .as_ref()
+        .is_some_and(|account| state.limiter.check(account, None).is_err());
+    // Verify against a dummy hash for unknown users and locked accounts, so timing doesn't
+    // reveal which usernames exist or which are locked.
     let hash = match &found {
-        Some((_, hash)) => hash.clone(),
-        None => nitrate_auth::dummy_hash().await,
+        Some((_, hash)) if !locked => hash.clone(),
+        _ => nitrate_auth::dummy_hash().await,
     };
-    let valid = nitrate_auth::verify_password(req.password, hash).await;
+    let valid = nitrate_auth::verify_password(req.password, hash).await && !locked;
     let user = match found {
         Some((user, _)) if valid && !user.disabled => user,
         _ => {

@@ -469,6 +469,17 @@ pub struct ServerSettings {
         "x-docs" = "settings.md#trusted-proxies"
     ))]
     pub trusted_proxies: Vec<String>,
+    /// Sites that may embed Nitrate
+    ///
+    /// Web addresses (like https://dash.example.com) that may show Nitrate inside their own
+    /// pages, for dashboards that frame their apps. * allows every site. Empty: none.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-category" = "networking",
+        "x-advanced" = true,
+        "x-docs" = "settings.md#sites-that-may-embed-nitrate"
+    ))]
+    pub frame_ancestors: Vec<String>,
 }
 
 impl Default for ServerSettings {
@@ -483,6 +494,7 @@ impl Default for ServerSettings {
                 .iter()
                 .map(|net| (*net).to_owned())
                 .collect(),
+            frame_ancestors: Vec::new(),
         }
     }
 }
@@ -508,6 +520,36 @@ impl ServerSettings {
         Ok(Some(url.trim_end_matches('/').to_owned()))
     }
 
+    /// `frame_ancestors` checked and trimmed: each `*` or `scheme://host[:port]` (the host
+    /// may start with `*.`).
+    pub fn frame_ancestors(&self) -> Result<Vec<String>, String> {
+        self.frame_ancestors
+            .iter()
+            .map(|site| site.trim().trim_end_matches('/'))
+            .filter(|site| !site.is_empty())
+            .map(|site| {
+                let host = site
+                    .strip_prefix("https://")
+                    .or_else(|| site.strip_prefix("http://"));
+                let plain = |host: &str| {
+                    !host.is_empty()
+                        && host.chars().all(|c| {
+                            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']')
+                        })
+                };
+                match host {
+                    _ if site == "*" => Ok(site.to_owned()),
+                    Some(host) if plain(host.strip_prefix("*.").unwrap_or(host)) => {
+                        Ok(site.to_owned())
+                    }
+                    _ => Err(format!(
+                        "frame_ancestors: `{site}` must be * or an address like https://dash.example.com"
+                    )),
+                }
+            })
+            .collect()
+    }
+
     pub fn bind_addr(&self) -> Result<SocketAddr, String> {
         self.bind
             .parse()
@@ -528,6 +570,7 @@ impl SettingsSection for ServerSettings {
         for proxy in &self.trusted_proxies {
             nitrate_api::accounts::IpNet::parse(proxy)?;
         }
+        self.frame_ancestors()?;
         Ok(())
     }
 }

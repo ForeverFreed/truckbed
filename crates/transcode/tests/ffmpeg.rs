@@ -789,6 +789,12 @@ async fn transcode_slots_are_counted_and_taken_atomically() {
     assert_eq!(started.len(), 1);
     let session = started.remove(0);
 
+    // A session that replaces another takes over its slot; only its owner can do that.
+    assert!(!m.end(&session.id, 2), "someone else's session");
+    assert!(m.end(&session.id, 1));
+    assert!(m.get(&session.id).is_none());
+    let session = start().await.unwrap();
+
     // Asking for every quality at once runs two encoders, not one per quality.
     assert!(session.renditions().len() >= 3, "a ladder to ask for");
     for r in session.renditions() {

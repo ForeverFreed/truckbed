@@ -318,6 +318,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       adaptive: choice.adaptive,
       preferredMaxHeight: screenHeight(),
       capabilities: { ...detectCapabilities(), maxHeight: quality.maxHeight, maxBitrate: quality.maxBitrate },
+      // The stream being replaced gives its transcode slot to this one.
+      ...(sessionRef.current ? { replacesSession: sessionRef.current } : {}),
       // Only a shell's player that can't send the session cookie asks for a token.
       ...(platform.streamToken ? { streamToken: true } : {}),
     };

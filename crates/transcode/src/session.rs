@@ -1270,6 +1270,25 @@ impl TranscodeManager {
         }
     }
 
+    /// Ends `user_id`'s session `id` without waiting: its transcode slot is free when this
+    /// returns, and its encoders and files are cleaned up in the background. `false` if
+    /// there's no such session of that user.
+    pub fn end(&self, id: &str, user_id: i64) -> bool {
+        let session = {
+            let mut sessions = self.0.sessions.lock().expect("not poisoned");
+            match sessions.get(id) {
+                Some(s) if s.user_id == user_id => sessions.remove(id),
+                _ => None,
+            }
+        };
+        let Some(session) = session else {
+            return false;
+        };
+        session.slot.end();
+        tokio::spawn(async move { session.shutdown().await });
+        true
+    }
+
     pub async fn stop_all(&self) {
         let ids: Vec<String> = self
             .0

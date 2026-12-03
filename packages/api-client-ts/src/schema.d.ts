@@ -35,6 +35,9 @@ export interface paths {
          * @description The username may also be the account's confirmed email address. When the account has
          *     two-step sign-in, the answer is 202 with a challenge instead: finish with
          *     `POST /auth/login/mfa` (a code) or `POST /auth/passkey/start` (a passkey).
+         *
+         *     After too many failures for one account (under any of its names), every attempt gets
+         *     401 until the minute is over, the right password included.
          */
         post: operations["login"];
         delete?: never;
@@ -2527,6 +2530,12 @@ export interface components {
              */
             preferredMaxHeight?: number | null;
             /**
+             * @description The caller's playback session this one takes over from (a change of quality, audio
+             *     or burned-in subtitles). It ends as the new one starts, so the change needs no
+             *     second transcode slot. Ignored if it isn't the caller's.
+             */
+            replacesSession?: string | null;
+            /**
              * Format: int64
              * @description Where to start, in ms.
              */
@@ -3248,7 +3257,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Too many failed attempts */
+            /** @description Too many failed attempts with this name or from this address */
             429: {
                 headers: {
                     [name: string]: unknown;

@@ -390,6 +390,20 @@
           "x-env": "NITRATE__SERVER__BIND",
           "x-restart": true
         },
+        "frame_ancestors": {
+          "default": [],
+          "description": "Web addresses (like https://dash.example.com) that may show Nitrate inside their own pages, for dashboards that frame their apps. * allows every site. Empty: none.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Sites that may embed Nitrate",
+          "type": "array",
+          "x-advanced": true,
+          "x-category": "networking",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#sites-that-may-embed-nitrate",
+          "x-env": "NITRATE__SERVER__FRAME_ANCESTORS",
+          "x-restart": true
+        },
         "name": {
           "default": "Nitrate",
           "description": "Shown to users and on the sign-in screens of apps.",

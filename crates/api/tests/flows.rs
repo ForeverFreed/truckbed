@@ -2257,13 +2257,22 @@ async fn sign_in_throttling_follows_the_account() {
             "{name}"
         );
     }
-    for name in ["sam", "sam@example.com", " sam"] {
-        assert_eq!(
-            h.login(name, "sam password 1").await.status,
-            StatusCode::TOO_MANY_REQUESTS,
-            "{name}"
-        );
+    // Locked: the right password is refused like a wrong one, under every name (a 429 here
+    // would say which names are the same account).
+    for name in ["sam", "sam@example.com"] {
+        let r = h.login(name, "sam password 1").await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{name}");
+        assert_eq!(r.json()["code"], "invalid_credentials", "{name}");
     }
+    // A name typed wrong too often is refused as such, whoever it belongs to.
+    assert_eq!(
+        h.login("sam@example.com", "sam password 1").await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        h.login("nobody", "x").await.status,
+        StatusCode::UNAUTHORIZED
+    );
     assert_eq!(
         h.login("admin", "correct horse battery").await.status,
         StatusCode::OK,

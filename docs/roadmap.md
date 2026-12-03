@@ -55,7 +55,6 @@ When work changes the status of an area, update this file in the same commit.
 - The NVENC row of the segment-alignment test matrix (software and VAAPI pass).
 - The Auto fallback hasn't been tried on a real slow network.
 - Players that map media time themselves (Safari's own HLS player, Media3, mpv, AVPlay) are untested with the 10 s media time offset: when each is first built, check that playback position still starts at 0.
-- Changing quality, audio or burned-in subtitles starts the new playback before the old one ends, so a transcode needs two slots for a moment. On a server (or an account) at its limit the change fails with "The server is busy". The request could name the session it replaces, so the server hands the slot over.
 - Seen once each, not reproduced: a "Couldn't start playback" before the quality menu appeared, and an end-to-end run where one sample movie was missing from the library. Treat a repeat as a real bug; `dev/scripts/ui-e2e.sh` keeps the server log of a failed run in `dev/state/e2e-server-failed.log`.
 
 ### Dashboard and settings

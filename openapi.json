@@ -59,7 +59,7 @@
           "auth"
         ],
         "summary": "Signs in. Returns a bearer token and also sets the session cookie for browsers.",
-        "description": "The username may also be the account's confirmed email address. When the account has\ntwo-step sign-in, the answer is 202 with a challenge instead: finish with\n`POST /auth/login/mfa` (a code) or `POST /auth/passkey/start` (a passkey).",
+        "description": "The username may also be the account's confirmed email address. When the account has\ntwo-step sign-in, the answer is 202 with a challenge instead: finish with\n`POST /auth/login/mfa` (a code) or `POST /auth/passkey/start` (a passkey).\n\nAfter too many failures for one account (under any of its names), every attempt gets\n401 until the minute is over, the right password included.",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -113,7 +113,7 @@
             }
           },
           "429": {
-            "description": "Too many failed attempts",
+            "description": "Too many failed attempts with this name or from this address",
             "content": {
               "application/json": {
                 "schema": {
@@ -7423,6 +7423,13 @@
             "format": "int32",
             "description": "If the video has to be re-encoded anyway, make it no taller than this (e.g. the\nscreen's height). Unlike `capabilities.maxHeight`, this never causes a transcode.",
             "minimum": 0
+          },
+          "replacesSession": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The caller's playback session this one takes over from (a change of quality, audio\nor burned-in subtitles). It ends as the new one starts, so the change needs no\nsecond transcode slot. Ignored if it isn't the caller's."
           },
           "startMs": {
             "type": "integer",

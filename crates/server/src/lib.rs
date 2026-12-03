@@ -32,12 +32,12 @@ pub fn app(state: AppState, server: &ServerSettings) -> Router {
         }
         None => embedded_ui(),
     };
-    with_layers(nitrate_api::router(state).fallback_service(ui))
+    with_layers(nitrate_api::router(state).fallback_service(ui), server)
 }
 
 /// What every response goes through: compression of text, the security headers, and the
 /// request log.
-fn with_layers(router: Router) -> Router {
+fn with_layers(router: Router, server: &ServerSettings) -> Router {
     let compress = SizeAbove::default().and(
         |_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions| {
             headers
@@ -49,17 +49,30 @@ fn with_layers(router: Router) -> Router {
     let fixed = |name: HeaderName, value: &'static str| {
         SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value))
     };
+    // Only Nitrate itself and the sites the owner listed may show it in a frame
+    // (clickjacking). Settings are validated before the server starts, so this is the list.
+    let allowed = server.frame_ancestors().unwrap_or_default();
+    let ancestors = std::iter::once("frame-ancestors 'self'")
+        .chain(allowed.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ancestors = HeaderValue::from_str(&ancestors)
+        .unwrap_or_else(|_| HeaderValue::from_static("frame-ancestors 'self'"));
+    // For browsers older than `frame-ancestors`. It can't name other sites, so it's left
+    // out when some are allowed.
+    let router = if allowed.is_empty() {
+        router.layer(fixed(header::X_FRAME_OPTIONS, "SAMEORIGIN"))
+    } else {
+        router
+    };
     router
         .layer(CompressionLayer::new().compress_when(compress))
         // A file is what its Content-Type says, never what its bytes look like.
         .layer(fixed(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
-        // No other site may show Nitrate in a frame (clickjacking). The second header is
-        // for browsers older than `frame-ancestors`.
-        .layer(fixed(
+        .layer(SetResponseHeaderLayer::if_not_present(
             header::CONTENT_SECURITY_POLICY,
-            "frame-ancestors 'self'",
+            ancestors,
         ))
-        .layer(fixed(header::X_FRAME_OPTIONS, "SAMEORIGIN"))
         // Links to other sites don't tell them this server's address.
         .layer(fixed(header::REFERRER_POLICY, "same-origin"))
         .layer(TraceLayer::new_for_http())
@@ -337,6 +350,7 @@ mod tests {
                             ([(header::CONTENT_TYPE, "application/json")], body())
                         }),
                     ),
+                &ServerSettings::default(),
             );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -360,6 +374,51 @@ mod tests {
             assert!(head.contains("x-frame-options: sameorigin"), "{head}");
             assert!(head.contains("referrer-policy: same-origin"), "{head}");
         }
+    }
+
+    #[tokio::test]
+    async fn listed_sites_may_embed_nitrate() {
+        let server = ServerSettings {
+            frame_ancestors: vec![
+                " https://dash.example.com/ ".into(),
+                "http://192.168.1.5:7575".into(),
+            ],
+            ..ServerSettings::default()
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(axum::serve(listener, with_layers(Router::new(), &server)).into_future());
+        let head = head_of(addr, "/").await;
+        assert!(
+            head.contains(
+                "content-security-policy: frame-ancestors 'self' https://dash.example.com http://192.168.1.5:7575"
+            ),
+            "{head}"
+        );
+        assert!(!head.contains("x-frame-options"), "{head}");
+
+        for bad in [
+            "dash.example.com",
+            "https://a.example/path",
+            "https://a b",
+            "'none'",
+            "https://x;script-src *",
+        ] {
+            let server = ServerSettings {
+                frame_ancestors: vec![bad.into()],
+                ..ServerSettings::default()
+            };
+            assert!(server.frame_ancestors().is_err(), "{bad}");
+        }
+        let any = ServerSettings {
+            frame_ancestors: vec![
+                "*".into(),
+                "https://*.example.com".into(),
+                "http://[::1]:3000".into(),
+            ],
+            ..ServerSettings::default()
+        };
+        assert_eq!(any.frame_ancestors().unwrap().len(), 3);
     }
 
     #[tokio::test]

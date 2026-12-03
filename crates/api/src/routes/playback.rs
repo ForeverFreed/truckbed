@@ -77,6 +77,11 @@ pub struct PlaybackRequest {
     /// session cookie or an `Authorization` header.
     #[serde(default)]
     pub stream_token: bool,
+    /// The caller's playback session this one takes over from (a change of quality, audio
+    /// or burned-in subtitles). It ends as the new one starts, so the change needs no
+    /// second transcode slot. Ignored if it isn't the caller's.
+    #[serde(default)]
+    pub replaces_session: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -255,6 +260,9 @@ pub async fn start_playback(
         info.encoder = Some(state.transcoder.encoder_name().to_owned());
     }
     let codec_switch = req.capabilities.codec_switch;
+    if let Some(old) = &req.replaces_session {
+        state.transcoder.end(old, current.user.id);
+    }
     let session = state
         .transcoder
         .create(SessionSpec {

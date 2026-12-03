@@ -99,7 +99,16 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** every response carries `X-Content-Type-Options: nosniff`, `Content-Security-Policy: frame-ancestors 'self'` with `X-Frame-Options: SAMEORIGIN`, and `Referrer-Policy: same-origin`. Only text-like responses are compressed (an allow-list of types in `crates/server/src/lib.rs`).
 - **Why:** other sites can't frame the dashboard or the quick-connect approval, and uploaded or scanned files are never sniffed into something else. Compressing video burned CPU and removed `Content-Length` and range support.
-- **Consequences:** Nitrate can't be embedded in another site's page (a dashboard that frames its apps). A full Content-Security-Policy for the UI *(planned)*.
+- **Embedding:** dashboards that frame their apps are allowed per site with `server.frame_ancestors` (default none). `X-Frame-Options` is left out when sites are listed, because it can't name them. The sign-in cookie stays `SameSite=Lax`, so sign-in inside a frame works only on the same site.
+- A full Content-Security-Policy for the UI *(planned)*.
+
+### Sign-in throttling
+
+*2026-12-03*
+
+- **Decision:** failed sign-ins are counted per typed name, per client address and per account. Past the limit for a name or an address the answer is 429. Past the limit for an account (its username and email address count together) every attempt gets the same 401 as a wrong password, the right password included.
+- **Why:** a 429 for the account would tell an attacker which email address belongs to which username.
+- **Consequences:** someone whose account is being guessed at sees "wrong password" for up to a minute.
 
 ## Streaming
 
@@ -112,6 +121,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Why:** a count of sessions let remuxes encode for free, and a check followed by an await let simultaneous starts all pass. Slots are taken in one step (`crates/transcode/src/slots.rs`).
 - **Rejected:** one slot per ffmpeg process. A quality switch briefly needs two encoders, so a full server couldn't switch quality at all.
 - **Refused, not queued:** a start over either limit gets 503 with `Retry-After`.
+- **Replacing a session:** a playback request can name the caller's session it replaces (`replacesSession`). That one ends first, so changing quality, audio or burned-in subtitles needs no second slot.
 
 ### GPU backends and test hardware
 
