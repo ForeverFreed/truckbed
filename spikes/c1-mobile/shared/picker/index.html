@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nitrate</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111318; color: #e8e9ed; font: 16px system-ui, sans-serif; }
+  main { max-width: 26rem; margin: 0 auto; padding: 20vh 1.5rem 0; }
+  h1 { font-size: 1.6rem; margin: 0 0 1.5rem; }
+  label { display: block; margin-bottom: .5rem; color: #a9adb8; }
+  input { box-sizing: border-box; width: 100%; padding: .8rem; font-size: 1rem; border-radius: .5rem; border: 1px solid #3a3f4b; background: #1b1e25; color: inherit; }
+  button { margin-top: 1rem; width: 100%; padding: .8rem; font-size: 1rem; border: 0; border-radius: .5rem; background: #e8a33d; color: #111; font-weight: 600; }
+  p { color: #a9adb8; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nitrate</h1>
+  <form id="f">
+    <label for="url">Server address</label>
+    <input id="url" type="url" inputmode="url" autocomplete="url" required value="http://10.0.2.2:8421">
+    <button type="submit">Connect</button>
+  </form>
+  <p id="msg"></p>
+</main>
+<script>
+  // C1 spike server picker: remembered in localStorage; opens the server's own UI in this WebView.
+  // `#pick` in the URL skips the automatic connect.
+  var input = document.getElementById("url");
+  var saved = localStorage.getItem("nitrate.server");
+  if (saved) input.value = saved;
+  function connect(url) {
+    url = url.replace(/\/+$/, "");
+    localStorage.setItem("nitrate.server", url);
+    document.getElementById("msg").textContent = "Connecting to " + url + "…";
+    // Capacitor: the native side restarts its bridge with the server as server.url.
+    var cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NitrateShell;
+    if (cap) return void cap.connect({ url: url });
+    // Tauri: replace(), so Back from the server's first page doesn't land on this picker.
+    location.replace(url + "/");
+  }
+  document.getElementById("f").addEventListener("submit", function (e) {
+    e.preventDefault();
+    connect(input.value);
+  });
+  if (saved && location.hash !== "#pick") connect(saved);
+</script>
+</body>
+</html>
