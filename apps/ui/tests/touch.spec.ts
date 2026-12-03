@@ -67,7 +67,9 @@ test("long-press on a card opens its menu as a bottom sheet", async ({ page }) =
   await signIn(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
-  const card = page.locator("main a[href^='/item/'][title]").first();
+  // Pinned by its address: Home's rows load one by one, and one loading late may land above.
+  const href = await page.locator("main a[href^='/item/'][title]").first().getAttribute("href");
+  const card = page.locator(`main a[href='${href}'][title]`);
   const title = await card.getAttribute("title");
   const box = (await card.boundingBox())!;
   await touch(page, { x: box.x + box.width / 2, y: box.y + box.height / 3 }, undefined, 800);

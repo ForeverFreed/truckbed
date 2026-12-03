@@ -24,6 +24,8 @@ export default defineConfig({
     locale: "en-US",
     colorScheme: "dark",
     reducedMotion: "reduce",
+    // A failure keeps its trace (DOM snapshots, console, actions): an intermittent one can't be rerun to look.
+    trace: "retain-on-failure",
   },
   projects: [
     { name: "xs", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },

@@ -221,22 +221,38 @@ test("D-pad: presses that outrun a virtualized grid's rendering stay in the grid
   expect(await page.evaluate(() => (window as unknown as { focusSeen: string[] }).focusSeen.filter((f) => f !== "grid"))).toEqual([]);
 });
 
+/**
+ * Focuses Home's first card and returns it, pinned by its address. Home's rows load one by
+ * one, so the first card can change: a row that loads later may land above it.
+ */
+async function focusFirstCard(page: Page) {
+  await page.locator("main a[href^='/item/'][title]").first().focus();
+  const at = await focused(page);
+  expect(at.href, JSON.stringify(at)).toMatch(/^\/item\/\d+$/);
+  return { card: page.locator(`main a[href='${at.href}'][title]`), at };
+}
+
+/** Holding OK (no right click on a remote) opens the card's menu instead of the card. */
+async function holdOk(page: Page) {
+  await page.keyboard.down("Enter");
+  await page.waitForTimeout(900);
+  await page.keyboard.up("Enter");
+}
+
 test("D-pad: card menu by holding OK, dialogs keep focus, Back closes overlays first", async ({ page }) => {
   await signIn(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
-  const card = page.locator("main a[href^='/item/'][title]").first();
-  await card.focus();
-  // Holding OK (no right click on a remote) opens the card's menu instead of the card.
-  await page.keyboard.down("Enter");
-  await page.waitForTimeout(900);
-  await page.keyboard.up("Enter");
+  const { card, at: opener } = await focusFirstCard(page);
+  await holdOk(page);
   await expect(page.getByRole("menu")).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page.screenshot({ path: `${SHOTS}/tv-card-menu.png` });
-  // Back (Backspace when not typing) closes the menu; focus goes back to the card.
+  // Back (Backspace when not typing) closes the menu; focus goes back to the card. On failure,
+  // the whole focused element is shown.
   await page.keyboard.press("Backspace");
   await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect.poll(() => focused(page), { message: `focus back on ${JSON.stringify(opener)}` }).toMatchObject({ href: opener.href, inMain: true });
   await expect(card).toBeFocused();
 
   // A dialog keeps arrow navigation inside it; Back closes it, and focus returns.
@@ -259,6 +275,35 @@ test("D-pad: card menu by holding OK, dialogs keep focus, Back closes overlays f
 
   await expect(page).toHaveURL(/\/admin\/about$/);
   await expect(restart).toBeFocused();
+});
+
+test("D-pad: a card menu returns focus to its card when a row loads above it meanwhile", async ({ page }) => {
+  // A slow server or TV: the first row (Catalog's, by name) arrives only once the menu of a
+  // card in a row below it is open, and pushes that row down.
+  await signIn(page);
+  const libs = (await (await page.request.get("/api/v1/libraries")).json()) as { id: number; name: string }[];
+  const catalog = libs.find((l) => l.name === "Catalog")!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/items/latest?*", async (route) => {
+    if (new URL(route.request().url()).searchParams.get("libraryId") === String(catalog.id)) await held;
+    await route.continue();
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Recently added in Movies" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recently added in Catalog" })).toHaveCount(0);
+  const { card, at: opener } = await focusFirstCard(page);
+  expect(opener.section).toBe("Recently added in Movies");
+  await holdOk(page);
+  await expect(page.getByRole("menu")).toBeVisible();
+  release();
+  await expect(page.getByRole("heading", { name: "Recently added in Catalog" })).toBeVisible();
+  // Now a Catalog card is Home's first; the menu's card moved down with its row.
+  expect((await page.locator("main a[href^='/item/'][title]").first().getAttribute("href")) === opener.href).toBe(false);
+  await page.keyboard.press("Backspace");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect.poll(() => focused(page), { message: `focus back on ${JSON.stringify(opener)}` }).toMatchObject({ href: opener.href, inMain: true });
+  await expect(card).toBeFocused();
 });
 
 test("10-foot mode follows ?tv= and the Display setting, per device", async ({ page }) => {

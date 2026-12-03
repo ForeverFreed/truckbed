@@ -74,7 +74,8 @@ test("hovering and focusing cards re-renders neither the row nor the cards (home
   await page.addInitScript(installHook);
   await signIn(page);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
+  // Every row (each loads on its own; one arriving late would count as renders below).
+  for (const library of ["Catalog", "Movies", "Shows"]) await expect(page.getByRole("heading", { name: `Recently added in ${library}` })).toBeVisible();
   await page.waitForTimeout(1000);
   // The hook sees the app: rows and cards rendered while it loaded.
   const loaded = await counts(page);
