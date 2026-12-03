@@ -136,14 +136,19 @@ test("D-pad: rows, sidebar, details, player and Back with focus restored", async
   await expect.poll(async () => (await focused(page)).href).toBe(card.href);
 });
 
-test("D-pad: Down past the rendered rows of a virtualized grid", async ({ page }) => {
+/** Opens the Catalog library (260 titles, a virtualized grid) with focus on its first card. */
+async function openCatalog(page: Page) {
   await signIn(page);
   const libs = (await (await page.request.get("/api/v1/libraries")).json()) as { id: number; name: string }[];
   const catalog = libs.find((l) => l.name === "Catalog")!;
   await page.goto(`/library/${catalog.id}`);
   await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
   await page.locator("main a[href^='/item/'][title]").first().focus();
-  const start = await focused(page);
+  return focused(page);
+}
+
+test("D-pad: Down past the rendered rows of a virtualized grid", async ({ page }) => {
+  const start = await openCatalog(page);
   // Each press moves one row down, also past the rows the virtualizer had rendered (it renders
   // more as focus scrolls the page). Wait while a neighbouring row still shows placeholders.
   const loaded = () =>
@@ -162,7 +167,7 @@ test("D-pad: Down past the rendered rows of a virtualized grid", async ({ page }
     await expect.poll(async () => (await focused(page)).href, { message: `down ${i}` }).not.toBe(path[path.length - 1]!.href);
     await notOnBody(page, `grid down ${i}`);
     const at = await focused(page);
-    expect(at.href, `down ${i}`).toMatch(/^\/item\//);
+    expect(at.href, `down ${i}: ${JSON.stringify(at)}`).toMatch(/^\/item\//);
     expect(at.href, `down ${i}`).not.toBe(path[path.length - 1]!.href);
     // Same column.
     expect(Math.abs(at.x - start.x), `down ${i}`).toBeLessThan(2);
@@ -171,12 +176,49 @@ test("D-pad: Down past the rendered rows of a virtualized grid", async ({ page }
   }
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1500);
   await page.screenshot({ path: `${SHOTS}/tv-library-deep-focus.png` });
-  // And back up the same way.
+  // And back up the same way. On failure the whole focused element is shown, not just its href.
   for (let i = path.length - 2; i >= 0; i--) {
     await expect.poll(loaded, { timeout: 10_000 }).toBe(true);
     await page.keyboard.press("ArrowUp");
-    await expect.poll(async () => (await focused(page)).href, { message: `up to ${i}` }).toBe(path[i]!.href);
+    await expect.poll(() => focused(page), { message: `up to ${i}` }).toMatchObject({ href: path[i]!.href });
   }
+});
+
+test("D-pad: presses that outrun a virtualized grid's rendering stay in the grid", async ({ page }) => {
+  // A slow TV, a held key or a busy machine: the virtualizer hears about each scroll a frame or
+  // more after the press that scrolled, so the next row may not be rendered yet. Spatial
+  // navigation used to jump out of the grid to the toolbar (the "Watched" chip) then.
+  // Simulate it deterministically: the page's scroll listeners run 150 ms late.
+  await page.addInitScript(() => {
+    const add = window.addEventListener.bind(window);
+    window.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) =>
+      type === "scroll" && typeof fn === "function" ? add(type, (e: Event) => void setTimeout(() => fn(e), 150), opts) : add(type, fn, opts)) as typeof window.addEventListener;
+    // Everything that gets focus from here on.
+    const seen: string[] = [];
+    (window as unknown as { focusSeen: string[] }).focusSeen = seen;
+    document.addEventListener("focusin", (e) => {
+      const el = e.target as HTMLElement;
+      seen.push(el.closest("[data-nav-group=grid]") ? "grid" : `${el.tagName} ${el.getAttribute("href") ?? ""} ${(el.textContent ?? "").trim().slice(0, 20)}`);
+    });
+  });
+  const start = await openCatalog(page);
+  // Loading the page focuses <main>; only the D-pad moves count.
+  await page.evaluate(() => void ((window as unknown as { focusSeen: string[] }).focusSeen.length = 0));
+  for (let i = 0; i < 12; i++) {
+    const before = (await focused(page)).href;
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(async () => (await focused(page)).href, { message: `down ${i}` }).not.toBe(before);
+  }
+  const deep = await focused(page);
+  // A burst of Up presses, as fast as the keyboard sends them.
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowUp");
+  // Each press is handled (synchronously) before the next is sent, so a jump out of the grid
+  // would already be on record; moves waiting for a row only ever land in the grid.
+  await expect.poll(async () => (await focused(page)).href).not.toBe(deep.href);
+  const end = await focused(page);
+  expect(end.href, JSON.stringify(end)).toMatch(/^\/item\//);
+  expect(Math.abs(end.x - start.x), `same column: ${JSON.stringify(end)}`).toBeLessThan(2);
+  expect(await page.evaluate(() => (window as unknown as { focusSeen: string[] }).focusSeen.filter((f) => f !== "grid"))).toEqual([]);
 });
 
 test("D-pad: card menu by holding OK, dialogs keep focus, Back closes overlays first", async ({ page }) => {

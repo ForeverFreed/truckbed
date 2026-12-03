@@ -71,9 +71,66 @@ function score(dir: Dir, o: DOMRect, r: DOMRect): number {
   return primary + gap * 2 + offset * 0.1;
 }
 
+/** The element of `pool` nearest to `from` going `dir`, if any. */
+function nearestTo(dir: Dir, from: HTMLElement, pool: HTMLElement[]): HTMLElement | null {
+  const o = from.getBoundingClientRect();
+  let best: HTMLElement | null = null;
+  let bestScore = Infinity;
+  for (const el of pool) {
+    if (el === from || el.contains(from) || from.contains(el)) continue;
+    const s = score(dir, o, el.getBoundingClientRect());
+    if (s < bestScore) {
+      bestScore = s;
+      best = el;
+    }
+  }
+  return best;
+}
+
+/**
+ * The grid `from` is in, when the grid goes on past `from` going `dir` (Up/Down). A
+ * virtualized grid is as tall as all its rows, rendered or not.
+ */
+function gridAhead(dir: Dir, from: HTMLElement): HTMLElement | null {
+  if (dir !== "up" && dir !== "down") return null;
+  const grid = from.closest<HTMLElement>('[data-nav-group="grid"]');
+  if (!grid) return null;
+  const g = grid.getBoundingClientRect();
+  const o = from.getBoundingClientRect();
+  return (dir === "up" ? g.top < o.top - o.height / 2 : g.bottom > o.bottom + o.height / 2) ? grid : null;
+}
+
+/** A move waiting for a virtualized grid to render the row it goes to. */
+let waiting = 0;
+
+/**
+ * The row that way isn't rendered yet: the virtualizer renders rows when it hears about a
+ * scroll, a frame or more after the key press that scrolled. Faster presses (a held key, a
+ * slow TV, a busy machine) outrun it. Wait for the row rather than jump out of the grid
+ * (to the toolbar above it). Presses meanwhile are absorbed: one move at a time.
+ */
+function awaitRow(dir: Dir, from: HTMLElement) {
+  if (waiting) return;
+  const started = performance.now();
+  const tick = () => {
+    waiting = 0;
+    // Focus moved on (or the card went away; focus recovery handles that).
+    if (document.activeElement !== from) return;
+    const grid = gridAhead(dir, from);
+    if (!grid) return;
+    const next = nearestTo(dir, from, candidates(grid));
+    if (next) focusInto(next, isTv());
+    else if (performance.now() - started < 1000) waiting = requestAnimationFrame(tick);
+    // Still nothing: bring the next row into view; the next press finds it.
+    else window.scrollBy({ top: (dir === "down" ? 1 : -1) * from.getBoundingClientRect().height, behavior: reduced() ? "auto" : "smooth" });
+  };
+  waiting = requestAnimationFrame(tick);
+}
+
 /**
  * Moves focus from `from` one step `dir` within `scope`. With nothing focused, enters the
- * scope at its first element on screen. Returns whether focus moved.
+ * scope at its first element on screen. Returns whether focus moved (or will, once a
+ * virtualized grid has rendered the row it goes to).
  */
 export function moveFocus(dir: Dir, from: HTMLElement | null, scope: HTMLElement = scopeOf(from)): boolean {
   const all = candidates(scope);
@@ -94,20 +151,16 @@ export function moveFocus(dir: Dir, from: HTMLElement | null, scope: HTMLElement
     focusInto(first);
     return true;
   }
-  const o = from.getBoundingClientRect();
-  const nearest = (pool: HTMLElement[]) => {
-    let best: HTMLElement | null = null;
-    let bestScore = Infinity;
-    for (const el of pool) {
-      if (el === from || el.contains(from) || from.contains(el)) continue;
-      const s = score(dir, o, el.getBoundingClientRect());
-      if (s < bestScore) {
-        bestScore = s;
-        best = el;
-      }
-    }
-    return best;
-  };
+  const nearest = (pool: HTMLElement[]) => nearestTo(dir, from, pool);
+  // Up and Down stay inside a grid while it goes on that way, even when the next row isn't
+  // rendered yet (a virtualized grid catching up with the scroll).
+  const grid = gridAhead(dir, from);
+  if (grid) {
+    const next = nearest(all.filter((el) => grid.contains(el)));
+    if (next) focusInto(next, isTv());
+    else awaitRow(dir, from);
+    return true;
+  }
   // Up and Down stay in the same part of the page (content, sidebar, top bar) while there's
   // anything that way: the sidebar is reached by Left, not by sliding off a column of cards.
   const region = from.closest(REGION);
