@@ -493,7 +493,7 @@ export const en = {
     infoFrames: "Frames",
     infoDropped: "{{dropped}} dropped of {{decoded}} decoded",
     infoEncoderSpeed: "Encoder speed",
-    qualityLevel: "{{height}}p · {{bitrate}}",
+    qualityHeight: "{{height}}p",
     reason: {
       container_not_supported: "The container isn't supported",
       video_codec_not_supported: "The video codec isn't supported",
@@ -510,7 +510,6 @@ export const en = {
     },
     qualityAuto: "Auto",
     qualityAutoAt: "Auto ({{height}}p)",
-    qualityCap: "Up to {{height}}p",
     modeDirect: "Playing the original file.",
     modeRemux: "Repackaged by the server for this device; the picture isn't re-encoded.",
     modeTranscodeGpu: "Converted by the server on its graphics card.",

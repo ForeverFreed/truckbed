@@ -43,6 +43,15 @@ const QUALITIES = [
 ] as const;
 type QualityId = (typeof QUALITIES)[number]["id"];
 
+/**
+ * Whether to offer a resolution for a source this tall: only clearly below it (the server's
+ * ABR ladder uses the same 90% rule), since Auto already plays the source's own size. Unknown
+ * heights offer everything.
+ */
+function offersCap(height: number, sourceHeight: number | null | undefined): boolean {
+  return !sourceHeight || height <= sourceHeight * 0.9;
+}
+
 /** What the viewer picked. Audio, quality and burned-in subtitles shape the stream: changing them starts a new session. */
 type Choice = {
   audio: number | null;
@@ -215,6 +224,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const [showPlaybackInfo, setShowPlaybackInfo] = useState(false);
   const [stats, setStats] = useState({ buffered: 0, dropped: 0, decoded: 0 });
   const sessionRef = useRef<string | null>(null);
+  /** The height cap the current session was started with (a quality pick), if any. */
+  const sessionCap = useRef<{ id: string | null; maxHeight: number | null }>({ id: null, maxHeight: null });
   const lastSent = useRef(-1);
   const pendingSeek = useRef(0);
   const triedTranscode = useRef(false);
@@ -316,6 +327,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       }
       stopPlayback(sessionRef.current);
       sessionRef.current = started.sessionId ?? null;
+      sessionCap.current = { id: started.sessionId ?? null, maxHeight: quality.maxHeight };
       pendingSeek.current = startAt;
       setInfo(started);
       if (initialSubtitle.current !== undefined) {
@@ -371,6 +383,24 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     const timer = window.setInterval(check, SPEED_CHECK_MS);
     return () => window.clearInterval(timer);
   }, [player, info?.sessionId]);
+
+  // A resolution picked while the stream had no renditions, or "Try a lower quality", caps the
+  // session. Once its renditions arrive, hold the best one under the cap: a picked resolution
+  // is a fixed pick, the same as picking a rendition (Auto lifts it, see the quality menu).
+  const pinnedSession = useRef<string | null>(null);
+  useEffect(() => {
+    const id = info?.sessionId;
+    // The cap the session was started with: `choice` runs ahead of `info` during a restart.
+    const cap = sessionCap.current.id === id ? sessionCap.current.maxHeight : null;
+    if (!player || !id || !cap || levels.length === 0 || pinnedSession.current === id) return;
+    pinnedSession.current = id;
+    // Lowest bitrate first: the last one under the cap is the best.
+    let best = -1;
+    levels.forEach((l, i) => {
+      if (l.height <= cap) best = i;
+    });
+    if (best !== -1 && player.level === -1) player.setLevel(best);
+  }, [player, levels, info?.sessionId]);
 
   // Playback information overlay (`I`): measurements from the engine.
   useEffect(() => {
@@ -745,7 +775,11 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       <MenuRadioGroup
         value={levels.length ? (stream.level === -1 ? "auto" : String(stream.level)) : choice.quality}
         onValueChange={(v) => {
-          if (player && levels.length) {
+          if (v === "auto" && choice.quality !== "auto") {
+            // Under a resolution picked before there were renditions (or "Try a lower
+            // quality"), the session itself is capped: Auto starts an uncapped one.
+            restart({ quality: "auto" });
+          } else if (player && levels.length) {
             // Renditions share one timeline: switch without restarting the session.
             player.setLevel(v === "auto" ? -1 : Number(v));
           } else restart({ quality: v as QualityId });
@@ -759,15 +793,19 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
               const index = levels.indexOf(q);
               return (
                 <MenuRadioItem key={index} value={String(index)}>
-                  {t("player.qualityLevel", { height: q.height, bitrate: formatBitrate(q.bitrate) })}
+                  {t("player.qualityHeight", { height: q.height })}
                 </MenuRadioItem>
               );
             })
-          : QUALITIES.filter((q) => q.id !== "auto").map((q) => (
-              <MenuRadioItem key={q.id} value={q.id}>
-                {t("player.qualityCap", { height: q.maxHeight })}
-              </MenuRadioItem>
-            ))}
+          : QUALITIES.flatMap(({ id, maxHeight }) =>
+              maxHeight !== null && (id === choice.quality || offersCap(maxHeight, videoStream?.height))
+                ? [
+                    <MenuRadioItem key={id} value={id}>
+                      {t("player.qualityHeight", { height: maxHeight })}
+                    </MenuRadioItem>,
+                  ]
+                : [],
+            )}
       </MenuRadioGroup>
       {info && (
         <>

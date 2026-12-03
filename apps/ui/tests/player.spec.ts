@@ -66,8 +66,9 @@ function installFakeShell(version: number) {
       fake.error = null;
       fake.currentTime = source.startSec;
       fake.duration = 60;
-      fake.levels = levels;
-      fake.playingLevel = 2;
+      fake.levels = (window as unknown as { __fakeNoLevels?: boolean }).__fakeNoLevels ? [] : levels;
+      fake.level = -1;
+      fake.playingLevel = fake.levels.length ? fake.levels.length - 1 : -1;
       emit("stream");
       emit("ready");
       fake.play();
@@ -169,7 +170,7 @@ test("a shell's player drives the player screen", async ({ page }) => {
   // Renditions come from the engine: Auto names the one playing; picking one switches in place.
   await page.getByRole("button", { name: "Quality" }).click();
   await expect(page.getByRole("menuitemradio", { name: "Auto (1080p)" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("menuitemradio", { name: /^720p · 2\.5 Mbps/ }).click();
+  await page.getByRole("menuitemradio", { name: "720p", exact: true }).click();
   await expect.poll(async () => (await fakeLog(page)).levels).toEqual([1]);
   expect((await fakeLog(page)).loads).toHaveLength(1);
   // (Radio menus stay open, so the pick shows at once.)
@@ -279,4 +280,79 @@ test("the browser's player shows text subtitles as tracks, at the chosen timing"
   // Off hides it again.
   await page.getByRole("menuitemradio", { name: "Off", exact: true }).click();
   await expect.poll(async () => (await showing()).showing.length).toBe(0);
+});
+
+/**
+ * Leaves the player so its session ends now: the server converts at most `max_transcodes` (4)
+ * streams at once, and an abandoned one lingers until its idle timeout.
+ */
+async function leavePlayer(page: Page) {
+  // Escape closes an open menu first, then goes back to the details page, in the app, so the
+  // player's cleanup ends the session (a `keepalive` DELETE, sent as it unmounts).
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/item\/\d+$/, { timeout: 500 });
+  }).toPass();
+}
+
+/** Opens the player from the details page, so leaving it has somewhere in the app to go back to. */
+async function openPlayer(page: Page, movie: number) {
+  await page.goto(`/item/${movie}`);
+  await page.getByRole("link", { name: "Play", exact: true }).click();
+  await expect(page).toHaveURL(/\/play\/\d+/);
+}
+
+/** Records the capabilities each playback request asked for. */
+function recordCaps(page: Page) {
+  const caps: { maxHeight?: number | null }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/api\/v1\/items\/\d+\/playback$/.test(r.url()))
+      caps.push(((r.postDataJSON() ?? {}) as { capabilities?: { maxHeight?: number | null } }).capabilities ?? {});
+  });
+  return caps;
+}
+
+test("without renditions, the quality menu offers resolutions below the source's, and Auto lifts the pick", async ({ page }) => {
+  const movie = await setUp(page, "player-quality-single");
+  await page.addInitScript(() => ((window as unknown as { __fakeNoLevels: boolean }).__fakeNoLevels = true));
+  await page.addInitScript(installFakeShell, 1);
+  const caps = recordCaps(page);
+  await openPlayer(page, movie);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+
+  // The sample is 1080p: Auto plays that, so 1080p isn't offered again. Labels are resolutions.
+  await page.getByRole("button", { name: "Quality" }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Auto", "720p", "480p", "360p"]);
+  await page.getByRole("menuitemradio", { name: "720p", exact: true }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  await expect(page.getByRole("menuitemradio", { name: "720p", exact: true })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("menuitemradio", { name: "Auto", exact: true }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(3);
+  expect(caps.map((c) => c.maxHeight ?? null)).toEqual([null, 720, null]);
+  await leavePlayer(page);
+});
+
+test("a lower quality after a failure is a fixed pick among the renditions, and Auto lifts it", async ({ page }) => {
+  const movie = await setUp(page, "player-quality-capped");
+  await page.addInitScript(installFakeShell, 1);
+  const caps = recordCaps(page);
+  await openPlayer(page, movie);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+
+  // The first failure retries with conversion on its own; the second offers a lower quality.
+  const fail = () => page.evaluate(() => (window as unknown as { __fakePlayer: { fail(k: string): void } }).__fakePlayer.fail("unsupported"));
+  await fail();
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  await fail();
+  await page.getByRole("alert").getByRole("button", { name: "Try a lower quality" }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(3);
+  // The capped session's best rendition under 480p is held (the fake offers 360/720/1080).
+  await expect.poll(async () => (await fakeLog(page)).levels).toEqual([0]);
+  await page.getByRole("button", { name: "Quality" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "360p", exact: true })).toHaveAttribute("aria-checked", "true");
+  // Auto under a capped session starts an uncapped one, rather than adapting under the cap.
+  await page.getByRole("menuitemradio", { name: /^Auto/ }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(4);
+  expect(caps.map((c) => c.maxHeight ?? null)).toEqual([null, null, 480, null]);
+  await leavePlayer(page);
 });
