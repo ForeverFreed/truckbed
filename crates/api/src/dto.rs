@@ -1120,8 +1120,10 @@ pub enum Severity {
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     /// `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
-    /// `scan_failures`, `errors_logged`, `restart_required`. New codes may be added; show a
-    /// generic text for unknown ones.
+    /// `scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,
+    /// `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
+    /// `plugin_stopped`, `plugin_file_invalid`. New codes may be added; show a generic text
+    /// for unknown ones.
     pub code: String,
     pub severity: Severity,
     /// Values for the message, e.g. `library` and `path`.

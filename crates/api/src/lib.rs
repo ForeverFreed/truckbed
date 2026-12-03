@@ -30,8 +30,8 @@ pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use routes::{
-    account, auth, invites, items, libraries, playback, security, series, settings, system, users,
-    views,
+    account, auth, invites, items, libraries, playback, plugins, security, series, settings,
+    system, users, views,
 };
 
 #[derive(OpenApi)]
@@ -49,6 +49,7 @@ use routes::{
         (name = "items", description = "Browsing movies and shows"),
         (name = "playback", description = "Streaming and watch state"),
         (name = "settings", description = "Server settings (admins)"),
+        (name = "plugins", description = "Plugins (admins)"),
     ),
     // Types only referenced from parameters must be listed, or their $refs dangle.
     components(schemas(
@@ -180,7 +181,25 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::restart))
         .routes(routes!(system::logs))
         .routes(routes!(system::problems))
-        .routes(routes!(system::events));
+        .routes(routes!(system::events))
+        .routes(routes!(plugins::list_plugins))
+        .routes(routes!(plugins::rescan_plugins))
+        .routes(routes!(plugins::get_plugin, plugins::remove_plugin))
+        .routes(routes!(plugins::enable_plugin))
+        .routes(routes!(plugins::disable_plugin))
+        .routes(routes!(plugins::run_plugin_task))
+        .routes(routes!(
+            plugins::get_plugin_settings,
+            plugins::put_plugin_settings
+        ))
+        // Plugin files are larger than the default body limit.
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(plugins::install_plugin))
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    nitrate_plugin_host::MAX_PLUGIN_BYTES,
+                )),
+        );
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .nest("/api/v1", v1)

@@ -191,7 +191,11 @@ impl PluginContext {
     pub fn new(id: String, db: Db, capabilities: Capabilities, settings: Value) -> Self {
         let allowed = capabilities.clone();
         let http = reqwest::Client::builder()
-            .user_agent(concat!("Nitrate/", env!("CARGO_PKG_VERSION"), " (plugin)"))
+            .user_agent(concat!(
+                "Nitrate/",
+                env!("CARGO_PKG_VERSION"),
+                " (https://github.com/ForeverFreed/nitrate; plugin)"
+            ))
             .timeout(HTTP_TIMEOUT)
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
                 // Redirects stay within the approved hosts, too.

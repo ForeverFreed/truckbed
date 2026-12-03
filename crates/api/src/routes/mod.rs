@@ -4,6 +4,7 @@ pub mod invites;
 pub mod items;
 pub mod libraries;
 pub mod playback;
+pub mod plugins;
 pub mod security;
 pub mod series;
 pub mod settings;

@@ -3528,6 +3528,483 @@
         }
       }
     },
+    "/api/v1/plugins": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Installed plugins, and files in the plugins folder that couldn't be loaded.",
+        "operationId": "list_plugins",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Installs or updates a plugin: send the `.wasm` file as the body (up to 64 MiB). A new\nplugin starts off; an update keeps running unless it asks for new capabilities.",
+        "operationId": "install_plugin",
+        "requestBody": {
+          "description": "The plugin file",
+          "content": {
+            "application/wasm": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a plugin, or an invalid manifest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Plugins are turned off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/rescan": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Loads the plugins folder again: new, changed and removed files.",
+        "operationId": "rescan_plugins",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginsView"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "operationId": "get_plugin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Removes a plugin: its file, its stored data and its approval. Its settings stay in the\nconfig file.",
+        "operationId": "remove_plugin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/disable": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "operationId": "disable_plugin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/enable": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Turns a plugin on, approving the capabilities it asks for. Send the list the admin was\nshown: if the plugin now asks for more (it was updated meanwhile), the answer is 409\n`capabilities_changed` and it stays as it was.",
+        "operationId": "enable_plugin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnablePluginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Asks for capabilities that weren't approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/settings": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "A plugin's settings: schema, saved values and what environment variables set.",
+        "operationId": "get_plugin_settings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginSettingsView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Changes a plugin's settings (stored in `nitrate.toml` under `[plugin.<id>]`). Fields set\nto `null` go back to their defaults; a secret sent as `\"********\"` keeps its value. The\nresult is checked against the plugin's schema before anything is written, and the plugin\nrestarts with it. Send the version from `GET` as `If-Match` (412 `settings_changed` if\nsomeone saved in between).",
+        "operationId": "put_plugin_settings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version from `GET /plugins/{id}/settings`",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Fields to set",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginSettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Changed by someone else since it was loaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/tasks/{task}": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Starts one of a plugin's tasks now. It runs in the background; the plugin's `error` and\nthe log say how it went.",
+        "operationId": "run_plugin_task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Started"
+          },
+          "400": {
+            "description": "The plugin isn't running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/search": {
       "get": {
         "tags": [
@@ -4732,6 +5209,21 @@
           }
         }
       },
+      "BrokenPluginDto": {
+        "type": "object",
+        "required": [
+          "file",
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        }
+      },
       "BulkFailure": {
         "type": "object",
         "description": "One item a bulk action couldn't handle.",
@@ -4810,6 +5302,30 @@
               "type": "integer",
               "format": "int64"
             }
+          }
+        }
+      },
+      "CapabilitiesDto": {
+        "type": "object",
+        "description": "What a plugin may do beyond computing.",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Server events it receives (`item_added`, ...)."
+          },
+          "network": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hosts it may send requests to (any port); `*` means any host."
+          },
+          "storage": {
+            "type": "boolean",
+            "description": "A private key-value store."
           }
         }
       },
@@ -5138,6 +5654,18 @@
           },
           "path": {
             "type": "string"
+          }
+        }
+      },
+      "EnablePluginRequest": {
+        "type": "object",
+        "required": [
+          "capabilities"
+        ],
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/CapabilitiesDto",
+            "description": "The capabilities shown to the admin; they must cover what the plugin asks for."
           }
         }
       },
@@ -6886,6 +7414,216 @@
           }
         }
       },
+      "PluginDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "provides",
+          "state",
+          "capabilities",
+          "granted",
+          "file",
+          "size",
+          "installedAt",
+          "updatedAt",
+          "tasks",
+          "hasSettings"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/CapabilitiesDto",
+            "description": "What this version asks for: approve exactly this to enable it."
+          },
+          "description": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last failure: a crash, an error from a task or event, invalid settings."
+          },
+          "file": {
+            "type": "string",
+            "description": "File name in the plugins folder."
+          },
+          "granted": {
+            "$ref": "#/components/schemas/CapabilitiesDto",
+            "description": "What an admin approved last."
+          },
+          "hasSettings": {
+            "type": "boolean",
+            "description": "It has settings (`GET /plugins/{id}/settings`)."
+          },
+          "homepage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "installedAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provides": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extension points: `events`, `metadata`, `tasks`."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/PluginStateDto"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginTaskDto"
+            }
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginSettingsView": {
+        "type": "object",
+        "required": [
+          "schema",
+          "values",
+          "envOverrides",
+          "version"
+        ],
+        "properties": {
+          "envOverrides": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Settings set by environment variables: they can't be changed here."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The saved values are invalid (the plugin won't start until they're fixed)."
+          },
+          "schema": {
+            "type": "object",
+            "description": "JSON Schema of the plugin's settings (flat properties with `title`, `description`,\n`default`, `enum`, `minimum`/`maximum`, `x-secret`, `x-advanced`, and `x-env`)."
+          },
+          "values": {
+            "type": "object",
+            "description": "Saved values (config file and environment). Secrets read `\"********\"`."
+          },
+          "version": {
+            "type": "string",
+            "description": "Send as `If-Match` when saving."
+          }
+        }
+      },
+      "PluginStateDto": {
+        "type": "string",
+        "description": "Where a plugin stands.",
+        "enum": [
+          "disabled",
+          "enabled",
+          "needs_approval",
+          "misconfigured"
+        ]
+      },
+      "PluginTaskDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "title"
+        ],
+        "properties": {
+          "intervalMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Runs this often; `null`: only when started by hand.",
+            "minimum": 0
+          },
+          "lastRunAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last started (ms since the epoch)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginsView": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "plugins",
+          "broken"
+        ],
+        "properties": {
+          "broken": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrokenPluginDto"
+            },
+            "description": "Files in the folder that couldn't be loaded."
+          },
+          "directory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugins folder."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Plugins run on this server (`plugins.enabled`). When `false`, the list is empty."
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginDto"
+            }
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "A server-wide problem an admin can act on. Clients show text for `code` (with `params`\nfilled in); `detail` is the technical reason, for a \"Details\" disclosure.",
@@ -6897,7 +7635,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `errors_logged`, `restart_required`. New codes may be added; show a\ngeneric text for unknown ones."
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,\n`plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,\n`plugin_stopped`, `plugin_file_invalid`. New codes may be added; show a generic text\nfor unknown ones."
           },
           "detail": {
             "type": [
@@ -8444,6 +9182,10 @@
     {
       "name": "settings",
       "description": "Server settings (admins)"
+    },
+    {
+      "name": "plugins",
+      "description": "Plugins (admins)"
     }
   ]
 }

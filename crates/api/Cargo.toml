@@ -17,6 +17,7 @@ nitrate-core.workspace = true
 nitrate-db.workspace = true
 nitrate-events.workspace = true
 nitrate-library.workspace = true
+nitrate-plugin-host.workspace = true
 nitrate-settings.workspace = true
 nitrate-transcode.workspace = true
 rand.workspace = true

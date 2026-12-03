@@ -106,6 +106,7 @@ async fn harness() -> Harness {
         logs: Default::default(),
         startup_problems: vec![],
         accounts: Accounts::new(mail_policy(), mailer),
+        plugins: None,
     }));
     Harness {
         app: nitrate_api::router(state.clone()),

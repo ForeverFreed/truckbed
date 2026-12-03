@@ -144,6 +144,7 @@ async fn fixture(server: &MockServer) -> Fixture {
         MetadataOptions {
             images_dir: dir.path().join("images"),
             download_images: true,
+            language: "en-US".into(),
         },
     );
     let options = ScanOptions {
@@ -211,6 +212,7 @@ async fn movies_from_tmdb_and_local_nfo() {
         MetadataOptions {
             images_dir: std::env::temp_dir(),
             download_images: false,
+            language: "en-US".into(),
         },
     );
     offline.refresh_item(alien.id).await.unwrap();
@@ -338,4 +340,105 @@ async fn image_colors_are_filled_and_unreadable_ones_marked() {
         "unreadable image is marked, not retried"
     );
     assert_eq!(fill_image_colors(&db).await.unwrap(), 0);
+}
+
+/// Metadata plugins fill what local files and TMDB left empty (the probe plugin, built by
+/// `dev/scripts/plugins.sh`; skipped without `NITRATE_TEST_PLUGINS`).
+#[tokio::test]
+async fn plugins_fill_the_gaps() {
+    use std::sync::Mutex;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let Some(plugins) = std::env::var_os("NITRATE_TEST_PLUGINS") else {
+        eprintln!("NITRATE_TEST_PLUGINS not set; skipping");
+        return;
+    };
+    let bytes =
+        std::fs::read(std::path::Path::new(&plugins).join("nitrate_plugin_probe.wasm")).unwrap();
+    let server = MockServer::start().await;
+    let mut png = Vec::new();
+    image::RgbImage::from_pixel(4, 6, image::Rgb([1, 2, 3]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    Mock::given(method("GET"))
+        .and(path("/poster"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png.clone()))
+        .mount(&server)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::in_memory().await.unwrap();
+    let bus = EventBus::default();
+    let settings = Arc::new(Mutex::new(serde_json::Map::new()));
+    settings.lock().unwrap().insert(
+        "url".into(),
+        serde_json::Value::String(format!("{}/poster", server.uri())),
+    );
+    let source = settings.clone();
+    let host = nitrate_plugin_host::PluginHost::start(
+        db.clone(),
+        &bus,
+        dir.path().join("plugins"),
+        Default::default(),
+        Arc::new(move |_| source.lock().unwrap().clone()),
+    )
+    .await
+    .unwrap();
+    let info = host.install(bytes).await.unwrap();
+    host.enable("probe", info.manifest.capabilities.clone())
+        .await
+        .unwrap();
+
+    let lib = libraries::create(&db, "M", LibraryKind::Movies, &[])
+        .await
+        .unwrap();
+    let (id, _) = items::upsert_scanned(
+        &db,
+        &items::ScannedItem {
+            library_id: lib,
+            parent_id: None,
+            kind: ItemKind::Movie,
+            identity: "m:bbb",
+            title: "Big Buck Bunny",
+            year: Some(2008),
+            index_number: None,
+            index_number_end: None,
+            path: None,
+        },
+    )
+    .await
+    .unwrap();
+    // A known id is never replaced by a plugin's.
+    items::set_external_id(&db, id, "probe", "known")
+        .await
+        .unwrap();
+
+    let service = MetadataService::new(
+        db.clone(),
+        bus,
+        None,
+        MetadataOptions {
+            images_dir: dir.path().join("images"),
+            download_images: true,
+            language: "de-DE".into(),
+        },
+    )
+    .with_plugins(Arc::new(host));
+    service.refresh_item(id).await.unwrap();
+
+    let item = items::get(&db, id).await.unwrap().unwrap();
+    assert_eq!(item.original_title.as_deref(), Some("BIG BUCK BUNNY"));
+    assert_eq!(item.overview.as_deref(), Some("MediaKind::Movie in de-DE"));
+    assert_eq!(item.runtime_ms, Some(42 * 60_000));
+    assert_eq!(item.genres, vec!["Probe"]);
+    let ids = items::external_ids(&db, id).await.unwrap();
+    assert_eq!(ids, vec![("probe".to_owned(), "known".to_owned())]);
+    let poster = items::image(&db, id, ImageKind::Poster)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(poster.source, "plugin:probe");
+    assert!(poster.path.ends_with("poster.png"), "{}", poster.path);
+    assert_eq!(std::fs::read(&poster.path).unwrap(), png);
 }

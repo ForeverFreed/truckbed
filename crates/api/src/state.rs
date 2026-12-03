@@ -57,6 +57,8 @@ pub struct AppStateInner {
     pub startup_problems: Vec<crate::dto::Problem>,
     /// Sign-up, email, two-step sign-in and quick connect (Phase 4).
     pub accounts: crate::accounts::Accounts,
+    /// The plugin host; `None` when plugins are turned off (`plugins.enabled`) or in tests.
+    pub plugins: Option<Arc<nitrate_plugin_host::PluginHost>>,
 }
 
 /// Lets an admin restart the server from the dashboard. The binary's serve loop waits on

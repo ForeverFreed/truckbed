@@ -18,8 +18,41 @@ pub fn registry() -> SettingsRegistry {
         .register::<EmailSettings>()
         .register::<LibrarySettings>()
         .register::<MetadataSettings>()
-        .register::<TranscodingSettings>();
+        .register::<TranscodingSettings>()
+        .register::<PluginsSettings>()
+        // Each plugin's own settings: `[plugin.<id>]`, checked by the plugin host.
+        .reserve("plugin");
     registry
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PluginsSettings {
+    /// Run plugins
+    ///
+    /// Load and run installed plugins. Off: no plugin runs, and none can be installed.
+    #[schemars(extend("x-restart" = true, "x-docs" = "plugins.md"))]
+    pub enabled: bool,
+    /// Plugins folder
+    ///
+    /// Where plugin files are kept. Empty: the plugins folder in the data folder.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
+    pub directory: Option<PathBuf>,
+}
+
+impl Default for PluginsSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            directory: None,
+        }
+    }
+}
+
+impl SettingsSection for PluginsSettings {
+    const KEY: &'static str = "plugins";
+    const TITLE: &'static str = "Plugins";
+    const CATEGORY: &'static str = "plugins";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

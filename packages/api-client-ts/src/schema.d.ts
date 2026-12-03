@@ -1153,6 +1153,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Installed plugins, and files in the plugins folder that couldn't be loaded. */
+        get: operations["list_plugins"];
+        put?: never;
+        /**
+         * Installs or updates a plugin: send the `.wasm` file as the body (up to 64 MiB). A new
+         *     plugin starts off; an update keeps running unless it asks for new capabilities.
+         */
+        post: operations["install_plugin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/rescan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Loads the plugins folder again: new, changed and removed files. */
+        post: operations["rescan_plugins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_plugin"];
+        put?: never;
+        post?: never;
+        /**
+         * Removes a plugin: its file, its stored data and its approval. Its settings stay in the
+         *     config file.
+         */
+        delete: operations["remove_plugin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["disable_plugin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turns a plugin on, approving the capabilities it asks for. Send the list the admin was
+         *     shown: if the plugin now asks for more (it was updated meanwhile), the answer is 409
+         *     `capabilities_changed` and it stays as it was.
+         */
+        post: operations["enable_plugin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A plugin's settings: schema, saved values and what environment variables set. */
+        get: operations["get_plugin_settings"];
+        /**
+         * Changes a plugin's settings (stored in `nitrate.toml` under `[plugin.<id>]`). Fields set
+         *     to `null` go back to their defaults; a secret sent as `"********"` keeps its value. The
+         *     result is checked against the plugin's schema before anything is written, and the plugin
+         *     restarts with it. Send the version from `GET` as `If-Match` (412 `settings_changed` if
+         *     someone saved in between).
+         */
+        put: operations["put_plugin_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/tasks/{task}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts one of a plugin's tasks now. It runs in the background; the plugin's `error` and
+         *     the log say how it went.
+         */
+        post: operations["run_plugin_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -1607,6 +1746,10 @@ export interface components {
             /** @description New accounts confirm their email address before they can sign in. */
             verifyEmail: boolean;
         };
+        BrokenPluginDto: {
+            error: string;
+            file: string;
+        };
         /** @description One item a bulk action couldn't handle. */
         BulkFailure: {
             /** @description Same codes as single-item errors, e.g. `not_found`. */
@@ -1628,6 +1771,15 @@ export interface components {
         BulkResult: {
             failed: components["schemas"]["BulkFailure"][];
             succeeded: number[];
+        };
+        /** @description What a plugin may do beyond computing. */
+        CapabilitiesDto: {
+            /** @description Server events it receives (`item_added`, ...). */
+            events?: string[];
+            /** @description Hosts it may send requests to (any port); `*` means any host. */
+            network?: string[];
+            /** @description A private key-value store. */
+            storage?: boolean;
         };
         ChangePasswordRequest: {
             currentPassword: string;
@@ -1763,6 +1915,10 @@ export interface components {
             directories: components["schemas"]["DirectoryEntry"][];
             parent?: string | null;
             path: string;
+        };
+        EnablePluginRequest: {
+            /** @description The capabilities shown to the admin; they must cover what the plugin asks for. */
+            capabilities: components["schemas"]["CapabilitiesDto"];
         };
         Event: {
             /** @enum {string} */
@@ -2343,6 +2499,77 @@ export interface components {
              */
             subtitleOffsetMs?: number;
         };
+        PluginDto: {
+            author?: string | null;
+            /** @description What this version asks for: approve exactly this to enable it. */
+            capabilities: components["schemas"]["CapabilitiesDto"];
+            description: string;
+            /** @description The last failure: a crash, an error from a task or event, invalid settings. */
+            error?: string | null;
+            /** @description File name in the plugins folder. */
+            file: string;
+            /** @description What an admin approved last. */
+            granted: components["schemas"]["CapabilitiesDto"];
+            /** @description It has settings (`GET /plugins/{id}/settings`). */
+            hasSettings: boolean;
+            homepage?: string | null;
+            id: string;
+            /** Format: int64 */
+            installedAt: number;
+            name: string;
+            /** @description Extension points: `events`, `metadata`, `tasks`. */
+            provides: string[];
+            /** Format: int64 */
+            size: number;
+            state: components["schemas"]["PluginStateDto"];
+            tasks: components["schemas"]["PluginTaskDto"][];
+            /** Format: int64 */
+            updatedAt: number;
+            version: string;
+        };
+        PluginSettingsView: {
+            /** @description Settings set by environment variables: they can't be changed here. */
+            envOverrides: string[];
+            /** @description The saved values are invalid (the plugin won't start until they're fixed). */
+            error?: string | null;
+            /**
+             * @description JSON Schema of the plugin's settings (flat properties with `title`, `description`,
+             *     `default`, `enum`, `minimum`/`maximum`, `x-secret`, `x-advanced`, and `x-env`).
+             */
+            schema: Record<string, never>;
+            /** @description Saved values (config file and environment). Secrets read `"********"`. */
+            values: Record<string, never>;
+            /** @description Send as `If-Match` when saving. */
+            version: string;
+        };
+        /**
+         * @description Where a plugin stands.
+         * @enum {string}
+         */
+        PluginStateDto: "disabled" | "enabled" | "needs_approval" | "misconfigured";
+        PluginTaskDto: {
+            /**
+             * Format: int32
+             * @description Runs this often; `null`: only when started by hand.
+             */
+            intervalMinutes?: number | null;
+            /**
+             * Format: int64
+             * @description When it last started (ms since the epoch).
+             */
+            lastRunAt?: number | null;
+            name: string;
+            title: string;
+        };
+        PluginsView: {
+            /** @description Files in the folder that couldn't be loaded. */
+            broken: components["schemas"]["BrokenPluginDto"][];
+            /** @description The plugins folder. */
+            directory?: string | null;
+            /** @description Plugins run on this server (`plugins.enabled`). When `false`, the list is empty. */
+            enabled: boolean;
+            plugins: components["schemas"]["PluginDto"][];
+        };
         /**
          * @description A server-wide problem an admin can act on. Clients show text for `code` (with `params`
          *     filled in); `detail` is the technical reason, for a "Details" disclosure.
@@ -2350,8 +2577,10 @@ export interface components {
         Problem: {
             /**
              * @description `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
-             *     `scan_failures`, `errors_logged`, `restart_required`. New codes may be added; show a
-             *     generic text for unknown ones.
+             *     `scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,
+             *     `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
+             *     `plugin_stopped`, `plugin_file_invalid`. New codes may be added; show a generic text
+             *     for unknown ones.
              */
             code: string;
             detail?: string | null;
@@ -5413,6 +5642,361 @@ export interface operations {
             };
             /** @description Not ready in time; retry */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_plugins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginsView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    install_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The plugin file */
+        requestBody: {
+            content: {
+                "application/wasm": number[];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginDto"];
+                };
+            };
+            /** @description Not a plugin, or an invalid manifest */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Plugins are turned off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    rescan_plugins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginsView"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    remove_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    disable_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    enable_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnablePluginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Asks for capabilities that weren't approved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_plugin_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSettingsView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    put_plugin_settings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The version from `GET /plugins/{id}/settings` */
+                "If-Match"?: string | null;
+            };
+            path: {
+                /** @description Plugin id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Fields to set */
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSettingsView"];
+                };
+            };
+            /** @description Invalid value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Changed by someone else since it was loaded */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    run_plugin_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+                /** @description Task name */
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The plugin isn't running */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

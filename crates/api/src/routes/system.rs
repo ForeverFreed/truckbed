@@ -76,6 +76,33 @@ pub async fn problems(
         }
     }
 
+    // Plugins that stopped, wait for approval or settings, and files that aren't plugins.
+    if let Some(host) = &state.plugins {
+        use nitrate_plugin_host::PluginState;
+        for plugin in host.list().await {
+            let code = match plugin.state {
+                PluginState::NeedsApproval => "plugin_needs_approval",
+                PluginState::Misconfigured => "plugin_misconfigured",
+                PluginState::Disabled if plugin.error.is_some() => "plugin_stopped",
+                _ => continue,
+            };
+            let mut problem = Problem::new(code, Severity::Warning)
+                .param("plugin", plugin.manifest.name.clone())
+                .param("pluginId", plugin.manifest.id.clone());
+            if let Some(error) = plugin.error {
+                problem = problem.detail(error);
+            }
+            out.push(problem);
+        }
+        for broken in host.broken() {
+            out.push(
+                Problem::new("plugin_file_invalid", Severity::Warning)
+                    .param("file", broken.file)
+                    .detail(broken.error),
+            );
+        }
+    }
+
     let day_ago = nitrate_db::now_ms() - 24 * 3600 * 1000;
     let errors = state.logs.count_since(LogLevel::Error, day_ago);
     if errors > 0 {

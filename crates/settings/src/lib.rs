@@ -32,8 +32,10 @@
 //! The first doc paragraph is the description shown under the field, so keep it to one
 //! plain-language sentence; line breaks inside a paragraph are joined.
 //!
-//! Plugins will register sections described by a JSON Schema instead of a Rust type; the
-//! registry stores schemas as JSON values so that can be added without changing callers.
+//! Plugin settings live in the same file, under `[plugin.<id>]`, and come from the
+//! environment the same way (`NITRATE__PLUGIN__<ID>__<KEY>`). Their schemas are only known
+//! at runtime, so the registry stores those tables without validating them
+//! ([`reserve`](SettingsRegistry::reserve)); the plugin host checks them.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -92,6 +94,8 @@ pub enum SettingsError {
     UnknownSection(String),
     #[error("cannot store `{key}`: {message}")]
     Unsupported { key: String, message: String },
+    #[error("invalid settings in [{table}]: {message}")]
+    InvalidTable { table: String, message: String },
     #[error("the config file isn't valid TOML: {0}")]
     File(String),
     #[error("cannot write the config file: {0}")]
@@ -117,6 +121,8 @@ struct Entry {
 #[derive(Default)]
 pub struct SettingsRegistry {
     sections: BTreeMap<&'static str, Entry>,
+    /// Tables of tables stored but not validated here (`plugin` → `[plugin.<id>]`).
+    reserved: std::collections::BTreeSet<&'static str>,
 }
 
 /// Result of loading settings: the validated values plus non-fatal warnings
@@ -171,6 +177,18 @@ impl SettingsRegistry {
         Ok(self)
     }
 
+    /// Keeps `[key.<name>]` tables in the config file without validating them: their owner
+    /// does (plugin settings). They're read with [`table`](Self::table), written with
+    /// [`save_table`](Self::save_table), and included in export and import.
+    pub fn reserve(&mut self, key: &'static str) -> &mut Self {
+        assert!(
+            !self.sections.contains_key(key),
+            "[{key}] is already a section"
+        );
+        self.reserved.insert(key);
+        self
+    }
+
     /// Keys of all registered sections, sorted.
     pub fn keys(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.sections.keys().copied()
@@ -210,7 +228,9 @@ impl SettingsRegistry {
         let mut warnings = Vec::new();
         if let Ok(Value::Object(all)) = figment.extract::<Value>() {
             for key in all.keys() {
-                if !self.sections.contains_key(key.as_str()) {
+                if !self.sections.contains_key(key.as_str())
+                    && !self.reserved.contains(key.as_str())
+                {
                     warnings.push(format!("ignoring unknown settings section [{key}]"));
                 }
             }
@@ -250,6 +270,14 @@ impl SettingsRegistry {
                 let rest = name.strip_prefix(ENV_PREFIX)?;
                 let (section, key) = rest.split_once(ENV_SEPARATOR)?;
                 let section = section.to_lowercase();
+                if self.reserved.contains(section.as_str()) {
+                    let (name, field) = key.split_once(ENV_SEPARATOR)?;
+                    return Some(format!(
+                        "{section}.{}.{}",
+                        name.to_lowercase(),
+                        field.to_lowercase()
+                    ));
+                }
                 self.sections
                     .contains_key(section.as_str())
                     .then(|| format!("{section}.{}", key.to_lowercase()))
@@ -293,6 +321,17 @@ impl SettingsRegistry {
             .parse()
             .map_err(|e: toml_edit::TomlError| SettingsError::File(e.to_string()))?;
         for (key, values) in sections {
+            if self.reserved.contains(key.as_str()) {
+                for (name, table) in values {
+                    let Value::Object(table) = table else {
+                        return Err(SettingsError::File(format!(
+                            "[{key}.{name}] is not a table"
+                        )));
+                    };
+                    write_table(&mut doc, &[key, name], table, &[])?;
+                }
+                continue;
+            }
             let entry = self
                 .sections
                 .get(key.as_str())
@@ -421,7 +460,14 @@ impl SettingsRegistry {
     /// set, not the effective values. Defaults stay out (so a later version's better defaults
     /// still apply after an import), and so do settings that come from environment variables
     /// (they belong to the deployment) and secrets (so an export is safe to share).
-    pub fn export_toml(&self, config_file: &Path) -> Result<String, SettingsError> {
+    ///
+    /// `[plugin.<id>]` tables are exported too, without the fields `secret(id, field)` says
+    /// are secret.
+    pub fn export_toml(
+        &self,
+        config_file: &Path,
+        secret: &dyn Fn(&str, &str) -> bool,
+    ) -> Result<String, SettingsError> {
         let text = match std::fs::read_to_string(config_file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -449,6 +495,33 @@ impl SettingsRegistry {
                 doc.insert(key, toml_edit::Item::Table(table));
             }
         }
+        for key in &self.reserved {
+            let Some(Value::Object(tables)) = file.get(*key) else {
+                continue;
+            };
+            let mut outer = toml_edit::Table::new();
+            outer.set_implicit(true);
+            for (name, values) in tables {
+                let Value::Object(values) = values else {
+                    continue;
+                };
+                let mut table = toml_edit::Table::new();
+                for (field, value) in values {
+                    if secret(name, field) || env.contains(&format!("{key}.{name}.{field}")) {
+                        continue;
+                    }
+                    if let Some(item) = toml_item(value) {
+                        table.insert(field, item);
+                    }
+                }
+                if !table.is_empty() {
+                    outer.insert(name, toml_edit::Item::Table(table));
+                }
+            }
+            if !outer.is_empty() {
+                doc.insert(key, toml_edit::Item::Table(outer));
+            }
+        }
         Ok(doc.to_string())
     }
 
@@ -467,11 +540,85 @@ impl SettingsRegistry {
                 let Value::Object(mut values) = values else {
                     return Err(SettingsError::File(format!("[{key}] is not a table")));
                 };
-                values.retain(|field, _| !env.contains(&format!("{key}.{field}")));
+                if self.reserved.contains(key.as_str()) {
+                    for (name, table) in values.iter_mut() {
+                        if let Value::Object(table) = table {
+                            table
+                                .retain(|field, _| !env.contains(&format!("{key}.{name}.{field}")));
+                        }
+                    }
+                } else {
+                    values.retain(|field, _| !env.contains(&format!("{key}.{field}")));
+                }
                 sections.insert(key, values);
             }
         }
         self.save_sections(config_file, &sections)
+    }
+
+    /// `[root.name]` as saved (config file, then environment variables), not validated.
+    pub fn table(
+        &self,
+        config_file: Option<&Path>,
+        root: &str,
+        name: &str,
+    ) -> Result<Map<String, Value>, SettingsError> {
+        let all: Value = self.layered(config_file).extract().map_err(Box::new)?;
+        Ok(all
+            .get(root)
+            .and_then(|t| t.get(name))
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// Writes fields of `[root.name]` (a [`reserve`](Self::reserve)d table): each field in
+    /// `values` is set, `null` removes it, and a field in `secrets` sent as [`MASK`] keeps its
+    /// value. `check` sees the table the result gives (with environment variables on top);
+    /// if it refuses, nothing is written. Returns that table.
+    pub fn save_table(
+        &self,
+        config_file: &Path,
+        root: &str,
+        name: &str,
+        values: &Map<String, Value>,
+        secrets: &[String],
+        check: impl FnOnce(&Map<String, Value>) -> Result<(), String>,
+    ) -> Result<Map<String, Value>, SettingsError> {
+        if !self.reserved.contains(root) {
+            return Err(SettingsError::UnknownSection(root.to_owned()));
+        }
+        let text = match std::fs::read_to_string(config_file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e.into()),
+        };
+        let mut doc: toml_edit::DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| SettingsError::File(e.to_string()))?;
+        write_table(&mut doc, &[root, name], values, secrets)?;
+        let new_text = doc.to_string();
+        let all: Value = Figment::from(Toml::string(&new_text))
+            .merge(Env::prefixed(ENV_PREFIX).split(ENV_SEPARATOR))
+            .extract()
+            .map_err(Box::new)?;
+        let table = all
+            .get(root)
+            .and_then(|t| t.get(name))
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        check(&table).map_err(|message| SettingsError::InvalidTable {
+            table: format!("{root}.{name}"),
+            message,
+        })?;
+        if let Some(dir) = config_file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = config_file.with_extension("toml.tmp");
+        std::fs::write(&tmp, new_text)?;
+        std::fs::rename(&tmp, config_file)?;
+        Ok(table)
     }
 
     /// JSON Schema (draft 2020-12) describing every registered section.
@@ -525,6 +672,50 @@ impl Settings {
                 .collect(),
         )
     }
+}
+
+/// Sets fields of the table at `path` (`["plugin", "webhook"]`), creating it as needed.
+fn write_table(
+    doc: &mut toml_edit::DocumentMut,
+    path: &[&str],
+    values: &Map<String, Value>,
+    secrets: &[String],
+) -> Result<(), SettingsError> {
+    let name = path.join(".");
+    let mut table = doc.as_table_mut();
+    for (depth, part) in path.iter().enumerate() {
+        if !table.contains_key(part) {
+            let mut new = toml_edit::Table::new();
+            new.set_implicit(depth + 1 < path.len());
+            table.insert(part, toml_edit::Item::Table(new));
+        }
+        table = table[*part]
+            .as_table_mut()
+            .ok_or_else(|| SettingsError::File(format!("[{name}] is not a table")))?;
+    }
+    for (field, value) in values {
+        if secrets.contains(field) && value.as_str() == Some(MASK) {
+            continue;
+        }
+        match value {
+            Value::Null => {
+                table.remove(field);
+            }
+            v => {
+                let item = toml_item(v).ok_or_else(|| SettingsError::Unsupported {
+                    key: format!("{name}.{field}"),
+                    message: "only strings, numbers, booleans and lists are stored".into(),
+                })?;
+                table.insert(field, item);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A short, stable fingerprint of some saved values: changes whenever they do.
+pub fn version_of(value: &Value) -> String {
+    fingerprint(value)
 }
 
 fn toml_item(value: &Value) -> Option<toml_edit::Item> {
@@ -964,7 +1155,7 @@ mod tests {
             };
             assert!(reg.needs_metadata_refresh(&[renamed]));
 
-            let exported = reg.export_toml(&path).unwrap();
+            let exported = reg.export_toml(&path, &|_, _| false).unwrap();
             assert!(exported.contains("port = 9000"), "{exported}");
             assert!(
                 !exported.contains("s3cret") && !exported.contains("key ="),
@@ -986,7 +1177,7 @@ mod tests {
 
             // Settings from environment variables neither leave nor enter the file.
             jail.set_env("NITRATE__DEMO__PORT", "7000");
-            let exported = reg.export_toml(&path).unwrap();
+            let exported = reg.export_toml(&path, &|_, _| false).unwrap();
             assert!(!exported.contains("port"), "{exported}");
             let third = dir.path().join("third.toml");
             reg.import_toml(&third, "[demo]\nport = 9100\nname = \"x\"\n")
@@ -994,6 +1185,109 @@ mod tests {
             let written = std::fs::read_to_string(&third).unwrap();
             assert!(
                 !written.contains("port") && written.contains("name"),
+                "{written}"
+            );
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn reserved_tables_are_stored_exported_and_imported() {
+        Jail::expect_with(|jail| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("nitrate.toml");
+            let mut reg = registry();
+            reg.reserve("plugin");
+            let set = |v: Value| v.as_object().unwrap().clone();
+
+            assert!(reg.table(Some(&path), "plugin", "hook").unwrap().is_empty());
+            let secrets = vec!["token".to_owned()];
+            let saved = reg
+                .save_table(
+                    &path,
+                    "plugin",
+                    "hook",
+                    &set(json!({"url": "https://x", "token": "t0p", "count": 3})),
+                    &secrets,
+                    |t| {
+                        (t.get("count") != Some(&json!(99)))
+                            .then_some(())
+                            .ok_or("too many".into())
+                    },
+                )
+                .unwrap();
+            assert_eq!(saved["url"], "https://x");
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                text.contains("[plugin.hook]") && !text.contains("[plugin]\n"),
+                "{text}"
+            );
+            // No warning for the reserved table; registered sections still load.
+            let loaded = reg.load(Some(&path)).unwrap();
+            assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+
+            // The check sees the result and can refuse it; masked secrets keep their value.
+            let err = reg
+                .save_table(
+                    &path,
+                    "plugin",
+                    "hook",
+                    &set(json!({"count": 99})),
+                    &secrets,
+                    |t| {
+                        (t.get("count") != Some(&json!(99)))
+                            .then_some(())
+                            .ok_or("too many".into())
+                    },
+                )
+                .unwrap_err();
+            assert!(err.to_string().contains("[plugin.hook]: too many"), "{err}");
+            let saved = reg
+                .save_table(
+                    &path,
+                    "plugin",
+                    "hook",
+                    &set(json!({"token": MASK, "count": null, "mode": "slow"})),
+                    &secrets,
+                    |_| Ok(()),
+                )
+                .unwrap();
+            assert_eq!(saved.get("token"), Some(&json!("t0p")));
+            assert_eq!(saved.get("count"), None);
+            assert!(matches!(
+                reg.save_table(&path, "demo", "x", &Map::new(), &[], |_| Ok(())),
+                Err(SettingsError::UnknownSection(_))
+            ));
+
+            // Environment variables: NITRATE__PLUGIN__HOOK__URL.
+            jail.set_env("NITRATE__PLUGIN__HOOK__URL", "https://env");
+            assert_eq!(
+                reg.table(Some(&path), "plugin", "hook").unwrap()["url"],
+                "https://env"
+            );
+            assert!(reg.env_overrides().contains(&"plugin.hook.url".to_owned()));
+
+            // Export leaves out secrets and env-set values; import writes the rest back.
+            let exported = reg
+                .export_toml(&path, &|name, field| name == "hook" && field == "token")
+                .unwrap();
+            assert!(
+                exported.contains("[plugin.hook]\nmode = \"slow\""),
+                "{exported}"
+            );
+            assert!(
+                !exported.contains("t0p") && !exported.contains("url"),
+                "{exported}"
+            );
+            let other = dir.path().join("other.toml");
+            reg.import_toml(
+                &other,
+                "[plugin.hook]\nurl = \"https://y\"\nmode = \"fast\"\n",
+            )
+            .unwrap();
+            let written = std::fs::read_to_string(&other).unwrap();
+            assert!(
+                written.contains("mode = \"fast\"") && !written.contains("url"),
                 "{written}"
             );
             Ok(())

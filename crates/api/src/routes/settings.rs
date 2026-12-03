@@ -292,7 +292,8 @@ pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResu
     );
     let registry = s.registry.clone();
     let path = s.config_file.clone();
-    let text = tokio::task::spawn_blocking(move || registry.export_toml(&path))
+    let secret = super::plugins::export_secret(&state);
+    let text = tokio::task::spawn_blocking(move || registry.export_toml(&path, &secret))
         .await
         .map_err(ApiError::internal)?
         .map_err(|e| ApiError::internal(e.to_string()))?;
@@ -335,6 +336,7 @@ pub async fn import(
         .map_err(ApiError::internal)?
         .map_err(invalid)?;
     apply_live(&state, s, &saved.settings);
+    super::plugins::reload_all_settings(&state).await;
     audit(&state, s, &user, "import", &before, &saved.settings).await?;
     Ok(Json(view(&state, s, &saved.settings).await?))
 }

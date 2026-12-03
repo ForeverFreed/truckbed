@@ -101,10 +101,14 @@ impl Plugin for Probe {
             official_rating: None,
             genres: vec!["Probe".into()],
             studios: vec![],
-            images: vec![Image {
-                kind: ImageKind::Poster,
-                url: "http://127.0.0.1/poster.png".into(),
-            }],
+            // The poster comes from the `url` setting, so tests can serve it.
+            images: match settings_json()["url"].as_str().filter(|u| !u.is_empty()) {
+                Some(url) => vec![Image {
+                    kind: ImageKind::Poster,
+                    url: url.to_owned(),
+                }],
+                None => vec![],
+            },
         }))
     }
 }

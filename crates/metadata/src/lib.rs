@@ -1,7 +1,7 @@
 //! Metadata for library items.
 //!
-//! Sources, in priority order: local `.nfo` files, then TMDB. Local artwork wins over
-//! downloaded artwork. Every refreshed item is marked as such even when nothing was found,
+//! Sources, in priority order: local `.nfo` files, then TMDB, then metadata plugins (which
+//! fill what the others left empty). Local artwork wins over downloaded artwork. Every refreshed item is marked as such even when nothing was found,
 //! so it isn't retried on every scan; network errors leave it unmarked so it is.
 
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ use nitrate_db::{Db, DbError};
 use nitrate_events::EventBus;
 use nitrate_library::MetadataRefresher;
 use nitrate_library::naming;
+use nitrate_plugin_host::PluginHost;
 
 pub mod local;
 pub mod nfo;
@@ -53,6 +54,8 @@ pub struct MetadataOptions {
     /// Where downloaded artwork goes (`<data>/metadata`).
     pub images_dir: PathBuf,
     pub download_images: bool,
+    /// Metadata language (`en-US`), passed to metadata plugins.
+    pub language: String,
 }
 
 pub struct MetadataService {
@@ -61,6 +64,7 @@ pub struct MetadataService {
     tmdb: Option<TmdbClient>,
     options: MetadataOptions,
     seasons: Mutex<HashMap<(i64, i32), Arc<SeasonDetails>>>,
+    plugins: Option<Arc<PluginHost>>,
 }
 
 impl MetadataService {
@@ -71,7 +75,14 @@ impl MetadataService {
             tmdb,
             options,
             seasons: Mutex::new(HashMap::new()),
+            plugins: None,
         }
+    }
+
+    /// Also asks the metadata plugins running in `host`.
+    pub fn with_plugins(mut self, host: Arc<PluginHost>) -> Self {
+        self.plugins = Some(host);
+        self
     }
 
     pub fn has_tmdb(&self) -> bool {
@@ -209,7 +220,10 @@ impl MetadataService {
         };
         self.store_images(item.id, local_images, remote_images)
             .await?;
-        items::set_metadata(&self.db, item.id, &overlay(remote, local)).await?;
+        let merged = self
+            .with_plugin_metadata(item, overlay(remote, local))
+            .await?;
+        items::set_metadata(&self.db, item.id, &merged).await?;
         Ok(())
     }
 
@@ -321,7 +335,10 @@ impl MetadataService {
         };
         self.store_images(item.id, local_images, remote_images)
             .await?;
-        items::set_metadata(&self.db, item.id, &overlay(remote, local)).await?;
+        let merged = self
+            .with_plugin_metadata(item, overlay(remote, local))
+            .await?;
+        items::set_metadata(&self.db, item.id, &merged).await?;
         Ok(())
     }
 
@@ -428,7 +445,10 @@ impl MetadataService {
             .unwrap_or_default();
         self.store_images(item.id, local_images, remote_images)
             .await?;
-        items::set_metadata(&self.db, item.id, &overlay(remote, local)).await?;
+        let merged = self
+            .with_plugin_metadata(item, overlay(remote, local))
+            .await?;
+        items::set_metadata(&self.db, item.id, &merged).await?;
         Ok(())
     }
 
@@ -480,7 +500,10 @@ impl MetadataService {
         };
         self.store_images(item.id, local_images, remote_images)
             .await?;
-        items::set_metadata(&self.db, item.id, &overlay(remote, local)).await?;
+        let merged = self
+            .with_plugin_metadata(item, overlay(remote, local))
+            .await?;
+        items::set_metadata(&self.db, item.id, &merged).await?;
         Ok(())
     }
 
@@ -489,6 +512,127 @@ impl MetadataService {
             Some(id) => Ok(items::get(&self.db, id).await?),
             None => Ok(None),
         }
+    }
+
+    // ---- plugins --------------------------------------------------------------------------
+
+    /// Asks the metadata plugins about `item` and fills what `merged` (local + TMDB) left
+    /// empty. Ids they found are stored (never replacing known ones); artwork they suggest
+    /// is downloaded for kinds the item has no image of yet.
+    async fn with_plugin_metadata(
+        &self,
+        item: &Item,
+        mut merged: ItemMetadata,
+    ) -> Result<ItemMetadata, MetadataError> {
+        let Some(host) = self.plugins.as_ref().filter(|h| h.has_metadata_providers()) else {
+            return Ok(merged);
+        };
+        use nitrate_plugin_host::{ImageKind as PluginImage, LookupQuery, MediaKind};
+        let ids = items::external_ids(&self.db, item.id).await?;
+        let (mut series_ids, mut season_number, mut episode_number) = (vec![], None, None);
+        match item.kind {
+            ItemKind::Season => {
+                season_number = item.index_number;
+                if let Some(series) = self.parent(item).await? {
+                    series_ids = items::external_ids(&self.db, series.id).await?;
+                }
+            }
+            ItemKind::Episode => {
+                episode_number = item.index_number;
+                if let Some(season) = self.parent(item).await? {
+                    season_number = season.index_number;
+                    if let Some(series) = self.parent(&season).await? {
+                        series_ids = items::external_ids(&self.db, series.id).await?;
+                    }
+                }
+            }
+            ItemKind::Movie | ItemKind::Series => {}
+        }
+        let query = LookupQuery {
+            kind: match item.kind {
+                ItemKind::Movie => MediaKind::Movie,
+                ItemKind::Series => MediaKind::Series,
+                ItemKind::Season => MediaKind::Season,
+                ItemKind::Episode => MediaKind::Episode,
+            },
+            title: merged.title.clone().unwrap_or_else(|| item.title.clone()),
+            year: merged.year.or(item.year),
+            ids: ids.clone(),
+            series_ids,
+            season_number,
+            episode_number,
+            language: self.options.language.clone(),
+        };
+        let mut known: Vec<String> = ids.into_iter().map(|(provider, _)| provider).collect();
+        for (plugin, found) in host.lookup(&query).await {
+            for (provider, value) in &found.ids {
+                let provider = provider.trim().to_lowercase();
+                if provider.is_empty() || value.trim().is_empty() || known.contains(&provider) {
+                    continue;
+                }
+                items::set_external_id(&self.db, item.id, &provider, value.trim()).await?;
+                known.push(provider);
+            }
+            let text = |s: &Option<String>| s.clone().filter(|s| !s.trim().is_empty());
+            let list = |l: &[String]| non_empty_list(l.to_vec());
+            let theirs = ItemMetadata {
+                title: text(&found.title),
+                original_title: text(&found.original_title),
+                sort_title: None,
+                year: found.year,
+                overview: text(&found.overview),
+                tagline: text(&found.tagline),
+                premiere_date: text(&found.premiere_date),
+                runtime_ms: found
+                    .runtime_minutes
+                    .filter(|m| *m > 0)
+                    .map(|m| i64::from(m) * 60_000),
+                community_rating: found
+                    .community_rating
+                    .filter(|r| (0.0..=10.0).contains(r) && *r > 0.0)
+                    .map(f64::from),
+                official_rating: text(&found.official_rating),
+                genres: list(&found.genres),
+                studios: list(&found.studios),
+            };
+            merged = overlay(theirs, merged);
+
+            if !self.options.download_images {
+                continue;
+            }
+            let have: Vec<ImageKind> = items::images(&self.db, item.id)
+                .await?
+                .into_iter()
+                .map(|i| i.kind)
+                .collect();
+            for image in &found.images {
+                let kind = match image.kind {
+                    PluginImage::Poster => ImageKind::Poster,
+                    PluginImage::Backdrop => ImageKind::Backdrop,
+                    PluginImage::Logo => ImageKind::Logo,
+                    PluginImage::Thumb => ImageKind::Thumb,
+                };
+                if have.contains(&kind) {
+                    continue;
+                }
+                match host.download(&plugin, &image.url, 20 << 20).await {
+                    Ok(bytes) => {
+                        let source = format!("plugin:{plugin}");
+                        self.save_image(item.id, kind, &image.url, &bytes, &source)
+                            .await?;
+                    }
+                    Err(e) => {
+                        tracing::warn!(
+                            item_id = item.id,
+                            plugin,
+                            url = image.url,
+                            "image download failed: {e}"
+                        )
+                    }
+                }
+            }
+        }
+        Ok(merged)
     }
 
     // ---- images ---------------------------------------------------------------------------
@@ -516,24 +660,41 @@ impl MetadataService {
             }
             // Keep a previous download if this one fails; artwork is nice-to-have.
             match tmdb.download(&url).await {
-                Ok(bytes) => {
-                    let ext = url
-                        .rsplit('.')
-                        .next()
-                        .filter(|e| e.len() <= 4)
-                        .unwrap_or("jpg");
-                    let dir = self.options.images_dir.join(item_id.to_string());
-                    tokio::fs::create_dir_all(&dir).await?;
-                    let path = dir.join(format!("{}.{ext}", kind.as_str()));
-                    let tmp = dir.join(format!(".{}.tmp", kind.as_str()));
-                    tokio::fs::write(&tmp, &bytes).await?;
-                    tokio::fs::rename(&tmp, &path).await?;
-                    items::set_image(&self.db, item_id, kind, &path.to_string_lossy(), "tmdb")
-                        .await?;
-                }
+                Ok(bytes) => self.save_image(item_id, kind, &url, &bytes, "tmdb").await?,
                 Err(e) => tracing::warn!(item_id, %url, "image download failed: {e}"),
             }
         }
+        Ok(())
+    }
+}
+
+impl MetadataService {
+    /// Stores downloaded artwork as `<images>/<item>/<kind>.<ext>`.
+    async fn save_image(
+        &self,
+        item_id: i64,
+        kind: ImageKind,
+        url: &str,
+        bytes: &[u8],
+        source: &str,
+    ) -> Result<(), MetadataError> {
+        let ext = image::guess_format(bytes)
+            .ok()
+            .and_then(|f| f.extensions_str().first().copied())
+            .or_else(|| {
+                url.split(['?', '#'])
+                    .next()
+                    .and_then(|u| u.rsplit('.').next())
+                    .filter(|e| e.len() <= 4 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            })
+            .unwrap_or("jpg");
+        let dir = self.options.images_dir.join(item_id.to_string());
+        tokio::fs::create_dir_all(&dir).await?;
+        let path = dir.join(format!("{}.{ext}", kind.as_str()));
+        let tmp = dir.join(format!(".{}.tmp", kind.as_str()));
+        tokio::fs::write(&tmp, bytes).await?;
+        tokio::fs::rename(&tmp, &path).await?;
+        items::set_image(&self.db, item_id, kind, &path.to_string_lossy(), source).await?;
         Ok(())
     }
 }

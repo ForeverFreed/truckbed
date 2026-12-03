@@ -346,6 +346,37 @@
       "type": "object",
       "x-category": "libraries"
     },
+    "plugins": {
+      "additionalProperties": false,
+      "properties": {
+        "directory": {
+          "default": null,
+          "description": "Where plugin files are kept. Empty: the plugins folder in the data folder.",
+          "title": "Plugins folder",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-advanced": true,
+          "x-category": "plugins",
+          "x-env": "NITRATE__PLUGINS__DIRECTORY",
+          "x-restart": true
+        },
+        "enabled": {
+          "default": true,
+          "description": "Load and run installed plugins. Off: no plugin runs, and none can be installed.",
+          "title": "Run plugins",
+          "type": "boolean",
+          "x-category": "plugins",
+          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/plugins.md",
+          "x-env": "NITRATE__PLUGINS__ENABLED",
+          "x-restart": true
+        }
+      },
+      "title": "Plugins",
+      "type": "object",
+      "x-category": "plugins"
+    },
     "server": {
       "additionalProperties": false,
       "properties": {

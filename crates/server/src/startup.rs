@@ -15,7 +15,8 @@ use nitrate_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
 use nitrate_settings::Settings;
 
 use crate::config::{
-    AuthSettings, Dirs, LibrarySettings, MetadataSettings, ServerSettings, TranscodingSettings,
+    AuthSettings, Dirs, LibrarySettings, MetadataSettings, PluginsSettings, ServerSettings,
+    TranscodingSettings,
 };
 
 pub struct Started {
@@ -39,6 +40,8 @@ pub async fn start(
     let library: LibrarySettings = settings.get();
     let metadata: MetadataSettings = settings.get();
     let transcoding: TranscodingSettings = settings.get();
+    let plugin_settings: PluginsSettings = settings.get();
+    let registry = Arc::new(crate::config::registry());
 
     let db_path = dirs.data.join("nitrate.db");
     let db = Db::open(&db_path)
@@ -60,6 +63,47 @@ pub async fn start(
         }
     });
     let bus = EventBus::default();
+
+    // Plugins: each one's settings are read from `[plugin.<id>]` whenever it (re)starts.
+    let plugins = if plugin_settings.enabled {
+        let dir = plugin_settings
+            .directory
+            .clone()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| dirs.data.join("plugins"));
+        let (source_registry, config_file) = (registry.clone(), dirs.config_file());
+        let source: nitrate_plugin_host::SettingsSource = Arc::new(move |id| {
+            source_registry
+                .table(Some(&config_file), "plugin", id)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(plugin = id, "cannot read the plugin's settings: {e}");
+                    Default::default()
+                })
+        });
+        match nitrate_plugin_host::PluginHost::start(
+            db.clone(),
+            &bus,
+            dir.clone(),
+            nitrate_plugin_host::Limits::default(),
+            source,
+        )
+        .await
+        {
+            Ok(host) => Some(Arc::new(host)),
+            Err(e) => {
+                tracing::error!(dir = %dir.display(), "plugins can't run: {e}");
+                problems.push(
+                    Problem::new("plugins_unavailable", Severity::Error)
+                        .param("path", dir.display().to_string())
+                        .detail(e.to_string()),
+                );
+                None
+            }
+        }
+    } else {
+        tracing::info!("plugins are turned off (plugins.enabled)");
+        None
+    };
 
     let tmdb = if metadata.tmdb_enabled {
         let key = metadata
@@ -87,8 +131,13 @@ pub async fn start(
         MetadataOptions {
             images_dir: dirs.data.join("metadata"),
             download_images: metadata.download_images,
+            language: metadata.language.clone(),
         },
     );
+    let metadata_service = match &plugins {
+        Some(host) => metadata_service.with_plugins(host.clone()),
+        None => metadata_service,
+    };
 
     let options = ScanOptions {
         ffprobe_path: library.ffprobe_path.clone(),
@@ -216,7 +265,7 @@ pub async fn start(
         transcoder,
         hardware,
         settings: Some(nitrate_api::state::SettingsAdmin {
-            registry: Arc::new(crate::config::registry()),
+            registry,
             config_file: dirs.config_file(),
             running: settings.to_json(),
             write_lock: tokio::sync::Mutex::new(()),
@@ -230,6 +279,7 @@ pub async fn start(
             account_policy,
             nitrate_auth::mail::Mailer::Smtp,
         ),
+        plugins,
     }));
     state.sync_watcher().await;
 
