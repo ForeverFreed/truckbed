@@ -31,8 +31,14 @@ NITRATE__METADATA__TMDB_ENABLED=false \
     --config-dir "$TMP/config" --data-dir "$TMP/data" --cache-dir "$TMP/cache" >"$TMP/server.log" 2>&1 &
 SERVER=$!
 cleanup() {
+    local status=$?
     kill "$SERVER" 2>/dev/null || true
     wait "$SERVER" 2>/dev/null || true
+    # Keep the server's side of a failed run (scan, decisions, errors) for diagnosis.
+    if [ "$status" -ne 0 ]; then
+        cp "$TMP/server.log" /state/e2e-server-failed.log 2>/dev/null || true
+        echo "server log: dev/state/e2e-server-failed.log" >&2
+    fi
     rm -rf "$TMP"
 }
 trap cleanup EXIT

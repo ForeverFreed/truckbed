@@ -2491,6 +2491,13 @@ export interface components {
         };
         PlaybackRequest: {
             /**
+             * @description Stream with qualities to switch between (ABR) rather than the file as it is: never
+             *     direct play, and re-encoded when the copied video's lower renditions would change the
+             *     codec for a client without `codecSwitch`. For a player that keeps running out of
+             *     buffer. Ignored when the server offers one rendition per playback.
+             */
+            adaptive?: boolean;
+            /**
              * Format: int32
              * @description Source stream index of the audio track (default: the file's default track).
              */
@@ -2657,7 +2664,7 @@ export interface components {
          * @description Why a file can't be played as-is.
          * @enum {string}
          */
-        Reason: "container_not_supported" | "video_codec_not_supported" | "video_bit_depth_not_supported" | "hdr_not_supported" | "resolution_too_high" | "bitrate_too_high" | "audio_codec_not_supported" | "too_many_audio_channels" | "audio_track_selected" | "subtitle_burn_in" | "no_keyframe_index" | "transcode_requested";
+        Reason: "container_not_supported" | "video_codec_not_supported" | "video_bit_depth_not_supported" | "hdr_not_supported" | "resolution_too_high" | "bitrate_too_high" | "audio_codec_not_supported" | "too_many_audio_channels" | "audio_track_selected" | "subtitle_burn_in" | "no_keyframe_index" | "transcode_requested" | "adaptive_requested";
         RecoveryCodes: {
             /** @description Each works once, instead of a code from the app. Shown only now. */
             codes: string[];

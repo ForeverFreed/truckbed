@@ -64,6 +64,12 @@ pub struct PlaybackRequest {
     /// Re-encode even if the file could be played or remuxed.
     #[serde(default)]
     pub force_transcode: bool,
+    /// Stream with qualities to switch between (ABR) rather than the file as it is: never
+    /// direct play, and re-encoded when the copied video's lower renditions would change the
+    /// codec for a client without `codecSwitch`. For a player that keeps running out of
+    /// buffer. Ignored when the server offers one rendition per playback.
+    #[serde(default)]
+    pub adaptive: bool,
     /// What the client can play.
     #[serde(default)]
     pub capabilities: ClientCapabilities,
@@ -191,6 +197,7 @@ pub async fn start_playback(
             audio_index: req.audio_stream_index,
             burn_subtitle: burn,
             force_transcode: req.force_transcode,
+            adaptive: req.adaptive && state.transcoder.config().abr_renditions > 1,
             has_keyframes: keyframes.as_ref().is_some_and(|k| !k.is_empty()),
             max_transcode_height: height_cap,
         },

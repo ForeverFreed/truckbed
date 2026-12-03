@@ -68,6 +68,7 @@ function installFakeShell(version: number) {
       fake.duration = 60;
       fake.levels = (window as unknown as { __fakeNoLevels?: boolean }).__fakeNoLevels ? [] : levels;
       fake.level = -1;
+      fake.loading = false;
       fake.playingLevel = fake.levels.length ? fake.levels.length - 1 : -1;
       emit("stream");
       emit("ready");
@@ -117,6 +118,11 @@ function installFakeShell(version: number) {
       return () => void listeners[event]!.delete(fn);
     },
     destroy() {},
+    /** Test hook: the engine runs out of buffer while playing (`true`), or has the picture back. */
+    stall(on: boolean) {
+      fake.loading = on;
+      emit("state");
+    },
     /** Test hook: the engine fails the way a native player would report it. */
     fail(kind: string) {
       fake.error = { kind, detail: "fake engine failure" };
@@ -302,6 +308,38 @@ async function openPlayer(page: Page, movie: number) {
   await expect(page).toHaveURL(/\/play\/\d+/);
 }
 
+test("Auto gives up on a stream it can't switch down from when it keeps stalling", async ({ page }) => {
+  const movie = await setUp(page, "player-quality-stalls");
+  await page.addInitScript(() => ((window as unknown as { __fakeNoLevels: boolean }).__fakeNoLevels = true));
+  await page.addInitScript(installFakeShell, 1);
+  const bodies: { adaptive?: boolean }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/api\/v1\/items\/\d+\/playback$/.test(r.url())) bodies.push((r.postDataJSON() ?? {}) as { adaptive?: boolean });
+  });
+  await openPlayer(page, movie);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  const stall = (on: boolean) => page.evaluate((v) => (window as unknown as { __fakePlayer: { stall(v: boolean): void } }).__fakePlayer.stall(v), on);
+
+  // One short stall is tolerated (the seek to 0:30 before it isn't one).
+  await page.keyboard.press("5");
+  await stall(true);
+  await stall(false);
+  expect((await fakeLog(page)).loads).toHaveLength(1);
+  // A second one within a minute: a new session that can switch quality, where playback was.
+  await stall(true);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  expect((await fakeLog(page)).loads[1]!.startSec).toBe(30);
+  expect(bodies.map((b) => Boolean(b.adaptive))).toEqual([false, true]);
+  // Once per playback: it doesn't keep restarting (a restart would be asked for at once).
+  await stall(false);
+  await stall(true);
+  await stall(false);
+  await stall(true);
+  await page.waitForTimeout(500);
+  expect(bodies).toHaveLength(2);
+  await leavePlayer(page);
+});
+
 /** Records the capabilities each playback request asked for. */
 function recordCaps(page: Page) {
   const caps: { maxHeight?: number | null }[] = [];
@@ -322,7 +360,8 @@ test("without renditions, the quality menu offers resolutions below the source's
 
   // The sample is 1080p: Auto plays that, so 1080p isn't offered again. Labels are resolutions.
   await page.getByRole("button", { name: "Quality" }).click();
-  await expect(page.getByRole("menuitemradio")).toHaveText(["Auto", "720p", "480p", "360p"]);
+  // Auto names what it plays: the source's own picture (the sample is remuxed), nothing to switch to yet.
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Source", "720p", "480p", "360p"]);
   await page.getByRole("menuitemradio", { name: "720p", exact: true }).click();
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
   await expect(page.getByRole("menuitemradio", { name: "720p", exact: true })).toHaveAttribute("aria-checked", "true");

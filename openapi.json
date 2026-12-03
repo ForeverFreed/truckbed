@@ -7377,6 +7377,10 @@
       "PlaybackRequest": {
         "type": "object",
         "properties": {
+          "adaptive": {
+            "type": "boolean",
+            "description": "Stream with qualities to switch between (ABR) rather than the file as it is: never\ndirect play, and re-encoded when the copied video's lower renditions would change the\ncodec for a client without `codecSwitch`. For a player that keeps running out of\nbuffer. Ignored when the server offers one rendition per playback."
+          },
           "audioStreamIndex": {
             "type": [
               "integer",
@@ -7776,7 +7780,8 @@
           "audio_track_selected",
           "subtitle_burn_in",
           "no_keyframe_index",
-          "transcode_requested"
+          "transcode_requested",
+          "adaptive_requested"
         ]
       },
       "RecoveryCodes": {

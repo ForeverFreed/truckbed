@@ -507,8 +507,11 @@ export const en = {
       subtitle_burn_in: "Subtitles are drawn into the picture",
       no_keyframe_index: "The keyframe index isn't ready",
       transcode_requested: "Conversion was requested",
+      adaptive_requested: "Playback kept stopping to load, so it switched to a stream that can change quality",
     },
     qualityAuto: "Auto",
+    /** Auto while it plays the original picture, with nothing to switch to yet. */
+    qualitySource: "Source",
     qualityAutoAt: "Auto ({{height}}p)",
     modeDirect: "Playing the original file.",
     modeRemux: "Repackaged by the server for this device; the picture isn't re-encoded.",

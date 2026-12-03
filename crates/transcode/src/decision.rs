@@ -95,6 +95,9 @@ pub enum Reason {
     /// Stream copy needs the file's keyframe index, which isn't built yet.
     NoKeyframeIndex,
     TranscodeRequested,
+    /// The client asked for a stream that can switch quality ([`Request::adaptive`]): played
+    /// as-is (or as a copy this client can't switch away from), it has nothing to switch to.
+    AdaptiveRequested,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -180,6 +183,10 @@ pub struct Request {
     pub audio_index: Option<i32>,
     pub burn_subtitle: Option<BurnSource>,
     pub force_transcode: bool,
+    /// Stream with lower renditions to switch to (ABR) instead of the file as it is: never
+    /// direct play, and re-encode a copied video whose renditions this client couldn't switch
+    /// between. The caller sets it only when the server offers more than one rendition.
+    pub adaptive: bool,
     pub has_keyframes: bool,
     /// Server-wide cap on transcode height.
     pub max_transcode_height: Option<u32>,
@@ -335,6 +342,13 @@ pub fn decide(
     if req.force_transcode {
         video_reasons.push(Reason::TranscodeRequested);
     }
+    // Only an HLS session has renditions; a client without HLS gets what it can play.
+    let adaptive = req.adaptive && caps.hls;
+    // The lower renditions are H.264: below a copied video in another codec they'd change the
+    // codec mid-stream, which this client can't (`ladder` would offer the copy alone).
+    if adaptive && video_reasons.is_empty() && vcodec != "h264" && !caps.codec_switch {
+        video_reasons.push(Reason::AdaptiveRequested);
+    }
 
     let mut audio_reasons = Vec::new();
     let max_channels = caps.max_audio_channels.unwrap_or(2).max(1);
@@ -371,7 +385,12 @@ pub fn decide(
         })
     };
 
-    if video_reasons.is_empty() && audio_reasons.is_empty() && container_ok && !picked_other_audio {
+    if video_reasons.is_empty()
+        && audio_reasons.is_empty()
+        && container_ok
+        && !picked_other_audio
+        && !adaptive
+    {
         return Ok(Decision {
             mode: PlayMode::Direct,
             reasons: Vec::new(),
@@ -396,6 +415,10 @@ pub fn decide(
     }
     reasons.extend(video_reasons.iter().copied());
     reasons.extend(audio_reasons.iter().copied());
+    if adaptive && reasons.is_empty() {
+        // Nothing else keeps it from playing as-is: it's repackaged only to switch quality.
+        reasons.push(Reason::AdaptiveRequested);
+    }
 
     if video_reasons.is_empty() && video_copyable && req.has_keyframes {
         return Ok(Decision {
@@ -527,6 +550,63 @@ mod tests {
         ];
         let d = decide(&file("mov,mp4,m4a,3gp,3g2,mj2"), &s, &browser(), &keyed()).unwrap();
         assert_eq!(d.mode, PlayMode::Direct);
+    }
+
+    #[test]
+    fn adaptive_requests_get_a_stream_with_renditions() {
+        let adaptive = Request {
+            adaptive: true,
+            ..keyed()
+        };
+        // A file it would play as-is is repackaged, so lower renditions can go under it.
+        let h264 = [
+            stream(0, StreamKind::Video, "h264"),
+            stream(1, StreamKind::Audio, "aac"),
+        ];
+        let mp4 = file("mov,mp4,m4a,3gp,3g2,mj2");
+        let d = decide(&mp4, &h264, &browser(), &adaptive).unwrap();
+        assert_eq!(d.mode, PlayMode::Remux);
+        assert_eq!(d.reasons, vec![Reason::AdaptiveRequested]);
+        assert_eq!(d.audio, Some(AudioPlan::Copy));
+        // A file remuxed anyway keeps its own reasons.
+        let mkv = file("matroska,webm");
+        let d = decide(&mkv, &h264, &browser(), &adaptive).unwrap();
+        assert_eq!(
+            (d.mode, d.reasons),
+            (PlayMode::Remux, vec![Reason::ContainerNotSupported])
+        );
+        // HEVC for a client that can't switch codec mid-stream: re-encoded, since H.264
+        // renditions under a copy would stall it.
+        let hevc = [
+            stream(0, StreamKind::Video, "hevc"),
+            stream(1, StreamKind::Audio, "aac"),
+        ];
+        let stuck = ClientCapabilities {
+            video_codecs: vec!["h264".into(), "hevc".into()],
+            codec_switch: false,
+            ..browser()
+        };
+        let d = decide(&mp4, &hevc, &stuck, &adaptive).unwrap();
+        assert_eq!(d.mode, PlayMode::Transcode);
+        assert_eq!(d.reasons, vec![Reason::AdaptiveRequested]);
+        // One that can switch keeps the copy on top.
+        let switches = ClientCapabilities {
+            codec_switch: true,
+            ..stuck.clone()
+        };
+        assert_eq!(
+            decide(&mp4, &hevc, &switches, &adaptive).unwrap().mode,
+            PlayMode::Remux
+        );
+        // Without HLS there's nothing adaptive to give: as before.
+        let no_hls = ClientCapabilities {
+            hls: false,
+            ..browser()
+        };
+        assert_eq!(
+            decide(&mp4, &h264, &no_hls, &adaptive).unwrap().mode,
+            PlayMode::Direct
+        );
     }
 
     #[test]

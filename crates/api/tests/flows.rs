@@ -903,6 +903,37 @@ async fn hls_playback_end_to_end() {
     assert!(info["url"].as_str().unwrap().contains("/stream?fileId="));
     assert!(info["sessionId"].is_null());
 
+    // Unless the player asks for qualities to switch between: then it's repackaged, with
+    // lower renditions under the copy.
+    let adaptive = h
+        .post(
+            &format!("/api/v1/items/{one}/playback"),
+            Some(&guest),
+            json!({"capabilities": {"containers": ["mkv"], "videoCodecs": ["h264"], "audioCodecs": ["aac"]}, "adaptive": true}),
+        )
+        .await
+        .json();
+    assert_eq!(adaptive["mode"], "remux", "{adaptive:?}");
+    assert_eq!(adaptive["reasons"], json!(["adaptive_requested"]));
+    let session = adaptive["sessionId"].as_str().unwrap().to_owned();
+    let master = String::from_utf8(
+        h.get(adaptive["url"].as_str().unwrap(), Some(&guest))
+            .await
+            .body,
+    )
+    .unwrap();
+    assert!(master.matches("#EXT-X-STREAM-INF").count() > 1, "{master}");
+    let stop = h
+        .send(
+            Method::DELETE,
+            &format!("/api/v1/playback/{session}"),
+            Some(&guest),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(stop.status, StatusCode::NO_CONTENT);
+
     // Subtitles: listed with the playback info, text ones as WebVTT.
     let subs = &info["subtitles"];
     let keys: Vec<&str> = subs

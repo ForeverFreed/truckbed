@@ -3,6 +3,7 @@ import { BRIDGE_VERSION, MIN_BRIDGE_VERSION, resolveBridge } from "../src/platfo
 import type { Player } from "../src/player/types";
 import { chapterAt, chapterTickPositions, neighborChapterStartSec } from "../src/lib/playerMedia";
 import { clampOffset, formatOffset, MAX_OFFSET_MS, shiftSubtitleCues } from "../src/lib/subtitleOffset";
+import { STALL_LONG_MS, STALL_WINDOW_MS, StallWatch } from "../src/player/stalls";
 
 // Pure player logic: no page needed, so it runs once rather than per layout tier.
 // Playwright requires a destructuring pattern for the (unused) fixtures argument.
@@ -41,6 +42,37 @@ test("subtitle offsets are absolute, reversible, and clamp cues before zero", ()
   expect([early.startTime, early.endTime, later.startTime, later.endTime]).toEqual([0, 0.5, 1, 3]);
   shiftSubtitleCues(track, 0);
   expect([early.startTime, early.endTime, later.startTime, later.endTime]).toEqual([0.5, 1.5, 2, 4]);
+});
+
+test("stalls: one long one or two close together, never startup, seeks or pauses", () => {
+  const playing = { loading: false, paused: false };
+  const stalled = { loading: true, paused: false };
+  const w = new StallWatch();
+  // Waiting for the first picture doesn't count, however long.
+  expect(w.update(stalled, 0)).toBe(false);
+  expect(w.tick(10_000)).toBe(false);
+  expect(w.update(playing, 10_000)).toBe(false);
+  // A seek's wait doesn't either, until the picture is back.
+  w.seek();
+  expect(w.update(stalled, 11_000)).toBe(false);
+  expect(w.tick(20_000)).toBe(false);
+  expect(w.update(playing, 20_000)).toBe(false);
+  // Paused while short of data: not a stall.
+  expect(w.update({ loading: true, paused: true }, 21_000)).toBe(false);
+  expect(w.update(playing, 22_000)).toBe(false);
+  // A short stall is fine; a second one within the window isn't.
+  expect(w.update(stalled, 30_000)).toBe(false);
+  expect(w.update(playing, 30_500)).toBe(false);
+  expect(w.update(stalled, 30_000 + STALL_WINDOW_MS + 1)).toBe(false);
+  expect(w.update(playing, 30_000 + STALL_WINDOW_MS + 500)).toBe(false);
+  expect(w.update(stalled, 30_000 + STALL_WINDOW_MS + 5_000)).toBe(true);
+
+  // One stall that goes on: too much once it lasts STALL_LONG_MS.
+  const long = new StallWatch();
+  long.update(playing, 0);
+  expect(long.update(stalled, 1_000)).toBe(false);
+  expect(long.tick(1_000 + STALL_LONG_MS - 1)).toBe(false);
+  expect(long.tick(1_000 + STALL_LONG_MS)).toBe(true);
 });
 
 test("subtitle offset text and limits", () => {

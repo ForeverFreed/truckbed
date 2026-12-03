@@ -1,6 +1,6 @@
 import { itemImageUrl, type ImageKind, type ItemDetail, type MediaStream, type PlaybackInfo, type PlaybackRequest, type SessionInfo, type SubtitleTrack } from "@nitrate/api-client";
 import { ArrowLeft, Cast, Info } from "lucide-react";
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { reportProgress, sessionInfo, startPlayback, stopPlayback } from "@/api/playback";
@@ -25,6 +25,7 @@ import { bestVersion } from "@/lib/versions";
 import { platform } from "@/platform";
 import { detectCapabilities, screenHeight } from "@/platform/capabilities";
 import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel, type PlayerMetadata, type PlayerSubtitle } from "@/player";
+import { StallWatch } from "@/player/stalls";
 import s from "./Player.module.css";
 
 /** Progress is reported this often while playing (plus on pause, seek, end and page hide). */
@@ -42,6 +43,7 @@ const QUALITIES = [
   { id: "360", maxHeight: 360, maxBitrate: 1_000_000 },
 ] as const;
 type QualityId = (typeof QUALITIES)[number]["id"];
+const NO_LEVELS: readonly PlayerLevel[] = [];
 
 /**
  * Whether to offer a resolution for a source this tall: only clearly below it (the server's
@@ -60,6 +62,8 @@ type Choice = {
   /** Draw a text subtitle into the picture (original styling). Image subtitles the engine can't draw are always drawn in (`burnsIn`). */
   burn: boolean;
   forceTranscode: boolean;
+  /** Ask for a stream with qualities to switch between: set when Auto gives up on one without (see `StallWatch`). */
+  adaptive: boolean;
 };
 
 type Failure = { kind: "unsupported" | "network" | "server"; detail?: string };
@@ -220,6 +224,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     height: null,
   });
   const { levels, height: levelHeight } = stream;
+  /** Renditions to choose between: a single one is nothing to switch to. */
+  const ladder = levels.length > 1 ? levels : NO_LEVELS;
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [showPlaybackInfo, setShowPlaybackInfo] = useState(false);
   const [stats, setStats] = useState({ buffered: 0, dropped: 0, decoded: 0 });
@@ -260,6 +266,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     subtitle: null,
     burn: false,
     forceTranscode: false,
+    adaptive: false,
   });
   const [startAt, setStartAt] = useState(initialMs);
   const [info, setInfo] = useState<PlaybackInfo | null>(null);
@@ -308,6 +315,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       burnSubtitle: burnKey,
       subtitleOffsetMs: burnKey ? burnOffsetMs : 0,
       forceTranscode: choice.forceTranscode,
+      adaptive: choice.adaptive,
       preferredMaxHeight: screenHeight(),
       capabilities: { ...detectCapabilities(), maxHeight: quality.maxHeight, maxBitrate: quality.maxBitrate },
       // Only a shell's player that can't send the session cookie asks for a token.
@@ -355,7 +363,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     };
     // `startAt` is read when a restart happens; it doesn't cause one by itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [player, item.id, file?.id, choice.audio, choice.quality, choice.forceTranscode, burnKey, burnKey ? burnOffsetMs : 0, attempt]);
+  }, [player, item.id, file?.id, choice.audio, choice.quality, choice.forceTranscode, choice.adaptive, burnKey, burnKey ? burnOffsetMs : 0, attempt]);
 
   // Encoder feedback (Phase 3): keep Auto off renditions the server can't encode in
   // realtime. Engines pick by bandwidth only; this caps them below the slow ones.
@@ -462,6 +470,31 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     setFailure(null);
     setShowDetails(false);
   };
+
+  // Auto on a stream with nothing to switch down to (the original file, or a copy with no
+  // renditions under it): if it keeps running out of buffer, move to a stream with lower
+  // renditions at the same position, once per playback. From there Auto adapts as usual.
+  const watchStalls = Boolean(info && info.mode !== "transcode" && ladder.length === 0 && choice.quality === "auto" && !choice.adaptive && !failure);
+  const goAdaptive = useEffectEvent(() => restart({ adaptive: true }));
+  useEffect(() => {
+    if (!watchStalls || !player) return;
+    const watch = new StallWatch();
+    let done = false;
+    const verdict = (tooMuch: boolean) => {
+      if (!tooMuch || done) return;
+      done = true;
+      goAdaptive();
+    };
+    const offs = [
+      player.on("state", () => verdict(watch.update({ loading: player.loading, paused: player.paused }, Date.now()))),
+      player.on("seeking", () => watch.seek()),
+    ];
+    const timer = window.setInterval(() => verdict(watch.tick(Date.now())), 500);
+    return () => {
+      offs.forEach((off) => off());
+      window.clearInterval(timer);
+    };
+  }, [watchStalls, player, info?.url]);
 
   // What the device plays changed (a shell's `capabilities` event): restart where playback
   // is, so the server decides again with fresh capabilities.
@@ -773,24 +806,28 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     <Menu trigger={trigger as ReactElement} side="top" label={t("player.quality")} onOpenChange={setMenuOpen}>
       <MenuLabel>{t("player.quality")}</MenuLabel>
       <MenuRadioGroup
-        value={levels.length ? (stream.level === -1 ? "auto" : String(stream.level)) : choice.quality}
+        value={ladder.length ? (stream.level === -1 ? "auto" : String(stream.level)) : choice.quality}
         onValueChange={(v) => {
           if (v === "auto" && choice.quality !== "auto") {
             // Under a resolution picked before there were renditions (or "Try a lower
             // quality"), the session itself is capped: Auto starts an uncapped one.
             restart({ quality: "auto" });
-          } else if (player && levels.length) {
+          } else if (player && ladder.length) {
             // Renditions share one timeline: switch without restarting the session.
             player.setLevel(v === "auto" ? -1 : Number(v));
           } else restart({ quality: v as QualityId });
         }}
       >
         <MenuRadioItem value="auto">
-          {levelHeight ? t("player.qualityAutoAt", { height: levelHeight }) : t("player.qualityAuto")}
+          {levelHeight
+            ? t("player.qualityAutoAt", { height: levelHeight })
+            : info && info.mode !== "transcode" && ladder.length === 0
+              ? t("player.qualitySource")
+              : t("player.qualityAuto")}
         </MenuRadioItem>
-        {levels.length
-          ? [...levels].reverse().map((q) => {
-              const index = levels.indexOf(q);
+        {ladder.length
+          ? [...ladder].reverse().map((q) => {
+              const index = ladder.indexOf(q);
               return (
                 <MenuRadioItem key={index} value={String(index)}>
                   {t("player.qualityHeight", { height: q.height })}
