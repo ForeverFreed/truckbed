@@ -6,7 +6,9 @@
 //!   as WebVTT side files that the player shows itself. They're on the source timeline, so
 //!   they line up with direct play and HLS alike;
 //! * styled ASS/SSA can instead be burned in, keeping fonts, colours and positioning;
-//! * image subtitles (PGS, VobSub, DVB) can only be burned in.
+//! * image subtitles (PGS, VobSub, DVB) can only be burned in;
+//! * except for players that draw a format themselves (`ClientCapabilities::subtitle_formats`):
+//!   they get the original ASS/SSA (`.ass`) or PGS (`.sup`) track instead.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -31,6 +33,16 @@ pub fn is_text_subtitle(codec: &str) -> bool {
 /// Codecs with styling that's lost in WebVTT (burn-in keeps it).
 pub fn is_styled_subtitle(codec: &str) -> bool {
     matches!(codec, "ass" | "ssa")
+}
+
+/// The format a player can draw a codec in natively (`ass`, `pgs`), and the extension the
+/// original is served with.
+pub fn native_format(codec: &str) -> Option<(&'static str, &'static str)> {
+    match codec {
+        "ass" | "ssa" => Some(("ass", "ass")),
+        "hdmv_pgs_subtitle" | "pgssub" => Some(("pgs", "sup")),
+        _ => None,
+    }
 }
 
 /// Identifies a subtitle track: `s<stream index>` (embedded) or `x<id>` (external file).
@@ -90,18 +102,28 @@ pub struct SubtitleTrack {
     pub styled: bool,
     /// WebVTT for text tracks (absolute path on this server).
     pub url: Option<String>,
+    /// The original track (`.ass` or `.sup`), when the client said its player draws this
+    /// format itself (`capabilities.subtitleFormats`). Such a track needs no burn-in.
+    pub native_url: Option<String>,
 }
 
 /// Every subtitle track of a file, embedded first, in stream order. Tracks in formats that
-/// can be neither converted nor burned in are left out.
+/// can be neither converted nor burned in are left out. `native` lists the formats the
+/// client's player draws itself (see [`native_format`]).
 pub fn tracks(
     item_id: i64,
     file_id: i64,
     streams: &[MediaStream],
     externals: &[ExternalSubtitle],
+    native: &[String],
 ) -> Vec<SubtitleTrack> {
-    let url =
-        |key: SubtitleKey| format!("/api/v1/items/{item_id}/files/{file_id}/subtitles/{key}.vtt");
+    let base = format!("/api/v1/items/{item_id}/files/{file_id}/subtitles");
+    let url = |key: SubtitleKey| format!("{base}/{key}.vtt");
+    let native_url = |key: SubtitleKey, codec: &str| {
+        native_format(codec)
+            .filter(|(format, _)| native.iter().any(|n| n == format))
+            .map(|(_, ext)| format!("{base}/{key}.{ext}"))
+    };
     let embedded = streams
         .iter()
         .filter(|s| s.kind == Some(StreamKind::Subtitle))
@@ -120,6 +142,7 @@ pub fn tracks(
                 format,
                 styled: is_styled_subtitle(&codec),
                 url: (format == SubtitleFormat::Text).then(|| url(key)),
+                native_url: native_url(key, &codec),
                 codec,
                 language: s.language.clone(),
                 title: s.title.clone(),
@@ -148,6 +171,7 @@ pub fn tracks(
                 external: true,
                 styled: is_styled_subtitle(&x.codec),
                 url: Some(url(key)),
+                native_url: native_url(key, &x.codec),
             }
         });
     embedded.chain(external).collect()
@@ -174,8 +198,11 @@ static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     WebVtt,
-    /// ASS for libass burn-in (SRT and friends get a default style).
+    /// ASS for libass burn-in (SRT and friends get a default style), or for a player that
+    /// draws ASS itself.
     Ass,
+    /// An image track (PGS) copied as is into a `.sup` file, for a player that draws it.
+    Sup,
 }
 
 /// Converts one subtitle track to `out`: stream `stream` of `input`, or all of `input` (an
@@ -203,10 +230,11 @@ pub async fn convert(
     let (codec, format) = match target {
         Target::WebVtt => ("webvtt", "webvtt"),
         Target::Ass => ("ass", "ass"),
+        Target::Sup => ("copy", "sup"),
     };
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"]);
-    if stream.is_none() {
+    if stream.is_none() && target != Target::Sup {
         // External files from the wild: not UTF-8 is most often Windows-1252.
         let bytes = tokio::fs::read(input).await?;
         let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
@@ -282,17 +310,18 @@ pub async fn extract_fonts(ffmpeg: &str, input: &Path, dir: &Path) -> std::io::R
     Ok(fonts)
 }
 
-/// Where a cached WebVTT conversion lives. The key includes the source's modification time,
-/// so replaced files are converted again.
+/// Where a cached conversion (`ext`: `vtt`, `ass`, `sup`) lives. The key includes the
+/// source's modification time, so replaced files are converted again.
 pub fn cache_path(
     cache_dir: &Path,
     file_id: i64,
     key: SubtitleKey,
     source_mtime_ms: i64,
+    ext: &str,
 ) -> PathBuf {
     cache_dir
         .join(file_id.to_string())
-        .join(format!("{key}-{source_mtime_ms}.vtt"))
+        .join(format!("{key}-{source_mtime_ms}.{ext}"))
 }
 
 #[cfg(test)]
@@ -353,9 +382,10 @@ mod tests {
             is_forced: true,
             is_hearing_impaired: false,
         }];
-        let t = tracks(1, 7, &streams, &externals);
+        let t = tracks(1, 7, &streams, &externals, &[]);
         let keys: Vec<_> = t.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, ["s2", "s3", "s4", "x9"]);
+        assert!(t.iter().all(|t| t.native_url.is_none()));
         assert_eq!(
             t[0].url.as_deref(),
             Some("/api/v1/items/1/files/7/subtitles/s2.vtt")
@@ -367,5 +397,36 @@ mod tests {
         );
         assert!(t[2].styled && !t[0].styled);
         assert!(t[3].external && t[3].is_forced);
+    }
+
+    #[test]
+    fn originals_for_formats_the_player_draws() {
+        let streams = [
+            sub(2, "subrip"),
+            sub(3, "hdmv_pgs_subtitle"),
+            sub(4, "ass"),
+            sub(5, "dvd_subtitle"),
+        ];
+        let urls = |native: &[&str]| {
+            let native: Vec<String> = native.iter().map(|s| s.to_string()).collect();
+            tracks(1, 7, &streams, &[], &native)
+                .into_iter()
+                .map(|t| t.native_url)
+                .collect::<Vec<_>>()
+        };
+        let base = "/api/v1/items/1/files/7/subtitles";
+        assert_eq!(
+            urls(&["ass", "pgs"]),
+            [
+                None,
+                Some(format!("{base}/s3.sup")),
+                Some(format!("{base}/s4.ass")),
+                None
+            ]
+        );
+        assert_eq!(
+            urls(&["ass"]),
+            [None, None, Some(format!("{base}/s4.ass")), None]
+        );
     }
 }

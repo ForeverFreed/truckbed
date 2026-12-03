@@ -1119,7 +1119,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "A text subtitle track as WebVTT (`{key}.vtt`, keys from `subtitles` in the playback\ninfo). Times are on the source timeline. Converted once, then cached.",
+        "summary": "A subtitle track (keys from `subtitles` in the playback info): a text track as WebVTT\n(`{key}.vtt`), or the original for players that draw it themselves (`nativeUrl`): ASS/SSA\nas `{key}.ass`, PGS as `{key}.sup`. Times are on the source timeline. Converted once, then\ncached.",
         "operationId": "subtitle",
         "parameters": [
           {
@@ -1145,7 +1145,7 @@
           {
             "name": "name",
             "in": "path",
-            "description": "`{key}.vtt`, e.g. `s3.vtt` or `x7.vtt`",
+            "description": "`{key}.vtt`, e.g. `s3.vtt` or `x7.vtt`; `{key}.ass` or `{key}.sup` for a track's `nativeUrl`",
             "required": true,
             "schema": {
               "type": "string"
@@ -1154,7 +1154,7 @@
         ],
         "responses": {
           "200": {
-            "description": "WebVTT",
+            "description": "WebVTT, ASS or PGS",
             "content": {
               "text/vtt": {}
             }
@@ -5430,6 +5430,14 @@
             "default": null,
             "minimum": 0
           },
+          "subtitleFormats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Subtitle formats its player draws itself, besides WebVTT: `ass` (keeps ASS/SSA\nstyling) and `pgs` (Blu-ray image subtitles). Tracks in these formats get a\n`nativeUrl` with the original, so they don't need burning in.",
+            "default": []
+          },
           "videoCodecs": {
             "type": "array",
             "items": {
@@ -7343,6 +7351,13 @@
             ],
             "description": "HLS session; end it with `DELETE /playback/{session}` when playback stops."
           },
+          "streamToken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When asked for (`streamToken: true`): add `?st=<token>` (or `&st=`) to `url` and the\nsubtitle URLs. Valid for this playback's URLs only (its HLS session, or the file for\ndirect play, and the file's subtitles), until the session ends and for 24 hours at\nmost. Playlists fetched with it carry it on to every URI they list."
+          },
           "subtitles": {
             "type": "array",
             "items": {
@@ -7406,6 +7421,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Where to start, in ms."
+          },
+          "streamToken": {
+            "type": "boolean",
+            "description": "Issue a stream token (`streamToken` in the answer) for a player that can't send the\nsession cookie or an `Authorization` header."
           },
           "subtitleOffsetMs": {
             "type": "integer",
@@ -8613,6 +8632,13 @@
               "null"
             ],
             "description": "ISO 639-2 language code, when known."
+          },
+          "nativeUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original track (`.ass` or `.sup`), when the client said its player draws this\nformat itself (`capabilities.subtitleFormats`). Such a track needs no burn-in."
           },
           "styled": {
             "type": "boolean",

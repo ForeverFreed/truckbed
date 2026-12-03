@@ -67,6 +67,10 @@ pub struct PlaybackRequest {
     /// What the client can play.
     #[serde(default)]
     pub capabilities: ClientCapabilities,
+    /// Issue a stream token (`streamToken` in the answer) for a player that can't send the
+    /// session cookie or an `Authorization` header.
+    #[serde(default)]
+    pub stream_token: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -93,6 +97,11 @@ pub struct PlaybackInfo {
     pub chapters: Vec<ChapterDto>,
     /// Encoder used for re-encoded video (`software`, `vaapi`, `nvenc`).
     pub encoder: Option<String>,
+    /// When asked for (`streamToken: true`): add `?st=<token>` (or `&st=`) to `url` and the
+    /// subtitle URLs. Valid for this playback's URLs only (its HLS session, or the file for
+    /// direct play, and the file's subtitles), until the session ends and for 24 hours at
+    /// most. Playlists fetched with it carry it on to every URI they list.
+    pub stream_token: Option<String>,
 }
 
 /// Decides how to play an item on this client and, unless it plays as-is, starts an HLS
@@ -199,11 +208,25 @@ pub async fn start_playback(
         audio: d.audio.clone(),
         audio_stream_index: d.audio_index,
         burn_subtitle: d.burn.as_ref().map(|b| b.key().to_string()),
-        subtitles: subtitles::tracks(id, file.id, &streams, &externals),
+        subtitles: subtitles::tracks(
+            id,
+            file.id,
+            &streams,
+            &externals,
+            &req.capabilities.subtitle_formats,
+        ),
         chapters: chapters.into_iter().map(Into::into).collect(),
         encoder: None,
+        stream_token: None,
     };
     if d.mode == PlayMode::Direct {
+        if req.stream_token {
+            info.stream_token = Some(
+                state
+                    .stream_tokens
+                    .issue(current.user.id, id, file.id, None),
+            );
+        }
         return Ok(Json(info));
     }
 
@@ -248,6 +271,14 @@ pub async fn start_playback(
         .await?;
     info.url = format!("/api/v1/playback/{}/master.m3u8", session.id);
     info.session_id = Some(session.id.clone());
+    if req.stream_token {
+        info.stream_token = Some(state.stream_tokens.issue(
+            current.user.id,
+            id,
+            file.id,
+            Some(session.id.clone()),
+        ));
+    }
     Ok(Json(info))
 }
 
@@ -263,7 +294,12 @@ fn own_session(
         .ok_or_else(|| ApiError::not_found("playback session"))
 }
 
-fn playlist(body: String) -> Response {
+/// A playlist response. Requested with a stream token, every URI in it carries the token.
+fn playlist(body: String, uri: &axum::http::Uri) -> Response {
+    let body = match crate::stream_tokens::from_query(uri.query()) {
+        Some(token) => crate::stream_tokens::tag_playlist(&body, token),
+        None => body,
+    };
     (
         [
             (header::CONTENT_TYPE, "application/vnd.apple.mpegurl"),
@@ -296,9 +332,10 @@ pub async fn master(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(session): Path<String>,
+    uri: axum::http::Uri,
 ) -> ApiResult<Response> {
     let session = own_session(&state, &current, &session)?;
-    Ok(playlist(session.master_playlist().await?))
+    Ok(playlist(session.master_playlist().await?, &uri))
 }
 
 /// A rendition's media playlist (`index.m3u8`), init segment (`init.mp4`) or media segment
@@ -326,7 +363,7 @@ pub async fn rendition_file(
         .ok_or_else(|| ApiError::not_found("rendition"))?
         .clone();
     match file.as_str() {
-        "index.m3u8" => Ok(playlist(rendition.media_playlist())),
+        "index.m3u8" => Ok(playlist(rendition.media_playlist(), request.uri())),
         "init.mp4" => media_file(&rendition.init_segment().await?, request).await,
         name => {
             let index: usize = name
@@ -366,16 +403,18 @@ pub async fn stop_playback(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A text subtitle track as WebVTT (`{key}.vtt`, keys from `subtitles` in the playback
-/// info). Times are on the source timeline. Converted once, then cached.
+/// A subtitle track (keys from `subtitles` in the playback info): a text track as WebVTT
+/// (`{key}.vtt`), or the original for players that draw it themselves (`nativeUrl`): ASS/SSA
+/// as `{key}.ass`, PGS as `{key}.sup`. Times are on the source timeline. Converted once, then
+/// cached.
 #[utoipa::path(get, path = "/items/{id}/files/{file_id}/subtitles/{name}", tag = "playback",
     params(
         ("id" = i64, Path, description = "Item id"),
         ("file_id" = i64, Path, description = "Media file id"),
-        ("name" = String, Path, description = "`{key}.vtt`, e.g. `s3.vtt` or `x7.vtt`"),
+        ("name" = String, Path, description = "`{key}.vtt`, e.g. `s3.vtt` or `x7.vtt`; `{key}.ass` or `{key}.sup` for a track's `nativeUrl`"),
     ),
     responses(
-        (status = 200, description = "WebVTT", content_type = "text/vtt"),
+        (status = 200, description = "WebVTT, ASS or PGS", content_type = "text/vtt"),
         (status = 404, body = nitrate_core::ApiErrorBody),
         (status = 422, description = "Image subtitles can't be converted", body = nitrate_core::ApiErrorBody),
     ))]
@@ -390,10 +429,21 @@ pub async fn subtitle(
         .await?
         .filter(|f| f.item_id == id)
         .ok_or_else(|| ApiError::not_found("file"))?;
-    let key = name
-        .strip_suffix(".vtt")
-        .and_then(SubtitleKey::parse)
+    let (key, ext) = name
+        .rsplit_once('.')
+        .and_then(|(k, ext)| Some((SubtitleKey::parse(k)?, ext)))
         .ok_or_else(|| ApiError::not_found("subtitle"))?;
+    let (target, content_type) = match ext {
+        "vtt" => (subtitles::Target::WebVtt, "text/vtt; charset=utf-8"),
+        "ass" => (subtitles::Target::Ass, "text/x-ssa; charset=utf-8"),
+        "sup" => (subtitles::Target::Sup, "application/octet-stream"),
+        _ => return Err(ApiError::not_found("subtitle")),
+    };
+    // Originals only in the format they're in (`nativeUrl`), WebVTT for any text track.
+    let servable = |codec: &str| match target {
+        subtitles::Target::WebVtt => subtitles::is_text_subtitle(codec),
+        _ => subtitles::native_format(codec).is_some_and(|(_, e)| e == ext),
+    };
     let (input, stream, mtime_ms) = match key {
         SubtitleKey::Stream(index) => {
             let streams = items::streams(&state.db, file.id).await?;
@@ -401,7 +451,11 @@ pub async fn subtitle(
                 .iter()
                 .find(|s| s.index == index && s.kind == Some(StreamKind::Subtitle))
                 .ok_or_else(|| ApiError::not_found("subtitle"))?;
-            if !subtitles::is_text_subtitle(s.codec.as_deref().unwrap_or("")) {
+            let codec = s.codec.as_deref().unwrap_or("");
+            if target != subtitles::Target::WebVtt && !servable(codec) {
+                return Err(ApiError::not_found("subtitle"));
+            }
+            if !servable(codec) {
                 return Err(ApiError::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "image_subtitle",
@@ -419,6 +473,7 @@ pub async fn subtitle(
                 .await?
                 .into_iter()
                 .find(|x| x.id == ext_id)
+                .filter(|x| servable(&x.codec))
                 .ok_or_else(|| ApiError::not_found("subtitle"))?;
             let mtime = tokio::fs::metadata(&ext.path)
                 .await
@@ -429,13 +484,13 @@ pub async fn subtitle(
             (std::path::PathBuf::from(&ext.path), None, mtime)
         }
     };
-    let cached = subtitles::cache_path(&state.subtitle_cache, file.id, key, mtime_ms);
+    let cached = subtitles::cache_path(&state.subtitle_cache, file.id, key, mtime_ms, ext);
     if !cached.exists() {
         subtitles::convert(
             &state.transcoder.config().ffmpeg_path,
             &input,
             stream,
-            subtitles::Target::WebVtt,
+            target,
             &cached,
             std::time::Duration::from_secs(300),
         )
@@ -451,10 +506,7 @@ pub async fn subtitle(
     }
     let mut response = serve_file(&cached, request).await?;
     let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/vtt; charset=utf-8"),
-    );
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=3600"),

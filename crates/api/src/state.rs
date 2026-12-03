@@ -59,6 +59,8 @@ pub struct AppStateInner {
     pub accounts: crate::accounts::Accounts,
     /// The plugin host; `None` when plugins are turned off (`plugins.enabled`) or in tests.
     pub plugins: Option<Arc<nitrate_plugin_host::PluginHost>>,
+    /// Scoped credentials for native players' stream URLs (`?st=`).
+    pub stream_tokens: crate::stream_tokens::StreamTokens,
 }
 
 /// Lets an admin restart the server from the dashboard. The binary's serve loop waits on
@@ -174,6 +176,8 @@ impl AppState {
 /// The signed-in user. Accepts, in order:
 /// * `Authorization: Bearer <token>` (apps);
 /// * the `nitrate_session` cookie (browsers);
+/// * `?st=<stream token>` on GET/HEAD requests for one playback's own URLs only (native
+///   players, see [`crate::stream_tokens`]);
 /// * `?token=<token>` on GET/HEAD requests only, for media URLs used by `<video>`/`<img>`
 ///   elements and players that can't send headers.
 ///
@@ -231,6 +235,44 @@ fn query_token(parts: &Parts) -> Option<String> {
     })
 }
 
+fn stream_token(parts: &Parts) -> Option<String> {
+    if parts.method != Method::GET && parts.method != Method::HEAD {
+        return None;
+    }
+    crate::stream_tokens::from_query(parts.uri.query()).map(str::to_owned)
+}
+
+/// The user behind a stream token, if the token covers this request's path.
+async fn stream_user(
+    state: &AppState,
+    parts: &Parts,
+    token: &str,
+) -> Result<CurrentUser, ApiError> {
+    let grant = state
+        .stream_tokens
+        .get(token, |id| state.transcoder.get(id).is_some())
+        .ok_or_else(ApiError::unauthorized)?;
+    let file_id = parts.uri.query().and_then(|q| {
+        q.split('&')
+            .find_map(|p| p.strip_prefix("fileId="))
+            .and_then(|v| v.parse().ok())
+    });
+    if !grant.allows(parts.uri.path(), file_id) {
+        return Err(ApiError::forbidden(
+            "this stream token doesn't cover this URL",
+        ));
+    }
+    match nitrate_db::users::get(&state.db, grant.user_id).await? {
+        Some(user) if !user.disabled && !user.awaiting_email => Ok(CurrentUser {
+            user,
+            // Not a sign-in session: the token only reaches the stream routes, which don't
+            // use it.
+            session_id: 0,
+        }),
+        _ => Err(ApiError::unauthorized()),
+    }
+}
+
 /// For cookie auth on unsafe methods: the Origin (if sent) must match the Host.
 fn same_origin(parts: &Parts) -> bool {
     if matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
@@ -266,6 +308,8 @@ where
             (token, false)
         } else if let Some(token) = cookie(parts, SESSION_COOKIE) {
             (token, true)
+        } else if let Some(token) = stream_token(parts) {
+            return stream_user(&state, parts, &token).await;
         } else if let Some(token) = query_token(parts) {
             (token, false)
         } else {

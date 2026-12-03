@@ -25,6 +25,7 @@ pub mod emails;
 pub mod error;
 pub mod routes;
 pub mod state;
+pub mod stream_tokens;
 
 pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};

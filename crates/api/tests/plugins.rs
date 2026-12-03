@@ -113,6 +113,7 @@ async fn harness(with_plugins: bool) -> Harness {
         startup_problems: vec![],
         accounts: Default::default(),
         plugins,
+        stream_tokens: Default::default(),
     }));
     Harness {
         app: nitrate_api::router(state.clone()),

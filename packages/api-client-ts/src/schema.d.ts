@@ -453,8 +453,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A text subtitle track as WebVTT (`{key}.vtt`, keys from `subtitles` in the playback
-         *     info). Times are on the source timeline. Converted once, then cached.
+         * A subtitle track (keys from `subtitles` in the playback info): a text track as WebVTT
+         *     (`{key}.vtt`), or the original for players that draw it themselves (`nativeUrl`): ASS/SSA
+         *     as `{key}.ass`, PGS as `{key}.sup`. Times are on the source timeline. Converted once, then
+         *     cached.
          */
         get: operations["subtitle"];
         put?: never;
@@ -1848,6 +1850,13 @@ export interface components {
              */
             maxHeight: number | null;
             /**
+             * @description Subtitle formats its player draws itself, besides WebVTT: `ass` (keeps ASS/SSA
+             *     styling) and `pgs` (Blu-ray image subtitles). Tracks in these formats get a
+             *     `nativeUrl` with the original, so they don't need burning in.
+             * @default []
+             */
+            subtitleFormats: string[];
+            /**
              * @description Video codecs: `h264`, `hevc`, `av1`, `vp9`.
              * @default [
              *       "h264"
@@ -2465,6 +2474,13 @@ export interface components {
             /** @description HLS session; end it with `DELETE /playback/{session}` when playback stops. */
             sessionId?: string | null;
             /**
+             * @description When asked for (`streamToken: true`): add `?st=<token>` (or `&st=`) to `url` and the
+             *     subtitle URLs. Valid for this playback's URLs only (its HLS session, or the file for
+             *     direct play, and the file's subtitles), until the session ends and for 24 hours at
+             *     most. Playlists fetched with it carry it on to every URI they list.
+             */
+            streamToken?: string | null;
+            /**
              * @description The file's subtitle tracks. Show text ones from their WebVTT `url` (they're on the
              *     source timeline, so they line up with any play mode); image ones need `burnSubtitle`.
              */
@@ -2505,6 +2521,11 @@ export interface components {
              * @description Where to start, in ms.
              */
             startMs?: number;
+            /**
+             * @description Issue a stream token (`streamToken` in the answer) for a player that can't send the
+             *     session cookie or an `Authorization` header.
+             */
+            streamToken?: boolean;
             /**
              * Format: int64
              * @description Burn-in timing adjustment in milliseconds, from -600000 to 600000. Positive delays subtitles.
@@ -2929,6 +2950,11 @@ export interface components {
             key: string;
             /** @description ISO 639-2 language code, when known. */
             language?: string | null;
+            /**
+             * @description The original track (`.ass` or `.sup`), when the client said its player draws this
+             *     format itself (`capabilities.subtitleFormats`). Such a track needs no burn-in.
+             */
+            nativeUrl?: string | null;
             /** @description Has styling (fonts, positions) that only survives burn-in. */
             styled: boolean;
             title?: string | null;
@@ -4000,14 +4026,14 @@ export interface operations {
                 id: number;
                 /** @description Media file id */
                 file_id: number;
-                /** @description `{key}.vtt`, e.g. `s3.vtt` or `x7.vtt` */
+                /** @description `{key}.vtt`, e.g. `s3.vtt` or `x7.vtt`; `{key}.ass` or `{key}.sup` for a track's `nativeUrl` */
                 name: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description WebVTT */
+            /** @description WebVTT, ASS or PGS */
             200: {
                 headers: {
                     [name: string]: unknown;

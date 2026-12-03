@@ -49,6 +49,8 @@ export function detectCapabilities(): ClientCapabilities {
     // hls.js changes codec mid-stream with `SourceBuffer.changeType`, which WebKitGTK lacks;
     // without Media Source Extensions the browser's own HLS player handles it.
     codecSwitch: !usesMse() || (typeof SourceBuffer !== "undefined" && "changeType" in SourceBuffer.prototype),
+    // The browser draws WebVTT only; ASS and PGS are converted or burned in.
+    subtitleFormats: [],
   };
 }
 

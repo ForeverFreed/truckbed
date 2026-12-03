@@ -29,6 +29,10 @@ pub struct ClientCapabilities {
     /// `SourceBuffer.changeType`). Without it, a remuxed HEVC/AV1/VP9 video gets no
     /// lower H.264 renditions, since stepping down to one would stall the player.
     pub codec_switch: bool,
+    /// Subtitle formats its player draws itself, besides WebVTT: `ass` (keeps ASS/SSA
+    /// styling) and `pgs` (Blu-ray image subtitles). Tracks in these formats get a
+    /// `nativeUrl` with the original, so they don't need burning in.
+    pub subtitle_formats: Vec<String>,
 }
 
 impl Default for ClientCapabilities {
@@ -43,6 +47,7 @@ impl Default for ClientCapabilities {
             max_bitrate: None,
             max_audio_channels: Some(2),
             codec_switch: true,
+            subtitle_formats: Vec::new(),
         }
     }
 }

@@ -280,6 +280,7 @@ pub async fn start(
             nitrate_auth::mail::Mailer::Smtp,
         ),
         plugins,
+        stream_tokens: Default::default(),
     }));
     state.sync_watcher().await;
 

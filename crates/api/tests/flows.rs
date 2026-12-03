@@ -82,6 +82,7 @@ async fn harness_full(
         startup_problems: vec![],
         accounts: Default::default(),
         plugins: None,
+        stream_tokens: Default::default(),
     }));
     Harness {
         app: nitrate_api::router(state.clone()),
@@ -1006,6 +1007,156 @@ async fn hls_playback_end_to_end() {
             .await;
         assert!(r.status.is_client_error(), "{bad}: {}", r.status);
     }
+
+    // A player that draws ASS and PGS itself gets the originals, not burn-in.
+    let native = json!({
+        "containers": ["mp4"], "videoCodecs": ["h264"], "audioCodecs": ["aac"], "hls": true,
+        "subtitleFormats": ["ass", "pgs"]
+    });
+    let info = h
+        .post(
+            &format!("/api/v1/items/{st}/playback"),
+            Some(&guest),
+            json!({"capabilities": native, "streamToken": true}),
+        )
+        .await
+        .json();
+    let token = info["streamToken"].as_str().unwrap().to_owned();
+    let session = info["sessionId"].as_str().unwrap().to_owned();
+    let subs = info["subtitles"].as_array().unwrap().clone();
+    let pgs = subs.iter().find(|s| s["format"] == "image").unwrap();
+    let ass = subs.iter().find(|s| s["codec"] == "ass").unwrap();
+    let pgs_url = pgs["nativeUrl"].as_str().unwrap().to_owned();
+    let ass_url = ass["nativeUrl"].as_str().unwrap().to_owned();
+    assert!(
+        pgs_url.ends_with(".sup") && ass_url.ends_with(".ass"),
+        "{subs:?}"
+    );
+    assert!(
+        subs.iter()
+            .filter(|s| s["codec"] == "subrip")
+            .all(|s| s["nativeUrl"].is_null())
+    );
+    let sup = h.get(&pgs_url, Some(&guest)).await;
+    assert_eq!(sup.status, StatusCode::OK);
+    assert!(
+        sup.body.starts_with(b"PG"),
+        "a .sup starts with a PG segment header"
+    );
+    let ass_file = h.get(&ass_url, Some(&guest)).await;
+    assert_eq!(ass_file.status, StatusCode::OK);
+    assert!(
+        String::from_utf8(ass_file.body)
+            .unwrap()
+            .contains("[Script Info]")
+    );
+    // Originals only in their own format.
+    let wrong = pgs_url.replace(".sup", ".ass");
+    assert_eq!(
+        h.get(&wrong, Some(&guest)).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Stream tokens: no cookie or header, only `?st=`, and only this playback's URLs.
+    let master = h
+        .get(
+            &format!("{}?st={token}", info["url"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(master.status, StatusCode::OK);
+    let master = String::from_utf8(master.body).unwrap();
+    let variant = master
+        .lines()
+        .find(|l| l.contains("index.m3u8"))
+        .unwrap()
+        .to_owned();
+    assert!(
+        variant.ends_with(&format!("index.m3u8?st={token}")),
+        "{master}"
+    );
+    let base = format!("/api/v1/playback/{session}/");
+    let media = h.get(&format!("{base}{variant}"), None).await;
+    assert_eq!(media.status, StatusCode::OK);
+    let media = String::from_utf8(media.body).unwrap();
+    assert!(
+        media.contains(&format!("URI=\"init.mp4?st={token}\"")),
+        "{media}"
+    );
+    let rendition = variant.split('/').next().unwrap();
+    let seg = media.lines().find(|l| l.contains(".m4s")).unwrap();
+    assert_eq!(
+        h.get(&format!("{base}{rendition}/{seg}"), None)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        h.get(&format!("{pgs_url}?st={token}"), None).await.status,
+        StatusCode::OK
+    );
+    for other in [
+        format!("/api/v1/playback/{session}?st={token}"),
+        format!("/api/v1/items/{st}?st={token}"),
+        format!("/api/v1/libraries?st={token}"),
+        format!("/api/v1/items/{one}/stream?fileId={file_id}&st={token}"),
+    ] {
+        let r = h.get(&other, None).await;
+        assert!(
+            r.status == StatusCode::FORBIDDEN || r.status == StatusCode::UNAUTHORIZED,
+            "{other}: {}",
+            r.status
+        );
+    }
+    assert_eq!(
+        h.get(&format!("{base}master.m3u8?st=forged"), None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    // It ends with its session.
+    h.send(
+        Method::DELETE,
+        &format!("/api/v1/playback/{session}"),
+        Some(&guest),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(
+        h.get(&format!("{base}master.m3u8?st={token}"), None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    // Direct play: the token covers the file it was issued for.
+    let info = h
+        .post(
+            &format!("/api/v1/items/{one}/playback"),
+            Some(&guest),
+            json!({"capabilities": mp4, "streamToken": true}),
+        )
+        .await
+        .json();
+    assert_eq!(info["mode"], "direct");
+    let token = info["streamToken"].as_str().unwrap();
+    let file = h
+        .get(
+            &format!("{}&st={token}", info["url"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(file.status, StatusCode::OK);
+    // Not asked for, not issued.
+    let info = h
+        .post(
+            &format!("/api/v1/items/{one}/playback"),
+            Some(&guest),
+            json!({"capabilities": mp4}),
+        )
+        .await
+        .json();
+    assert!(info["streamToken"].is_null());
     h.state.transcoder.stop_all().await;
 }
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
