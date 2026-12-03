@@ -10,7 +10,7 @@ Notes for AI agents (and humans) working in this repo. Read `PLAN.md` first. §0
 - **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. Nitrate is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/nitrate codegen`, commit both.
 - **`dev/nitrate check` must pass before every commit.** It is exactly what CI runs.
-- **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when AI-written. Don't push or open PRs unless asked.
+- **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
 
