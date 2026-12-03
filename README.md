@@ -79,14 +79,14 @@ There are no releases yet, so build the image yourself. Docker is all the host n
 git clone https://github.com/ForeverFreed/nitrate.git && cd nitrate
 docker build --network host -f docker/Dockerfile -t ghcr.io/foreverfreed/nitrate:dev .
 docker run -d --name nitrate -p 8420:8420 \
-    -v ./config:/config -v ./data:/data \
+    -v ./config:/config \
     -v /path/to/media:/media:ro \
     ghcr.io/foreverfreed/nitrate:dev
 ```
 
 **First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec nitrate cat /config/setup-token`). Create your admin account, then add libraries using the paths *inside the container* (e.g. `/media/movies`).
 
-**Compose:** see [`docker/compose.yaml`](docker/compose.yaml). The container drops to `PUID`/`PGID` (default 1000), keeps its state in `/config`, `/data` and `/cache` (transcodes; tmpfs works well), and has a built-in `HEALTHCHECK` on `/health`.
+**Compose:** see [`docker/compose.yaml`](docker/compose.yaml). The container drops to `PUID`/`PGID` (default 1000), keeps all its state (settings, database, images, plugins) in `/config`, writes transcodes to `/cache` (disposable; mount a tmpfs there, as the compose file does), and has a built-in `HEALTHCHECK` on `/health`.
 
 **GPU conversion (AMD/Intel):** pass the render node with `--device /dev/dri` (or the `devices:` block in the compose file); the entrypoint adds the right groups. Server → Transcoding shows what was found. NVIDIA support is planned; [`docker/compose.nvidia.yaml`](docker/compose.nvidia.yaml) already passes the GPU through for when it lands.
 

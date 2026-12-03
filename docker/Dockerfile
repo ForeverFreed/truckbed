@@ -23,6 +23,8 @@ WORKDIR /src
 ARG NITRATE_TMDB_API_KEY=
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+# The plugin host generates its bindings from plugin-api/wit at compile time.
+COPY plugin-api/wit plugin-api/wit
 COPY --from=ui /src/apps/ui/dist apps/ui/dist
 RUN cargo build --release --locked -p nitrate-server --features embed-ui \
     && cp target/release/nitrate-server /usr/local/bin/nitrate-server
@@ -39,19 +41,21 @@ RUN apt-get update \
         apt-get install -y --no-install-recommends intel-media-va-driver; fi \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 nitrate \
-    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin nitrate \
-    && mkdir -p /config /data /cache \
-    && chown nitrate:nitrate /config /data /cache
+    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /config --shell /usr/sbin/nologin nitrate \
+    && mkdir -p /config /cache \
+    && chown nitrate:nitrate /config /cache
 
 COPY --from=server /usr/local/bin/nitrate-server /usr/local/bin/nitrate-server
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
+# One volume for all state: settings, database, images and plugins all live in /config.
+# /cache (transcodes) is disposable and deliberately not a volume: mount a tmpfs there.
 ENV NITRATE_CONFIG_DIR=/config \
-    NITRATE_DATA_DIR=/data \
+    NITRATE_DATA_DIR=/config \
     NITRATE_CACHE_DIR=/cache \
     NITRATE__SERVER__BIND=0.0.0.0:8420
 
-VOLUME ["/config", "/data", "/cache"]
+VOLUME ["/config"]
 EXPOSE 8420
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["nitrate-server", "healthcheck"]

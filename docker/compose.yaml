@@ -14,8 +14,7 @@ services:
       NITRATE__SERVER__NAME: "Nitrate"
       # NITRATE__LOGGING__FORMAT: json
     volumes:
-      - ./config:/config
-      - ./data:/data
+      - ./config:/config       # all state: settings, database, images, plugins
       - type: tmpfs            # transcodes are disposable; keep them off the disk
         target: /cache
         tmpfs:

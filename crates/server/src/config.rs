@@ -579,7 +579,7 @@ impl SettingsSection for LoggingSettings {
 
 /// Where the server keeps its files. Set by CLI flags or `NITRATE_{CONFIG,DATA,CACHE}_DIR`;
 /// otherwise the platform defaults (XDG on Linux, `%APPDATA%` on Windows). The container
-/// image sets `/config`, `/data` and `/cache`.
+/// image points config and data both at `/config` (one volume) and cache at `/cache`.
 #[derive(Debug, Clone)]
 pub struct Dirs {
     /// `nitrate.toml` lives here.
