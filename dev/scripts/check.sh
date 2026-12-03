@@ -11,13 +11,18 @@ cargo fmt --all --check
 step "clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 
+step "plugins (SDK, examples, test plugin for wasm32-wasip2)"
+dev/scripts/plugins.sh check
+
 step "tests"
 # Synthetic sample media enables the tests that run the real ffprobe.
 # Regenerated when it predates the newest samples (the subtitle clip, the many/ library).
 if [ ! -f "/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv" ] || [ ! -d /state/media/many ]; then
     dev/scripts/gen-media.sh /state/media
 fi
-NITRATE_SAMPLE_MEDIA=/state/media cargo test --workspace --locked
+# The built plugins enable the plugin host's tests against real components.
+NITRATE_SAMPLE_MEDIA=/state/media NITRATE_TEST_PLUGINS=/state/plugin-target/wasm32-wasip2/release \
+    cargo test --workspace --locked
 
 step "codegen drift"
 dev/scripts/codegen.sh

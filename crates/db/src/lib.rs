@@ -19,6 +19,7 @@ pub mod audit;
 pub mod items;
 pub mod libraries;
 pub mod meta;
+pub mod plugins;
 pub mod series;
 pub mod sessions;
 pub mod user_data;

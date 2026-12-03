@@ -1,0 +1,27 @@
+# The plugin SDK and the example plugins. A workspace of its own: everything here is built
+# for `wasm32-wasip2` (dev/scripts/plugins.sh), not for the server's targets.
+[workspace]
+resolver = "3"
+members = ["sdk", "testing/probe"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ForeverFreed/nitrate"
+publish = false
+
+[workspace.dependencies]
+nitrate-plugin-sdk = { path = "sdk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"

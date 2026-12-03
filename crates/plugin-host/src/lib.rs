@@ -1,0 +1,909 @@
+//! The Nitrate plugin host (PLAN.md Phase 6).
+//!
+//! Plugins are WebAssembly components built against `plugin-api/wit` (the
+//! `nitrate:plugin@1` world). They live as `.wasm` files in the plugins folder, either
+//! dropped there or uploaded from the dashboard. A plugin runs only once an admin has
+//! enabled it and approved the capabilities its manifest asks for; when an update asks for
+//! more, it stops until they're approved again.
+//!
+//! What plugins can do: receive server events, answer metadata lookups, run scheduled
+//! tasks. What they can reach: the hosts, storage and events they were allowed, nothing else
+//! (no files, no sockets, no environment).
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::time::Duration;
+
+use nitrate_db::{Db, items, libraries, meta, plugins as db, users};
+use nitrate_events::{Event, EventBus};
+use serde_json::{Map, Value, json};
+use tokio::sync::mpsc;
+use wasmtime::component::Component;
+
+pub mod manifest;
+pub mod runtime;
+pub mod settings;
+
+pub use manifest::{Capabilities, Manifest, TaskSpec};
+use runtime::Sandbox;
+pub use runtime::{
+    CallError, Image, ImageKind, ItemMetadata, Limits, LookupQuery, MediaKind, PluginContext,
+    Runtime,
+};
+
+/// Largest plugin file accepted.
+pub const MAX_PLUGIN_BYTES: usize = 64 << 20;
+/// A plugin that crashes this many times in a row is turned off.
+const MAX_CONSECUTIVE_TRAPS: u32 = 3;
+/// Events waiting for one plugin; beyond this they're dropped (with a warning).
+const EVENT_QUEUE: usize = 256;
+
+/// A plugin's settings as the server stores them (before defaults and checks).
+pub type SettingsSource = Arc<dyn Fn(&str) -> Map<String, Value> + Send + Sync>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum PluginError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("no plugin `{0}`")]
+    NotFound(String),
+    #[error("plugin `{0}` asks for capabilities that weren't approved")]
+    NotApproved(String),
+    #[error(transparent)]
+    Call(#[from] CallError),
+    #[error(transparent)]
+    Db(#[from] nitrate_db::DbError),
+    #[error("cannot write the plugin file: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// Where a plugin stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginState {
+    /// Off; an admin can enable it (approving its capabilities).
+    Disabled,
+    /// Running.
+    Enabled,
+    /// Enabled, but this version asks for capabilities beyond the approved ones.
+    NeedsApproval,
+    /// Enabled, but its settings are invalid (see `error`).
+    Misconfigured,
+}
+
+/// One installed plugin, for the dashboard.
+#[derive(Debug, Clone)]
+pub struct PluginInfo {
+    pub manifest: Manifest,
+    pub state: PluginState,
+    /// What an admin approved last.
+    pub granted: Capabilities,
+    /// The last failure (a crash, an error from a task or event, invalid settings).
+    pub error: Option<String>,
+    /// File name in the plugins folder.
+    pub file: String,
+    pub size: u64,
+    pub installed_at: i64,
+    pub updated_at: i64,
+    /// Last run of each task (ms since the epoch).
+    pub task_runs: BTreeMap<String, i64>,
+}
+
+/// A plugin file that couldn't be loaded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrokenPlugin {
+    pub file: String,
+    /// The plugin's id, when the file is a plugin (e.g. a second copy of one).
+    pub id: Option<String>,
+    pub error: String,
+}
+
+pub struct PluginHost {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    runtime: Arc<Runtime>,
+    db: Db,
+    dir: PathBuf,
+    settings: SettingsSource,
+    plugins: RwLock<BTreeMap<String, Arc<Loaded>>>,
+    broken: Mutex<Vec<BrokenPlugin>>,
+    /// Serializes installs, removals and rescans.
+    changes: tokio::sync::Mutex<()>,
+}
+
+struct Loaded {
+    manifest: Manifest,
+    component: Component,
+    file: PathBuf,
+    size: u64,
+    status: Mutex<Status>,
+    sandbox: tokio::sync::Mutex<Option<Sandbox>>,
+    events: mpsc::Sender<(String, Arc<String>)>,
+}
+
+#[derive(Debug, Clone)]
+struct Status {
+    enabled: bool,
+    granted: Capabilities,
+    settings: Result<Value, String>,
+    error: Option<String>,
+    traps: u32,
+}
+
+impl Loaded {
+    fn state(&self) -> PluginState {
+        let status = self.status.lock().expect("status lock");
+        if !status.enabled {
+            PluginState::Disabled
+        } else if !self.manifest.capabilities.within(&status.granted) {
+            PluginState::NeedsApproval
+        } else if status.settings.is_err() {
+            PluginState::Misconfigured
+        } else {
+            PluginState::Enabled
+        }
+    }
+
+    fn running(&self) -> bool {
+        self.state() == PluginState::Enabled
+    }
+
+    /// What a new sandbox for this plugin may do: its manifest's capabilities (it only
+    /// runs once they're approved) and its current settings.
+    fn context(&self, db: &Db) -> Result<Arc<PluginContext>, String> {
+        let settings = self.status.lock().expect("status lock").settings.clone()?;
+        Ok(Arc::new(PluginContext::new(
+            self.manifest.id.clone(),
+            db.clone(),
+            self.manifest.capabilities.clone(),
+            settings,
+        )))
+    }
+}
+
+impl PluginHost {
+    /// Starts the host and loads every plugin in `dir`. Events from `bus` go to the plugins
+    /// that subscribed; scheduled tasks start running.
+    pub async fn start(
+        db: Db,
+        bus: &EventBus,
+        dir: PathBuf,
+        limits: Limits,
+        settings: SettingsSource,
+    ) -> Result<Self, PluginError> {
+        let runtime = Runtime::new(limits).map_err(|e| PluginError::Invalid(format!("{e:#}")))?;
+        tokio::fs::create_dir_all(&dir).await?;
+        let host = Self {
+            inner: Arc::new(Inner {
+                runtime,
+                db,
+                dir,
+                settings,
+                plugins: RwLock::new(BTreeMap::new()),
+                broken: Mutex::new(Vec::new()),
+                changes: tokio::sync::Mutex::new(()),
+            }),
+        };
+        host.rescan().await?;
+        tokio::spawn(dispatch_events(
+            Arc::downgrade(&host.inner),
+            bus.subscribe(),
+        ));
+        tokio::spawn(schedule_tasks(Arc::downgrade(&host.inner)));
+        Ok(host)
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.inner.dir
+    }
+
+    /// Loads the plugins folder again (new, changed and removed files).
+    pub async fn rescan(&self) -> Result<(), PluginError> {
+        let _guard = self.inner.changes.lock().await;
+        self.inner.rescan().await
+    }
+
+    /// Installs (or updates) a plugin from an uploaded file. It starts disabled when new; an
+    /// update keeps running if it asks for nothing new.
+    pub async fn install(&self, bytes: Vec<u8>) -> Result<PluginInfo, PluginError> {
+        if bytes.len() > MAX_PLUGIN_BYTES {
+            return Err(too_large());
+        }
+        let (manifest, _) = self.inner.inspect(&bytes).await?;
+        let id = manifest.id.clone();
+        {
+            let _guard = self.inner.changes.lock().await;
+            let target = self.inner.dir.join(format!("{id}.wasm"));
+            let tmp = self.inner.dir.join(format!(".{id}.wasm.tmp"));
+            tokio::fs::write(&tmp, &bytes).await?;
+            tokio::fs::rename(&tmp, &target).await?;
+            // The same plugin under other file names (e.g. dropped into the folder).
+            let mut old: Vec<PathBuf> = self
+                .loaded(&id)
+                .map(|p| p.file.clone())
+                .into_iter()
+                .collect();
+            old.extend(
+                self.broken()
+                    .into_iter()
+                    .filter(|b| b.id.as_deref() == Some(id.as_str()))
+                    .map(|b| self.inner.dir.join(b.file)),
+            );
+            for file in old.into_iter().filter(|f| *f != target) {
+                let _ = tokio::fs::remove_file(file).await;
+            }
+            self.inner.rescan().await?;
+        }
+        tracing::info!(plugin = id, version = manifest.version, "plugin installed");
+        self.info(&id).await
+    }
+
+    /// Enables a plugin. `approved` must cover everything its manifest asks for: it's what
+    /// the admin was shown.
+    pub async fn enable(
+        &self,
+        id: &str,
+        approved: Capabilities,
+    ) -> Result<PluginInfo, PluginError> {
+        let plugin = self.require(id)?;
+        if !plugin.manifest.capabilities.within(&approved) {
+            return Err(PluginError::NotApproved(id.to_owned()));
+        }
+        let granted = serde_json::to_string(&approved).expect("capabilities serialize");
+        db::set_enabled(&self.inner.db, id, true, Some(&granted)).await?;
+        {
+            let mut status = plugin.status.lock().expect("status lock");
+            status.enabled = true;
+            status.granted = approved;
+            status.error = None;
+            status.traps = 0;
+        }
+        // Restart it, so it runs with what was just approved.
+        *plugin.sandbox.lock().await = None;
+        tracing::info!(plugin = id, "plugin enabled");
+        self.info(id).await
+    }
+
+    pub async fn disable(&self, id: &str) -> Result<PluginInfo, PluginError> {
+        let plugin = self.require(id)?;
+        db::set_enabled(&self.inner.db, id, false, None).await?;
+        {
+            let mut status = plugin.status.lock().expect("status lock");
+            status.enabled = false;
+            status.error = None;
+        }
+        *plugin.sandbox.lock().await = None;
+        tracing::info!(plugin = id, "plugin disabled");
+        self.info(id).await
+    }
+
+    /// Removes the plugin's file, its storage and what was approved for it.
+    pub async fn remove(&self, id: &str) -> Result<(), PluginError> {
+        let _guard = self.inner.changes.lock().await;
+        let plugin = self.require(id)?;
+        match tokio::fs::remove_file(&plugin.file).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        db::delete(&self.inner.db, id).await?;
+        for task in &plugin.manifest.tasks {
+            meta::delete(&self.inner.db, &task_key(id, &task.name)).await?;
+        }
+        drop(plugin);
+        self.inner.rescan().await?;
+        tracing::info!(plugin = id, "plugin removed");
+        Ok(())
+    }
+
+    /// The plugin's settings changed: they're checked again and it restarts with them.
+    pub async fn reload_settings(&self, id: &str) {
+        let Some(plugin) = self.loaded(id) else {
+            return;
+        };
+        let resolved = self.inner.resolve_settings(&plugin.manifest);
+        plugin.status.lock().expect("status lock").settings = resolved;
+        *plugin.sandbox.lock().await = None;
+    }
+
+    pub async fn list(&self) -> Vec<PluginInfo> {
+        let ids: Vec<String> = self
+            .inner
+            .plugins
+            .read()
+            .expect("plugins lock")
+            .keys()
+            .cloned()
+            .collect();
+        let mut out = Vec::new();
+        for id in ids {
+            if let Ok(info) = self.info(&id).await {
+                out.push(info);
+            }
+        }
+        out
+    }
+
+    /// Files in the plugins folder that couldn't be loaded.
+    pub fn broken(&self) -> Vec<BrokenPlugin> {
+        self.inner.broken.lock().expect("broken lock").clone()
+    }
+
+    pub async fn info(&self, id: &str) -> Result<PluginInfo, PluginError> {
+        let plugin = self.require(id)?;
+        let row = db::get(&self.inner.db, id)
+            .await?
+            .ok_or_else(|| PluginError::NotFound(id.to_owned()))?;
+        let mut task_runs = BTreeMap::new();
+        for task in &plugin.manifest.tasks {
+            if let Some(at) = meta::get(&self.inner.db, &task_key(id, &task.name))
+                .await?
+                .and_then(|v| v.parse().ok())
+            {
+                task_runs.insert(task.name.clone(), at);
+            }
+        }
+        let status = plugin.status.lock().expect("status lock").clone();
+        let state = plugin.state();
+        let error = match (&status.settings, state) {
+            (Err(e), PluginState::Misconfigured) => Some(e.clone()),
+            _ => status.error.clone(),
+        };
+        Ok(PluginInfo {
+            manifest: plugin.manifest.clone(),
+            state,
+            granted: status.granted,
+            error,
+            file: file_name(&plugin.file),
+            size: plugin.size,
+            installed_at: row.installed_at,
+            updated_at: row.updated_at,
+            task_runs,
+        })
+    }
+
+    /// The manifest's settings schema, for a plugin that's loaded.
+    pub fn settings_schema(&self, id: &str) -> Option<Option<Value>> {
+        self.loaded(id).map(|p| p.manifest.settings.clone())
+    }
+
+    /// Ids and settings schemas of every loaded plugin.
+    pub fn settings_schemas(&self) -> Vec<(String, Option<Value>)> {
+        self.inner
+            .plugins
+            .read()
+            .expect("plugins lock")
+            .values()
+            .map(|p| (p.manifest.id.clone(), p.manifest.settings.clone()))
+            .collect()
+    }
+
+    /// Runs one of a plugin's tasks now.
+    pub async fn run_task(&self, id: &str, task: &str) -> Result<(), PluginError> {
+        let plugin = self.require(id)?;
+        if !plugin.manifest.tasks.iter().any(|t| t.name == task) {
+            return Err(PluginError::NotFound(format!("{id}/{task}")));
+        }
+        if !plugin.running() {
+            return Err(PluginError::Invalid(format!("plugin `{id}` isn't running")));
+        }
+        self.inner.run_task(&plugin, task).await.map_err(Into::into)
+    }
+
+    /// Asks every running metadata plugin, in id order. Failures are logged and skipped.
+    pub async fn lookup(&self, query: &LookupQuery) -> Vec<(String, ItemMetadata)> {
+        let plugins: Vec<Arc<Loaded>> = self
+            .inner
+            .plugins
+            .read()
+            .expect("plugins lock")
+            .values()
+            .filter(|p| p.manifest.provides("metadata") && p.running())
+            .cloned()
+            .collect();
+        let mut found = Vec::new();
+        for plugin in plugins {
+            let result = call(&self.inner.runtime, &self.inner.db, &plugin, async |s| {
+                s.lookup(query).await
+            })
+            .await;
+            let id = plugin.manifest.id.clone();
+            match result {
+                Ok(Some(metadata)) => found.push((id, metadata)),
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(
+                        plugin = id,
+                        title = query.title,
+                        "metadata lookup failed: {e}"
+                    )
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether any running plugin provides metadata.
+    pub fn has_metadata_providers(&self) -> bool {
+        self.inner
+            .plugins
+            .read()
+            .expect("plugins lock")
+            .values()
+            .any(|p| p.manifest.provides("metadata") && p.running())
+    }
+
+    /// Downloads a URL a plugin suggested (artwork), within its network capability.
+    pub async fn download(&self, id: &str, url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+        let plugin = self.loaded(id).ok_or_else(|| format!("no plugin `{id}`"))?;
+        if !plugin.running() {
+            return Err(format!("plugin `{id}` isn't running"));
+        }
+        plugin
+            .context(&self.inner.db)?
+            .download(url, max_bytes)
+            .await
+    }
+
+    fn loaded(&self, id: &str) -> Option<Arc<Loaded>> {
+        self.inner
+            .plugins
+            .read()
+            .expect("plugins lock")
+            .get(id)
+            .cloned()
+    }
+
+    fn require(&self, id: &str) -> Result<Arc<Loaded>, PluginError> {
+        self.loaded(id)
+            .ok_or_else(|| PluginError::NotFound(id.to_owned()))
+    }
+}
+
+fn too_large() -> PluginError {
+    PluginError::Invalid(format!(
+        "the file is larger than {} MiB",
+        MAX_PLUGIN_BYTES >> 20
+    ))
+}
+
+impl Inner {
+    /// Loads every `.wasm` in the folder. Callers hold `changes`.
+    async fn rescan(&self) -> Result<(), PluginError> {
+        let mut files = Vec::new();
+        let mut entries = tokio::fs::read_dir(&self.dir).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "wasm") && entry.file_type().await?.is_file() {
+                files.push(path);
+            }
+        }
+        files.sort();
+        let mut loaded: BTreeMap<String, Arc<Loaded>> = BTreeMap::new();
+        let mut broken = Vec::new();
+        for path in files {
+            let file = file_name(&path);
+            match self.load(&path).await {
+                Ok(plugin) => {
+                    let id = plugin.manifest.id.clone();
+                    if let Some(first) = loaded.get(&id) {
+                        broken.push(BrokenPlugin {
+                            file,
+                            id: Some(id.clone()),
+                            error: format!(
+                                "another file ({}) already has the plugin id `{id}`",
+                                file_name(&first.file)
+                            ),
+                        });
+                    } else {
+                        loaded.insert(id, plugin);
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(file, "plugin not loaded: {e}");
+                    broken.push(BrokenPlugin {
+                        file,
+                        id: None,
+                        error: e.to_string(),
+                    });
+                }
+            }
+        }
+        for (id, plugin) in &loaded {
+            tracing::info!(
+                plugin = id,
+                version = plugin.manifest.version,
+                state = ?plugin.state(),
+                "plugin loaded"
+            );
+        }
+        *self.plugins.write().expect("plugins lock") = loaded;
+        *self.broken.lock().expect("broken lock") = broken;
+        Ok(())
+    }
+
+    /// Compiles a file and reads its manifest in a sandbox that may do nothing.
+    async fn inspect(&self, bytes: &[u8]) -> Result<(Manifest, Component), PluginError> {
+        let runtime = self.runtime.clone();
+        let owned = bytes.to_vec();
+        let component = tokio::task::spawn_blocking(move || runtime.compile(&owned))
+            .await
+            .map_err(|e| PluginError::Invalid(e.to_string()))?
+            .map_err(PluginError::Invalid)?;
+        let ctx = Arc::new(PluginContext::new(
+            "(new plugin)".into(),
+            self.db.clone(),
+            Capabilities::default(),
+            json!({}),
+        ));
+        let mut sandbox = self.runtime.instantiate(&component, ctx).await?;
+        let json = sandbox.manifest().await?;
+        let manifest = Manifest::parse(&json).map_err(PluginError::Invalid)?;
+        Ok((manifest, component))
+    }
+
+    async fn load(&self, path: &Path) -> Result<Arc<Loaded>, PluginError> {
+        let bytes = tokio::fs::read(path).await?;
+        if bytes.len() > MAX_PLUGIN_BYTES {
+            return Err(too_large());
+        }
+        let (manifest, component) = self.inspect(&bytes).await?;
+        let manifest_json = serde_json::to_string(&manifest).expect("manifest serializes");
+        let row = db::upsert(&self.db, &manifest.id, &manifest.version, &manifest_json).await?;
+        let granted: Capabilities = serde_json::from_str(&row.granted).unwrap_or_default();
+        let settings = self.resolve_settings(&manifest);
+        let (tx, rx) = mpsc::channel(EVENT_QUEUE);
+        let loaded = Arc::new(Loaded {
+            manifest,
+            component,
+            file: path.to_owned(),
+            size: bytes.len() as u64,
+            status: Mutex::new(Status {
+                enabled: row.enabled,
+                granted,
+                settings,
+                error: row.last_error,
+                traps: 0,
+            }),
+            sandbox: tokio::sync::Mutex::new(None),
+            events: tx,
+        });
+        if loaded.manifest.provides("events") {
+            tokio::spawn(event_worker(
+                Arc::downgrade(&loaded),
+                Arc::downgrade(&self.runtime),
+                self.db.clone(),
+                rx,
+            ));
+        }
+        Ok(loaded)
+    }
+
+    fn resolve_settings(&self, manifest: &Manifest) -> Result<Value, String> {
+        let raw = (self.settings)(&manifest.id);
+        settings::resolve(manifest.settings.as_ref(), &raw)
+            .map_err(|e| format!("invalid settings: {e}"))
+    }
+
+    async fn run_task(&self, plugin: &Loaded, task: &str) -> Result<(), CallError> {
+        let id = plugin.manifest.id.as_str();
+        let started = nitrate_db::now_ms();
+        let _ = meta::set(&self.db, &task_key(id, task), &started.to_string()).await;
+        tracing::info!(plugin = id, task, "plugin task started");
+        let result = call(&self.runtime, &self.db, plugin, async |s| {
+            s.run_task(task).await
+        })
+        .await;
+        match &result {
+            Ok(()) => tracing::info!(plugin = id, task, "plugin task finished"),
+            Err(e) => tracing::warn!(plugin = id, task, "plugin task failed: {e}"),
+        }
+        result
+    }
+}
+
+/// Runs `f` in the plugin's sandbox, starting one if needed. A trap throws the sandbox away
+/// and counts towards turning the plugin off; any failure is remembered for the dashboard.
+async fn call<R>(
+    runtime: &Arc<Runtime>,
+    db: &Db,
+    plugin: &Loaded,
+    f: impl AsyncFnOnce(&mut Sandbox) -> Result<R, CallError>,
+) -> Result<R, CallError> {
+    let mut guard = plugin.sandbox.lock().await;
+    if guard.is_none() {
+        let ctx = plugin.context(db).map_err(CallError::Plugin)?;
+        match runtime.instantiate(&plugin.component, ctx).await {
+            Ok(sandbox) => *guard = Some(sandbox),
+            Err(e) => {
+                drop(guard);
+                record_failure(db, plugin, &e).await;
+                return Err(e);
+            }
+        }
+    }
+    let result = f(guard.as_mut().expect("sandbox started")).await;
+    match &result {
+        Ok(_) => plugin.status.lock().expect("status lock").traps = 0,
+        Err(e) => {
+            if matches!(e, CallError::Trap(_)) {
+                *guard = None;
+                tracing::warn!(plugin = plugin.manifest.id, "plugin crashed: {e}");
+            }
+            drop(guard);
+            record_failure(db, plugin, e).await;
+        }
+    }
+    result
+}
+
+async fn record_failure(db: &Db, plugin: &Loaded, error: &CallError) {
+    let id = plugin.manifest.id.as_str();
+    let (message, stop) = {
+        let mut status = plugin.status.lock().expect("status lock");
+        if matches!(error, CallError::Trap(_)) {
+            status.traps += 1;
+        }
+        let stop = status.traps >= MAX_CONSECUTIVE_TRAPS && status.enabled;
+        let message = if stop {
+            status.enabled = false;
+            format!(
+                "Turned off after crashing {MAX_CONSECUTIVE_TRAPS} times in a row. Last time: {error}"
+            )
+        } else {
+            error.to_string()
+        };
+        status.error = Some(message.clone());
+        (message, stop)
+    };
+    if stop {
+        tracing::error!(plugin = id, "{message}");
+        let _ = db::set_enabled(db, id, false, None).await;
+    }
+    let _ = db::set_error(db, id, Some(&message)).await;
+}
+
+/// Delivers one plugin's events, one at a time, in order. Ends with the plugin.
+async fn event_worker(
+    plugin: Weak<Loaded>,
+    runtime: Weak<Runtime>,
+    db: Db,
+    mut rx: mpsc::Receiver<(String, Arc<String>)>,
+) {
+    while let Some((kind, payload)) = rx.recv().await {
+        let (Some(plugin), Some(runtime)) = (plugin.upgrade(), runtime.upgrade()) else {
+            return;
+        };
+        if !plugin.running() {
+            continue;
+        }
+        let result = call(&runtime, &db, &plugin, async |s| {
+            s.on_event(&kind, &payload).await
+        })
+        .await;
+        if let Err(e) = result {
+            tracing::warn!(
+                plugin = plugin.manifest.id,
+                event = kind,
+                "plugin event failed: {e}"
+            );
+        }
+    }
+}
+
+/// Fans bus events out to the plugins that subscribed (and were allowed to).
+async fn dispatch_events(host: Weak<Inner>, mut rx: nitrate_events::Receiver) {
+    loop {
+        let event = match rx.recv().await {
+            Ok(event) => event,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                tracing::warn!("plugins missed {n} events (the server was busy)");
+                continue;
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+        };
+        let Some(host) = host.upgrade() else {
+            return;
+        };
+        let kind = event_kind(&event);
+        let targets: Vec<Arc<Loaded>> = host
+            .plugins
+            .read()
+            .expect("plugins lock")
+            .values()
+            .filter(|p| p.manifest.capabilities.events.contains(&kind) && p.running())
+            .cloned()
+            .collect();
+        if targets.is_empty() {
+            continue;
+        }
+        let payload = Arc::new(event_payload(&host.db, &event).await.to_string());
+        for plugin in targets {
+            if plugin
+                .events
+                .try_send((kind.clone(), payload.clone()))
+                .is_err()
+            {
+                tracing::warn!(
+                    plugin = plugin.manifest.id,
+                    event = kind,
+                    "plugin is behind; event dropped"
+                );
+            }
+        }
+    }
+}
+
+/// Starts tasks whose interval has passed. Last runs survive restarts (in `meta`).
+async fn schedule_tasks(host: Weak<Inner>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(30));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut running: HashMap<(String, String), tokio::task::JoinHandle<()>> = HashMap::new();
+    loop {
+        tick.tick().await;
+        let Some(host) = host.upgrade() else {
+            return;
+        };
+        running.retain(|_, handle| !handle.is_finished());
+        let plugins: Vec<Arc<Loaded>> = host
+            .plugins
+            .read()
+            .expect("plugins lock")
+            .values()
+            .filter(|p| p.running())
+            .cloned()
+            .collect();
+        let now = nitrate_db::now_ms();
+        for plugin in plugins {
+            for task in &plugin.manifest.tasks {
+                let Some(minutes) = task.interval_minutes else {
+                    continue;
+                };
+                let key = (plugin.manifest.id.clone(), task.name.clone());
+                if running.contains_key(&key) {
+                    continue;
+                }
+                let meta_key = task_key(&key.0, &key.1);
+                let last = match meta::get(&host.db, &meta_key).await {
+                    Ok(Some(v)) => v.parse::<i64>().unwrap_or(0),
+                    Ok(None) => {
+                        // First seen: the first run is one interval from now.
+                        let _ = meta::set(&host.db, &meta_key, &now.to_string()).await;
+                        continue;
+                    }
+                    Err(_) => continue,
+                };
+                if now - last < i64::from(minutes) * 60_000 {
+                    continue;
+                }
+                let (host, plugin, name) = (host.clone(), plugin.clone(), task.name.clone());
+                running.insert(
+                    key,
+                    tokio::spawn(async move {
+                        let _ = host.run_task(&plugin, &name).await;
+                    }),
+                );
+            }
+        }
+    }
+}
+
+fn task_key(plugin: &str, task: &str) -> String {
+    format!("plugin_task:{plugin}:{task}")
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The event's name (`Event`'s serde tag).
+pub fn event_kind(event: &Event) -> String {
+    serde_json::to_value(event)
+        .ok()
+        .and_then(|v| v.get("type").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// The event as plugins see it: its own fields, plus the item, user and library it's about.
+pub async fn event_payload(db: &Db, event: &Event) -> Value {
+    let mut payload = match serde_json::to_value(event) {
+        Ok(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    payload.remove("type");
+    if let Some(id) = payload.get("item_id").and_then(Value::as_i64)
+        && let Ok(Some(item)) = items::get(db, id).await
+    {
+        let ids: Map<String, Value> = items::external_ids(db, id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(k, v)| (k, Value::String(v)))
+            .collect();
+        payload.insert(
+            "item".into(),
+            json!({
+                "id": item.id,
+                "kind": item.kind,
+                "title": item.title,
+                "year": item.year,
+                "library_id": item.library_id,
+                "parent_id": item.parent_id,
+                "index_number": item.index_number,
+                "ids": ids,
+            }),
+        );
+    }
+    if let Some(id) = payload.get("user_id").and_then(Value::as_i64)
+        && let Ok(Some(user)) = users::get(db, id).await
+    {
+        payload.insert(
+            "user".into(),
+            json!({ "id": user.id, "username": user.username, "display_name": user.display_name }),
+        );
+    }
+    if let Some(id) = payload.get("library_id").and_then(Value::as_i64)
+        && let Ok(Some(library)) = libraries::get(db, id).await
+    {
+        payload.insert(
+            "library".into(),
+            json!({ "id": library.id, "name": library.name, "kind": library.kind }),
+        );
+    }
+    Value::Object(payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_event_kind_is_subscribable() {
+        let events = [
+            Event::UserCreated { user_id: 1 },
+            Event::UserUpdated { user_id: 1 },
+            Event::UserDeleted { user_id: 1 },
+            Event::LibraryCreated {
+                library_id: 1,
+                kind: nitrate_core::model::LibraryKind::Movies,
+            },
+            Event::LibraryUpdated { library_id: 1 },
+            Event::LibraryDeleted { library_id: 1 },
+            Event::LibraryScanStarted { library_id: 1 },
+            Event::LibraryScanFinished {
+                library_id: 1,
+                added: 0,
+                updated: 0,
+                removed: 0,
+                failed: 0,
+            },
+            Event::ItemAdded {
+                item_id: 1,
+                library_id: 1,
+                kind: nitrate_core::model::ItemKind::Movie,
+            },
+            Event::ItemUpdated { item_id: 1 },
+            Event::ItemRemoved {
+                item_id: 1,
+                library_id: 1,
+            },
+            Event::MetadataRefreshed { item_id: 1 },
+            Event::PlaybackProgress {
+                user_id: 1,
+                item_id: 1,
+                position_ms: 0,
+            },
+            Event::ItemPlayed {
+                user_id: 1,
+                item_id: 1,
+                played: true,
+            },
+        ];
+        let kinds: Vec<String> = events.iter().map(event_kind).collect();
+        assert_eq!(kinds, manifest::EVENT_KINDS);
+    }
+}

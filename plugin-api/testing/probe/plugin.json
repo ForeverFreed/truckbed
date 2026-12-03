@@ -1,0 +1,31 @@
+{
+  "id": "probe",
+  "name": "Probe",
+  "version": "1.2.3",
+  "description": "Exercises every host function, for the plugin host's tests.",
+  "provides": ["events", "metadata", "tasks"],
+  "capabilities": {
+    "network": ["127.0.0.1"],
+    "storage": true,
+    "events": ["item_added", "library_scan_finished"]
+  },
+  "tasks": [
+    { "name": "echo", "title": "Echo the settings", "intervalMinutes": 60 },
+    { "name": "fetch", "title": "Fetch the URL" },
+    { "name": "storage", "title": "Use the storage" },
+    { "name": "counter", "title": "Count in memory" },
+    { "name": "stdout", "title": "Print" },
+    { "name": "spin", "title": "Loop forever" },
+    { "name": "alloc", "title": "Allocate forever" },
+    { "name": "panic", "title": "Panic" },
+    { "name": "fail", "title": "Fail" }
+  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "url": { "type": "string", "title": "URL", "description": "Where to send things.", "default": "" },
+      "token": { "type": "string", "title": "Token", "x-secret": true, "default": "" },
+      "count": { "type": "integer", "title": "Count", "minimum": 1, "maximum": 10, "default": 3 }
+    }
+  }
+}

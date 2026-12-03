@@ -2,7 +2,7 @@
 
 Turns `IDEA.md` into an architecture and a phased roadmap, and records what has been built. It is a living document: decisions go into §0 as they're made, and each phase's entry in §5 says what shipped and what didn't. Anything marked *(proposed)* is a recommendation that still needs the owner's sign-off. The open questions are at the bottom (§6).
 
-**Where things stand (2026-12-02):** Phases 0, 1, 4 and 5 are done. Phase 2 (transcoding) and Phase 3 (ABR) are done apart from NVIDIA and Intel hardware, which wait on test hardware. The UI rework (Track D, D0–D7) is done. Next up: Track C (client platform: `Player`/`Platform` interfaces, then the shell spikes) and Phase 6 (plugins).
+**Where things stand (2026-12-02):** Phases 0, 1, 4 and 5 are done. Phase 2 (transcoding) and Phase 3 (ABR) are done apart from NVIDIA and Intel hardware, which wait on test hardware. The UI rework (Track D, D0–D7) is done. Track C0 (the `Player`/`Platform` interfaces) is done; its spikes wait on hardware. Phase 6 (plugins) is in progress: 6a, the host core, is done.
 
 ## 0. Decisions log
 
@@ -10,7 +10,7 @@ Turns `IDEA.md` into an architecture and a phased roadmap, and records what has 
   - a performance budget enforced in CI (bundle size, time-to-interactive, 60 fps scroll on virtualized grids, measured on a low-end TV profile);
   - Playwright tests running against every target's web runtime (Chromium, WebKit, the webOS/Tizen engine versions);
   - platform differences kept only behind the `Player` and `Platform` interfaces.
-- **2026-11-29: Licence is GPL-3.0-or-later.** The plugin SDK is still open: interfaces/SDK under a permissive licence or LGPL, or GPL with a plugin exception.
+- **2026-11-29: Licence is GPL-3.0-or-later.** The plugin interface and SDK are MIT OR Apache-2.0 (decided 2026-12-02, below).
 - **2026-11-29: Ground-up design. The native API is designed fresh.** Jellyfin compatibility, if it happens at all, is a separate, optional translation layer (`crates/compat-jellyfin`). It is off by default, scheduled late, and the core never bends to fit it. Clean-room rules:
   - no Jellyfin source is copied, translated or used as a reference for implementation;
   - the compat layer is written only from Jellyfin's published OpenAPI spec and observed client traffic;
@@ -92,6 +92,12 @@ Turns `IDEA.md` into an architecture and a phased roadmap, and records what has 
   - **lost keystrokes on slow devices** (seen on the 2-core runner, reproduced with `--cpus=2`): the settings search and the "More filters" text value were bound straight to the URL, so React restored the old value before the URL caught up and the next key landed on it. Inputs that write to the URL keep a draft (`lib/useDraft.ts`);
   - the Chromium 85 smoke waited for Home's cards instead of the library page, so on a slow machine the page switch moved focus out of the profile menu mid-test. It now waits for the library page and reports the focused element on failure.
   The `admin.*` strings only the Server area's pages use moved from `en.ts` to `src/i18n/admin.ts` (loaded with those pages, like `account.ts`), which paid for the draft hook: initial JS 151.5/180 KB, total 298.3/300.
+- **2026-12-02: Plugins (Phase 6).** Decided with the owner before building:
+  - **Licence:** the plugin interface and SDK (`plugin-api/`) are **MIT OR Apache-2.0**, so plugins can use any licence; the server stays GPL-3.0-or-later. Plugins are separate WebAssembly components that talk to the server only through the WIT interface, never linked into it.
+  - **Install:** upload a `.wasm` file in the dashboard, or drop it into the plugins folder. Repository URLs come later: they need a signing and trust model first.
+  - **Capabilities:** the manifest declares them (network hosts, storage, the events it sees); the admin approves that list when enabling the plugin, and an update that asks for more stops the plugin until it's approved again.
+  - **Example plugins:** a webhook notifier, Wikidata metadata, and TVDB metadata using the owner's own API key (a plugin setting); no project TVDB key.
+  - **Design, chosen while building 6a:** one world (`nitrate:plugin@1.0.0`) with every export; the SDK fills in what a plugin doesn't provide, and the manifest's `provides` says what it does. The manifest comes from an export (`manifest`), read in a sandbox with no capabilities, so a plugin is one file. Events cross as kind + JSON, so new events and fields never change the WIT types; 1.x versions only add interfaces and functions. Network access is a host function (`http-fetch`) checked against the approved hosts, redirects included, not raw `wasi:sockets` (which stay off with the filesystem and environment). Plugin ids are `snake_case`, because they name the settings table (`[plugin.<id>]` in `nitrate.toml`) and env vars (`NITRATE__PLUGIN__<ID>__<KEY>`). Each plugin runs in its own store (128 MiB memory, a time budget per call through epoch interruption); a crash throws the instance away, and three in a row turn the plugin off.
 - **2026-12-02: The shell bridge and `Player` interface, as built (Track C0).** A shell injects `window.nitrateShell` before the UI loads: `{ version, name }` plus optional `tv`, `createPlayer(video)`, `playbackCapabilities()`, `isBackKey(e)`, `fullscreen`, `mediaKeys(active)`. Capability detection is per member (a missing one falls back to the browser), not a list the UI compares. `version` is the bridge's major: the UI accepts `MIN_BRIDGE_VERSION` (one major behind the current) and anything newer, and ignores an older bridge entirely with a console warning rather than half-using it. `Player` is media-element-shaped with methods for every action (no setters): bridges forward calls naturally, and React Compiler treats state objects as immutable. Native players get the page's `<video>` element and may leave it empty. The hls.js glue counts against the HLS engine budget, since it only loads with hls.js.
 
 ## 1. Goals, restated as requirements
@@ -111,7 +117,7 @@ Turns `IDEA.md` into an architecture and a phased roadmap, and records what has 
 
 ## 2. Architecture overview
 
-The target architecture. Everything but the plugin host (Phase 6) exists today; HLS packaging and sessions live in `crates/transcode` rather than a separate `stream` crate.
+The target architecture. All of it exists today (the plugin host since Phase 6); HLS packaging and sessions live in `crates/transcode` rather than a separate `stream` crate.
 
 ```
                 ┌─────────────────────── nitrate-server (Rust) ───────────────────────┐
@@ -186,14 +192,14 @@ Lessons carried over from the owner's earlier ABR work on Jellyfin (a separate p
 - Plugins register their settings into the same registry, so they appear in the same dashboard rather than in a separate plugin page.
 - Settings changes are audit-logged. Export/import is available as a backup.
 
-### Plugin API (R7) *(proposed: WebAssembly components)*
+### Plugin API (R7): WebAssembly components (built in Phase 6; `docs/plugins.md`)
 - Plugins are **WASM components** loaded by `wasmtime`, with interfaces defined in WIT files kept in this repo (`plugin-api/wit/`).
 - Why WASM instead of native Rust dylibs:
   - Rust has no stable ABI, so native plugins break on every compiler or server update;
   - WASM is sandboxed (capabilities are granted explicitly: network, fs paths, DB scopes);
   - it is language-agnostic (Rust, Go, JS/TS, Python, C#);
   - it can be hot-loaded and unloaded without restarting.
-- Extension points, roughly in order of value:
+- Extension points, roughly in order of value (v1 has 1–3 and 5; the rest come later as new 1.x interfaces):
   1. **event hooks** (item added, playback started/stopped, user created…);
   2. **metadata providers**;
   3. **scheduled tasks**;
@@ -201,7 +207,7 @@ Lessons carried over from the owner's earlier ABR work on Jellyfin (a separate p
   5. **settings** (via the registry);
   6. **auth providers** (LDAP/OIDC);
   7. **UI extensions**: declarative dashboard panels at first, sandboxed iframes later.
-- Versioned interfaces (`nitrate:plugin@1.x`) with semver promises, plus a plugin manifest (id, version, required capabilities, min server version). Installing a plugin is done from the dashboard (upload or repository URL).
+- Versioned interfaces (`nitrate:plugin@1.x`) with semver promises, plus a plugin manifest (id, version, required capabilities, min server version). Installing a plugin is done from the dashboard (upload, or the plugins folder; repository URLs later, with signing).
 - Escape hatch: an out-of-process plugin over gRPC/HTTP for heavy work that WASM can't do (e.g. ML).
 
 ## 3. Clients (R9, R10). The big decision.
@@ -254,9 +260,9 @@ nitrate/
 │   ├── transcode/             # playback decision, ffmpeg driver, HW backends, HLS sessions, ABR ladder
 │   ├── auth/                  # accounts, sessions, TOTP, passkeys, email
 │   ├── settings/              # registry + schema export
-│   ├── plugin-host/           # wasmtime host (planned, Phase 6)
+│   ├── plugin-host/           # wasmtime host: sandbox, manifests, capabilities, events, tasks
 │   └── client-core/           # shared client logic for Tauri/UniFFI (planned)
-├── plugin-api/                # WIT interfaces + Rust SDK (planned, Phase 6)
+├── plugin-api/                # WIT interface, Rust SDK, example + test plugins (MIT OR Apache-2.0, own workspace)
 ├── apps/
 │   ├── ui/                    # TS UI shared by web, desktop, mobile, TV (layout: DESIGN.md §18)
 │   ├── tauri/                 # desktop + Android/iOS shell (planned, Track C / Phase 7)
@@ -493,11 +499,17 @@ Each phase ends with something runnable. The first goal is a **walking skeleton*
     - **Budgets after 4b:** initial JS 152.4/180 KB (was 145.7: the strings), total 294.9/300 (was 292.0), admin 43.0/60, on-demand 12.8/30, CSS 23.3/30. **Proposed, needs a §0 decision:** an "account JS" class (40 KB, 28.8 used) for first-run setup, the signed-out pages besides sign-in, Security and the passkey helper; without it total JS is ~324 KB while a TV's everyday download is unchanged. **After merging D7 (2026-12-01):** total JS reached 301.2; the account-page strings moved out of `en.ts` into `src/i18n/account.ts`, which loads with those pages (merged into the same namespace), giving initial 153.5/180, total 299.8/300, account 30.9/40, CSS 24.5/30. Total JS has 0.2 KB left: the next everyday feature needs a trim (the 2.6 KB of `admin.*` strings are the obvious next candidate) or a budget decision.
     - **Not done:** a real forced-setup flow in e2e (the policy is server-wide, so the screen is tested with `me` mocked); TV-mode scaling of the sign-in and code screens came with the D7 merge (`data-tv`). Both server asks from 4b are done: passkey registration options now say `residentKey: "preferred"` (webauthn-rs says "discouraged", and passwordless sign-in can't find a non-discoverable key), and `GET /auth/options` has `emailLinks`, so Profile only says a confirmation link went out when one could.
 - **Phase 5: Full dashboard.** ✅ Done 2026-12-01 as Track D5 (above). Every setting gets a schema-driven form (nothing to migrate, because the registry has existed since Phase 0), plus jobs/logs/sessions/devices/GPU views and settings audit log and export, following `DESIGN.md` §11.
-- **Phase 6: Plugin host v1.**
+- **Phase 6: Plugin host v1.** In progress (decisions in §0, 2026-12-02; reference in `docs/plugins.md`).
+  - **6a, host core (done 2026-12-02):**
+    - **Interface:** `plugin-api/wit/plugin.wit` (`nitrate:plugin@1.0.0`): imports `host` (log, settings, `http-fetch`, storage), exports `plugin` (manifest, `on-event`, `run-task`) and `metadata` (`lookup`). `plugin-api/` is its own Cargo workspace for `wasm32-wasip2` (MIT OR Apache-2.0): the Rust SDK (`nitrate-plugin-sdk`: `Plugin` trait with defaults, `export_plugin!`, log/settings/http/storage helpers) and `testing/probe`, the plugin the host's tests run. `dev/scripts/plugins.sh` builds them; `dev/nitrate check` lints and builds them and passes them to the tests (`NITRATE_TEST_PLUGINS`). A release build of the probe is 137 KB.
+    - **Host:** `crates/plugin-host` (wasmtime 51, component model, WASI 0.2 with no files, sockets or environment; stdout/stderr go to the log). Loads every `.wasm` in the plugins folder (bad files and second copies of an id are reported, not fatal), installs uploads (`<id>.wasm`, replacing other files with that id), enable with approved capabilities / disable / remove (file, storage, approval), states Off / On / Needs approval / Needs settings. Events from the bus go to subscribed plugins through a queue per plugin (256), with the item, user and library filled in; scheduled tasks run on their interval (last runs kept in `meta`, so a restart doesn't rerun them); metadata lookups ask running providers in id order; artwork downloads stay within a plugin's hosts. Settings are checked against the manifest's schema (a flat JSON Schema subset: string/enum, integer, number, boolean, list of strings, with min/max, `x-secret`, `x-advanced`); invalid settings keep a plugin from starting and say why.
+    - **Limits:** 128 MiB memory, time per call (manifest 5 s, event and lookup 60 s, task 10 min), HTTP 30 s / 16 MiB / 5 redirects, storage 256-byte keys, 1 MiB values, 10 000 keys. Migration 0011 (`plugins`, `plugin_storage`).
+    - **Tests:** `crates/plugin-host/tests/host.rs` runs the real probe component: install → approve (less than asked is refused) → enable, restart keeps it, an update asking for more waits for approval, remove deletes file and storage; broken and duplicate files; settings defaults and saved values, network only to approved hosts (direct, by redirect, non-HTTP schemes), invalid settings; events delivered only while on and only those subscribed, with details; metadata lookups; running out of time (trap within the budget), memory, a panic, the sandbox restarting, three crashes turning it off.
+  - **Next:** 6b server wiring (the `[plugins]` section, plugin settings in `nitrate.toml` and the settings API, starting the host, metadata from plugins in `MetadataService`), 6c example plugins, 6d API and the Server → Plugins page.
   - WIT interfaces for event hooks (on the existing bus), metadata providers, settings and scheduled tasks.
   - Example plugins: Wikidata and TVDB providers, and a webhook notifier.
   - Install/enable/disable plugins from the dashboard.
-  - Plugin-exception licence text finalised before this ships.
+  - Licence: MIT OR Apache-2.0 for `plugin-api/` (§0, 2026-12-02).
 - **Phase 7: Client packaging.** Theming and the 10-foot layout moved to Track D, and the client-platform spikes to Track C (see §0).
   - Full performance passes of the 10-foot UI (D7) on real webOS 22 / Tizen 6.5 TVs, after C4's first check.
   - Production shells following the Track C verdicts. TV and mobile shells load the UI from the server (§0): Tauri desktop builds, webOS/Tizen shells, the Android TV shell with Media3, and mobile shells (Tauri or Capacitor, per C1).

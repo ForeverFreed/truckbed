@@ -26,7 +26,8 @@ RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4 \
         apt-get install -y --no-install-recommends intel-media-va-driver; fi \
     && rm -rf /var/lib/apt/lists/*
 
-RUN rustup component add rustfmt clippy
+# wasm32-wasip2: plugins (plugin-api/) are WebAssembly components.
+RUN rustup component add rustfmt clippy && rustup target add wasm32-wasip2
 
 # The container runs as the host uid, so the shared caches must be world-writable.
 ENV CARGO_HOME=/state/home/.cargo \

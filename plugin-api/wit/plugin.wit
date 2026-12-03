@@ -1,0 +1,143 @@
+// Nitrate plugin interface, version 1.
+//
+// A Nitrate plugin is a WebAssembly component (WASI 0.2) that targets the `plugin` world
+// below. The server instantiates it in a sandbox: it can only reach the outside world
+// through the `host` interface, and only as far as the capabilities its manifest asks for
+// and an admin approved (network hosts, storage, the events it sees).
+//
+// Compatibility: everything in `nitrate:plugin@1.x` stays as it is. Later 1.x versions only
+// add new interfaces and functions; a server keeps loading plugins built for any 1.x it
+// knows. Events travel as JSON with a kind name, so new events and new event fields never
+// change these types.
+//
+// Licence: MIT OR Apache-2.0 (plugin-api/LICENSE-MIT, plugin-api/LICENSE-APACHE), so plugins
+// may use any licence. The server itself is GPL-3.0-or-later.
+
+package nitrate:plugin@1.0.0;
+
+/// What the server offers every plugin.
+interface host {
+    enum log-level {
+        trace,
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    /// Writes a line to the server log, tagged with the plugin's id.
+    log: func(level: log-level, message: string);
+
+    /// This plugin's settings as a JSON object, with defaults filled in from the schema
+    /// in the manifest. Secret settings are included: they are for the plugin to use.
+    settings: func() -> string;
+
+    record http-request {
+        /// `GET`, `POST`, `PUT`, `PATCH`, `DELETE` or `HEAD`.
+        method: string,
+        /// `https://` or `http://`. The host must be one the admin approved.
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+    }
+
+    record http-response {
+        status: u16,
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+    }
+
+    /// Sends a request and waits for the whole response (at most 30 s, 16 MiB). Fails
+    /// without sending anything when the host isn't approved (capability `network`).
+    http-fetch: func(request: http-request) -> result<http-response, string>;
+
+    /// Per-plugin key-value storage (capability `storage`): keys up to 256 bytes, values
+    /// up to 1 MiB, 10 000 keys. Without the capability nothing is stored.
+    storage-get: func(key: string) -> option<list<u8>>;
+    storage-set: func(key: string, value: list<u8>) -> result<_, string>;
+    storage-delete: func(key: string) -> result<_, string>;
+}
+
+/// Exported by every plugin.
+interface plugin {
+    /// The manifest as JSON: id, name, version, what the plugin provides and the
+    /// capabilities it needs (docs/plugins.md). Called before any capability is granted,
+    /// so it must not use the host.
+    manifest: func() -> string;
+
+    /// An event the manifest subscribed to. `kind` is the event's name (`item_added`,
+    /// `item_played`, ...); `payload` is the event as a JSON object, with the item and user
+    /// it's about filled in. Unknown kinds and fields must be ignored.
+    on-event: func(kind: string, payload: string) -> result<_, string>;
+
+    /// Runs one of the scheduled tasks named in the manifest.
+    run-task: func(name: string) -> result<_, string>;
+}
+
+/// Metadata providers (`provides: ["metadata"]` in the manifest). The server asks after its
+/// own sources (local files, then TMDB) and uses what the plugin finds to fill fields those
+/// left empty.
+interface metadata {
+    enum media-kind {
+        movie,
+        series,
+        season,
+        episode,
+    }
+
+    record lookup-query {
+        kind: media-kind,
+        title: string,
+        year: option<s32>,
+        /// Ids already known for the item: ("tmdb", "603"), ("imdb", "tt0133093"),
+        /// ("tvdb", "81189"), ("wikidata", "Q83495").
+        ids: list<tuple<string, string>>,
+        /// Seasons and episodes: the series' ids and the season/episode numbers.
+        series-ids: list<tuple<string, string>>,
+        season-number: option<s32>,
+        episode-number: option<s32>,
+        /// Preferred metadata language (BCP 47, e.g. `en-US`).
+        language: string,
+    }
+
+    enum image-kind {
+        poster,
+        backdrop,
+        logo,
+        thumb,
+    }
+
+    record image {
+        kind: image-kind,
+        /// Downloaded by the server, so the host must be one the admin approved.
+        url: string,
+    }
+
+    record item-metadata {
+        /// Ids the plugin found, stored with the item (e.g. ("wikidata", "Q83495")).
+        ids: list<tuple<string, string>>,
+        title: option<string>,
+        original-title: option<string>,
+        overview: option<string>,
+        tagline: option<string>,
+        /// `YYYY-MM-DD`.
+        premiere-date: option<string>,
+        year: option<s32>,
+        runtime-minutes: option<u32>,
+        /// 0 to 10.
+        community-rating: option<f32>,
+        official-rating: option<string>,
+        genres: list<string>,
+        studios: list<string>,
+        images: list<image>,
+    }
+
+    /// Looks an item up. `none` means "not found", an error means "try again later".
+    lookup: func(query: lookup-query) -> result<option<item-metadata>, string>;
+}
+
+world nitrate-plugin {
+    import host;
+    export plugin;
+    export metadata;
+}

@@ -19,6 +19,7 @@ nitrate-db = { path = "crates/db" }
 nitrate-events = { path = "crates/events" }
 nitrate-library = { path = "crates/library" }
 nitrate-metadata = { path = "crates/metadata" }
+nitrate-plugin-host = { path = "crates/plugin-host" }
 nitrate-transcode = { path = "crates/transcode" }
 
 anyhow = "1"
@@ -41,6 +42,8 @@ tempfile = "3"
 totp-rs = "6"
 webauthn-rs = { version = "0.6", features = ["conditional-ui"] }
 walkdir = "2"
+wasmtime = { version = "51", default-features = false, features = ["anyhow", "async", "cranelift", "component-model", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 wiremock = "0.6"
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }

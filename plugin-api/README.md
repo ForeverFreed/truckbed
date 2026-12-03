@@ -1,0 +1,22 @@
+# Nitrate plugin API
+
+Everything needed to write a Nitrate plugin. Licensed **MIT OR Apache-2.0** (`LICENSE-MIT`, `LICENSE-APACHE`), so plugins can use any licence. The server itself is GPL-3.0-or-later, and plugins talk to it only through the interface defined here.
+
+- `wit/plugin.wit`: the interface, `nitrate:plugin@1.0.0`. A plugin is a WebAssembly component (WASI 0.2) that targets the `nitrate-plugin` world.
+- `sdk/`: the Rust SDK (`nitrate-plugin-sdk`): a `Plugin` trait with defaults, the `export_plugin!` macro, and helpers for the log, settings, HTTP and storage.
+- `examples/`: example plugins (webhook notifier, Wikidata and TVDB metadata).
+- `testing/probe/`: the plugin the server's tests run (`crates/plugin-host/tests`).
+
+The manifest format, capabilities, settings and limits are described in [`docs/plugins.md`](../docs/plugins.md).
+
+## Building
+
+This folder is a Cargo workspace of its own, built for `wasm32-wasip2`:
+
+```sh
+dev/nitrate dev/scripts/plugins.sh
+```
+
+The `.wasm` files land in `dev/state/plugin-target/wasm32-wasip2/release/`. Install one by uploading it in Server → Plugins, or by copying it into the server's plugins folder.
+
+Outside this repo, a plugin is a `cdylib` crate depending on `nitrate-plugin-sdk`, built with `cargo build --release --target wasm32-wasip2`.

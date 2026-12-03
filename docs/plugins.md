@@ -1,0 +1,142 @@
+# Plugins
+
+Plugins add to what a Nitrate server does without changing the server: they can react to what happens on the server (a title was added, someone finished watching something), look up metadata from other sources, and run scheduled tasks. They're installed and turned on from the dashboard, with no restart.
+
+A plugin is a WebAssembly component that runs in a sandbox inside the server. It can't read files, open sockets or see the environment. It can only use what its manifest asks for and an admin approved: network access to named hosts, a private key-value store, and the server events it subscribed to.
+
+Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`plugin-api/wit/plugin.wit`) and the Rust SDK. The interface and SDK are MIT OR Apache-2.0, so a plugin can use any licence.
+
+## Installing
+
+- **Upload:** Server → Plugins → Install, then pick the `.wasm` file.
+- **Folder:** copy the `.wasm` file into the plugins folder (`<data>/plugins` unless `plugins.directory` says otherwise) and choose Rescan, or restart the server.
+
+A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running.
+
+Removing a plugin deletes its file, its stored data and its approval. Its settings stay in `nitrate.toml` until removed there.
+
+A plugin that crashes (a panic, running out of time or memory) is restarted on its next call. After three crashes in a row it's turned off, and the dashboard shows the last error.
+
+### States
+
+| State | Meaning |
+|---|---|
+| Off | Installed, not running. |
+| On | Running. |
+| Needs approval | On, but this version asks for capabilities that weren't approved. |
+| Needs settings | On, but its settings are invalid; the error says which one. |
+
+## Settings
+
+A plugin's settings are part of the server's settings: they appear on its page under Server → Plugins, are stored in `nitrate.toml` under `[plugin.<id>]`, and can be set from the environment like every other setting:
+
+```toml
+[plugin.webhook]
+url = "https://example.com/hooks/nitrate"
+events = ["item_added"]
+```
+
+```sh
+NITRATE__PLUGIN__WEBHOOK__URL=https://example.com/hooks/nitrate
+```
+
+Changing them restarts the plugin with the new values.
+
+## The manifest
+
+The plugin returns its manifest from the `manifest` export, as JSON (with the Rust SDK, usually `include_str!("../plugin.json")`):
+
+```json
+{
+  "id": "webhook",
+  "name": "Webhook notifier",
+  "version": "1.0.0",
+  "description": "Posts server events to a URL.",
+  "author": "Nitrate",
+  "homepage": "https://github.com/ForeverFreed/nitrate",
+  "minServerVersion": "0.1.0",
+  "provides": ["events", "tasks"],
+  "capabilities": {
+    "network": ["*"],
+    "storage": false,
+    "events": ["item_added", "item_played"]
+  },
+  "tasks": [
+    { "name": "test", "title": "Send a test message" }
+  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "url": { "type": "string", "title": "Webhook URL", "description": "Where events are posted." }
+    }
+  }
+}
+```
+
+| Field | |
+|---|---|
+| `id` | `snake_case`: lowercase letters, digits and `_`, starting with a letter, at most 48 characters. Unique on a server; also the settings table name. |
+| `name`, `version` | Shown in the dashboard. `version` is free-form (no spaces). |
+| `description`, `author`, `homepage`, `minServerVersion` | Optional. |
+| `provides` | Extension points: `events` (needs `capabilities.events`), `metadata`, `tasks` (needs `tasks`). |
+| `capabilities.network` | Host names or IP addresses it may send requests to, any port. `*` means any host (a webhook to an address the admin types in, for example). Redirects must stay within the list. |
+| `capabilities.storage` | A private key-value store. |
+| `capabilities.events` | Events it receives (below). |
+| `tasks` | `name` (`snake_case`), `title`, and `intervalMinutes` to run it on a schedule. Without an interval a task only runs when an admin starts it. |
+| `settings` | A JSON Schema for its settings (below). |
+
+### Settings schema
+
+An object with flat `properties`. Each property has a `type` of `string`, `integer`, `number`, `boolean`, or `array` (of strings: `"items": { "type": "string" }`), and optionally:
+
+- `title` (the label) and `description` (one sentence under the field);
+- `default` (otherwise empty text, `false`, an empty list, the first choice, or no value for numbers);
+- `enum` (a list of choices, strings only);
+- `minimum` and `maximum` (numbers);
+- `x-secret: true` for passwords and API keys: never shown again or exported, but passed to the plugin;
+- `x-advanced: true` to put it under the collapsed Advanced section.
+
+Property names are `snake_case`. Anything else in the schema is refused when the plugin is loaded, so a plugin can't ask for a field the dashboard can't render.
+
+## Events
+
+Subscribing to an event means it's delivered to `on-event` with its kind and a JSON payload. Each plugin gets its events one at a time, in order; if a plugin falls more than 256 events behind, newer ones are dropped for it (and logged).
+
+| Kind | Fields |
+|---|---|
+| `user_created`, `user_updated`, `user_deleted` | `user_id` |
+| `library_created` | `library_id`, `kind` |
+| `library_updated`, `library_deleted`, `library_scan_started` | `library_id` |
+| `library_scan_finished` | `library_id`, `added`, `updated`, `removed`, `failed` |
+| `item_added` | `item_id`, `library_id`, `kind` |
+| `item_updated`, `metadata_refreshed` | `item_id` |
+| `item_removed` | `item_id`, `library_id` |
+| `playback_progress` | `user_id`, `item_id`, `position_ms` |
+| `item_played` | `user_id`, `item_id`, `played` |
+
+When the item, user or library still exists, the payload also carries it:
+
+- `item`: `id`, `kind`, `title`, `year`, `library_id`, `parent_id`, `index_number` (season or episode number) and `ids` (`{"tmdb": "603", "imdb": "tt0133093"}`);
+- `user`: `id`, `username`, `display_name`;
+- `library`: `id`, `name`, `kind`.
+
+New events and new fields can appear in later versions; ignore what you don't know.
+
+## Metadata
+
+A plugin that provides `metadata` is asked after the server's own sources (local NFO files, then TMDB) whenever an item's metadata is refreshed. It gets the item's kind, title, year, the ids already known, and for seasons and episodes the series' ids and numbers. What it returns fills fields the other sources left empty, adds ids (stored with the item), and suggests artwork, which the server downloads only from the plugin's approved hosts. With several metadata plugins, they're asked in id order and the first answer for a field wins.
+
+## Limits
+
+| | |
+|---|---|
+| Plugin file | 64 MiB |
+| Memory per plugin | 128 MiB |
+| Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min |
+| HTTP | 30 s per request, 16 MiB per response, 5 redirects; `http`/`https` only |
+| Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |
+| Log lines | 4 KiB; `stdout` and `stderr` go to the server log too |
+
+## Compatibility
+
+The interface is versioned (`nitrate:plugin@1.0.0`). Within version 1 nothing is changed or removed: later 1.x versions only add interfaces and functions, and a server keeps loading plugins built for any 1.x it knows. Events are JSON with a kind name for the same reason.
