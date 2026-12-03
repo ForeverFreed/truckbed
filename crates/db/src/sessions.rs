@@ -53,6 +53,17 @@ pub async fn find_valid(db: &Db, token_hash: &[u8]) -> Result<Option<Session>> {
     .await?)
 }
 
+/// Whether session `id` still exists and hasn't expired.
+pub async fn is_valid(db: &Db, id: i64) -> Result<bool> {
+    let found: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM sessions WHERE id = ? AND expires_at > ?")
+            .bind(id)
+            .bind(now_ms())
+            .fetch_optional(db.pool())
+            .await?;
+    Ok(found.is_some())
+}
+
 /// Records activity and slides the expiry forward.
 pub async fn touch(db: &Db, id: i64, expires_at: i64) -> Result<()> {
     sqlx::query(

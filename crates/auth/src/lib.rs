@@ -191,7 +191,8 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool {
 }
 
 /// Throttles password guessing: after `max_failures` failures for a username or from an IP
-/// within `window`, further attempts are refused until the window passes.
+/// within `window`, further attempts are refused until the window passes. Usernames are
+/// compared trimmed and without case.
 #[derive(Debug)]
 pub struct LoginLimiter {
     max_failures: u32,
@@ -214,8 +215,18 @@ impl LoginLimiter {
         }
     }
 
+    fn user_key(username: &str) -> String {
+        format!("u:{}", username.trim().to_lowercase())
+    }
+
+    /// The key for an account, whichever of its names (username, email address) was typed.
+    /// `#` can't appear in a username, so it never collides with one.
+    pub fn account_key(user_id: i64) -> String {
+        format!("#{user_id}")
+    }
+
     fn keys(username: &str, ip: Option<IpAddr>) -> Vec<String> {
-        let mut keys = vec![format!("u:{}", username.to_lowercase())];
+        let mut keys = vec![Self::user_key(username)];
         if let Some(ip) = ip {
             keys.push(format!("ip:{ip}"));
         }
@@ -248,7 +259,7 @@ impl LoginLimiter {
 
     pub fn record_success(&self, username: &str) {
         let mut state = self.state.lock().expect("limiter lock");
-        state.remove(&format!("u:{}", username.to_lowercase()));
+        state.remove(&Self::user_key(username));
     }
 }
 
@@ -306,11 +317,12 @@ mod tests {
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
         assert!(limiter.check("bob", Some(ip)).is_ok());
         limiter.record_failure("bob", Some(ip));
-        limiter.record_failure("BOB", Some(ip));
+        limiter.record_failure(" BOB ", Some(ip));
         assert!(
             limiter.check("bob", None).is_err(),
-            "username locked, case-insensitive"
+            "username locked, whatever its case or padding"
         );
+        assert!(limiter.check("bob ", None).is_err());
         assert!(limiter.check("carol", Some(ip)).is_err(), "IP locked too");
         assert!(limiter.check("carol", None).is_ok());
     }

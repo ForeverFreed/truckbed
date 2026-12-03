@@ -45,7 +45,7 @@ pub use bindings::exports::nitrate::plugin::metadata::{
 use bindings::nitrate::plugin::host;
 pub use serde_json;
 
-/// An event from the server. `payload` is the event as JSON: its fields (`item_id`, ...)
+/// An event from the server. `payload` is the event as JSON: its fields (`itemId`, ...)
 /// plus `item`, `user` and `library` objects when the event is about one (docs/plugins.md).
 /// Ignore fields you don't know.
 #[derive(Debug, Clone)]

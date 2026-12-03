@@ -460,8 +460,9 @@ pub struct ServerSettings {
     pub public_url: Option<String>,
     /// Trusted proxies
     ///
-    /// Reverse proxies (addresses or networks like 10.0.0.0/8) whose X-Forwarded-For header
-    /// says who the real client is. Sign-in throttling uses it.
+    /// Reverse proxies (addresses or networks like 172.18.0.0/16) whose X-Forwarded-For
+    /// header says who the real client is. Sign-in throttling uses it. A proxy on another
+    /// machine or in another container has to be added here.
     #[schemars(extend(
         "x-category" = "networking",
         "x-advanced" = true,
@@ -478,16 +479,10 @@ impl Default for ServerSettings {
             web_dir: None,
             shutdown_grace_secs: 10,
             public_url: None,
-            trusted_proxies: [
-                "127.0.0.0/8",
-                "10.0.0.0/8",
-                "172.16.0.0/12",
-                "192.168.0.0/16",
-                "::1/128",
-                "fc00::/7",
-            ]
-            .map(String::from)
-            .to_vec(),
+            trusted_proxies: nitrate_api::accounts::DEFAULT_TRUSTED_PROXIES
+                .iter()
+                .map(|net| (*net).to_owned())
+                .collect(),
         }
     }
 }
@@ -688,6 +683,12 @@ pub struct TranscodingSettings {
     /// repackaging it, doesn't count.
     #[schemars(extend("x-restart" = true), range(min = 1))]
     pub max_transcodes: u32,
+    /// Conversions per person
+    ///
+    /// How many videos one account can have converting at the same time, so one person
+    /// can't use up every conversion. 0: no limit per person.
+    #[schemars(extend("x-restart" = true))]
+    pub max_transcodes_per_user: u32,
     /// Segment length
     ///
     /// Seconds of video per streaming segment.
@@ -776,6 +777,7 @@ impl Default for TranscodingSettings {
             software_preset: SoftwarePreset::Veryfast,
             max_height: None,
             max_transcodes: 4,
+            max_transcodes_per_user: 3,
             segment_seconds: 6,
             throttle_seconds: 90,
             idle_timeout_seconds: 300,

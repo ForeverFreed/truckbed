@@ -55,6 +55,7 @@ When work changes the status of an area, update this file in the same commit.
 - The NVENC row of the segment-alignment test matrix (software and VAAPI pass).
 - The Auto fallback hasn't been tried on a real slow network.
 - Players that map media time themselves (Safari's own HLS player, Media3, mpv, AVPlay) are untested with the 10 s media time offset: when each is first built, check that playback position still starts at 0.
+- Changing quality, audio or burned-in subtitles starts the new playback before the old one ends, so a transcode needs two slots for a moment. On a server (or an account) at its limit the change fails with "The server is busy". The request could name the session it replaces, so the server hands the slot over.
 - Seen once each, not reproduced: a "Couldn't start playback" before the quality menu appeared, and an end-to-end run where one sample movie was missing from the library. Treat a repeat as a real bug; `dev/scripts/ui-e2e.sh` keeps the server log of a failed run in `dev/state/e2e-server-failed.log`.
 
 ### Dashboard and settings
@@ -132,21 +133,21 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit notes of 2026-12-03; the decided items are recorded in [Decisions for going public](decisions.md#decisions-for-going-public).
 
 **API contract.** Breaking changes cost little now and a lot once plugin authors and clients rely on the API.
-- [ ] **RUST-005 (decided: switch).** Server events (`crates/core/src/events.rs`) use snake_case keys; switch to camelCase in one change, with `docs/plugins.md`, `apps/ui/src/api/events.ts` and the example plugins.
-- [ ] **RUST-006.** Give `/setup` and `/auth/login` (`crates/api/src/routes/auth.rs`) an empty `security()`, so the OpenAPI contract doesn't say they need sign-in.
-- [ ] **RUST-004.** Check plugins' `minServerVersion` (`crates/plugin-host/src/manifest.rs`), or drop it from the manifest and the docs.
+- [x] **RUST-005 (decided: switch).** Server events (`crates/core/src/events.rs`) use camelCase keys, in the server, `docs/plugins.md`, `apps/ui/src/api/events.ts` and the example plugins.
+- [x] **RUST-006.** Give `/setup` and `/auth/login` (`crates/api/src/routes/auth.rs`) an empty `security()`, so the OpenAPI contract doesn't say they need sign-in.
+- [x] **RUST-004.** Check plugins' `minServerVersion` (`crates/plugin-host/src/manifest.rs`): an older server refuses the plugin.
 
 **Server security and resource limits**
-- [ ] **RUST-001.** Stop compressing video, audio and HLS segment responses (`CompressionLayer` in `crates/server/src/lib.rs`).
-- [ ] **RUST-002.** Make the transcode cap (`crates/transcode/src/session.rs`) atomic, and count every encoder, including the lower ABR qualities of a remuxed stream. Add a per-user cap.
-- [ ] **RUST-015.** Put subtitle-conversion ffmpeg runs (`crates/api/src/routes/playback.rs`) under the shared limit, and merge duplicate runs.
-- [ ] **RUST-010.** Give thumbnail temp files (`crates/api/src/routes/items.rs`) unique names.
-- [ ] **RUST-013.** Write `nitrate.toml` with mode 0600 (`crates/settings/src/lib.rs`), and keep the existing mode when replacing it.
-- [ ] **RUST-007.** Send security headers (`crates/server/src/lib.rs`): `X-Content-Type-Options`, `frame-ancestors`/`X-Frame-Options`, `Referrer-Policy`.
-- [ ] **RUST-014.** Re-check the user on open SSE streams (`crates/api/src/routes/system.rs`) after sign-out, demotion or disabling.
-- [ ] **RUST-008 (decided).** Make the trusted-proxy default (`crates/server/src/config.rs`) loopback only (`127.0.0.0/8`, `::1`), and document how to add a reverse proxy.
-- [ ] **RUST-009.** Normalise the login-throttle key (`crates/api/src/routes/auth.rs`): trim it, and use the resolved account.
-- [ ] **RUST-003.** Make the plugin memory cap (`crates/plugin-host/src/runtime.rs`) cover all of a plugin's memories.
+- [x] **RUST-001.** Stop compressing video, audio and HLS segment responses (`CompressionLayer` in `crates/server/src/lib.rs`).
+- [x] **RUST-002.** Make the transcode cap atomic, and count every encoder, including the lower ABR qualities of a remuxed stream. Add a per-user cap ([Transcode slots](decisions.md#transcode-slots), `crates/transcode/src/slots.rs`).
+- [x] **RUST-015.** Put subtitle-conversion ffmpeg runs (`crates/api/src/routes/playback.rs`) under the shared limit, and merge duplicate runs.
+- [x] **RUST-010.** Give thumbnail temp files (`crates/api/src/routes/items.rs`) unique names.
+- [x] **RUST-013.** Write `nitrate.toml` with mode 0600 (`crates/settings/src/lib.rs`), and keep the existing mode when replacing it.
+- [x] **RUST-007.** Send security headers (`crates/server/src/lib.rs`): `X-Content-Type-Options`, `frame-ancestors`/`X-Frame-Options`, `Referrer-Policy` ([decision](decisions.md#response-headers-and-compression)).
+- [x] **RUST-014.** Re-check the user on open SSE streams (`crates/api/src/routes/system.rs`) after sign-out, demotion or disabling.
+- [x] **RUST-008 (decided).** Make the trusted-proxy default (`crates/server/src/config.rs`) loopback only (`127.0.0.0/8`, `::1`), and document how to add a reverse proxy.
+- [x] **RUST-009.** Normalise the login-throttle key (`crates/api/src/routes/auth.rs`): trim it, and use the resolved account.
+- [x] **RUST-003.** Make the plugin memory cap (`crates/plugin-host/src/runtime.rs`) cover all of a plugin's memories.
 
 **UI bugs a first tester would hit**
 - [ ] **UI-001 and UI-002.** Visible focus on text fields, including invalid ones (`apps/ui/src/components/Field.module.css`), and on Select options (`Select.module.css`).

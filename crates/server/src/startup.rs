@@ -206,6 +206,7 @@ pub async fn start(
             throttle_ahead: Duration::from_secs(transcoding.throttle_seconds.into()),
             idle_timeout: Duration::from_secs(transcoding.idle_timeout_seconds.into()),
             max_transcodes: transcoding.max_transcodes as usize,
+            max_transcodes_per_user: transcoding.max_transcodes_per_user as usize,
             segment_wait: Duration::from_secs(30),
             abr_renditions: transcoding.abr_renditions.clamp(1, 5) as usize,
             rendition_idle: Duration::from_secs(30),

@@ -84,7 +84,6 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** `server.trusted_proxies` defaults to loopback only (`127.0.0.0/8`, `::1`). `docs/settings.md` explains how to add a reverse proxy's address.
 - **Why:** trusting every private network let any LAN client spoof its IP past the per-IP sign-in throttle.
-- **Status:** not implemented yet; the default still includes private networks ([roadmap](roadmap.md#before-going-public), RUST-008).
 
 ### Server event keys are camelCase
 
@@ -92,9 +91,27 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** server events use camelCase keys, like the rest of the API.
 - **Why:** plugins depend on them, so the change has to land before anyone builds on the current keys. Server, UI (`apps/ui/src/api/events.ts`), `docs/plugins.md`, the example plugins and the test probe change in one commit.
-- **Status:** not implemented yet ([roadmap](roadmap.md#before-going-public), RUST-005).
+- **Scope:** an event's `type` (`item_added`) stays `snake_case`, like other enum values in the API. The `item`, `user` and `library` objects in a plugin's event payload use camelCase keys too.
+
+### Response headers and compression
+
+*2026-12-03*
+
+- **Decision:** every response carries `X-Content-Type-Options: nosniff`, `Content-Security-Policy: frame-ancestors 'self'` with `X-Frame-Options: SAMEORIGIN`, and `Referrer-Policy: same-origin`. Only text-like responses are compressed (an allow-list of types in `crates/server/src/lib.rs`).
+- **Why:** other sites can't frame the dashboard or the quick-connect approval, and uploaded or scanned files are never sniffed into something else. Compressing video burned CPU and removed `Content-Length` and range support.
+- **Consequences:** Nitrate can't be embedded in another site's page (a dashboard that frames its apps). A full Content-Security-Policy for the UI *(planned)*.
 
 ## Streaming
+
+### Transcode slots
+
+*2026-12-03*
+
+- **Decision:** `transcoding.max_transcodes` counts videos being converted, not ffmpeg processes. A transcode holds a slot from start to end; a remux takes one only while a lower quality of its ladder is encoded. A session runs at most two encoders (the quality playing and the one being switched to); a third stops the one asked for least recently.
+- **Per user:** `transcoding.max_transcodes_per_user` (default 3, 0 for none) is how many of those slots one account may hold, so one person can't take them all.
+- **Why:** a count of sessions let remuxes encode for free, and a check followed by an await let simultaneous starts all pass. Slots are taken in one step (`crates/transcode/src/slots.rs`).
+- **Rejected:** one slot per ffmpeg process. A quality switch briefly needs two encoders, so a full server couldn't switch quality at all.
+- **Refused, not queued:** a start over either limit gets 503 with `Retry-After`.
 
 ### GPU backends and test hardware
 
@@ -145,7 +162,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Install:** upload a `.wasm` file in the dashboard, or drop it into the plugins folder. Installing from repository URLs waits for a signing and trust model *(planned)*.
 - **Capabilities:** the manifest declares them (network hosts, storage, the events it sees). An admin approves that list when turning the plugin on; an update that asks for more stops the plugin until it's approved again.
 - **Interface:** one WIT world, `nitrate:plugin@1.0.0`, with every export; the SDK fills in what a plugin doesn't provide. 1.x versions only add interfaces and functions. Events cross as kind + JSON, so new events and fields never change the WIT types.
-- **Sandbox:** network access is a host function (`http-fetch`) checked against the approved hosts, redirects included; WASI sockets, files and environment stay off. Each plugin runs in its own store with a memory cap and a time budget per call; three crashes in a row turn it off.
+- **Sandbox:** network access is a host function (`http-fetch`) checked against the approved hosts, redirects included; WASI sockets, files and environment stay off. Each plugin runs in its own store with a memory cap (all of its memories and tables together) and a time budget per call; three crashes in a row turn it off.
 - **Ids** are `snake_case`, because they name the settings table (`[plugin.<id>]`) and env vars (`NITRATE__PLUGIN__<ID>__<KEY>`).
 - **Examples:** a webhook notifier, Wikidata metadata, and TheTVDB metadata with the owner's own key (a plugin setting). There is no project TVDB key.
 

@@ -821,7 +821,7 @@ pub async fn event_payload(db: &Db, event: &Event) -> Value {
         _ => Map::new(),
     };
     payload.remove("type");
-    if let Some(id) = payload.get("item_id").and_then(Value::as_i64)
+    if let Some(id) = payload.get("itemId").and_then(Value::as_i64)
         && let Ok(Some(item)) = items::get(db, id).await
     {
         let ids: Map<String, Value> = items::external_ids(db, id)
@@ -837,22 +837,22 @@ pub async fn event_payload(db: &Db, event: &Event) -> Value {
                 "kind": item.kind,
                 "title": item.title,
                 "year": item.year,
-                "library_id": item.library_id,
-                "parent_id": item.parent_id,
-                "index_number": item.index_number,
+                "libraryId": item.library_id,
+                "parentId": item.parent_id,
+                "indexNumber": item.index_number,
                 "ids": ids,
             }),
         );
     }
-    if let Some(id) = payload.get("user_id").and_then(Value::as_i64)
+    if let Some(id) = payload.get("userId").and_then(Value::as_i64)
         && let Ok(Some(user)) = users::get(db, id).await
     {
         payload.insert(
             "user".into(),
-            json!({ "id": user.id, "username": user.username, "display_name": user.display_name }),
+            json!({ "id": user.id, "username": user.username, "displayName": user.display_name }),
         );
     }
-    if let Some(id) = payload.get("library_id").and_then(Value::as_i64)
+    if let Some(id) = payload.get("libraryId").and_then(Value::as_i64)
         && let Ok(Some(library)) = libraries::get(db, id).await
     {
         payload.insert(

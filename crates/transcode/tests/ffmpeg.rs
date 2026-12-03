@@ -709,3 +709,105 @@ async fn vaapi_transcodes_on_the_gpu() {
         }
     }
 }
+
+/// The cap on conversions counts encoders wherever they run: a remux's lower quality takes a
+/// slot while it's encoded, simultaneous starts can't both get the last one, and one
+/// session never runs more than two encoders.
+#[tokio::test]
+async fn transcode_slots_are_counted_and_taken_atomically() {
+    let Some(path) = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv") else {
+        eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
+        return;
+    };
+    let (file, streams, keyframes) = probe(&path).await;
+    let remux = decision::decide(
+        &file,
+        &streams,
+        &ClientCapabilities::default(),
+        &Request {
+            has_keyframes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(remux.mode, PlayMode::Remux);
+    let transcode = decision::decide(
+        &file,
+        &streams,
+        &ClientCapabilities::default(),
+        &Request {
+            force_transcode: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(transcode.mode, PlayMode::Transcode);
+
+    let work = tempfile::tempdir().unwrap();
+    let m = TranscodeManager::start(
+        TranscodeConfig {
+            work_dir: work.path().to_path_buf(),
+            segment_wait: Duration::from_secs(60),
+            max_transcodes: 1,
+            ..Default::default()
+        },
+        software(),
+    )
+    .unwrap();
+    fn busy<T>(r: &Result<T, nitrate_transcode::SessionError>) -> bool {
+        matches!(r, Err(nitrate_transcode::SessionError::Busy(1)))
+    }
+
+    // A remux is free until one of its lower qualities is encoded.
+    let copy = m
+        .create(spec(&file, &streams, keyframes.clone(), remux))
+        .await
+        .unwrap();
+    let other = m
+        .create(spec(&file, &streams, keyframes.clone(), transcode.clone()))
+        .await
+        .unwrap();
+    assert!(m.stop(&other.id).await);
+    copy.renditions()[1].init_segment().await.unwrap();
+    assert!(busy(
+        &m.create(spec(&file, &streams, keyframes.clone(), transcode.clone()))
+            .await
+    ));
+    assert!(m.stop(&copy.id).await);
+
+    // The one slot goes to exactly one of several simultaneous starts.
+    let start = || m.create(spec(&file, &streams, keyframes.clone(), transcode.clone()));
+    let (a, b, c, d) = tokio::join!(start(), start(), start(), start());
+    let mut started = Vec::new();
+    for result in [a, b, c, d] {
+        assert!(
+            result.is_ok() || busy(&result),
+            "started, or refused as busy"
+        );
+        started.extend(result.ok());
+    }
+    assert_eq!(started.len(), 1);
+    let session = started.remove(0);
+
+    // Asking for every quality at once runs two encoders, not one per quality.
+    assert!(session.renditions().len() >= 3, "a ladder to ask for");
+    for r in session.renditions() {
+        r.init_segment().await.unwrap();
+    }
+    let mut running = usize::MAX;
+    for _ in 0..100 {
+        running = session
+            .info()
+            .await
+            .renditions
+            .iter()
+            .filter(|r| r.active)
+            .count();
+        if running <= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(running <= 2, "{running} encoders in one session");
+    m.stop_all().await;
+}

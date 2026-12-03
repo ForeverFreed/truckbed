@@ -1,8 +1,8 @@
 //! The Nitrate database.
 //!
 //! SQLite (WAL) only for v1; docs/architecture.md, "Server stack". All SQL lives in this crate,
-//! behind repository functions grouped by table, and sticks to portable SQL where it can, so a
-//! Postgres backend can be added later without touching callers.
+//! behind repository functions grouped by table, so another backend would change this crate
+//! and not its callers. The SQL itself is SQLite's dialect, not a portable subset.
 //!
 //! Queries are runtime-checked (`sqlx::query_as`), not compile-time macros: no database is
 //! needed to build, and every repository function is covered by the tests in this crate.

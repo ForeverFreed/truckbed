@@ -1888,15 +1888,22 @@ async fn devices_logs_problems_bulk_and_live_events() {
     let frame = next().await;
     assert!(frame.starts_with("event: server"), "{frame}");
     assert!(
-        frame.contains("\"item_id\":6"),
+        frame.contains("\"itemId\":6"),
         "only sam's own event: {frame}"
     );
-    drop(body);
+    // Signed out everywhere: the open stream ends too, and can't be reopened.
     sqlx::query("DELETE FROM sessions WHERE user_id = ?")
         .bind(sam)
         .execute(h.state.db.pool())
         .await
         .unwrap();
+    h.state
+        .bus
+        .publish(nitrate_events::Event::UserUpdated { user_id: sam });
+    let end = tokio::time::timeout(Duration::from_secs(5), body.frame())
+        .await
+        .expect("the stream ends in time");
+    assert!(end.is_none(), "{end:?}");
     assert_eq!(
         h.get("/api/v1/events", Some(&tv)).await.status,
         StatusCode::UNAUTHORIZED
@@ -2172,5 +2179,94 @@ async fn own_profile_name_and_picture() {
     assert_eq!(
         h.get(&url, Some(&admin)).await.status,
         StatusCode::NOT_FOUND
+    );
+}
+
+/// The contract and the server agree on which routes need a sign-in: a route the contract
+/// marks as open (`security: []`) answers without one, and every other route answers 401.
+#[tokio::test]
+async fn the_contract_says_which_routes_need_a_sign_in() {
+    let h = harness().await;
+    h.admin().await;
+    let doc = serde_json::to_value(nitrate_api::openapi()).unwrap();
+    let mut open = Vec::new();
+    for (path, operations) in doc["paths"].as_object().unwrap() {
+        for (method, operation) in operations.as_object().unwrap() {
+            let Ok(method) = Method::from_bytes(method.to_uppercase().as_bytes()) else {
+                panic!("{path}: unexpected key `{method}`");
+            };
+            let is_open = operation
+                .get("security")
+                .is_some_and(|s| s.as_array().is_some_and(Vec::is_empty));
+            // Any value does for a path parameter: who's asking is checked first.
+            let mut uri = String::new();
+            for part in path.split('/').skip(1) {
+                uri.push('/');
+                uri.push_str(if part.starts_with('{') { "1" } else { part });
+            }
+            let status = h.send(method.clone(), &uri, None, None, &[]).await.status;
+            if is_open {
+                assert_ne!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+                open.push(format!("{method} {path}"));
+            } else {
+                assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+            }
+        }
+    }
+    for expected in [
+        "GET /api/v1/setup",
+        "POST /api/v1/setup",
+        "POST /api/v1/auth/login",
+        "GET /health",
+    ] {
+        assert!(open.iter().any(|o| o == expected), "{expected}: {open:?}");
+    }
+}
+
+/// An account's username and its email address share one throttle, whatever case or padding
+/// they're typed with.
+#[tokio::test]
+async fn sign_in_throttling_follows_the_account() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let created = h
+        .post(
+            "/api/v1/users",
+            Some(&admin),
+            json!({"username": "sam", "password": "sam password 1", "allLibraries": true}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    sqlx::query(
+        "UPDATE users SET email = 'sam@example.com', email_verified = 1 WHERE username = 'sam'",
+    )
+    .execute(h.state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        h.login(" Sam@Example.com ", "sam password 1").await.status,
+        StatusCode::OK,
+        "the address works as a login, padded or not"
+    );
+
+    // The harness allows three failures a minute. Three names for one account:
+    for name in ["sam", "sam@example.com", "SAM@EXAMPLE.COM "] {
+        assert_eq!(
+            h.login(name, "wrong").await.status,
+            StatusCode::UNAUTHORIZED,
+            "{name}"
+        );
+    }
+    for name in ["sam", "sam@example.com", " sam"] {
+        assert_eq!(
+            h.login(name, "sam password 1").await.status,
+            StatusCode::TOO_MANY_REQUESTS,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        h.login("admin", "correct horse battery").await.status,
+        StatusCode::OK,
+        "other accounts aren't affected"
     );
 }

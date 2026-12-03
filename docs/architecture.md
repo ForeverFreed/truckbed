@@ -70,7 +70,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 - **One timeline:** every job runs a constant 10 s ahead of playlist time (`MEDIA_TIME_OFFSET_MS`), so the muxer never shifts a job by its encoder's reordering delay. Every rendition and every restarted job carries the source's timestamps.
 - **Two ABR signals:** the player's own bandwidth estimate, and the server's encode speed. A rendition that runs under realtime is reported as `slow`, and the player caps Auto below it. Measured speeds are remembered across sessions.
 - **GPU:** at startup the server probes VAAPI (`vainfo`, then a one-frame test encode and a tone-mapping test). The owner picks `transcoding.hardware_acceleration` (`auto`, `none`, `vaapi`) and the device; Server → Transcoding shows what was found and why a backend is missing. A session whose GPU job fails before its first segment continues in software. NVENC and QSV probing *(planned)*.
-- **Limits:** `transcoding.max_transcodes` caps concurrent conversions server-wide. Per-device limits *(planned)*.
+- **Limits:** `transcoding.max_transcodes` caps the videos converted at once server-wide, and `transcoding.max_transcodes_per_user` how many of those one account may have. A transcode holds a slot until it ends; a remux takes one only while a lower quality of its ladder is encoded. A session runs at most two encoders (the quality playing and the one being switched to). Slots are taken in one step, before anything is awaited (`crates/transcode/src/slots.rs`). Per-device limits *(planned)*.
 - **HDR to SDR:** tone mapping runs on the GPU where the driver has a filter (Intel VAAPI), otherwise on the CPU after GPU scaling. CPU tone mapping is capped at 1080p.
 
 ### Library and metadata

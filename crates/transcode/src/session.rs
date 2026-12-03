@@ -21,6 +21,7 @@ use crate::decision::{AudioPlan, Burn, Decision, PlayMode, VideoPlan};
 use crate::hls::{self, SegmentPlan, Variant};
 use crate::ladder::{self, LadderSource};
 use crate::mp4::{self, Track};
+use crate::slots::{EncoderGuard, SessionSlot, Slots};
 use crate::subtitles;
 
 #[derive(Debug, Clone)]
@@ -34,8 +35,11 @@ pub struct TranscodeConfig {
     pub throttle_ahead: Duration,
     /// End sessions that saw no requests for this long.
     pub idle_timeout: Duration,
-    /// Transcoding sessions (re-encoded video) allowed at once. Remuxes don't count.
+    /// Videos converted (re-encoded) at once, see [`crate::slots`]. A remux counts only
+    /// while one of its lower qualities is being encoded.
     pub max_transcodes: usize,
+    /// How many of those one user may have; 0 for no limit of their own.
+    pub max_transcodes_per_user: usize,
     /// How long a request waits for a segment that's being encoded.
     pub segment_wait: Duration,
     /// Renditions offered per session, the best one included (1: no ABR).
@@ -54,6 +58,7 @@ impl Default for TranscodeConfig {
             throttle_ahead: Duration::from_secs(90),
             idle_timeout: Duration::from_secs(300),
             max_transcodes: 4,
+            max_transcodes_per_user: 0,
             segment_wait: Duration::from_secs(30),
             abr_renditions: 4,
             rendition_idle: Duration::from_secs(30),
@@ -67,8 +72,10 @@ pub enum SessionError {
     NotFound,
     #[error("no such segment")]
     NoSuchSegment,
-    #[error("the server is already running {0} transcodes; try again later")]
+    #[error("the server is already converting {0} videos; try again later")]
     Busy(usize),
+    #[error("you're already converting {0} videos; stop one and try again")]
+    UserBusy(usize),
     #[error("timed out waiting for the encoder")]
     Timeout,
     #[error("cannot start ffmpeg ({path}): {source}")]
@@ -170,6 +177,9 @@ struct Job {
     ever_paused: bool,
     exited: bool,
     started: Instant,
+    /// The job's place among the session's encoders (video encodes only), given back when
+    /// the job ends.
+    encoder: Option<EncoderGuard>,
 }
 
 impl Job {
@@ -228,7 +238,10 @@ pub struct Rendition {
     bandwidth: u64,
     state: Mutex<State>,
     changed: Notify,
-    last_access: StdMutex<Instant>,
+    /// Shared with the session's slot, which stops the encoder asked for least recently.
+    last_access: Arc<StdMutex<Instant>>,
+    /// The session's transcode slot (shared by its renditions).
+    slot: Arc<SessionSlot>,
     stderr: Arc<StdMutex<VecDeque<String>>>,
 }
 
@@ -481,6 +494,14 @@ impl Rendition {
     }
 
     fn start_job(self: &Arc<Self>, st: &mut State, index: usize) -> Result<(), SessionError> {
+        // Before the old job goes, so a restart never gives the session's slot away.
+        let (encoder_guard, stopped) = match self.decision.video {
+            VideoPlan::Encode { .. } => {
+                let (guard, stopped) = self.slot.encoder(&self.id, self.last_access.clone())?;
+                (Some(guard), Some(stopped))
+            }
+            VideoPlan::Copy => (None, None),
+        };
         if let Some(mut old) = st.job.take() {
             old.stop();
         }
@@ -531,6 +552,7 @@ impl Rendition {
             ever_paused: false,
             exited: false,
             started: Instant::now(),
+            encoder: encoder_guard,
         });
 
         if let Some(stdout) = child.stdout.take() {
@@ -570,7 +592,7 @@ impl Rendition {
         }
 
         let session = self.clone();
-        tokio::spawn(async move { session.monitor(id, child, kill_rx).await });
+        tokio::spawn(async move { session.monitor(id, child, kill_rx, stopped).await });
         Ok(())
     }
 
@@ -579,11 +601,26 @@ impl Rendition {
         job_id: u32,
         mut child: tokio::process::Child,
         mut kill: oneshot::Receiver<()>,
+        mut stopped: Option<oneshot::Receiver<()>>,
     ) {
         let mut tick = tokio::time::interval(Duration::from_millis(150));
         let (status, killed) = loop {
+            // The session gave this encoder's place to another quality.
+            let displaced = async {
+                match stopped.as_mut() {
+                    Some(stopped) => {
+                        let _ = stopped.await;
+                    }
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 _ = &mut kill => {
+                    let _ = child.start_kill();
+                    break (child.wait().await.ok(), true);
+                }
+                () = displaced => {
+                    tracing::debug!(session = %self.session_id, rendition = %self.id, job = job_id, "encoder stopped for another quality");
                     let _ = child.start_kill();
                     break (child.wait().await.ok(), true);
                 }
@@ -645,6 +682,10 @@ impl Rendition {
                     None => st.error = Some(last),
                 }
             }
+        }
+        // A finished encoder gives its place back (a restarted job has its own).
+        if let Some(job) = st.job.as_mut().filter(|j| j.id == job_id && j.exited) {
+            job.encoder = None;
         }
         drop(st);
         self.changed.notify_waiters();
@@ -766,6 +807,7 @@ pub struct Session {
     root: PathBuf,
     last_access: Arc<StdMutex<Instant>>,
     frame_rate: Option<f64>,
+    slot: Arc<SessionSlot>,
 }
 
 impl Session {
@@ -903,6 +945,7 @@ impl Session {
     }
 
     async fn shutdown(&self) {
+        self.slot.end();
         for r in &self.renditions {
             r.stop_job().await;
         }
@@ -982,6 +1025,7 @@ struct Inner {
     encoder: Arc<dyn VideoEncoder>,
     fallback: Option<Arc<dyn VideoEncoder>>,
     sessions: StdMutex<HashMap<String, Arc<Session>>>,
+    slots: Arc<Slots>,
     /// Encoding speed by rendition id, measured on this server, kept across sessions.
     speeds: Arc<StdMutex<HashMap<String, f64>>>,
 }
@@ -1010,6 +1054,7 @@ impl TranscodeManager {
             }
         }
         let manager = Self(Arc::new(Inner {
+            slots: Slots::new(config.max_transcodes, config.max_transcodes_per_user),
             config,
             encoder,
             fallback,
@@ -1069,23 +1114,13 @@ impl TranscodeManager {
         }
         .ok_or_else(|| SessionError::Failed("no keyframe index for stream copy".into()))?;
 
-        if spec.decision.mode == PlayMode::Transcode {
-            let sessions: Vec<Arc<Session>> = self
-                .0
-                .sessions
-                .lock()
-                .expect("not poisoned")
-                .values()
-                .cloned()
-                .collect();
-            let running = sessions
-                .iter()
-                .filter(|s| s.decision().mode == PlayMode::Transcode)
-                .count();
-            if running >= config.max_transcodes {
-                return Err(SessionError::Busy(running));
-            }
-        }
+        // Taken before the first await: two requests can't both get the last slot. Dropped
+        // (given back) with the session, or right here if setting it up fails.
+        let slot = if spec.decision.mode == PlayMode::Transcode {
+            SessionSlot::reserve(&self.0.slots, spec.user_id)?
+        } else {
+            SessionSlot::on_demand(&self.0.slots, spec.user_id)
+        };
 
         let decisions = ladder::ladder(
             &spec.decision,
@@ -1160,7 +1195,8 @@ impl TranscodeManager {
                 }),
                 changed: Notify::new(),
                 // Lower renditions count as idle until a player asks for them.
-                last_access: StdMutex::new(Instant::now()),
+                last_access: Arc::new(StdMutex::new(Instant::now())),
+                slot: slot.clone(),
                 stderr: Arc::new(StdMutex::new(VecDeque::new())),
             }));
         }
@@ -1174,6 +1210,7 @@ impl TranscodeManager {
             root,
             last_access: session_access,
             frame_rate: spec.frame_rate,
+            slot,
         });
         {
             // Start what the master playlist waits for (and what players start on).

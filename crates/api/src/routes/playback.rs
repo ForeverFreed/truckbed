@@ -118,7 +118,7 @@ pub struct PlaybackInfo {
         (status = 200, body = PlaybackInfo),
         (status = 404, body = nitrate_core::ApiErrorBody),
         (status = 422, description = "This client can't play the file", body = nitrate_core::ApiErrorBody),
-        (status = 503, description = "Too many transcodes running", body = nitrate_core::ApiErrorBody),
+        (status = 503, description = "Too many videos are being converted, on the server or by this user", body = nitrate_core::ApiErrorBody),
     ))]
 pub async fn start_playback(
     State(state): State<AppState>,
@@ -492,25 +492,24 @@ pub async fn subtitle(
         }
     };
     let cached = subtitles::cache_path(&state.subtitle_cache, file.id, key, mtime_ms, ext);
-    if !cached.exists() {
-        subtitles::convert(
-            &state.transcoder.config().ffmpeg_path,
-            &input,
-            stream,
-            target,
-            &cached,
-            std::time::Duration::from_secs(300),
+    subtitles::convert_cached(
+        &state.transcoder.config().ffmpeg_path,
+        &input,
+        stream,
+        target,
+        &cached,
+        std::time::Duration::from_secs(300),
+    )
+    .await
+    .map_err(|e| {
+        // The detail (ffmpeg's own words, which can name server paths) stays in the log.
+        tracing::warn!(path = %input.display(), %key, "subtitle conversion failed: {e}");
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "subtitle_failed",
+            "this subtitle couldn't be converted; see the server log",
         )
-        .await
-        .map_err(|e| {
-            tracing::warn!(path = %input.display(), %key, "subtitle conversion failed: {e}");
-            ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "subtitle_failed",
-                e.to_string(),
-            )
-        })?;
-    }
+    })?;
     let mut response = serve_file(&cached, request).await?;
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));

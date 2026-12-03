@@ -46,7 +46,8 @@ pub struct Manifest {
     pub author: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub homepage: Option<String>,
-    /// Oldest server version the plugin works with.
+    /// Oldest server version the plugin works with (`major.minor.patch`). An older server
+    /// refuses the plugin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_server_version: Option<String>,
     /// Extension points: `events`, `metadata`, `tasks`.
@@ -140,6 +141,16 @@ impl Manifest {
             || self.version.chars().any(char::is_whitespace)
         {
             return Err(format!("invalid version `{}`", self.version));
+        }
+        if let Some(min) = &self.min_server_version {
+            let needed = version_triple(min)
+                .ok_or_else(|| format!("invalid minServerVersion `{min}` (use 1.2.3)"))?;
+            if version_triple(nitrate_core::SERVER_VERSION).is_some_and(|server| server < needed) {
+                return Err(format!(
+                    "this plugin needs Nitrate {min} or newer (this server is {})",
+                    nitrate_core::SERVER_VERSION
+                ));
+            }
         }
         if self.description.chars().count() > 500 {
             return Err("the description must be at most 500 characters".into());
@@ -238,6 +249,19 @@ impl<'de> Deserialize<'de> for KeyOrder {
     }
 }
 
+/// `major.minor.patch` as numbers. A pre-release or build suffix (`-rc.1`, `+abc`) is
+/// ignored: `1.2.0-rc.1` counts as `1.2.0`.
+fn version_triple(version: &str) -> Option<(u64, u64, u64)> {
+    let core = version.split(['-', '+']).next()?;
+    let mut parts = core.split('.').map(|part| {
+        (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<u64>().ok())
+            .flatten()
+    });
+    let triple = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(triple)
+}
+
 fn is_name(s: &str, max: usize) -> bool {
     s.len() <= max
         && s.starts_with(|c: char| c.is_ascii_lowercase())
@@ -293,6 +317,28 @@ mod tests {
             schema["x-order"],
             serde_json::json!(["url", "token", "count"])
         );
+    }
+
+    #[test]
+    fn min_server_version_is_checked() {
+        assert_eq!(version_triple("1.2.3"), Some((1, 2, 3)));
+        assert_eq!(version_triple("1.2.0-rc.1+build"), Some((1, 2, 0)));
+        for bad in ["1.2", "1.2.3.4", "v1.2.3", "1.x.0", "", "1..2"] {
+            assert_eq!(version_triple(bad), None, "{bad}");
+        }
+        assert!((0, 10, 0) > (0, 9, 9), "numbers, not text");
+
+        let with = |min: &str| {
+            let mut m = base();
+            m["minServerVersion"] = min.into();
+            parse(&m)
+        };
+        with("0.0.1").unwrap();
+        with(nitrate_core::SERVER_VERSION).unwrap();
+        let err = with("9999.0.0").unwrap_err();
+        assert!(err.contains("needs Nitrate 9999.0.0 or newer"), "{err}");
+        let err = with("soon").unwrap_err();
+        assert!(err.contains("invalid minServerVersion"), "{err}");
     }
 
     #[test]

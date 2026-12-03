@@ -64,7 +64,7 @@ The plugin returns its manifest from the `manifest` export, as JSON (with the Ru
   "description": "Posts server events to a URL.",
   "author": "Nitrate",
   "homepage": "https://github.com/ForeverFreed/nitrate",
-  "minServerVersion": "0.1.0",
+  "minServerVersion": "0.0.1",
   "provides": ["events", "tasks"],
   "capabilities": {
     "network": ["*"],
@@ -87,7 +87,8 @@ The plugin returns its manifest from the `manifest` export, as JSON (with the Ru
 |---|---|
 | `id` | `snake_case`: lowercase letters, digits and `_`, starting with a letter, at most 48 characters. Unique on a server; also the settings table name. |
 | `name`, `version` | Shown in the dashboard. `version` is free-form (no spaces). |
-| `description`, `author`, `homepage`, `minServerVersion` | Optional. |
+| `description`, `author`, `homepage` | Optional. |
+| `minServerVersion` | Optional. The oldest Nitrate version the plugin works with, as `major.minor.patch`. An older server refuses to load the plugin and says which version it needs. |
 | `provides` | Extension points: `events` (needs `capabilities.events`), `metadata`, `tasks` (needs `tasks`). |
 | `capabilities.network` | Host names or IP addresses it may send requests to, any port. `*` means any host (a webhook to an address the admin types in, for example). Redirects must stay within the list. |
 | `capabilities.storage` | A private key-value store. |
@@ -110,24 +111,24 @@ Property names are `snake_case`. Anything else in the schema is refused when the
 
 ## Events
 
-Subscribing to an event means it's delivered to `on-event` with its kind and a JSON payload. Each plugin gets its events one at a time, in order; if a plugin falls more than 256 events behind, newer ones are dropped for it (and logged).
+Subscribing to an event means it's delivered to `on-event` with its kind and a JSON payload. Kinds are `snake_case`; the payload's keys are `camelCase`, like the HTTP API's. Each plugin gets its events one at a time, in order; if a plugin falls more than 256 events behind, newer ones are dropped for it (and logged).
 
 | Kind | Fields |
 |---|---|
-| `user_created`, `user_updated`, `user_deleted` | `user_id` |
-| `library_created` | `library_id`, `kind` |
-| `library_updated`, `library_deleted`, `library_scan_started` | `library_id` |
-| `library_scan_finished` | `library_id`, `added`, `updated`, `removed`, `failed` |
-| `item_added` | `item_id`, `library_id`, `kind` |
-| `item_updated`, `metadata_refreshed` | `item_id` |
-| `item_removed` | `item_id`, `library_id` |
-| `playback_progress` | `user_id`, `item_id`, `position_ms` |
-| `item_played` | `user_id`, `item_id`, `played` |
+| `user_created`, `user_updated`, `user_deleted` | `userId` |
+| `library_created` | `libraryId`, `kind` |
+| `library_updated`, `library_deleted`, `library_scan_started` | `libraryId` |
+| `library_scan_finished` | `libraryId`, `added`, `updated`, `removed`, `failed` |
+| `item_added` | `itemId`, `libraryId`, `kind` |
+| `item_updated`, `metadata_refreshed` | `itemId` |
+| `item_removed` | `itemId`, `libraryId` |
+| `playback_progress` | `userId`, `itemId`, `positionMs` |
+| `item_played` | `userId`, `itemId`, `played` |
 
 When the item, user or library still exists, the payload also carries it:
 
-- `item`: `id`, `kind`, `title`, `year`, `library_id`, `parent_id`, `index_number` (season or episode number) and `ids` (`{"tmdb": "603", "imdb": "tt0133093"}`);
-- `user`: `id`, `username`, `display_name`;
+- `item`: `id`, `kind`, `title`, `year`, `libraryId`, `parentId`, `indexNumber` (season or episode number) and `ids` (`{"tmdb": "603", "imdb": "tt0133093"}`);
+- `user`: `id`, `username`, `displayName`;
 - `library`: `id`, `name`, `kind`.
 
 New events and new fields can appear in later versions; ignore what you don't know.

@@ -10,10 +10,14 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use axum::Router;
+use axum::http::header::{self, HeaderName};
+use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, Version};
 use nitrate_api::AppState;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{Predicate, SizeAbove};
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
@@ -28,10 +32,65 @@ pub fn app(state: AppState, server: &ServerSettings) -> Router {
         }
         None => embedded_ui(),
     };
-    nitrate_api::router(state)
-        .fallback_service(ui)
-        .layer(CompressionLayer::new())
+    with_layers(nitrate_api::router(state).fallback_service(ui))
+}
+
+/// What every response goes through: compression of text, the security headers, and the
+/// request log.
+fn with_layers(router: Router) -> Router {
+    let compress = SizeAbove::default().and(
+        |_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions| {
+            headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(compressible)
+        },
+    );
+    let fixed = |name: HeaderName, value: &'static str| {
+        SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value))
+    };
+    router
+        .layer(CompressionLayer::new().compress_when(compress))
+        // A file is what its Content-Type says, never what its bytes look like.
+        .layer(fixed(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
+        // No other site may show Nitrate in a frame (clickjacking). The second header is
+        // for browsers older than `frame-ancestors`.
+        .layer(fixed(
+            header::CONTENT_SECURITY_POLICY,
+            "frame-ancestors 'self'",
+        ))
+        .layer(fixed(header::X_FRAME_OPTIONS, "SAMEORIGIN"))
+        // Links to other sites don't tell them this server's address.
+        .layer(fixed(header::REFERRER_POLICY, "same-origin"))
         .layer(TraceLayer::new_for_http())
+}
+
+/// Whether a response of this type shrinks when compressed: text, JSON, playlists and the
+/// like. Video, audio, images, fonts and unknown binary data are sent as they are, which
+/// also keeps their `Content-Length` and range support. Event streams must not be buffered.
+fn compressible(content_type: &str) -> bool {
+    let essence = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if essence == "text/event-stream" {
+        return false;
+    }
+    essence.starts_with("text/")
+        || essence.ends_with("+json")
+        || essence.ends_with("+xml")
+        || matches!(
+            essence.as_str(),
+            "application/json"
+                | "application/javascript"
+                | "application/xml"
+                | "application/toml"
+                | "application/wasm"
+                | "application/vnd.apple.mpegurl"
+                | "application/x-mpegurl"
+        )
 }
 
 #[cfg(feature = "embed-ui")]
@@ -215,6 +274,92 @@ mod tests {
             probe_addr("192.168.0.5:1".parse().unwrap()),
             "192.168.0.5:1".parse().unwrap()
         );
+    }
+
+    #[test]
+    fn only_text_like_responses_are_compressed() {
+        for yes in [
+            "application/json",
+            "text/html; charset=utf-8",
+            "text/javascript",
+            "text/vtt",
+            "application/vnd.apple.mpegurl",
+            "image/svg+xml",
+            "application/manifest+json",
+            "Application/TOML; charset=utf-8",
+        ] {
+            assert!(compressible(yes), "{yes}");
+        }
+        for no in [
+            "video/mp4",
+            "video/x-matroska",
+            "audio/mp4",
+            "application/octet-stream",
+            "image/jpeg",
+            "font/woff2",
+            "text/event-stream",
+            "",
+        ] {
+            assert!(!compressible(no), "{no}");
+        }
+    }
+
+    /// The response head for `GET path` from a client that accepts compression.
+    async fn head_of(addr: SocketAddr, path: &str) -> String {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip, br\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        let end = response
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .expect("a response head");
+        String::from_utf8_lossy(&response[..end]).to_ascii_lowercase()
+    }
+
+    #[tokio::test]
+    async fn media_keeps_its_length_and_every_response_gets_security_headers() {
+        use axum::routing::get;
+        let body = || "x".repeat(64 * 1024);
+        let router =
+            with_layers(
+                Router::new()
+                    .route(
+                        "/segment",
+                        get(move || async move { ([(header::CONTENT_TYPE, "video/mp4")], body()) }),
+                    )
+                    .route(
+                        "/list",
+                        get(move || async move {
+                            ([(header::CONTENT_TYPE, "application/json")], body())
+                        }),
+                    ),
+            );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(axum::serve(listener, router).into_future());
+
+        let segment = head_of(addr, "/segment").await;
+        assert!(segment.starts_with("http/1.1 200"), "{segment}");
+        assert!(!segment.contains("content-encoding"), "{segment}");
+        assert!(segment.contains("content-length: 65536"), "{segment}");
+
+        let list = head_of(addr, "/list").await;
+        assert!(list.starts_with("http/1.1 200"), "{list}");
+        assert!(list.contains("content-encoding: br"), "{list}");
+
+        for head in [&segment, &list, &head_of(addr, "/missing").await] {
+            assert!(head.contains("x-content-type-options: nosniff"), "{head}");
+            assert!(
+                head.contains("content-security-policy: frame-ancestors 'self'"),
+                "{head}"
+            );
+            assert!(head.contains("x-frame-options: sameorigin"), "{head}");
+            assert!(head.contains("referrer-policy: same-origin"), "{head}");
+        }
     }
 
     #[tokio::test]

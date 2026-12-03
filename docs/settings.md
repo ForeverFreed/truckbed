@@ -106,14 +106,32 @@ a reset link to someone else's site.
 
 ## Trusted proxies
 
-`server.trusted_proxies`: default loopback and the private networks (`127.0.0.0/8`,
-`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `::1/128`, `fc00::/7`).
+`server.trusted_proxies`: default this machine only (`127.0.0.0/8`, `::1`).
 
 Behind a reverse proxy every request seems to come from the proxy. Requests from these
 addresses may say who the real client is in an `X-Forwarded-For` header; from anywhere else
-the header is ignored, so a client on the internet can't pretend to be someone else to get
-around sign-in throttling. If your proxy is on a public address, add it here. An empty list
-ignores the header altogether.
+the header is ignored, so nobody can pretend to be someone else to get around sign-in
+throttling. An empty list ignores the header altogether.
+
+A proxy that runs on the same machine as Nitrate, outside containers, works without changes.
+Any other proxy has to be added, or everyone behind it shares one throttle and a few wrong
+passwords from one person lock the others out for a minute:
+
+- **A proxy in a container** (Caddy, Traefik, nginx next to Nitrate in Compose): add the
+  network the two share, e.g. `172.18.0.0/16` (`docker network inspect <network>` shows it),
+  or give the proxy a fixed address and add only that.
+- **A proxy on another machine:** add its address, e.g. `192.168.1.5`.
+
+List only addresses you control. Every address in the list can claim to be any client.
+
+```toml
+[server]
+trusted_proxies = ["127.0.0.0/8", "::1", "172.18.0.0/16"]
+```
+
+The proxy must set `X-Forwarded-For` itself (append to it, or replace it); most do by
+default. When the header arrives from an address that isn't in the list, the server log says
+so once.
 
 ## Anyone can create an account
 

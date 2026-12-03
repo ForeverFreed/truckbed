@@ -62,12 +62,12 @@ export function useLiveEvents(userId: number, admin: boolean) {
         // Watch state is per user: admins get everyone's events, but only theirs show here.
         case "item_played":
           // Watched on another device: cards, rows and details everywhere.
-          if (ev.user_id === userId) later(["items"]);
+          if (ev.userId === userId) later(["items"]);
           break;
         case "playback_progress":
-          if (ev.user_id !== userId) break;
+          if (ev.userId !== userId) break;
           later(keys.resume);
-          later(keys.item(ev.item_id));
+          later(keys.item(ev.itemId));
           break;
         case "item_added":
         case "item_updated":
@@ -86,7 +86,7 @@ export function useLiveEvents(userId: number, admin: boolean) {
         case "user_updated":
         case "user_deleted":
           // Your own name or picture, changed on another device.
-          if (ev.type === "user_updated" && ev.user_id === userId) later(keys.me);
+          if (ev.type === "user_updated" && ev.userId === userId) later(keys.me);
           if (admin) later(keys.users);
           break;
         default:

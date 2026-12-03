@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use nitrate_auth::{check_password_policy, check_username};
+use nitrate_auth::{LoginLimiter, check_password_policy, check_username};
 use nitrate_core::events::Event;
 use nitrate_core::model::Role;
 use nitrate_db::sessions;
@@ -75,12 +75,22 @@ pub(crate) fn client_ip(
     headers: &HeaderMap,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
 ) -> Option<std::net::IpAddr> {
+    static HINT: std::sync::Once = std::sync::Once::new();
     let trusted = state.accounts.policy().trusted_proxies;
-    crate::accounts::client_ip(
-        headers,
-        peer.map(|Extension(ConnectInfo(addr))| addr),
-        &trusted,
-    )
+    let peer = peer.map(|Extension(ConnectInfo(addr))| addr);
+    if let Some(peer) = peer
+        && headers.contains_key("x-forwarded-for")
+        && !trusted.iter().any(|net| net.contains(peer.ip()))
+    {
+        HINT.call_once(|| {
+            tracing::warn!(
+                from = %peer.ip(),
+                "ignoring X-Forwarded-For from an address that isn't in server.trusted_proxies; \
+                 if it's your reverse proxy, add it there (docs/settings.md, Trusted proxies)"
+            );
+        });
+    }
+    crate::accounts::client_ip(headers, peer, &trusted)
 }
 
 /// The device name for the device list: what the client said, else its user agent.
@@ -131,7 +141,7 @@ pub(crate) async fn sign_in(
 }
 
 /// Whether the server still needs its first admin account.
-#[utoipa::path(get, path = "/setup", tag = "auth",
+#[utoipa::path(get, path = "/setup", tag = "auth", security(),
     responses((status = 200, body = SetupStatus)))]
 pub async fn setup_status(State(state): State<AppState>) -> ApiResult<Json<SetupStatus>> {
     let required = users::count(&state.db).await? == 0;
@@ -142,7 +152,7 @@ pub async fn setup_status(State(state): State<AppState>) -> ApiResult<Json<Setup
 
 /// Creates the first admin account. Needs the one-time setup token the server printed to
 /// its log (and wrote to `<config>/setup-token`) on first start.
-#[utoipa::path(post, path = "/setup", tag = "auth", request_body = SetupRequest,
+#[utoipa::path(post, path = "/setup", tag = "auth", security(), request_body = SetupRequest,
     responses(
         (status = 201, body = LoginResponse),
         (status = 403, description = "Wrong setup token", body = nitrate_core::ApiErrorBody),
@@ -199,7 +209,7 @@ pub async fn setup(
 /// The username may also be the account's confirmed email address. When the account has
 /// two-step sign-in, the answer is 202 with a challenge instead: finish with
 /// `POST /auth/login/mfa` (a code) or `POST /auth/passkey/start` (a passkey).
-#[utoipa::path(post, path = "/auth/login", tag = "auth", request_body = LoginRequest,
+#[utoipa::path(post, path = "/auth/login", tag = "auth", security(), request_body = LoginRequest,
     responses(
         (status = 200, body = LoginResponse),
         (status = 202, description = "A second step is needed", body = MfaChallenge),
@@ -214,17 +224,28 @@ pub async fn login(
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Response> {
     let ip = client_ip(&state, &headers, peer);
-    if let Err(wait) = state.limiter.check(&req.username, ip) {
+    let login = req.username.trim();
+    if let Err(wait) = state.limiter.check(login, ip) {
         return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
     }
-    let mut found = users::get_for_login(&state.db, &req.username).await?;
+    let mut found = users::get_for_login(&state.db, login).await?;
     if found.is_none()
-        && req.username.contains('@')
-        && let Some(user) = users::find_by_email(&state.db, req.username.trim()).await?
+        && login.contains('@')
+        && let Some(user) = users::find_by_email(&state.db, login).await?
         && user.email_verified
         && let Some(hash) = users::password_hash(&state.db, user.id).await?
     {
         found = Some((user, hash));
+    }
+    // One throttle per account as well: its username and its email address are two names
+    // for the same password.
+    let account = found
+        .as_ref()
+        .map(|(user, _)| LoginLimiter::account_key(user.id));
+    if let Some(account) = &account
+        && let Err(wait) = state.limiter.check(account, None)
+    {
+        return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
     }
     // Verify against a dummy hash for unknown users so timing doesn't reveal which
     // usernames exist.
@@ -236,7 +257,10 @@ pub async fn login(
     let user = match found {
         Some((user, _)) if valid && !user.disabled => user,
         _ => {
-            state.limiter.record_failure(&req.username, ip);
+            state.limiter.record_failure(login, ip);
+            if let Some(account) = &account {
+                state.limiter.record_failure(account, None);
+            }
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "invalid_credentials",
@@ -244,7 +268,10 @@ pub async fn login(
             ));
         }
     };
-    state.limiter.record_success(&req.username);
+    state.limiter.record_success(login);
+    if let Some(account) = &account {
+        state.limiter.record_success(account);
+    }
 
     if user.awaiting_email {
         if let Some(email) = &user.email {

@@ -389,7 +389,7 @@ test("list settings are one entry per line", async ({ page }, info) => {
   await page.goto("/admin/networking?field=server.trusted_proxies");
   const field = page.getByLabel("Trusted proxies");
   await expect(field).toBeVisible();
-  await expect(field).toHaveValue(/^127\.0\.0\.0\/8\n10\.0\.0\.0\/8\n/);
+  await expect(field).toHaveValue("127.0.0.0/8\n::1");
   await field.fill(`${await field.inputValue()}\n203.0.113.7\n\n`);
   await expect(page.getByRole("region", { name: "Unsaved changes" })).toContainText("1 unsaved change");
   await page.screenshot({ path: `${P4_SHOTS}/trusted-proxies-lg.png` });

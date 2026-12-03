@@ -269,7 +269,7 @@ async fn events_reach_subscribed_plugins_with_their_details() {
     Mock::given(method("POST"))
         .and(path("/hook"))
         .and(body_partial_json(
-            json!({ "kind": "item_added", "payload": { "item_id": 42 } }),
+            json!({ "kind": "item_added", "payload": { "itemId": 42 } }),
         ))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
@@ -307,8 +307,8 @@ async fn events_reach_subscribed_plugins_with_their_details() {
     })
     .await;
     let last: Value = serde_json::from_str(&last).unwrap();
-    assert_eq!(last["payload"]["item_id"], 42);
-    assert_eq!(last["payload"]["library_id"], 1);
+    assert_eq!(last["payload"]["itemId"], 42);
+    assert_eq!(last["payload"]["libraryId"], 1);
     server.verify().await;
 }
 
@@ -379,7 +379,7 @@ async fn misbehaving_plugins_are_stopped() {
 
     let err = f.host.run_task("probe", "alloc").await.unwrap_err();
     assert!(
-        matches!(&err, PluginError::Call(CallError::Trap(_))),
+        matches!(&err, PluginError::Call(CallError::Trap(m)) if m.contains("out of memory")),
         "{err}"
     );
     let err = f.host.run_task("probe", "panic").await.unwrap_err();

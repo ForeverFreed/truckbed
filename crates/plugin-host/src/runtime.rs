@@ -14,7 +14,7 @@ use std::time::Duration;
 use nitrate_db::{Db, plugins as db};
 use serde_json::Value;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
@@ -47,7 +47,8 @@ const MAX_REDIRECTS: usize = 5;
 
 #[derive(Debug, Clone)]
 pub struct Limits {
-    /// Linear memory per plugin instance.
+    /// What one plugin instance may allocate: all of its linear memories and tables
+    /// together.
     pub memory_bytes: usize,
     /// Time budget per call: reading the manifest, an event, a metadata lookup, a task.
     pub manifest: Duration,
@@ -150,13 +151,7 @@ impl Runtime {
         let state = State {
             wasi,
             table: ResourceTable::new(),
-            limits: StoreLimitsBuilder::new()
-                .memory_size(self.limits.memory_bytes)
-                .instances(100)
-                .tables(100)
-                .memories(10)
-                .trap_on_grow_failure(true)
-                .build(),
+            limits: InstanceLimiter::new(self.limits.memory_bytes),
             ctx,
         };
         let mut store = Store::new(&self.engine, state);
@@ -303,8 +298,82 @@ async fn read_body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8
 pub(crate) struct State {
     wasi: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    limits: InstanceLimiter,
     ctx: Arc<PluginContext>,
+}
+
+/// Holds one plugin instance to its memory budget. A component can have several linear
+/// memories and tables (one set per core module in it), so they're counted together; a
+/// growth past the budget, or one the engine can't satisfy, traps and ends the instance.
+struct InstanceLimiter {
+    budget: usize,
+    used: usize,
+}
+
+/// What a table element is counted as: a reference.
+const TABLE_ELEMENT_BYTES: usize = size_of::<usize>();
+
+impl InstanceLimiter {
+    fn new(budget: usize) -> Self {
+        Self { budget, used: 0 }
+    }
+
+    fn grow(&mut self, bytes: usize) -> wasmtime::Result<bool> {
+        match self.used.checked_add(bytes) {
+            Some(total) if total <= self.budget => {
+                self.used = total;
+                Ok(true)
+            }
+            _ => wasmtime::bail!(
+                "out of memory: the plugin asked for more than its {} MiB",
+                self.budget >> 20
+            ),
+        }
+    }
+}
+
+impl ResourceLimiter for InstanceLimiter {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        self.grow(desired.saturating_sub(current))
+    }
+
+    fn memory_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
+        Err(error.context("out of memory"))
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        self.grow(
+            desired
+                .saturating_sub(current)
+                .saturating_mul(TABLE_ELEMENT_BYTES),
+        )
+    }
+
+    fn table_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
+        Err(error.context("out of memory"))
+    }
+
+    fn instances(&self) -> usize {
+        100
+    }
+
+    fn tables(&self) -> usize {
+        100
+    }
+
+    fn memories(&self) -> usize {
+        10
+    }
 }
 
 impl WasiView for State {
@@ -527,5 +596,28 @@ impl tokio::io::AsyncWrite for LogWriter {
     fn poll_shutdown(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         self.emit();
         Poll::Ready(Ok(()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_memory_budget_covers_every_memory_and_table() {
+        const MIB: usize = 1 << 20;
+        let mut limiter = InstanceLimiter::new(64 * MIB);
+        // Two memories of 30 MiB fit together; a third doesn't, though it's under the
+        // budget by itself.
+        assert!(limiter.memory_growing(0, 30 * MIB, None).unwrap());
+        assert!(limiter.memory_growing(0, 30 * MIB, None).unwrap());
+        assert!(limiter.memory_growing(0, 30 * MIB, None).is_err());
+        // Growing counts only what's added.
+        assert!(limiter.memory_growing(30 * MIB, 33 * MIB, None).unwrap());
+        // Tables share the budget.
+        let fits = MIB / TABLE_ELEMENT_BYTES;
+        assert!(limiter.table_growing(0, fits, None).unwrap());
+        assert!(limiter.table_growing(fits, 2 * fits, None).is_err());
+        assert!(limiter.table_growing(0, usize::MAX, None).is_err());
     }
 }

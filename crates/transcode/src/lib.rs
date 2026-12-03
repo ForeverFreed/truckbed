@@ -2,6 +2,7 @@
 //!
 //! * [`decision`]: direct play, remux or transcode, from what the client can decode.
 //! * [`session`]: playback sessions running ffmpeg jobs, restarted on seeks.
+//! * [`slots`]: the limits on how many videos are converted at once.
 //! * [`ladder`]: the ABR renditions a session offers.
 //! * [`hls`] and [`mp4`]: playlists and the bits of MP4 needed to file segments.
 //! * [`command`]: ffmpeg command lines and the [`command::VideoEncoder`] backends.
@@ -14,6 +15,7 @@ pub mod hls;
 pub mod ladder;
 pub mod mp4;
 pub mod session;
+pub mod slots;
 pub mod subtitles;
 pub mod vaapi;
 

@@ -10,7 +10,8 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use futures::Stream;
 use nitrate_core::events::Event;
 use nitrate_core::logs::{LogLevel, LogLine};
-use nitrate_db::users::User;
+use nitrate_db::sessions;
+use nitrate_db::users::{self, User};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -162,6 +163,9 @@ pub struct EventParams {
 ///   changes;
 /// * `sessions` (admins): active playbacks, as `GET /playback`, when they change;
 /// * `log` (admins, with `?logs=true`): a new [`LogLine`].
+///
+/// The stream ends when its sign-in does (signed out, expired, account disabled or deleted)
+/// and when the account's role or libraries change; reconnect to get the new view.
 #[utoipa::path(get, path = "/events", tag = "system", params(EventParams),
     responses(
         (status = 200, description = "An event stream", content_type = "text/event-stream"),
@@ -173,7 +177,13 @@ pub async fn events(
     Query(params): Query<EventParams>,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     let (tx, rx) = mpsc::channel::<SseEvent>(256);
-    tokio::spawn(pump(state, current.user, params.logs, tx));
+    tokio::spawn(pump(
+        state,
+        current.user,
+        current.session_id,
+        params.logs,
+        tx,
+    ));
     let stream = futures::stream::unfold(rx, |mut rx| async move {
         rx.recv().await.map(|event| (Ok(event), rx))
     });
@@ -184,9 +194,43 @@ fn message(name: &str, data: &impl serde::Serialize) -> Option<SseEvent> {
     SseEvent::default().event(name).json_data(data).ok()
 }
 
-/// Feeds one client's stream until it disconnects.
-async fn pump(state: AppState, user: User, logs: bool, tx: mpsc::Sender<SseEvent>) {
+/// How often an open stream checks that its user may still have it. Changes to the account
+/// itself are checked at once, when their event arrives.
+const RECHECK: Duration = Duration::from_secs(5);
+
+/// Whether the sign-in a stream was opened with still stands and still shows the same
+/// things: the session wasn't signed out and hasn't expired, and the account wasn't deleted,
+/// disabled, or given another role or other libraries.
+async fn still_entitled(state: &AppState, user: &User, session_id: i64) -> bool {
+    if !matches!(sessions::is_valid(&state.db, session_id).await, Ok(true)) {
+        return false;
+    }
+    let Ok(Some(now)) = users::get(&state.db, user.id).await else {
+        return false;
+    };
+    let libraries = |u: &User| {
+        let mut ids = u.library_ids.clone();
+        ids.sort_unstable();
+        ids
+    };
+    !now.disabled
+        && !now.awaiting_email
+        && now.role == user.role
+        && now.all_libraries == user.all_libraries
+        && libraries(&now) == libraries(user)
+}
+
+/// Feeds one client's stream until it disconnects or loses the right to it.
+async fn pump(
+    state: AppState,
+    user: User,
+    session_id: i64,
+    logs: bool,
+    tx: mpsc::Sender<SseEvent>,
+) {
     let admin = user.is_admin();
+    let mut recheck = tokio::time::interval(RECHECK);
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut bus = state.bus.subscribe();
     let mut log_rx = (admin && logs).then(|| state.logs.subscribe());
     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -201,7 +245,15 @@ async fn pump(state: AppState, user: User, logs: bool, tx: mpsc::Sender<SseEvent
         let out = tokio::select! {
             () = tx.closed() => return,
             () = state.lifecycle.shutting_down() => return,
+            _ = recheck.tick() => {
+                if !still_entitled(&state, &user, session_id).await {
+                    return;
+                }
+                None
+            }
             event = bus.recv() => match event {
+                Ok(event) if about_user(&event, user.id)
+                    && !still_entitled(&state, &user, session_id).await => return,
                 Ok(event) if visible(&user, &event) => message("server", &*event),
                 Ok(_) => None,
                 Err(RecvError::Lagged(missed)) => message("lagged", &serde_json::json!({ "missed": missed })),
@@ -254,6 +306,11 @@ async fn next_log(
         Some(rx) => rx.recv().await,
         None => std::future::pending().await,
     }
+}
+
+/// Whether an event says this account changed or went away.
+fn about_user(event: &Event, id: i64) -> bool {
+    matches!(event, Event::UserUpdated { user_id } | Event::UserDeleted { user_id } if *user_id == id)
 }
 
 /// Which bus events a user may see: their own watch state and account, and changes to the

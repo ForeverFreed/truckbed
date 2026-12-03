@@ -378,7 +378,7 @@ pub async fn image(
                 image.updated_at,
                 if keep_png { "png" } else { "jpg" }
             ));
-            if !target.exists() {
+            if !tokio::fs::try_exists(&target).await.unwrap_or(false) {
                 let (src, dst) = (source.clone(), target.clone());
                 tokio::task::spawn_blocking(move || resize(&src, &dst, width, keep_png))
                     .await
@@ -422,19 +422,32 @@ fn resize(src: &FsPath, dst: &FsPath, width: u32, keep_png: bool) -> Result<(), 
     if let Some(dir) = dst.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let tmp = dst.with_extension("tmp");
-    if keep_png {
-        img.save_with_format(&tmp, image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?;
-    } else {
-        let file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        let mut writer = std::io::BufWriter::new(file);
-        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 85);
-        img.to_rgb8()
-            .write_with_encoder(encoder)
-            .map_err(|e| e.to_string())?;
+    // Unique per call: two requests for the same picture never write the same file.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tmp = dst.with_extension(format!(
+        "tmp{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let write = || -> Result<(), String> {
+        if keep_png {
+            img.save_with_format(&tmp, image::ImageFormat::Png)
+                .map_err(|e| e.to_string())?;
+        } else {
+            let file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+            let mut writer = std::io::BufWriter::new(file);
+            let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 85);
+            img.to_rgb8()
+                .write_with_encoder(encoder)
+                .map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&tmp, dst).map_err(|e| e.to_string())
+    };
+    let result = write();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    std::fs::rename(&tmp, dst).map_err(|e| e.to_string())
+    result
 }
 
 pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response> {
@@ -679,5 +692,30 @@ mod tests {
         assert_eq!(bucket(300), 320);
         assert_eq!(bucket(320), 320);
         assert_eq!(bucket(5000), 1920);
+    }
+
+    #[test]
+    fn concurrent_resizes_of_one_image_all_succeed() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("poster.png");
+        image::RgbImage::from_pixel(640, 480, image::Rgb([200, 30, 30]))
+            .save(&src)
+            .unwrap();
+        let dst = dir.path().join("cache").join("poster-320-1.jpg");
+        std::thread::scope(|scope| {
+            let runs: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| resize(&src, &dst, 320, false)))
+                .collect();
+            for run in runs {
+                run.join().unwrap().unwrap();
+            }
+        });
+        let made = image::open(&dst).unwrap();
+        assert_eq!((made.width(), made.height()), (320, 240));
+        let left: Vec<_> = std::fs::read_dir(dst.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["poster-320-1.jpg"], "no temp file stays behind");
     }
 }

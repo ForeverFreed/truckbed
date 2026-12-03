@@ -57,7 +57,7 @@ fn describe(event: &Event, episodes: bool) -> Option<String> {
     };
     let user = || {
         let u = &p["user"];
-        u["display_name"]
+        u["displayName"]
             .as_str()
             .filter(|n| !n.is_empty())
             .or(u["username"].as_str())

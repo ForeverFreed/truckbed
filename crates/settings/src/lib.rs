@@ -369,9 +369,7 @@ impl SettingsRegistry {
         if let Some(dir) = config_file.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = config_file.with_extension("toml.tmp");
-        std::fs::write(&tmp, new_text)?;
-        std::fs::rename(&tmp, config_file)?;
+        replace_file(config_file, &new_text)?;
         Ok(loaded)
     }
 
@@ -615,9 +613,7 @@ impl SettingsRegistry {
         if let Some(dir) = config_file.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = config_file.with_extension("toml.tmp");
-        std::fs::write(&tmp, new_text)?;
-        std::fs::rename(&tmp, config_file)?;
+        replace_file(config_file, &new_text)?;
         Ok(table)
     }
 
@@ -837,6 +833,47 @@ fn fingerprint(value: &Value) -> String {
     let mut hasher = std::hash::DefaultHasher::new();
     value.to_string().hash(&mut hasher);
     format!("{:016x}", hasher.finish())
+}
+
+/// Replaces `path` with `text` in one step, so a crash never leaves half a file. The file
+/// can hold secrets (passwords, API keys): on Unix a new file is only readable by its
+/// owner, and a rewrite keeps the mode the file had.
+fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.{n}.tmp", std::process::id()));
+    let tmp = path.with_file_name(name);
+    let result = write_like(&tmp, text, path).and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Writes a new file `tmp` with the mode of `like`, or 0600 when that doesn't exist.
+#[cfg(unix)]
+fn write_like(tmp: &Path, text: &str, like: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mode = match std::fs::metadata(like) {
+        Ok(meta) => meta.permissions().mode() & 0o7777,
+        Err(_) => 0o600,
+    };
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(tmp)?;
+    file.write_all(text.as_bytes())?;
+    // Explicitly, because the umask doesn't apply here and may have narrowed the mode above.
+    file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+    file.sync_all()
+}
+
+#[cfg(not(unix))]
+fn write_like(tmp: &Path, text: &str, _like: &Path) -> std::io::Result<()> {
+    std::fs::write(tmp, text)
 }
 
 #[cfg(test)]
@@ -1301,5 +1338,30 @@ mod tests {
             registry.try_register::<Demo>(),
             Err(SettingsError::Duplicate("demo"))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_settings_file_is_private_and_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nitrate.toml");
+        let reg = registry();
+        let port = |n: u16| json!({ "port": n }).as_object().unwrap().clone();
+
+        reg.save_section(&path, "demo", &port(9001)).unwrap();
+        assert_eq!(mode(&path), 0o600, "a new file is only for its owner");
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        reg.save_section(&path, "demo", &port(9002)).unwrap();
+        assert_eq!(mode(&path), 0o640, "a rewrite keeps the owner's choice");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("9002"));
+
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["nitrate.toml"], "no temp file stays behind");
     }
 }

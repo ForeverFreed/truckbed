@@ -426,13 +426,9 @@
         "trusted_proxies": {
           "default": [
             "127.0.0.0/8",
-            "10.0.0.0/8",
-            "172.16.0.0/12",
-            "192.168.0.0/16",
-            "::1/128",
-            "fc00::/7"
+            "::1"
           ],
-          "description": "Reverse proxies (addresses or networks like 10.0.0.0/8) whose X-Forwarded-For header says who the real client is. Sign-in throttling uses it.",
+          "description": "Reverse proxies (addresses or networks like 172.18.0.0/16) whose X-Forwarded-For header says who the real client is. Sign-in throttling uses it. A proxy on another machine or in another container has to be added here.",
           "items": {
             "type": "string"
           },
@@ -549,6 +545,17 @@
           "type": "integer",
           "x-category": "transcoding",
           "x-env": "NITRATE__TRANSCODING__MAX_TRANSCODES",
+          "x-restart": true
+        },
+        "max_transcodes_per_user": {
+          "default": 3,
+          "description": "How many videos one account can have converting at the same time, so one person can't use up every conversion. 0: no limit per person.",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Conversions per person",
+          "type": "integer",
+          "x-category": "transcoding",
+          "x-env": "NITRATE__TRANSCODING__MAX_TRANSCODES_PER_USER",
           "x-restart": true
         },
         "segment_seconds": {

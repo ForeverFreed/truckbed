@@ -298,6 +298,9 @@ export interface paths {
          *       changes;
          *     * `sessions` (admins): active playbacks, as `GET /playback`, when they change;
          *     * `log` (admins, with `?logs=true`): a new [`LogLine`].
+         *
+         *     The stream ends when its sign-in does (signed out, expired, account disabled or deleted)
+         *     and when the account's role or libraries change; reconnect to get the new view.
          */
         get: operations["events"];
         put?: never;
@@ -1945,36 +1948,36 @@ export interface components {
             /** @enum {string} */
             type: "user_created";
             /** Format: int64 */
-            user_id: number;
+            userId: number;
         } | {
             /** @enum {string} */
             type: "user_updated";
             /** Format: int64 */
-            user_id: number;
+            userId: number;
         } | {
             /** @enum {string} */
             type: "user_deleted";
             /** Format: int64 */
-            user_id: number;
+            userId: number;
         } | {
             kind: components["schemas"]["LibraryKind"];
             /** Format: int64 */
-            library_id: number;
+            libraryId: number;
             /** @enum {string} */
             type: "library_created";
         } | {
             /** Format: int64 */
-            library_id: number;
+            libraryId: number;
             /** @enum {string} */
             type: "library_updated";
         } | {
             /** Format: int64 */
-            library_id: number;
+            libraryId: number;
             /** @enum {string} */
             type: "library_deleted";
         } | {
             /** Format: int64 */
-            library_id: number;
+            libraryId: number;
             /** @enum {string} */
             type: "library_scan_started";
         } | {
@@ -1983,7 +1986,7 @@ export interface components {
             /** Format: int64 */
             failed: number;
             /** Format: int64 */
-            library_id: number;
+            libraryId: number;
             /** Format: int64 */
             removed: number;
             /** @enum {string} */
@@ -1992,46 +1995,46 @@ export interface components {
             updated: number;
         } | {
             /** Format: int64 */
-            item_id: number;
+            itemId: number;
             kind: components["schemas"]["ItemKind"];
             /** Format: int64 */
-            library_id: number;
+            libraryId: number;
             /** @enum {string} */
             type: "item_added";
         } | {
             /** Format: int64 */
-            item_id: number;
+            itemId: number;
             /** @enum {string} */
             type: "item_updated";
         } | {
             /** Format: int64 */
-            item_id: number;
+            itemId: number;
             /** Format: int64 */
-            library_id: number;
+            libraryId: number;
             /** @enum {string} */
             type: "item_removed";
         } | {
             /** Format: int64 */
-            item_id: number;
+            itemId: number;
             /** @enum {string} */
             type: "metadata_refreshed";
         } | {
             /** Format: int64 */
-            item_id: number;
+            itemId: number;
             /** Format: int64 */
-            position_ms: number;
+            positionMs: number;
             /** @enum {string} */
             type: "playback_progress";
             /** Format: int64 */
-            user_id: number;
+            userId: number;
         } | {
             /** Format: int64 */
-            item_id: number;
+            itemId: number;
             played: boolean;
             /** @enum {string} */
             type: "item_played";
             /** Format: int64 */
-            user_id: number;
+            userId: number;
         };
         ExternalId: {
             provider: string;
@@ -4177,7 +4180,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Too many transcodes running */
+            /** @description Too many videos are being converted, on the server or by this user */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -122,7 +122,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/auth/login/mfa": {
@@ -709,7 +710,7 @@
           "system"
         ],
         "summary": "Live updates, as Server-Sent Events. Each message's `event` is one of:",
-        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Users get their own watch-state\n  changes (from any device) and changes to libraries they can see; admins get everything;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (admins): the library worker's state, as `GET /libraries/activity`, when it\n  changes;\n* `sessions` (admins): active playbacks, as `GET /playback`, when they change;\n* `log` (admins, with `?logs=true`): a new [`LogLine`].",
+        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Users get their own watch-state\n  changes (from any device) and changes to libraries they can see; admins get everything;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (admins): the library worker's state, as `GET /libraries/activity`, when it\n  changes;\n* `sessions` (admins): active playbacks, as `GET /playback`, when they change;\n* `log` (admins, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when the account's role or libraries change; reconnect to get the new view.",
         "operationId": "events",
         "parameters": [
           {
@@ -1355,7 +1356,7 @@
             }
           },
           "503": {
-            "description": "Too many transcodes running",
+            "description": "Too many videos are being converted, on the server or by this user",
             "content": {
               "application/json": {
                 "schema": {
@@ -4303,7 +4304,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       },
       "post": {
         "tags": [
@@ -4352,7 +4354,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/v1/system/directories": {
@@ -5682,7 +5685,7 @@
           {
             "type": "object",
             "required": [
-              "user_id",
+              "userId",
               "type"
             ],
             "properties": {
@@ -5692,7 +5695,7 @@
                   "user_created"
                 ]
               },
-              "user_id": {
+              "userId": {
                 "type": "integer",
                 "format": "int64"
               }
@@ -5701,7 +5704,7 @@
           {
             "type": "object",
             "required": [
-              "user_id",
+              "userId",
               "type"
             ],
             "properties": {
@@ -5711,7 +5714,7 @@
                   "user_updated"
                 ]
               },
-              "user_id": {
+              "userId": {
                 "type": "integer",
                 "format": "int64"
               }
@@ -5720,7 +5723,7 @@
           {
             "type": "object",
             "required": [
-              "user_id",
+              "userId",
               "type"
             ],
             "properties": {
@@ -5730,7 +5733,7 @@
                   "user_deleted"
                 ]
               },
-              "user_id": {
+              "userId": {
                 "type": "integer",
                 "format": "int64"
               }
@@ -5739,7 +5742,7 @@
           {
             "type": "object",
             "required": [
-              "library_id",
+              "libraryId",
               "kind",
               "type"
             ],
@@ -5747,7 +5750,7 @@
               "kind": {
                 "$ref": "#/components/schemas/LibraryKind"
               },
-              "library_id": {
+              "libraryId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5762,11 +5765,11 @@
           {
             "type": "object",
             "required": [
-              "library_id",
+              "libraryId",
               "type"
             ],
             "properties": {
-              "library_id": {
+              "libraryId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5781,11 +5784,11 @@
           {
             "type": "object",
             "required": [
-              "library_id",
+              "libraryId",
               "type"
             ],
             "properties": {
-              "library_id": {
+              "libraryId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5800,11 +5803,11 @@
           {
             "type": "object",
             "required": [
-              "library_id",
+              "libraryId",
               "type"
             ],
             "properties": {
-              "library_id": {
+              "libraryId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5819,7 +5822,7 @@
           {
             "type": "object",
             "required": [
-              "library_id",
+              "libraryId",
               "added",
               "updated",
               "removed",
@@ -5837,7 +5840,7 @@
                 "format": "int64",
                 "minimum": 0
               },
-              "library_id": {
+              "libraryId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5862,20 +5865,20 @@
           {
             "type": "object",
             "required": [
-              "item_id",
-              "library_id",
+              "itemId",
+              "libraryId",
               "kind",
               "type"
             ],
             "properties": {
-              "item_id": {
+              "itemId": {
                 "type": "integer",
                 "format": "int64"
               },
               "kind": {
                 "$ref": "#/components/schemas/ItemKind"
               },
-              "library_id": {
+              "libraryId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5890,11 +5893,11 @@
           {
             "type": "object",
             "required": [
-              "item_id",
+              "itemId",
               "type"
             ],
             "properties": {
-              "item_id": {
+              "itemId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5909,16 +5912,16 @@
           {
             "type": "object",
             "required": [
-              "item_id",
-              "library_id",
+              "itemId",
+              "libraryId",
               "type"
             ],
             "properties": {
-              "item_id": {
+              "itemId": {
                 "type": "integer",
                 "format": "int64"
               },
-              "library_id": {
+              "libraryId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5933,11 +5936,11 @@
           {
             "type": "object",
             "required": [
-              "item_id",
+              "itemId",
               "type"
             ],
             "properties": {
-              "item_id": {
+              "itemId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5952,17 +5955,17 @@
           {
             "type": "object",
             "required": [
-              "user_id",
-              "item_id",
-              "position_ms",
+              "userId",
+              "itemId",
+              "positionMs",
               "type"
             ],
             "properties": {
-              "item_id": {
+              "itemId": {
                 "type": "integer",
                 "format": "int64"
               },
-              "position_ms": {
+              "positionMs": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -5972,7 +5975,7 @@
                   "playback_progress"
                 ]
               },
-              "user_id": {
+              "userId": {
                 "type": "integer",
                 "format": "int64"
               }
@@ -5981,13 +5984,13 @@
           {
             "type": "object",
             "required": [
-              "user_id",
-              "item_id",
+              "userId",
+              "itemId",
               "played",
               "type"
             ],
             "properties": {
-              "item_id": {
+              "itemId": {
                 "type": "integer",
                 "format": "int64"
               },
@@ -6000,7 +6003,7 @@
                   "item_played"
                 ]
               },
-              "user_id": {
+              "userId": {
                 "type": "integer",
                 "format": "int64"
               }

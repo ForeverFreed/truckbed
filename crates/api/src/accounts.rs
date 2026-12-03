@@ -63,7 +63,7 @@ impl Default for AccountPolicy {
             require_mfa: MfaRequirement::Off,
             quick_connect: true,
             public_url: None,
-            trusted_proxies: IpNet::private_networks(),
+            trusted_proxies: IpNet::default_trusted_proxies(),
             smtp: None,
         }
     }
@@ -153,21 +153,19 @@ impl IpNet {
         }
     }
 
-    /// Loopback and private networks: where a reverse proxy in front of Nitrate usually is.
-    pub fn private_networks() -> Vec<Self> {
-        [
-            "127.0.0.0/8",
-            "10.0.0.0/8",
-            "172.16.0.0/12",
-            "192.168.0.0/16",
-            "::1/128",
-            "fc00::/7",
-        ]
-        .iter()
-        .map(|s| Self::parse(s).expect("valid network"))
-        .collect()
+    /// [`DEFAULT_TRUSTED_PROXIES`], parsed.
+    pub fn default_trusted_proxies() -> Vec<Self> {
+        DEFAULT_TRUSTED_PROXIES
+            .iter()
+            .map(|s| Self::parse(s).expect("valid network"))
+            .collect()
     }
 }
+
+/// The default of `server.trusted_proxies`: this machine only. A wider default (every
+/// private network) would let any client on the LAN claim another address and slip past
+/// the per-address throttles.
+pub const DEFAULT_TRUSTED_PROXIES: &[&str] = &["127.0.0.0/8", "::1"];
 
 /// The client's address. `X-Forwarded-For` is followed only through trusted proxies: from
 /// the right, each hop added by a trusted proxy is skipped, and the first address that
@@ -373,7 +371,7 @@ mod tests {
 
     #[test]
     fn forwarded_for_only_through_trusted_proxies() {
-        let trusted = IpNet::private_networks();
+        let trusted = vec![IpNet::parse("10.0.0.0/8").unwrap()];
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-forwarded-for",
@@ -396,6 +394,18 @@ mod tests {
             Some("10.0.0.1".parse().unwrap())
         );
         assert_eq!(client_ip(&headers, Some(proxy), &[]), Some(proxy.ip()));
+        assert_eq!(
+            client_ip(&headers, Some(proxy), &IpNet::default_trusted_proxies()),
+            Some(proxy.ip()),
+            "a private address isn't a proxy unless the admin says so"
+        );
+        let local: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        headers.insert("x-forwarded-for", "1.2.3.4".parse().unwrap());
+        assert_eq!(
+            client_ip(&headers, Some(local), &IpNet::default_trusted_proxies()),
+            Some("1.2.3.4".parse().unwrap()),
+            "a proxy on this machine is trusted by default"
+        );
     }
 
     #[test]
