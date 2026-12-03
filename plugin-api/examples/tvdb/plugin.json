@@ -1,0 +1,46 @@
+{
+  "id": "tvdb",
+  "name": "TheTVDB",
+  "version": "1.0.0",
+  "description": "Fills in show, season and episode details from TheTVDB: titles and descriptions in your language, air dates, running times, genres, networks, age ratings and posters. Needs your own TheTVDB API key.",
+  "author": "Nitrate",
+  "homepage": "https://github.com/ForeverFreed/nitrate/tree/main/plugin-api/examples/tvdb",
+  "provides": ["metadata"],
+  "capabilities": {
+    "network": ["api4.thetvdb.com", "artworks.thetvdb.com"],
+    "storage": true,
+    "events": []
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "api_key": {
+        "type": "string",
+        "title": "API key",
+        "description": "Your key from thetvdb.com (Dashboard, then API Keys).",
+        "x-secret": true,
+        "default": ""
+      },
+      "pin": {
+        "type": "string",
+        "title": "Subscriber PIN",
+        "description": "Only for user-supported keys: the PIN from your TheTVDB subscription.",
+        "x-secret": true,
+        "default": ""
+      },
+      "country": {
+        "type": "string",
+        "title": "Age ratings from",
+        "description": "Three-letter country code whose age ratings to use, e.g. usa, gbr or deu.",
+        "default": "usa"
+      },
+      "api_url": {
+        "type": "string",
+        "title": "API address",
+        "description": "TheTVDB API v4 address.",
+        "x-advanced": true,
+        "default": "https://api4.thetvdb.com/v4"
+      }
+    }
+  }
+}

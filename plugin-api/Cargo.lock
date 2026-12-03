@@ -112,6 +112,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "nitrate-plugin-tvdb"
+version = "1.0.0"
+dependencies = [
+ "nitrate-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "nitrate-plugin-webhook"
+version = "1.0.0"
+dependencies = [
+ "nitrate-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "nitrate-plugin-wikidata"
+version = "1.0.0"
+dependencies = [
+ "nitrate-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "prettyplease"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

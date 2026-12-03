@@ -1,0 +1,56 @@
+{
+  "id": "webhook",
+  "name": "Webhook notifier",
+  "version": "1.0.0",
+  "description": "Sends a message to a URL when something happens on the server: a new movie or show, someone finishing a title, a finished scan, a new account. Works with Discord, Slack-style chat apps, Home Assistant and anything that takes JSON.",
+  "author": "Nitrate",
+  "homepage": "https://github.com/ForeverFreed/nitrate/tree/main/plugin-api/examples/webhook",
+  "provides": ["events", "tasks"],
+  "capabilities": {
+    "network": ["*"],
+    "storage": false,
+    "events": ["item_added", "item_played", "library_scan_finished", "user_created"]
+  },
+  "tasks": [
+    { "name": "test", "title": "Send a test message" }
+  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "Webhook URL",
+        "description": "Where messages are sent, e.g. a Discord channel's webhook address.",
+        "default": ""
+      },
+      "format": {
+        "type": "string",
+        "title": "Message format",
+        "description": "JSON for scripts and Home Assistant, or a chat message for Discord or Slack-style apps.",
+        "enum": ["json", "discord", "slack"],
+        "default": "json"
+      },
+      "events": {
+        "type": "array",
+        "items": { "type": "string" },
+        "title": "Events to send",
+        "description": "Any of item_added, item_played, library_scan_finished, user_created.",
+        "default": ["item_added", "item_played"]
+      },
+      "authorization": {
+        "type": "string",
+        "title": "Authorization header",
+        "description": "Sent as the Authorization header, e.g. Bearer and a token. Empty: none.",
+        "x-secret": true,
+        "default": ""
+      },
+      "episodes": {
+        "type": "boolean",
+        "title": "Every new episode",
+        "description": "Also send a message for each new season and episode, not just new movies and shows.",
+        "x-advanced": true,
+        "default": false
+      }
+    }
+  }
+}

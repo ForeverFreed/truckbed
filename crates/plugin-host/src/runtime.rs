@@ -54,6 +54,9 @@ pub struct Limits {
     pub event: Duration,
     pub lookup: Duration,
     pub task: Duration,
+    /// Hosts every plugin may reach besides its own. For tests against a local mock server;
+    /// always empty on a real server.
+    pub extra_hosts: Vec<String>,
 }
 
 impl Default for Limits {
@@ -64,6 +67,7 @@ impl Default for Limits {
             event: Duration::from_secs(60),
             lookup: Duration::from_secs(60),
             task: Duration::from_secs(10 * 60),
+            extra_hosts: Vec::new(),
         }
     }
 }

@@ -1,0 +1,193 @@
+{
+ "entities": {
+  "Q282456": {
+   "type": "item",
+   "id": "Q282456",
+   "labels": {
+    "en": {
+     "language": "en",
+     "value": "Big Buck Bunny"
+    },
+    "mul": {
+     "language": "mul",
+     "value": "Big Buck Bunny"
+    }
+   },
+   "descriptions": {
+    "en": {
+     "language": "en",
+     "value": "2008 computer-animated comedy short film"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 17517379,
+         "id": "Q17517379"
+        },
+        "type": "wikibase-entityid"
+       }
+      },
+      "rank": "normal"
+     },
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 917641,
+         "id": "Q917641"
+        },
+        "type": "wikibase-entityid"
+       }
+      },
+      "rank": "normal"
+     }
+    ],
+    "P345": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": "tt1254207",
+        "type": "string"
+       }
+      },
+      "rank": "normal"
+     }
+    ],
+    "P4947": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": "10378",
+        "type": "string"
+       }
+      },
+      "rank": "normal"
+     }
+    ],
+    "P1476": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "text": "Big Buck Bunny",
+         "language": "en"
+        },
+        "type": "monolingualtext"
+       }
+      },
+      "rank": "normal"
+     }
+    ],
+    "P577": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+2008-01-01T00:00:00Z",
+         "timezone": 0,
+         "before": 0,
+         "after": 0,
+         "precision": 9,
+         "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+        },
+        "type": "time"
+       }
+      },
+      "rank": "preferred"
+     },
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+2014-00-00T00:00:00Z",
+         "timezone": 0,
+         "before": 0,
+         "after": 0,
+         "precision": 9,
+         "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+        },
+        "type": "time"
+       }
+      },
+      "rank": "normal"
+     }
+    ],
+    "P2047": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "amount": "+635",
+         "unit": "http://www.wikidata.org/entity/Q11574"
+        },
+        "type": "quantity"
+       }
+      },
+      "rank": "normal"
+     }
+    ],
+    "P136": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 226730,
+         "id": "Q226730"
+        },
+        "type": "wikibase-entityid"
+       }
+      },
+      "rank": "normal"
+     },
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 202866,
+         "id": "Q202866"
+        },
+        "type": "wikibase-entityid"
+       }
+      },
+      "rank": "normal"
+     }
+    ],
+    "P272": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 9659110,
+         "id": "Q9659110"
+        },
+        "type": "wikibase-entityid"
+       }
+      },
+      "rank": "normal"
+     }
+    ],
+    "P3383": [
+     {
+      "mainsnak": {
+       "datavalue": {
+        "value": "Big buck bunny poster big.jpg",
+        "type": "string"
+       }
+      },
+      "rank": "normal"
+     }
+    ]
+   }
+  }
+ },
+ "success": 1
+}

@@ -210,6 +210,20 @@ pub mod http {
         })
     }
 
+    /// Percent-encodes `s` for a URL's path segment or query value (everything but
+    /// `A-Z a-z 0-9 - . _ ~`).
+    pub fn encode(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for b in s.bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+                out.push(b as char);
+            } else {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+        out
+    }
+
     fn owned(headers: &[(&str, &str)]) -> Vec<(String, String)> {
         headers
             .iter()

@@ -4,7 +4,7 @@ Everything needed to write a Nitrate plugin. Licensed **MIT OR Apache-2.0** (`LI
 
 - `wit/plugin.wit`: the interface, `nitrate:plugin@1.0.0`. A plugin is a WebAssembly component (WASI 0.2) that targets the `nitrate-plugin` world.
 - `sdk/`: the Rust SDK (`nitrate-plugin-sdk`): a `Plugin` trait with defaults, the `export_plugin!` macro, and helpers for the log, settings, HTTP and storage.
-- `examples/`: example plugins (webhook notifier, Wikidata and TVDB metadata).
+- `examples/`: example plugins: `webhook` (events to a webhook, Discord or Slack), `wikidata` (metadata from Wikidata) and `tvdb` (show and episode metadata from TheTVDB, with your own key). [`docs/plugins.md`](../docs/plugins.md#example-plugins) describes them.
 - `testing/probe/`: the plugin the server's tests run (`crates/plugin-host/tests`).
 
 The manifest format, capabilities, settings and limits are described in [`docs/plugins.md`](../docs/plugins.md).

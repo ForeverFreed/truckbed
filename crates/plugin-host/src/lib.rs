@@ -152,12 +152,16 @@ impl Loaded {
 
     /// What a new sandbox for this plugin may do: its manifest's capabilities (it only
     /// runs once they're approved) and its current settings.
-    fn context(&self, db: &Db) -> Result<Arc<PluginContext>, String> {
+    fn context(&self, db: &Db, limits: &Limits) -> Result<Arc<PluginContext>, String> {
         let settings = self.status.lock().expect("status lock").settings.clone()?;
+        let mut capabilities = self.manifest.capabilities.clone();
+        capabilities
+            .network
+            .extend(limits.extra_hosts.iter().cloned());
         Ok(Arc::new(PluginContext::new(
             self.manifest.id.clone(),
             db.clone(),
-            self.manifest.capabilities.clone(),
+            capabilities,
             settings,
         )))
     }
@@ -442,7 +446,7 @@ impl PluginHost {
             return Err(format!("plugin `{id}` isn't running"));
         }
         plugin
-            .context(&self.inner.db)?
+            .context(&self.inner.db, self.inner.runtime.limits())?
             .download(url, max_bytes)
             .await
     }
@@ -614,7 +618,9 @@ async fn call<R>(
 ) -> Result<R, CallError> {
     let mut guard = plugin.sandbox.lock().await;
     if guard.is_none() {
-        let ctx = plugin.context(db).map_err(CallError::Plugin)?;
+        let ctx = plugin
+            .context(db, runtime.limits())
+            .map_err(CallError::Plugin)?;
         match runtime.instantiate(&plugin.component, ctx).await {
             Ok(sandbox) => *guard = Some(sandbox),
             Err(e) => {

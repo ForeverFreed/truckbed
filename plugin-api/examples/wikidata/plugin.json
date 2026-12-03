@@ -1,0 +1,52 @@
+{
+  "id": "wikidata",
+  "name": "Wikidata",
+  "version": "1.0.0",
+  "description": "Fills in details from Wikidata, the free knowledge base: ids on other sites, genres, studios, release dates, running times and posters. Useful without TMDB, or for titles TMDB doesn't know.",
+  "author": "Nitrate",
+  "homepage": "https://github.com/ForeverFreed/nitrate/tree/main/plugin-api/examples/wikidata",
+  "provides": ["metadata"],
+  "capabilities": {
+    "network": [
+      "www.wikidata.org",
+      "query.wikidata.org",
+      "commons.wikimedia.org",
+      "upload.wikimedia.org",
+      "thumb.wikimedia.org"
+    ],
+    "storage": false,
+    "events": []
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "images": {
+        "type": "boolean",
+        "title": "Posters and logos",
+        "description": "Suggest posters and logos from Wikimedia Commons for titles that have none.",
+        "default": true
+      },
+      "api_url": {
+        "type": "string",
+        "title": "Wikidata API",
+        "description": "Address of the Wikidata API, for a mirror.",
+        "x-advanced": true,
+        "default": "https://www.wikidata.org/w/api.php"
+      },
+      "sparql_url": {
+        "type": "string",
+        "title": "Wikidata query service",
+        "description": "Address of the SPARQL endpoint, for a mirror.",
+        "x-advanced": true,
+        "default": "https://query.wikidata.org/sparql"
+      },
+      "commons_url": {
+        "type": "string",
+        "title": "Wikimedia Commons",
+        "description": "Address images are fetched from, for a mirror.",
+        "x-advanced": true,
+        "default": "https://commons.wikimedia.org"
+      }
+    }
+  }
+}

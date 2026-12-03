@@ -6,6 +6,16 @@ A plugin is a WebAssembly component that runs in a sandbox inside the server. It
 
 Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`plugin-api/wit/plugin.wit`) and the Rust SDK. The interface and SDK are MIT OR Apache-2.0, so a plugin can use any licence.
 
+## Example plugins
+
+Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/examples); build them with `dev/nitrate dev/scripts/plugins.sh`.
+
+| Plugin | What it does | Asks for |
+|---|---|---|
+| **Webhook notifier** (`webhook`) | Sends a message when a movie or show is added, someone finishes a title, a scan finishes or an account is created: JSON for scripts and Home Assistant, or a Discord or Slack-style chat message. Task: "Send a test message". | any host (the URL is yours), those four events |
+| **Wikidata** (`wikidata`) | Finds movies and shows on Wikidata by IMDb/TMDB/TVDB id or by title and year, and fills in ids on other sites, genres, studios or network, release date, running time, and posters and logos from Wikimedia Commons. No account needed. | `www.wikidata.org`, `query.wikidata.org`, Commons image hosts |
+| **TheTVDB** (`tvdb`) | Show, season and episode details from TheTVDB: titles and descriptions in your metadata language, air dates, running times, genres, network, age ratings (country of your choice), posters and episode stills. Needs your own API key (and PIN for user-supported keys) from thetvdb.com. | `api4.thetvdb.com`, `artworks.thetvdb.com`, storage (its sign-in token) |
+
 ## Installing
 
 - **Upload:** Server → Plugins → Install, then pick the `.wasm` file.
