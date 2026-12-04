@@ -170,7 +170,7 @@ The pre-public checklist, from a review of the whole repository in December 2026
 - [x] **TB-039.** Add `.env*` to `.dockerignore`.
 
 **Repo contents and history**
-- [x] **DOC-028.** Remove the private infrastructure details from the current files. *(Decided: history is kept as-is.)*
+- [x] **DOC-028.** Remove the private infrastructure details from the current files and from the git history ([decision](decisions.md#decisions-for-going-public)).
 - [x] **TB-042 and DOC-051 (decided).** `spikes/c2-desktop` stays. The mobile and UI-stack spikes are in the git tag `archive/spikes` and off `main`.
 - [x] **TMDB key (decided: stays committed).** TMDB's API terms have no confidentiality clause, and staff call it the publisher's choice.
 - [x] **TMDB attribution.** Server → About shows the TMDB logo and the current required notice ("This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."), and the README uses the same wording.

@@ -49,7 +49,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-03*
 
-- **Git history** is kept as it is. Private details are removed from the current files only.
+- **Git history** holds no private details either: before the repository went public, the old planning notes, commit messages and screenshots that named the maintainer's machines, hardware or schedule were reworded or replaced. The code in every commit is unchanged.
 - **Spikes:** `spikes/c2-desktop` stays (it's still used for WebKitGTK re-checks). The mobile and UI-stack spikes are in the git tag `archive/spikes`, not on `main`; their verdicts are recorded here.
 - **The planning log** was split into [`architecture.md`](architecture.md), this file and [`roadmap.md`](roadmap.md). The full work log is kept in the git tag `archive/plan-worklog`, not on `main`.
 - **Bundled TMDB key**, **trusted proxies** and **server event keys:** see their own entries below.
