@@ -58,19 +58,28 @@ html[data-tv] .controls {
   align-items: center;
 }
 
+/* The slider sits to the right of the icon in a window that opens from nothing: the row is
+   packed to the right, so the icon slides left and uncovers it. The slider keeps its full
+   width inside the window the whole time, so nothing in it moves or resizes. */
 .volumeSlider {
   inline-size: 0;
   overflow: hidden;
   opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
+  transition:
+    inline-size var(--dur-base) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out);
+}
+
+.volumeTrack {
+  box-sizing: border-box;
+  inline-size: 128px;
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-4);
 }
 
 .volume:hover .volumeSlider,
 .volume:focus-within .volumeSlider {
-  inline-size: 96px;
-  margin-inline-start: var(--space-2);
-  margin-inline-end: var(--space-2);
-  overflow: visible;
+  inline-size: 128px;
   opacity: 1;
 }
 
@@ -107,9 +116,20 @@ html[data-tv] .controls {
   animation: spin 0.9s linear infinite;
 }
 
+/* The connection is lost: the ring turns to the plain text colour and the text says so. */
+.ringRetry {
+  border-top-color: var(--text-1);
+}
+
 .loadingText {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block-start: var(--space-1);
+  padding-block-end: var(--space-1);
   padding-inline-start: var(--space-2);
   padding-inline-end: var(--space-2);
+  text-align: center;
   border-radius: var(--radius-sm);
   background: var(--scrim);
   color: var(--text-1);

@@ -22,6 +22,7 @@ import { ChapterTicks } from "./ChapterTicks";
 import { Button, IconButton } from "./Button";
 import s from "./PlayerControls.module.css";
 import { Delayed } from "./Skeleton";
+import { cx } from "@/lib/cx";
 import { Slider } from "./Slider";
 
 /**
@@ -109,6 +110,8 @@ export function PlayerControls(props: {
   qualityMenu: (trigger: ReactNode) => ReactNode;
   subtitlesOn: boolean;
   next?: { label: string; onPlay: () => void; highlight: boolean } | null;
+  /** The connection is lost and the buffer is empty: which retry is running. */
+  reconnecting?: { attempt: number; total: number } | null;
 }) {
   const { t } = useTranslation();
   const s0 = usePlayerState(props.player, props.durationMs);
@@ -147,13 +150,23 @@ export function PlayerControls(props: {
       {/* Outside the controls, so it stays visible while they fade out when idle. The live
           region is always there; its text appears with the spinner. */}
       <div className={s.loadingStatus} role="status" aria-live="polite">
-        {s0.loading && (
-          <Delayed ms={LOADING_DELAY_MS}>
-            <div className={s.spinner}>
-              <span className={s.ring} aria-hidden="true" />
-              <span className={s.loadingText}>{t("player.loading")}</span>
-            </div>
-          </Delayed>
+        {props.reconnecting ? (
+          <div className={s.spinner}>
+            <span className={cx(s.ring, s.ringRetry)} aria-hidden="true" />
+            <span className={s.loadingText}>
+              <strong>{t("player.reconnectingTitle")}</strong>
+              <span>{t("player.reconnectingTry", props.reconnecting)}</span>
+            </span>
+          </div>
+        ) : (
+          s0.loading && (
+            <Delayed ms={LOADING_DELAY_MS}>
+              <div className={s.spinner}>
+                <span className={s.ring} aria-hidden="true" />
+                <span className={s.loadingText}>{t("player.loading")}</span>
+              </div>
+            </Delayed>
+          )
         )}
       </div>
     <div className={props.hidden ? `${s.controls} ${s.hidden}` : s.controls}>
@@ -197,14 +210,16 @@ export function PlayerControls(props: {
             onClick={() => setMuted(props.player, !s0.muted)}
           />
           <div className={s.volumeSlider}>
-            <Slider
-              label={t("player.volume")}
-              valueText={`${Math.round((s0.muted ? 0 : s0.volume) * 100)}%`}
-              value={s0.muted ? 0 : s0.volume}
-              max={1}
-              step={0.05}
-              onValueChange={(v) => setVolume(props.player, v)}
-            />
+            <div className={s.volumeTrack}>
+              <Slider
+                label={t("player.volume")}
+                valueText={`${Math.round((s0.muted ? 0 : s0.volume) * 100)}%`}
+                value={s0.muted ? 0 : s0.volume}
+                max={1}
+                step={0.05}
+                onValueChange={(v) => setVolume(props.player, v)}
+              />
+            </div>
           </div>
         </div>
         {props.subtitlesMenu(

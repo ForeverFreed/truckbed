@@ -118,6 +118,8 @@ function installFakeShell(version: number) {
       return () => void listeners[event]!.delete(fn);
     },
     destroy() {},
+    /** Carries on after a network failure; the buffer it has keeps playing. */
+    retry() {},
     /** Test hook: the engine runs out of buffer while playing (`true`), or has the picture back. */
     stall(on: boolean) {
       fake.loading = on;
@@ -192,15 +194,47 @@ test("a shell's player drives the player screen", async ({ page }) => {
   await expect(overlay).toContainText("12 seconds");
   await page.getByRole("button", { name: "Playback information" }).click();
 
-  // An engine failure shows the error overlay; Retry starts a new session where it stopped.
-  await page.evaluate(() => (window as unknown as { __fakePlayer: { fail(k: string): void } }).__fakePlayer.fail("network"));
+  // A lost connection says nothing while the buffer still plays.
+  type Fake = { fail(k: string): void; stall(on: boolean): void };
+  const fake = (fn: (f: Fake) => void) => page.evaluate(`(${fn.toString()})(window.__fakePlayer)`);
   const alert = page.getByRole("alert");
-  await expect(alert).toContainText("The connection to the server was interrupted");
+  const status = page.getByRole("status").filter({ hasText: "Lost connection to the server" });
+  await fake((f) => f.fail("network"));
+  // (The stall below is the later event that shows nothing appeared meanwhile.)
+  await page.route("**/api/v1/items/*/playback", (route) => route.abort("connectionrefused"));
+  expect(await alert.count()).toBe(0);
+  expect(await status.count()).toBe(0);
+  // The buffer runs out: three retries, each one named, then the message in the middle of the screen.
+  await fake((f) => f.stall(true));
+  await expect(status).toContainText("Retrying, 1 of 3");
+  await expect(status).toContainText("Retrying, 2 of 3", { timeout: 10_000 });
+  expect(await alert.count()).toBe(0);
+  await expect(status).toContainText("Retrying, 3 of 3", { timeout: 10_000 });
+  await expect(alert).toContainText("The connection to the server was interrupted", { timeout: 10_000 });
+  await expect(status).toHaveCount(0);
+  const box = (await alert.boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(2);
+  expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThan(2);
+  expect((await fakeLog(page)).loads).toHaveLength(1);
   await alert.getByRole("button", { name: "Details" }).click();
-  await expect(alert).toContainText("fake engine failure");
+  // (The reason the last retry failed.)
+  await expect(alert).toContainText("Failed to fetch");
+  // Retry starts a new session where it stopped.
+  await page.unroute("**/api/v1/items/*/playback");
   await alert.getByRole("button", { name: "Try again" }).click();
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
   expect((await fakeLog(page)).loads[1]!.startSec).toBe(30);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // Lost again, and this time the server is back for the first retry: no message at all.
+  await fake((f) => {
+    f.fail("network");
+    f.stall(true);
+  });
+  await expect(status).toContainText("Retrying, 1 of 3");
+  await expect.poll(async () => (await fakeLog(page)).loads.length, { timeout: 10_000 }).toBe(3);
+  await expect(status).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   // Leaving the player releases the media keys.

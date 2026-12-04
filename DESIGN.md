@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.24.
+> **Status:** Living document. Version 0.25.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -371,7 +371,9 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - **Power user layer:** a "Playback info" overlay (`I` key or the info button in the player's top bar) shows direct play vs transcode and why, codecs, bitrate, buffer, dropped frames. A subtitle-offset control lives inside the subtitle menu under "Advanced".
 - **Scrub bar under the mouse:** before any click, the bar shows where a click would land: a lighter fill from the start to the pointer (over the buffered part, under the played part), a bubble above the pointer with that time and its chapter ("12:04, Chapter 3") kept inside the bar's ends, and a slightly larger thumb. It follows the pointer while dragging too. Mouse and pen only; touch and remotes have no hover, and the bubble is not read out (the thumb's own value text is).
 - Skip intro / skip credits / next episode: a single button bottom-right, appears only when markers exist, auto-dismisses. "Next episode" countdown is cancelable and respects a per-user autoplay setting.
-- Errors during playback: keep the last frame, show a plain message ("This video can't play on this device.") with one action ("Try a lower quality"; "Retry" for connection or server errors) and a "Details" link for the technical reason.
+- Errors during playback: keep the last frame, show a plain message in the middle of the screen ("This video can't play on this device.") with one action ("Try a lower quality"; "Retry" for connection or server errors) and a "Details" link for the technical reason.
+- **Lost connection:** nothing is shown while the buffer still plays; the player keeps trying to load quietly. Once the buffer is empty the spinner changes (plain ring, "Lost connection to the server", "Retrying, 1 of 3…") and the stream is started again where it stopped, three times. Only after the third failure does the error message appear, with "Retry".
+- **Volume:** on hover or focus the speaker icon slides left over about 200 ms and uncovers the slider to its right; the slider keeps its size while it is uncovered.
 - Cast/output: the top-bar slot is empty unless the browser reports a device that can take this stream (Remote Playback API). Never show a cast button that can't work.
 - Subtitle timing (Advanced): "Earlier"/"Later" in 0.25 s steps plus Reset; the menu stays open while stepping and shows the current offset. Burned-in subtitles apply after the user stops stepping, because each change restarts the stream.
 - **MUST:** Remember position, subtitle and audio choice per series (and per user).
@@ -691,3 +693,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-03 | v0.22: §11 Server → About gets Credits and licences (TMDB logo and notice, licence line, links to the third-party licence files) | TMDB's API terms ask for the logo and notice inside the app, and the bundled packages' licences ask for their notices to ship with it |
 | 2026-12-04 | v0.23: §10 Activity gets the Full library index: two progress bars, a state sentence, Pause / Resume | Owner decision: a scan only finds files and fetches metadata, so a new library fills in quickly; reading the files is a separate, pausable job ([decision](docs/decisions.md#scans-are-quick-the-index-is-separate)) |
 | 2026-12-04 | v0.24: §8 the scrub bar previews a seek under the mouse (lighter fill, time bubble, larger thumb) | Owner report: hovering the bar only changed the cursor, which didn't say that or where a click would seek |
+| 2026-12-04 | v0.25: §8 a lost connection stays silent while the buffer plays, then shows three numbered retries before the error message; the message sits mid-screen; the volume slider is uncovered by the icon sliding left | Owner reports: the error appeared at once and in a bottom corner; the volume control jumped open |

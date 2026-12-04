@@ -264,15 +264,17 @@ test("the picture-in-picture hint follows playback; controls visibility reaches 
   await page.mouse.move(320, 320);
   await expect.poll(async () => last((await shellLog(page)).controls)).toBe(true);
 
-  // Paused: no PiP; playing again: PiP; a failure: none.
+  // Paused: no PiP; playing again: PiP; a lost connection: none, until the player's own retry
+  // has the stream back.
   await page.keyboard.press("k");
   await expect.poll(async () => (await shellLog(page)).pip).toEqual([true, false]);
   await page.keyboard.press("k");
   await expect.poll(async () => (await shellLog(page)).pip).toEqual([true, false, true]);
   await page.evaluate(() => (window as unknown as { __fakePlayer: { fail(k: string): void } }).__fakePlayer.fail("network"));
   await expect.poll(async () => (await shellLog(page)).pip).toEqual([true, false, true, false]);
-  await page.getByRole("alert").getByRole("button", { name: "Try again" }).click();
-  await expect.poll(async () => (await shellLog(page)).pip).toEqual([true, false, true, false, true]);
+  await expect(page.getByRole("status").filter({ hasText: "Retrying, 1 of 3" })).toBeVisible();
+  await expect.poll(async () => (await shellLog(page)).pip, { timeout: 10_000 }).toEqual([true, false, true, false, true]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 
   // Leaving the player while playing ends the hint.
   await page.keyboard.press("Escape");

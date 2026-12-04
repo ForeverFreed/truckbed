@@ -4,6 +4,8 @@ import type { PlayerError, PlayerLevel } from "./types";
 /** The part of hls.js the web player uses. */
 export type HlsHandle = {
   destroy(): void;
+  /** Resumes loading after a fatal network error; what's buffered stays. */
+  startLoad(): void;
   levels: PlayerLevel[];
   currentLevel: number;
   autoLevelEnabled: boolean;

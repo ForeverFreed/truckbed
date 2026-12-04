@@ -73,8 +73,15 @@ export interface Player {
    * the controls. Optional.
    */
   setControlsVisible?(visible: boolean): void;
-  /** Set when an `error` event fired; cleared by `load`. */
+  /** Set when an `error` event fired; cleared by `load` (and by `retry`). */
   readonly error: PlayerError | null;
+  /**
+   * After a `network` error: carry on loading the same source, keeping what's buffered, so a
+   * short outage passes unnoticed while the buffer plays. Fails with another `error` event.
+   * Optional: an engine without it is taken to have stopped at the error, so the player
+   * screen starts the source again straight away.
+   */
+  retry?(): void;
   /** Frames decoded and dropped so far, for the playback info overlay. */
   stats(): { dropped: number; decoded: number };
   /** Sending the stream to another screen, where the engine can (the browser's Remote Playback for plain files). */

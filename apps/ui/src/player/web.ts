@@ -164,6 +164,12 @@ export class WebPlayer implements Player {
   seek(sec: number) {
     this.video.currentTime = sec;
   }
+  retry() {
+    if (!this.hls || this.error?.kind !== "network") return;
+    this.error = null;
+    this.hls.startLoad();
+    this.emit("state");
+  }
   get duration() {
     const d = this.video.duration;
     return Number.isFinite(d) && d > 0 ? d : 0;

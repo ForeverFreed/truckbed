@@ -521,6 +521,8 @@ export const en = {
     cantPlay: "This video can't play on this device.",
     cantStart: "Couldn't start playback.",
     interrupted: "Playback stopped. The connection to the server was interrupted.",
+    reconnectingTitle: "Lost connection to the server",
+    reconnectingTry: "Retrying, {{attempt}} of {{total}}…",
     tryLowerQuality: "Try a lower quality",
     details: "Details",
     cast: "Play on another screen",

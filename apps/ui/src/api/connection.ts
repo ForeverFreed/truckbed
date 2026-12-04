@@ -34,6 +34,25 @@ async function probe() {
   timer = window.setTimeout(probe, RETRY_MS);
 }
 
+/**
+ * Asks the server whether it's there, now. Any answer counts (an error page from a proxy is
+ * an HTTP error, not a lost connection); no answer within `timeoutMs` or a network failure
+ * doesn't, and marks the server unreachable.
+ */
+export async function serverAnswers(timeoutMs: number): Promise<boolean> {
+  const abort = new AbortController();
+  const timeout = window.setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    await fetch("/health", { cache: "no-store", signal: abort.signal });
+    return true;
+  } catch {
+    reportUnreachable();
+    return false;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export function reportUnreachable() {
   set(false);
   if (!timer) timer = window.setTimeout(probe, RETRY_MS);
