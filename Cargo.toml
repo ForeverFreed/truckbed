@@ -90,3 +90,11 @@ opt-level = 3
 
 [profile.dev.package.wasmparser]
 opt-level = 3
+
+# Password hashing is deliberately expensive. Unoptimized, one Argon2 hash takes seconds on a
+# small machine, which makes every sign-in on the dev server and in the UI tests that slow.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
