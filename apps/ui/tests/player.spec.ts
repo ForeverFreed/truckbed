@@ -228,6 +228,30 @@ test("hovering the scrub bar shows the time a click would seek to", async ({ pag
   await expect(preview).toHaveCount(0);
 });
 
+test("a click on the scrub bar moves it there once, without flashing back", async ({ page }) => {
+  const movie = await setUp(page, "player-scrub-click");
+  await page.goto(`/play/${movie}?t=0`);
+  const thumb = page.getByRole("slider", { name: "Seek" });
+  await expect.poll(async () => Number(await thumb.getAttribute("aria-valuemax"))).toBeGreaterThan(19);
+  await expect.poll(() => page.evaluate(() => document.querySelector("video")?.readyState ?? 0)).toBeGreaterThanOrEqual(2);
+  // Every position the bar renders from here on.
+  await thumb.evaluate((el) => {
+    const seen: number[] = [];
+    (window as unknown as { __positions: number[] }).__positions = seen;
+    new MutationObserver(() => seen.push(Number(el.getAttribute("aria-valuenow")))).observe(el, { attributes: true, attributeFilter: ["aria-valuenow"] });
+  });
+  const bar = thumb.locator("xpath=ancestor::*[@data-orientation][last()]");
+  const box = (await bar.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.75, box.y + box.height / 2);
+  // The seek lands (15 s of 20) and playback or the paused frame settles there.
+  await expect.poll(() => page.evaluate(() => { const v = document.querySelector("video")!; return v.seeking ? 0 : v.currentTime; })).toBeGreaterThan(14);
+  await expect.poll(async () => Number(await thumb.getAttribute("aria-valuenow"))).toBeGreaterThan(14);
+  const positions = await page.evaluate(() => (window as unknown as { __positions: number[] }).__positions);
+  const jumped = positions.findIndex((p) => p > 14);
+  expect(jumped, `positions: ${positions.join(", ")}`).toBeGreaterThanOrEqual(0);
+  expect(positions.slice(jumped).filter((p) => p < 14), `positions: ${positions.join(", ")}`).toEqual([]);
+});
+
 test("a bridge older than the UI supports is ignored: the browser's player plays", async ({ page }) => {
   const movie = await setUp(page, "player-old-shell");
   await page.addInitScript(installFakeShell, 0);

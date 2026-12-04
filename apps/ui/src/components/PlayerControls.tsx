@@ -114,7 +114,17 @@ export function PlayerControls(props: {
   const s0 = usePlayerState(props.player, props.durationMs);
   const full = useFullscreen();
   const [scrub, setScrub] = useState<number | null>(null);
-  const shown = scrub ?? s0.current;
+  // Where a finished scrub sent the player. The player's state only follows with its next
+  // event, so until the seek has landed the bar stays here instead of flashing back.
+  const [seekTarget, setSeekTarget] = useState<number | null>(null);
+  const shown = scrub ?? seekTarget ?? s0.current;
+  const { player } = props;
+  useEffect(() => {
+    if (!player || seekTarget === null) return;
+    const landed = () => setSeekTarget(null);
+    const offs = [player.on("seeked", landed), player.on("ended", landed), player.on("error", landed)];
+    return () => offs.forEach((off) => off());
+  }, [player, seekTarget]);
 
   const seekTo = (sec: number) => {
     props.player?.seek(Math.max(0, Math.min(sec, s0.duration || sec)));
@@ -160,6 +170,7 @@ export function PlayerControls(props: {
         buffered={s0.duration > 0 ? s0.buffered / s0.duration : 0}
         onValueChange={setScrub}
         onValueCommit={(v) => {
+          setSeekTarget(v);
           seekTo(v);
           setScrub(null);
         }}
