@@ -15,6 +15,9 @@ DUR="${TRUCKBED_DEV_MEDIA_SECONDS:-20}"
 mkdir -p "$OUT"
 # libnuma inside the container prints harmless "set_mempolicy" noise from x265; drop it.
 ff() { ffmpeg -hide_banner -loglevel error -y "$@" 2> >(grep -v "set_mempolicy" >&2); }
+# Every H.264 clip. Scene-cut detection is off: where it puts a keyframe depends on how many
+# threads the encoder gets, and tests count on a keyframe every 250 frames and nowhere else.
+X264=(-c:v libx264 -preset veryfast -pix_fmt yuv420p -sc_threshold 0)
 
 srt() { # srt <file> <lang-word>
     cat > "$1" <<EOF
@@ -39,7 +42,7 @@ ff -f lavfi -i "testsrc2=size=1920x1080:rate=24000/1001:duration=$DUR" \
    -f lavfi -i "sine=frequency=660:sample_rate=48000:duration=$DUR" \
    -i "$OUT/sub-en.srt" \
    -map 0:v -map 1:a -map 2:a -map 3:s \
-   -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p \
+   "${X264[@]}" -crf 23 \
    -c:a:0 aac -b:a:0 160k -ac:a:0 2 \
    -c:a:1 ac3 -b:a:1 384k -ac:a:1 6 \
    -c:s srt \
@@ -97,7 +100,7 @@ ff -copyts -f lavfi -i "color=c=0x203040:size=1280x720:rate=25:duration=$DUR" \
    -f lavfi -i "sine=frequency=770:sample_rate=48000:duration=$DUR" \
    -i "$OUT/subs.ass" -i "$OUT/subs.sup" \
    -map 0:v -map 1:a -map 2:s -map 3:s \
-   -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k \
+   "${X264[@]}" -crf 23 -c:a aac -b:a 128k \
    -c:s:0 ass -c:s:1 copy \
    -metadata:s:a:0 language=eng \
    -metadata:s:s:0 language=eng -metadata:s:s:0 title="Styled" \
@@ -116,7 +119,7 @@ mkdir -p "$show"
 for ep in 1 2; do
     ff -f lavfi -i "smptehdbars=size=1280x720:rate=25:duration=$DUR" \
        -f lavfi -i "sine=frequency=$((300 + ep * 100)):sample_rate=48000:duration=$DUR" \
-       -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p \
+       "${X264[@]}" -crf 23 \
        -c:a aac -b:a 128k -metadata:s:a:0 language=eng \
        -metadata title="Episode $ep" \
        "$show/Test Pattern Show - S01E0$ep - Episode $ep.mkv"
@@ -126,7 +129,7 @@ done
 # the file system can't link), so the folder costs one file's space.
 seed="$OUT/many-seed.mkv"
 ff -f lavfi -i "testsrc2=size=640x360:rate=25:duration=1" -f lavfi -i "sine=duration=1" \
-   -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -c:a aac -b:a 64k "$seed"
+   "${X264[@]}" -crf 30 -c:a aac -b:a 64k "$seed"
 rm -rf "$OUT/many"
 n=0
 for adj in Amber Azure Bronze Cedar Coral Crimson Dusk Ember Frost Golden Hollow Ivory Jade \
