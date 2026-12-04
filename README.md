@@ -50,7 +50,7 @@ What works today:
 **Playback**
 - Direct play when the device can, repackaging (remux) when only the container is wrong, and conversion (transcode) only when it must. The player's info overlay says which, and why.
 - **Adaptive bitrate streaming** (HLS, fMP4): a ladder of qualities per playback, where only the quality a player is actually pulling gets converted. All qualities share one segment timeline, so switching is seamless, and the server stops offering a quality its converter can't keep up with.
-- **GPU conversion** through VAAPI (AMD and Intel on Linux), falling back to the processor automatically. HDR → SDR tone-mapping, and burned-in image (PGS/VobSub) or styled ASS subtitles when a device can't draw them itself.
+- **GPU conversion** through VAAPI (AMD and Intel on Linux) and NVENC (NVIDIA), falling back to the processor automatically. HDR → SDR tone-mapping, and burned-in image (PGS/VobSub) or styled ASS subtitles when a device can't draw them itself.
 - A player that matches the app: audio, subtitle and quality menus with readable track names, subtitle timing and styling, chapter ticks, keyboard shortcuts, and casting where the browser supports it.
 
 **Accounts**
@@ -71,7 +71,7 @@ What works today:
 - Desktop, tablet, phone and TV are all first-class: a 10-foot mode with spatial D-pad navigation and remote Back keys, touch gestures and bottom sheets on phones, full keyboard control, a command palette (`Ctrl/⌘+K`), multi-select with bulk actions, a filter builder and saved smart views.
 - Runs on **Chromium 85**, the engine in 2022 Samsung TVs. CI checks it on a real Chromium 85 build, reports JS sizes against TV budgets, and runs axe accessibility checks and pixel baselines at four screen sizes.
 
-Not yet: NVIDIA (NVENC) and Intel QSV conversion, packaged TV/mobile/desktop apps, music and books. See the [roadmap](#roadmap).
+Not yet: Intel QSV conversion, packaged TV/mobile/desktop apps, music and books. See the [roadmap](#roadmap).
 
 ## Running it
 
@@ -91,7 +91,9 @@ docker run -d --name truckbed -p 8420:8420 \
 
 **Compose:** [`docker/compose.yaml`](docker/compose.yaml) uses the `:dev` image built above (`docker compose -f docker/compose.yaml up -d`). The container drops to `PUID`/`PGID` (default 1000), keeps all its state (settings, database, images, plugins) in `/config`, writes transcodes to `/cache` (disposable; mount a tmpfs there, as the compose file does), and has a built-in `HEALTHCHECK` on `/health`.
 
-**GPU conversion (AMD/Intel):** pass the render node with `--device /dev/dri` (or the `devices:` block in the compose file); the entrypoint adds the right groups. Server → Transcoding shows what was found. NVIDIA support is planned; [`docker/compose.nvidia.yaml`](docker/compose.nvidia.yaml) already passes the GPU through for when it lands.
+**GPU conversion (AMD/Intel):** pass the render node with `--device /dev/dri` (or the `devices:` block in the compose file); the entrypoint adds the right groups. Server → Transcoding shows what was found.
+
+**GPU conversion (NVIDIA):** install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host, then pass the card with `--gpus all`, or add [`docker/compose.nvidia.yaml`](docker/compose.nvidia.yaml) to the compose command. Tested on a Quadro P1000 (Pascal); see the [roadmap](docs/roadmap.md#transcoding) for what's still open.
 
 **Metadata:** local `.nfo` files and artwork (`poster.jpg`, `fanart.jpg`, `<name>-poster.jpg`, …) always win; TMDB fills in the rest, using the key TruckBed ships with; you can set your own in the dashboard (free from themoviedb.org → Settings → API). Turn TMDB off (`metadata.tmdb_enabled`) to use local files only.
 
@@ -112,7 +114,7 @@ tmdb_api_key = "..."          # optional: your own v3 key or v4 read-access toke
 language = "en-US"
 
 [transcoding]
-hardware_acceleration = "auto"   # auto | none | vaapi
+hardware_acceleration = "auto"   # auto | none | vaapi | nvenc
 ```
 
 Unknown keys are errors, so typos don't fail silently. [`docs/settings.md`](docs/settings.md) explains the technical settings, [`settings.schema.json`](settings.schema.json) lists every setting with its default, and `truckbed-server settings` prints the effective values.
@@ -133,7 +135,7 @@ dev/truckbed gen-media   # synthetic sample library in dev/state/media
 dev/truckbed cargo test -p truckbed-transcode   # any other command
 ```
 
-`TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests.
+`TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests. `dev/hwtest nvenc [ssh host]` runs them on an NVIDIA card, on this machine or one reached over ssh.
 
 Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
@@ -168,13 +170,13 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | | Status |
 |---|---|
 | Library and metadata: movies and TV, scanning, local files and TMDB, watch state | ✅ Done |
-| Playback: direct play, remux, transcoding in software and on AMD/Intel GPUs (VAAPI) | ✅ Done |
+| Playback: direct play, remux, transcoding in software and on AMD/Intel (VAAPI) and NVIDIA (NVENC) GPUs | ✅ Done |
 | Adaptive bitrate streaming | ✅ Done |
 | Accounts: sign-up, invites, email, two-step sign-in, passkeys, quick connect | ✅ Done |
 | Dashboard and settings | ✅ Done |
 | One UI for desktop, tablet, phone and TV | ✅ Done |
 | WebAssembly plugins | ✅ Done |
-| NVIDIA (NVENC) and Intel QSV conversion | Next, waiting on test hardware |
+| Intel QSV conversion | Next, waiting on test hardware |
 | Android TV app | Next: a trial on real devices |
 | Desktop and mobile apps | Stack chosen (Tauri, Capacitor); apps planned |
 | webOS and Tizen apps | On hold until a TV is available to test on |

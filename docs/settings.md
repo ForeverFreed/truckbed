@@ -12,23 +12,30 @@ Environment variables win over the file, and the dashboard shows those settings 
 
 ## Graphics card
 
-`transcoding.hardware_acceleration`: `auto` (default), `none` or `vaapi`.
+`transcoding.hardware_acceleration`: `auto` (default), `none`, `vaapi` or `nvenc`.
 
 Converting video ("transcoding") is needed when a device can't play a file as it is: an
 unsupported codec, too high a bitrate for the connection, or subtitles that must be drawn
 into the picture. A graphics card does this many times faster than the processor and uses
 far less power.
 
-- **auto** uses VAAPI (AMD and Intel graphics on Linux) when a test conversion at startup
-  works, otherwise the processor.
-- **vaapi** insists on it and logs an error when it doesn't work.
+- **auto** uses NVENC when an NVIDIA driver is there, otherwise VAAPI (AMD and Intel graphics
+  on Linux), if a test conversion at startup works. Otherwise the processor.
+- **vaapi** and **nvenc** insist on that one and log an error when it doesn't work.
 - **none** always uses the processor.
 
 If the card fails on one file, that playback continues on the processor. Server → Transcoding
 shows what was found and why a card isn't used.
 
-In Docker, pass the card in with `--device /dev/dri`; the image's entrypoint gives the server
-the groups that own the render nodes. NVIDIA (NVENC) and Intel QSV support are planned.
+In Docker, pass an AMD or Intel card in with `--device /dev/dri`; the image's entrypoint gives
+the server the groups that own the render nodes. An NVIDIA card needs the NVIDIA Container
+Toolkit on the host and `--gpus all` (or `docker/compose.nvidia.yaml`). Intel QSV support is
+planned.
+
+With NVIDIA, the server tries each kind of video on the card at startup (a few seconds) to
+learn what it decodes; the rest is decoded on the processor and encoded on the card. Of
+several NVIDIA cards, the first is used. HDR video is scaled on the card and tone-mapped on the
+processor.
 
 ## Processor encoding speed
 

@@ -12,7 +12,9 @@ use truckbed_transcode::command::MEDIA_TIME_OFFSET_MS;
 use truckbed_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};
 use truckbed_transcode::mp4;
 use truckbed_transcode::vaapi::{self, Vaapi};
-use truckbed_transcode::{SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder};
+use truckbed_transcode::{
+    Nvenc, SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder, nvenc,
+};
 
 fn sample(rel: &str) -> PathBuf {
     let root = std::env::var("TRUCKBED_SAMPLE_MEDIA")
@@ -310,7 +312,8 @@ async fn abr_renditions_align_with_the_remux() {
 /// Switching stress: walk the whole file taking every segment from a different rendition
 /// (as an ABR player might on a flapping link). Every segment, from every encoder job, must
 /// start on the shared timeline, have all tracks aligned, and decode as a continuation of
-/// the previous one. Runs on VAAPI too when `TRUCKBED_VAAPI_DEVICE` is set.
+/// the previous one. Runs on VAAPI too when `TRUCKBED_VAAPI_DEVICE` is set, and on NVENC when
+/// `TRUCKBED_NVENC` is.
 #[tokio::test]
 #[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn abr_switching_every_segment_stays_on_the_timeline() {
@@ -320,6 +323,15 @@ async fn abr_switching_every_segment_stays_on_the_timeline() {
     if let Ok(device) = std::env::var("TRUCKBED_VAAPI_DEVICE") {
         let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
         encoders.push(Arc::new(Vaapi { device, caps }));
+    }
+    let compute_cache = tempfile::tempdir().unwrap();
+    if std::env::var_os("TRUCKBED_NVENC").is_some() {
+        let cache = compute_cache.path();
+        let caps = nvenc::probe("ffmpeg", Some(cache)).await.unwrap().caps;
+        encoders.push(Arc::new(Nvenc {
+            caps,
+            compute_cache: Some(cache.to_path_buf()),
+        }));
     }
     for encoder in encoders {
         let name = encoder.name();
@@ -601,12 +613,45 @@ async fn failing_gpu_falls_back_to_software() {
 async fn vaapi_transcodes_on_the_gpu() {
     let device =
         std::env::var("TRUCKBED_VAAPI_DEVICE").expect("TRUCKBED_VAAPI_DEVICE names the GPU");
-    let movies = sample("movies");
     let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
     eprintln!("{caps:#?}");
-    let gpu = Arc::new(Vaapi { device, caps });
+    gpu_transcodes(Arc::new(Vaapi { device, caps })).await;
+}
+
+/// The NVENC backend on a real NVIDIA card. Needs `TRUCKBED_NVENC` (see `dev/hwtest`).
+#[tokio::test]
+#[ignore = "needs TRUCKBED_NVENC and TRUCKBED_SAMPLE_MEDIA (dev/hwtest sets them)"]
+async fn nvenc_transcodes_on_the_gpu() {
+    std::env::var("TRUCKBED_NVENC").expect("TRUCKBED_NVENC says there's an NVIDIA card");
+    let compute_cache = tempfile::tempdir().unwrap();
+    let cache = compute_cache.path();
+    let found = nvenc::probe("ffmpeg", Some(cache)).await.unwrap();
+    eprintln!("{found:#?}");
+    let caps = found.caps;
+    // The oldest generation supported (Pascal) decodes these on the GPU.
+    assert!(
+        caps.decodes("h264", 8) && caps.decodes("hevc", 10),
+        "{caps:?}"
+    );
+    assert!(!caps.decodes("h264", 10), "10-bit H.264 has no GPU decoder");
+    assert!(caps.driver.starts_with("NVIDIA "), "{}", caps.driver);
+    // The probe left the driver's compiled filters behind, so jobs don't compile them again.
+    assert!(
+        std::fs::read_dir(cache).unwrap().next().is_some(),
+        "the driver wrote nothing to its cache folder"
+    );
+    gpu_transcodes(Arc::new(Nvenc {
+        caps,
+        compute_cache: Some(cache.to_path_buf()),
+    }))
+    .await;
+}
+
+/// Transcodes every kind of sample on `gpu`, from the start and after a seek. There's no
+/// fallback: a GPU failure fails the test.
+async fn gpu_transcodes(gpu: Arc<dyn VideoEncoder>) {
+    let movies = sample("movies");
     let work = tempfile::tempdir().unwrap();
-    // No fallback: a GPU failure must fail the test.
     let m = manager_with(work.path(), gpu.clone(), None);
 
     let cases = [
@@ -623,7 +668,7 @@ async fn vaapi_transcodes_on_the_gpu() {
         (
             "Legacy Codec Test (2001)/Legacy Codec Test (2001).avi",
             None,
-            "MPEG-4 decoded on the CPU",
+            "MPEG-4, which not every GPU decodes",
         ),
         (
             "Subtitle Test (2022)/Subtitle Test (2022).mkv",
@@ -667,7 +712,7 @@ async fn vaapi_transcodes_on_the_gpu() {
                 .segment(index)
                 .await
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_eq!(s.encoder_name(), "vaapi", "{what}");
+            assert_eq!(s.encoder_name(), gpu.name(), "{what}");
             let at = start_of(&init, &seg);
             assert!(
                 (at - s.plan.start_ms(index)).abs() < 200,

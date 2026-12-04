@@ -189,8 +189,7 @@ pub async fn start_playback(
         .iter()
         .find(|s| s.kind == Some(StreamKind::Video))
         .is_some_and(|s| s.hdr.is_some());
-    let gpu_tonemap = state.hardware.vaapi.as_ref().is_some_and(|c| c.tonemap)
-        && state.hardware.encoder == "vaapi";
+    let gpu_tonemap = state.hardware.gpu.as_ref().is_some_and(|c| c.tonemap);
     if source_hdr && !req.capabilities.hdr && !gpu_tonemap {
         height_cap = Some(height_cap.unwrap_or(u32::MAX).min(CPU_TONEMAP_MAX_HEIGHT));
     }
@@ -583,12 +582,12 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
 /// The transcoding hardware in use (admins): encoder, GPU and what it can do.
 #[utoipa::path(get, path = "/system/transcoding", tag = "system",
     responses(
-        (status = 200, body = truckbed_transcode::vaapi::HardwareInfo),
+        (status = 200, body = truckbed_transcode::HardwareInfo),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn hardware(
     State(state): State<AppState>,
     _admin: AdminUser,
-) -> Json<truckbed_transcode::vaapi::HardwareInfo> {
+) -> Json<truckbed_transcode::HardwareInfo> {
     Json(state.hardware.clone())
 }

@@ -44,7 +44,7 @@ pub struct AppStateInner {
     pub subtitle_cache: PathBuf,
     pub transcoder: truckbed_transcode::TranscodeManager,
     /// The transcoding hardware found at startup.
-    pub hardware: truckbed_transcode::vaapi::HardwareInfo,
+    pub hardware: truckbed_transcode::HardwareInfo,
     /// Settings management; `None` where there's no config file (tests).
     pub settings: Option<SettingsAdmin>,
     /// Server-wide cap on transcode height (`None`: source height).

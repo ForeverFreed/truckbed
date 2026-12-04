@@ -6133,6 +6133,40 @@
           "value": {}
         }
       },
+      "GpuCaps": {
+        "type": "object",
+        "description": "What a GPU supports, as far as TruckBed cares.",
+        "required": [
+          "driver",
+          "decode",
+          "encode",
+          "tonemap"
+        ],
+        "properties": {
+          "decode": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodecDepth"
+            },
+            "description": "Codecs the GPU decodes, with the highest bit depth (`hevc` 10 = Main10)."
+          },
+          "driver": {
+            "type": "string",
+            "description": "Driver description (e.g. \"Mesa Gallium driver 25.0.7 for AMD Radeon ...\", or\n\"NVIDIA 580.126.09, Quadro P1000\")."
+          },
+          "encode": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Codecs it encodes."
+          },
+          "tonemap": {
+            "type": "boolean",
+            "description": "HDR is tone-mapped on the GPU (`tonemap_vaapi`, Intel). Otherwise on the CPU."
+          }
+        }
+      },
       "HardwareInfo": {
         "type": "object",
         "description": "The transcoding hardware in use, for the dashboard.",
@@ -6146,11 +6180,22 @@
               "string",
               "null"
             ],
-            "description": "GPU device in use."
+            "description": "GPU device in use: a render node (VAAPI) or the card's model (NVENC)."
           },
           "encoder": {
             "type": "string",
-            "description": "Encoder re-encoding video: `software` or `vaapi`."
+            "description": "Encoder re-encoding video: `software`, `vaapi` or `nvenc`."
+          },
+          "gpu": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GpuCaps",
+                "description": "What that GPU can do."
+              }
+            ]
           },
           "problem": {
             "type": [
@@ -6165,17 +6210,6 @@
               "type": "string"
             },
             "description": "GPU render nodes visible to the server."
-          },
-          "vaapi": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/VaapiCaps",
-                "description": "What that GPU can do."
-              }
-            ]
           }
         }
       },
@@ -9076,40 +9110,6 @@
               }
             ],
             "default": "medium"
-          }
-        }
-      },
-      "VaapiCaps": {
-        "type": "object",
-        "description": "What a VAAPI device supports, as far as TruckBed cares.",
-        "required": [
-          "driver",
-          "decode",
-          "encode",
-          "tonemap"
-        ],
-        "properties": {
-          "decode": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CodecDepth"
-            },
-            "description": "Codecs the GPU decodes, with the highest bit depth (`hevc` 10 = Main10)."
-          },
-          "driver": {
-            "type": "string",
-            "description": "Driver description from `vainfo` (e.g. \"Mesa Gallium driver 25.0.7 for AMD Radeon ...\")."
-          },
-          "encode": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Codecs it encodes."
-          },
-          "tonemap": {
-            "type": "boolean",
-            "description": "The driver has a tone-mapping filter (`tonemap_vaapi`, Intel). Otherwise HDR is\ntone-mapped on the CPU."
           }
         }
       },

@@ -11,7 +11,7 @@ When work changes the status of an area, update this file in the same commit.
 | [Foundations](#foundations) | Done |
 | [Library and metadata](#library-and-metadata) | Done |
 | [Accounts and sign-in](#accounts-and-sign-in) | Done |
-| [Transcoding](#transcoding) | Software and VAAPI done; NVENC and QSV next |
+| [Transcoding](#transcoding) | Software, VAAPI and NVENC done; QSV next |
 | [Streaming and adaptive bitrate](#streaming-and-adaptive-bitrate) | Done |
 | [Dashboard and settings](#dashboard-and-settings) | Done |
 | [Web UI, TV mode and touch](#web-ui-tv-mode-and-touch) | Done |
@@ -43,16 +43,22 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Transcoding
 
-**Done:** direct play, remux and transcode with reasons; software (x264) and VAAPI (tested on AMD; Intel tone mapping on the GPU); audio track choice; WebVTT conversion; burn-in of image subtitles and styled ASS; HDR → SDR tone mapping (GPU on Intel, CPU elsewhere).
+**Done:** direct play, remux and transcode with reasons; software (x264), VAAPI (tested on AMD; Intel tone mapping on the GPU) and NVENC (tested on a Pascal card: decode, scale and encode on the GPU); audio track choice; WebVTT conversion; burn-in of image subtitles and styled ASS; HDR → SDR tone mapping (GPU on Intel, CPU elsewhere).
 
-**Next:** NVENC and Intel QSV, waiting on test hardware. AMF and VideoToolbox are community-supported until the project has hardware for them.
+**Next:** Intel QSV, waiting on test hardware. AMF and VideoToolbox are community-supported until the project has hardware for them.
+
+**Open (NVENC):**
+- HDR is tone-mapped on the CPU, so it is capped like on AMD. `tonemap_opencl` runs on the card with Debian's ffmpeg (about 3× faster at 1080p), but came out much darker than the CPU result on the synthetic sample: compare both on a sample with real PQ levels before using it.
+- Only `dev/hwtest nvenc` has run on a card. The server itself (startup probe, dashboard, a browser playing) hasn't run with one yet, in the release image or otherwise.
+- Tested on one Pascal card. Newer generations (B-frames by default, AV1) are untested.
+- Of several NVIDIA cards the first is always used; there's no setting to pick one.
+- Sources the card can't decode in a codec it otherwise does (4:2:2 or 4:4:4 video) fail on the GPU, and the session continues in software, encoding included. Decoding alone should move to the CPU.
 
 ### Streaming and adaptive bitrate
 
 **Done:** HLS ladders with lazy per-rendition encoding on one segment timeline, encoder-speed feedback that caps Auto below slow renditions, in-place quality switching, and the Auto fallback from direct play to an adaptive stream ([decision](decisions.md#quality-switching-works-like-youtubes)).
 
 **Open:**
-- The NVENC row of the segment-alignment test matrix (software and VAAPI pass).
 - The Auto fallback hasn't been tried on a real slow network.
 - Players that map media time themselves (Safari's own HLS player, Media3, mpv, AVPlay) are untested with the 10 s media time offset: when each is first built, check that playback position still starts at 0.
 - Seen once each, not reproduced: a "Couldn't start playback" before the quality menu appeared, and an end-to-end run where one sample movie was missing from the library. Treat a repeat as a real bug; `dev/scripts/ui-e2e.sh` keeps the server log of a failed run in `dev/state/e2e-server-failed.log`.
@@ -231,7 +237,6 @@ Some entries share a cause and are best fixed together: the copied test harnesse
 - **RUST-031** (`crates/server/src/config.rs`). `TranscodingSettings::validate` does not check `abr_renditions`; `startup.rs` silently clamps it to 1-5 and `session.rs` applies `.max(1)` again, so an out-of-range value is accepted and quietly changed. Validate the range like `segment_seconds` and drop the clamps.
 - **RUST-032** (`crates/library/src/scan.rs`). `scan::apply` writes each item, external id, file and subtitle set as its own autocommit statement, so a first scan of a large library pays one WAL commit per statement. Wrap each planned movie or series (or a batch of files) in one transaction.
 - **RUST-033** (`crates/metadata/src/lib.rs`). `built_in_tmdb_key` returns `Option` but is always `Some`, so the "no TMDB API key" warning branch in `server/src/startup.rs` can never run. Return `&'static str` and delete the dead branch.
-- **RUST-035** (`crates/api/src/routes/playback.rs`). The API doc for the playback encoder field and the `VideoEncoder` docs in `transcode/src/command.rs` list `nvenc`, but only the software and VAAPI encoders exist, and the value reaches `openapi.json`. List only `software` and `vaapi`, then regenerate the contract.
 - **RUST-041** (`crates/plugin-host/src/manifest.rs`). `EVENT_KINDS` hand-copies the serde tags of `Event`, and the only test compares it with a hand-built list, so a new `Event` variant is silently unsubscribable by plugins. Derive the list from the enum, or make the test exhaustive with a `match` over every variant.
 - **RUST-042** (`crates/api/src/routes/plugins.rs`). `put_plugin_settings` re-implements the env-override check, the `If-Match` version check and the audit diff with secret masking that `put_section` in `routes/settings.rs` and the settings registry already do, so the two can drift. Extract shared helpers and call them from both.
 - **RUST-043** (`crates/metadata/src/lib.rs`). `movie`/`series` and `movie_id`/`tv_id` in `MetadataService` are near-identical copies (NFO read, TMDB id by tmdb id, IMDb id, then search with and without year), differing only in field names. Factor the shared flow into one helper parameterized by the TMDB calls.

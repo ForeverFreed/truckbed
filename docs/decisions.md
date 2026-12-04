@@ -133,6 +133,18 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Consequences:** CI encodes in software only, so every hardware backend has a scripted manual test in `dev/hwtest`.
 - **NVENC floor:** Pascal (6th-generation NVENC): H.264 and 8/10-bit HEVC encode, no HEVC B-frames, no AV1. Ladders target H.264 or HEVC, and AV1 sources decode on the CPU. Segment alignment is tested there with a fixed GOP and forced IDR frames.
 
+### NVENC through ffmpeg's CUDA support
+
+*2026-12-04*
+
+- **Decision:** the NVENC backend uses stock ffmpeg: NVDEC through `-hwaccel cuda`, `scale_cuda`, `h264_nvenc`. No patched ffmpeg and no NVIDIA SDK at build time: Debian's ffmpeg, which the release image ships, runs it.
+- **What a card decodes is found by trying.** The driver has no list ffmpeg can read, and ffmpeg silently decodes on the CPU when the card can't, which breaks a GPU filter graph. At startup a short clip of each codec is encoded in software and decoded on the card.
+- **Keyframes:** `h264_nvenc` honours forced keyframes, including `-force_key_frames source`, once `-forced-idr 1` makes them IDR frames. The segment-alignment tests pass on a fixed grid and under a remux, so NVENC needs no fixed-GOP special case.
+- **The driver's compiled-code cache is the server's job.** The driver compiles the CUDA filters for the card when a job starts (about 4 s on the test card) unless it can keep the result. Every ffmpeg run gets `CUDA_CACHE_PATH` pointing into the cache directory, and the startup tests fill it, so jobs start in under a second.
+- **Tone mapping stays on the CPU for now**, after scaling on the card, like on AMD. Stock ffmpeg has no CUDA tone-mapping filter; `tonemap_opencl` is the candidate ([roadmap](roadmap.md#transcoding)).
+- **`auto` prefers NVENC** when the NVIDIA driver's device is visible, then VAAPI: VAAPI doesn't work on NVIDIA's driver.
+- **Tested on a Quadro P1000** with `dev/hwtest nvenc <ssh host>`: the tests are built in the dev container and run on the machine with the card in a small container with no network and a read-only root.
+
 ### Quality switching works like YouTube's
 
 *2026-12-03*

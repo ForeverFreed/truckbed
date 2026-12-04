@@ -2083,17 +2083,31 @@ export interface components {
             op: components["schemas"]["FilterOp"];
             value: unknown;
         };
+        /** @description What a GPU supports, as far as TruckBed cares. */
+        GpuCaps: {
+            /** @description Codecs the GPU decodes, with the highest bit depth (`hevc` 10 = Main10). */
+            decode: components["schemas"]["CodecDepth"][];
+            /**
+             * @description Driver description (e.g. "Mesa Gallium driver 25.0.7 for AMD Radeon ...", or
+             *     "NVIDIA 580.126.09, Quadro P1000").
+             */
+            driver: string;
+            /** @description Codecs it encodes. */
+            encode: string[];
+            /** @description HDR is tone-mapped on the GPU (`tonemap_vaapi`, Intel). Otherwise on the CPU. */
+            tonemap: boolean;
+        };
         /** @description The transcoding hardware in use, for the dashboard. */
         HardwareInfo: {
-            /** @description GPU device in use. */
+            /** @description GPU device in use: a render node (VAAPI) or the card's model (NVENC). */
             device?: string | null;
-            /** @description Encoder re-encoding video: `software` or `vaapi`. */
+            /** @description Encoder re-encoding video: `software`, `vaapi` or `nvenc`. */
             encoder: string;
+            gpu?: null | components["schemas"]["GpuCaps"];
             /** @description Why the GPU isn't used, if one was wanted. */
             problem?: string | null;
             /** @description GPU render nodes visible to the server. */
             renderNodes: string[];
-            vaapi?: null | components["schemas"]["VaapiCaps"];
         };
         /** @description Response body of `GET /health`. */
         Health: {
@@ -3134,20 +3148,6 @@ export interface components {
             subtitleEdge: components["schemas"]["SubtitleEdge"];
             /** @default medium */
             subtitleSize: components["schemas"]["SubtitleSize"];
-        };
-        /** @description What a VAAPI device supports, as far as TruckBed cares. */
-        VaapiCaps: {
-            /** @description Codecs the GPU decodes, with the highest bit depth (`hevc` 10 = Main10). */
-            decode: components["schemas"]["CodecDepth"][];
-            /** @description Driver description from `vainfo` (e.g. "Mesa Gallium driver 25.0.7 for AMD Radeon ..."). */
-            driver: string;
-            /** @description Codecs it encodes. */
-            encode: string[];
-            /**
-             * @description The driver has a tone-mapping filter (`tonemap_vaapi`, Intel). Otherwise HDR is
-             *     tone-mapped on the CPU.
-             */
-            tonemap: boolean;
         };
         VideoPlan: {
             /** @enum {string} */

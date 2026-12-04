@@ -11,45 +11,10 @@
 use std::path::Path;
 use std::time::Duration;
 
-use serde::Serialize;
 use tokio::process::Command;
-use utoipa::ToSchema;
 
 use crate::command::{EncodeTarget, Overlay, SOFTWARE_TONEMAP, VideoEncoder, burn_graph};
-
-/// What a VAAPI device supports, as far as TruckBed cares.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct VaapiCaps {
-    /// Driver description from `vainfo` (e.g. "Mesa Gallium driver 25.0.7 for AMD Radeon ...").
-    pub driver: String,
-    /// Codecs the GPU decodes, with the highest bit depth (`hevc` 10 = Main10).
-    pub decode: Vec<CodecDepth>,
-    /// Codecs it encodes.
-    pub encode: Vec<String>,
-    /// The driver has a tone-mapping filter (`tonemap_vaapi`, Intel). Otherwise HDR is
-    /// tone-mapped on the CPU.
-    pub tonemap: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodecDepth {
-    pub codec: String,
-    pub bit_depth: u32,
-}
-
-impl VaapiCaps {
-    pub fn decodes(&self, codec: &str, bit_depth: u32) -> bool {
-        self.decode
-            .iter()
-            .any(|c| c.codec == codec && bit_depth <= c.bit_depth)
-    }
-
-    pub fn encodes(&self, codec: &str) -> bool {
-        self.encode.iter().any(|c| c == codec)
-    }
-}
+use crate::hardware::{CodecDepth, GpuCaps, last_line, run};
 
 /// Maps a VA profile name to (ffprobe codec name, bit depth).
 fn profile_codec(profile: &str) -> Option<(&'static str, u32)> {
@@ -70,8 +35,8 @@ fn profile_codec(profile: &str) -> Option<(&'static str, u32)> {
 }
 
 /// Parses `vainfo` output (decode = `VAEntrypointVLD`, encode = `VAEntrypointEncSlice*`).
-pub fn parse_vainfo(text: &str) -> VaapiCaps {
-    let mut caps = VaapiCaps::default();
+pub fn parse_vainfo(text: &str) -> GpuCaps {
+    let mut caps = GpuCaps::default();
     for line in text.lines() {
         let line = line.trim();
         if let Some(driver) = line.split_once("Driver version:").map(|(_, d)| d.trim()) {
@@ -112,28 +77,9 @@ pub enum ProbeError {
     Encode(String),
 }
 
-async fn run(cmd: &mut Command, timeout: Duration) -> Result<std::process::Output, String> {
-    cmd.kill_on_drop(true).stdin(std::process::Stdio::null());
-    match tokio::time::timeout(timeout, cmd.output()).await {
-        Err(_) => Err("timed out".into()),
-        Ok(Err(e)) => Err(e.to_string()),
-        Ok(Ok(o)) => Ok(o),
-    }
-}
-
-fn last_line(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("no output")
-        .trim()
-        .to_owned()
-}
-
 /// Finds out what `device` can do: `vainfo`, then a one-frame H.264 encode and a tone-mapping
 /// test through ffmpeg.
-pub async fn probe(ffmpeg: &str, vainfo: &str, device: &str) -> Result<VaapiCaps, ProbeError> {
+pub async fn probe(ffmpeg: &str, vainfo: &str, device: &str) -> Result<GpuCaps, ProbeError> {
     if !Path::new(device).exists() {
         return Err(ProbeError::NoDevice(device.to_owned()));
     }
@@ -179,22 +125,6 @@ pub async fn probe(ffmpeg: &str, vainfo: &str, device: &str) -> Result<VaapiCaps
     Ok(caps)
 }
 
-/// The transcoding hardware in use, for the dashboard.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct HardwareInfo {
-    /// Encoder re-encoding video: `software` or `vaapi`.
-    pub encoder: String,
-    /// GPU device in use.
-    pub device: Option<String>,
-    /// What that GPU can do.
-    pub vaapi: Option<VaapiCaps>,
-    /// GPU render nodes visible to the server.
-    pub render_nodes: Vec<String>,
-    /// Why the GPU isn't used, if one was wanted.
-    pub problem: Option<String>,
-}
-
 /// Lists the DRM render nodes (`/dev/dri/renderD*`) of this machine.
 pub fn render_nodes() -> Vec<String> {
     let mut nodes: Vec<String> = std::fs::read_dir("/dev/dri")
@@ -216,7 +146,7 @@ pub fn render_nodes() -> Vec<String> {
 #[derive(Debug, Clone)]
 pub struct Vaapi {
     pub device: String,
-    pub caps: VaapiCaps,
+    pub caps: GpuCaps,
 }
 
 const HW_TONEMAP: &str = "tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709";

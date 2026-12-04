@@ -28,7 +28,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
    mobile/      │      ├── library (scanner, watcher, probing)                         │
    desktop)     │      ├── metadata (local files, TMDB, plugins)                       │
                 │      └── transcode (direct play │ remux │ HLS ABR transcode)         │
-                │                └── ffmpeg subprocesses (software, VAAPI)             │
+                │                └── ffmpeg subprocesses (software, VAAPI, NVENC)      │
                 └────────────────────────────────────── SQLite ────────────────────────┘
 ```
 
@@ -54,7 +54,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
   - On SIGTERM, active encodes are stopped and the database is checkpointed.
   - Logs go to stdout as pretty text or JSON (`logging.format`).
   - Every setting can be overridden by an environment variable (`TRUCKBED__<SECTION>__<KEY>`).
-- **GPU in containers:** for VAAPI, pass `/dev/dri`; the entrypoint adds the render and video groups. NVIDIA through the NVIDIA Container Toolkit is prepared in `docker/compose.nvidia.yaml` for when NVENC lands *(planned)*. The image uses Debian's ffmpeg; a pinned build with every backend is *(planned)*.
+- **GPU in containers:** for VAAPI, pass `/dev/dri`; the entrypoint adds the render and video groups. For NVENC, pass the card with the NVIDIA Container Toolkit (`--gpus all`, or `docker/compose.nvidia.yaml`). The image uses Debian's ffmpeg; a pinned build with every backend is *(planned)*.
 - **Bare metal** *(planned)*: a hardened systemd unit, a tarball and an Arch PKGBUILD; Deb and RPM packages later.
 - **File systems:** network shares (NFS, SMB) don't report changes, so periodic rescans (`library.scan_interval_minutes`) back up the file watcher. Paths go through the platform's separator, so Windows paths work.
 
@@ -69,9 +69,9 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 - **Segment alignment:** transcoded segments are 6 s with forced keyframes and scene-cut off. Remux segments follow the source's keyframes (indexed at scan time), and rungs under a remux use `-force_key_frames source` so their segments cut in the same places. Encoders that ignore it get a fixed GOP per backend.
 - **One timeline:** every job runs a constant 10 s ahead of playlist time (`MEDIA_TIME_OFFSET_MS`), so the muxer never shifts a job by its encoder's reordering delay. Every rendition and every restarted job carries the source's timestamps.
 - **Two ABR signals:** the player's own bandwidth estimate, and the server's encode speed. A rendition that runs under realtime is reported as `slow`, and the player caps Auto below it. Measured speeds are remembered across sessions.
-- **GPU:** at startup the server probes VAAPI (`vainfo`, then a one-frame test encode and a tone-mapping test). The owner picks `transcoding.hardware_acceleration` (`auto`, `none`, `vaapi`) and the device; Server → Transcoding shows what was found and why a backend is missing. A session whose GPU job fails before its first segment continues in software. NVENC and QSV probing *(planned)*.
+- **GPU:** at startup the server probes VAAPI (`vainfo`, then a one-frame test encode and a tone-mapping test) or NVENC (test encodes, and a test decode of a short clip per codec, since the driver offers no list). `auto` prefers an NVIDIA card when its driver is there. The owner picks `transcoding.hardware_acceleration` (`auto`, `none`, `vaapi`, `nvenc`) and, for VAAPI, the device; Server → Transcoding shows what was found and why a backend is missing. A session whose GPU job fails before its first segment continues in software. QSV *(planned)*.
 - **Limits:** `transcoding.max_transcodes` caps the videos converted at once server-wide, and `transcoding.max_transcodes_per_user` how many of those one account may have. A transcode holds a slot until it ends; a remux takes one only while a lower quality of its ladder is encoded. A session runs at most two encoders (the quality playing and the one being switched to). Slots are taken in one step, before anything is awaited (`crates/transcode/src/slots.rs`). Per-device limits *(planned)*.
-- **HDR to SDR:** tone mapping runs on the GPU where the driver has a filter (Intel VAAPI), otherwise on the CPU after GPU scaling. CPU tone mapping is capped at 1080p.
+- **HDR to SDR:** tone mapping runs on the GPU where the driver has a filter (Intel VAAPI), otherwise (AMD, NVIDIA) on the CPU after GPU scaling. CPU tone mapping is capped at 1080p.
 
 ### Library and metadata
 
@@ -149,7 +149,7 @@ truckbed/
 │   ├── events/                # internal event bus (tokio broadcast), log buffer
 │   ├── library/               # scanner, watcher, probing, scan queue
 │   ├── metadata/              # local NFO and artwork, TMDB, plugin providers
-│   ├── transcode/             # playback decision, ffmpeg driver, VAAPI, HLS sessions, ABR ladder
+│   ├── transcode/             # playback decision, ffmpeg driver, GPU backends, HLS sessions, ABR ladder
 │   ├── auth/                  # passwords, sessions, TOTP, passkeys, email
 │   ├── settings/              # settings registry and schema export
 │   └── plugin-host/           # wasmtime host: sandbox, manifests, capabilities, events, tasks
@@ -177,4 +177,4 @@ truckbed/
   - the Linux check (x86_64 and aarch64) on pushes and PRs to `main`, skipping docs-only changes;
   - Windows build and tests weekly, on `v*` tags and on demand;
   - the multi-arch release image on `v*` tags and on demand.
-- **Hardware tests:** CI encodes in software only. `dev/hwtest vaapi` runs the GPU tests on a real render node.
+- **Hardware tests:** CI encodes in software only. `dev/hwtest vaapi` runs the GPU tests on a real render node, and `dev/hwtest nvenc [ssh host]` on an NVIDIA card.

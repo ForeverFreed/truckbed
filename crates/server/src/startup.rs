@@ -188,7 +188,7 @@ pub async fn start(
         Arc::new(truckbed_transcode::Software {
             preset: transcoding.software_preset.as_str().into(),
         });
-    let (gpu, hardware) = pick_gpu(&transcoding).await;
+    let (gpu, hardware) = pick_gpu(&transcoding, &dirs.cache).await;
     let (encoder, fallback) = match gpu {
         Some(gpu) => (gpu, Some(software)),
         None => (software, None),
@@ -304,24 +304,67 @@ pub async fn start(
 }
 
 /// The GPU encoder to use, per the settings and what actually works on this machine.
+/// `auto` prefers an NVIDIA card (through NVENC) when its driver is there, then VAAPI.
 async fn pick_gpu(
     settings: &TranscodingSettings,
+    cache_dir: &std::path::Path,
 ) -> (
     Option<Arc<dyn truckbed_transcode::VideoEncoder>>,
-    truckbed_transcode::vaapi::HardwareInfo,
+    truckbed_transcode::HardwareInfo,
 ) {
     use crate::config::HardwareAcceleration as Hw;
-    use truckbed_transcode::vaapi::{self, HardwareInfo};
+    use truckbed_transcode::{HardwareInfo, nvenc, vaapi};
     let mut info = HardwareInfo {
         encoder: "software".into(),
         render_nodes: vaapi::render_nodes(),
         ..Default::default()
     };
-    if settings.hardware_acceleration == Hw::None {
+    let wanted = settings.hardware_acceleration;
+    if wanted == Hw::None {
         tracing::info!("hardware acceleration off: transcoding on the CPU");
         return (None, info);
     }
-    let explicit = settings.hardware_acceleration == Hw::Vaapi;
+
+    if wanted == Hw::Nvenc || (wanted == Hw::Auto && nvenc::present().await) {
+        let compute_cache = cache_dir.join("cuda");
+        match nvenc::probe(&settings.ffmpeg_path, Some(&compute_cache)).await {
+            Ok(nvenc::Probed { model, caps }) => {
+                tracing::info!(
+                    driver = %caps.driver,
+                    decode = ?decode_list(&caps),
+                    encode = ?caps.encode,
+                    "transcoding with NVENC"
+                );
+                info.encoder = "nvenc".into();
+                info.device = model;
+                info.gpu = Some(caps.clone());
+                let nvenc = truckbed_transcode::Nvenc {
+                    caps,
+                    compute_cache: Some(compute_cache),
+                };
+                return (Some(Arc::new(nvenc)), info);
+            }
+            Err(e) => {
+                let hint = match e {
+                    nvenc::ProbeError::NoDriver => {
+                        ". In Docker, pass the card in with the NVIDIA Container Toolkit: --gpus all"
+                    }
+                    nvenc::ProbeError::Encode(_) => "",
+                };
+                if wanted == Hw::Nvenc {
+                    tracing::error!("NVENC doesn't work ({e}): transcoding on the CPU{hint}");
+                } else {
+                    tracing::warn!("NVENC doesn't work ({e}){hint}");
+                }
+                info.problem = Some(format!("NVENC: {e}"));
+                if wanted == Hw::Nvenc {
+                    return (None, info);
+                }
+            }
+        }
+    }
+
+    let explicit = wanted == Hw::Vaapi;
     let device = settings
         .vaapi_device
         .clone()
@@ -334,7 +377,7 @@ async fn pick_gpu(
             );
             info.problem = Some("no GPU render node found (/dev/dri/renderD*)".into());
         } else {
-            tracing::info!("no GPU found: transcoding on the CPU");
+            tracing::info!("no usable GPU found: transcoding on the CPU");
         }
         return (None, info);
     };
@@ -343,14 +386,15 @@ async fn pick_gpu(
             tracing::info!(
                 %device,
                 driver = %caps.driver,
-                decode = ?caps.decode.iter().map(|c| format!("{}/{}bit", c.codec, c.bit_depth)).collect::<Vec<_>>(),
+                decode = ?decode_list(&caps),
                 encode = ?caps.encode,
                 tonemap_on_gpu = caps.tonemap,
                 "transcoding with VAAPI"
             );
             info.encoder = "vaapi".into();
             info.device = Some(device.clone());
-            info.vaapi = Some(caps.clone());
+            info.gpu = Some(caps.clone());
+            info.problem = None;
             (
                 Some(Arc::new(truckbed_transcode::Vaapi { device, caps })),
                 info,
@@ -363,10 +407,19 @@ async fn pick_gpu(
             } else {
                 tracing::warn!("{msg}");
             }
-            info.problem = Some(format!("{device}: {e}"));
+            // An NVIDIA card that failed above is the likelier thing to fix.
+            info.problem.get_or_insert(format!("{device}: {e}"));
             (None, info)
         }
     }
+}
+
+/// What a card decodes, for the log ("hevc/10bit").
+fn decode_list(caps: &truckbed_transcode::GpuCaps) -> Vec<String> {
+    caps.decode
+        .iter()
+        .map(|c| format!("{}/{}bit", c.codec, c.bit_depth))
+        .collect()
 }
 
 fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> {

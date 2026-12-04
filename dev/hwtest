@@ -3,8 +3,14 @@
 # by hand on each kind of GPU (and record the result under "Transcoding" in docs/roadmap.md).
 #
 #   dev/hwtest vaapi [/dev/dri/renderD128]   AMD/Intel via VAAPI
+#   dev/hwtest nvenc [ssh host]              NVIDIA via NVENC, on this machine or another one
 #
-# Runs in the dev container with only the render node passed in.
+# vaapi runs in the dev container with only the render node passed in.
+#
+# nvenc builds the tests in the dev container, then runs them in a small container that has
+# the same ffmpeg as the release image (dev/scripts/hwtest-nvidia.sh). The machine with the
+# card needs Docker and the NVIDIA Container Toolkit, nothing else: with an ssh host, the test
+# program and the sample media are copied to ~/truckbed-hwtest there and run from it.
 set -euo pipefail
 DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -22,5 +28,28 @@ case "${1:-}" in
                 cargo test -p truckbed-transcode --test ffmpeg -- --include-ignored --nocapture vaapi failing_gpu
         "
         ;;
-    *) echo "usage: dev/hwtest vaapi [render node]" >&2; exit 2 ;;
+    nvenc)
+        host="${2:-}"
+        bundle="$DEV_DIR/state/hwtest"
+        echo '== build'
+        # The last line printed is the test program's path in the container (/state/target/...).
+        program="$("$DEV_DIR/truckbed" sh -c "
+            set -e
+            [ -f '/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv' ] || dev/scripts/gen-media.sh /state/media >&2
+            cargo test -p truckbed-transcode --test ffmpeg --no-run --message-format=json \
+                | jq -r 'select(.executable != null and .target.name == \"ffmpeg\") | .executable'
+        " | tail -n 1)"
+        [[ "$program" == /state/* ]] || { echo "the tests didn't build" >&2; exit 1; }
+        mkdir -p "$bundle"
+        cp "$DEV_DIR/state/${program#/state/}" "$bundle/ffmpeg-tests"
+        cp "$DEV_DIR/scripts/hwtest-nvidia.sh" "$DEV_DIR/scripts/hwtest.Dockerfile" "$bundle/"
+        rsync -a --delete "$DEV_DIR/state/media/" "$bundle/media/"
+        if [[ -z "$host" ]]; then
+            exec sh "$bundle/hwtest-nvidia.sh"
+        fi
+        echo "== copy to $host:truckbed-hwtest"
+        rsync -a --delete "$bundle/" "$host:truckbed-hwtest/"
+        exec ssh "$host" sh truckbed-hwtest/hwtest-nvidia.sh
+        ;;
+    *) echo "usage: dev/hwtest vaapi [render node] | nvenc [ssh host]" >&2; exit 2 ;;
 esac

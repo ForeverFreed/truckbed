@@ -516,6 +516,11 @@
               "const": "vaapi",
               "description": "VAAPI: AMD and Intel graphics cards on Linux. Falls back to the processor.",
               "type": "string"
+            },
+            {
+              "const": "nvenc",
+              "description": "NVENC: NVIDIA graphics cards. Falls back to the processor.",
+              "type": "string"
             }
           ],
           "title": "Graphics card",
@@ -634,7 +639,7 @@
         },
         "vaapi_device": {
           "default": null,
-          "description": "Which card to use when there are several. Empty: the first one found.",
+          "description": "Which AMD or Intel card to use when there are several. Empty: the first one found. Of several NVIDIA cards, the first is always used.",
           "title": "Graphics card device",
           "type": [
             "string",

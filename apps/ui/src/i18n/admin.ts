@@ -175,7 +175,7 @@ export const enAdmin = {
       usingGpu: "Converting video on the graphics card ({{api}}, {{device}}).",
       usingCpu: "Converting video on the processor.",
       gpuNotUsed: "GPU not used",
-      noGpuHint: "No graphics card is visible to the server. With Docker, pass one in with --device /dev/dri.",
+      noGpuHint: "No graphics card is visible to the server. With Docker, pass one in: --device /dev/dri for AMD and Intel, --gpus all for NVIDIA.",
       driver: "Driver",
       decodes: "Decodes",
       encodes: "Encodes",

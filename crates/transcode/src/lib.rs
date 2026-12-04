@@ -6,14 +6,18 @@
 //! * [`ladder`]: the ABR renditions a session offers.
 //! * [`hls`] and [`mp4`]: playlists and the bits of MP4 needed to file segments.
 //! * [`command`]: ffmpeg command lines and the [`command::VideoEncoder`] backends.
+//! * [`hardware`]: what the transcoding hardware can do, as the GPU backends report it.
 //! * [`vaapi`]: the VAAPI backend (AMD/Intel GPUs) and device probing.
+//! * [`nvenc`]: the NVENC backend (NVIDIA GPUs) and its probing.
 //! * [`subtitles`]: subtitle tracks, WebVTT conversion and burn-in preparation.
 
 pub mod command;
 pub mod decision;
+pub mod hardware;
 pub mod hls;
 pub mod ladder;
 pub mod mp4;
+pub mod nvenc;
 pub mod session;
 pub mod slots;
 pub mod subtitles;
@@ -21,6 +25,8 @@ pub mod vaapi;
 
 pub use command::{Software, VideoEncoder};
 pub use decision::{ClientCapabilities, Decision, PlayMode, Reason};
+pub use hardware::{GpuCaps, HardwareInfo};
+pub use nvenc::Nvenc;
 pub use session::{
     RenditionInfo, SessionError, SessionInfo, SessionSpec, TranscodeConfig, TranscodeManager,
 };

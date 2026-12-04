@@ -88,16 +88,16 @@ function HardwarePanel({ info }: { info: HardwareInfo }) {
           <Badge tone="warning">{t("admin.settings.gpuNotUsed")}</Badge> {info.problem}
         </p>
       )}
-      {info.vaapi && (
+      {info.gpu && (
         <dl className={s.facts}>
           <dt>{t("admin.settings.driver")}</dt>
-          <dd>{info.vaapi.driver}</dd>
+          <dd>{info.gpu.driver}</dd>
           <dt>{t("admin.settings.decodes")}</dt>
-          <dd>{info.vaapi.decode.map((c) => `${c.codec.toUpperCase()} ${c.bitDepth}-bit`).join(", ") || "—"}</dd>
+          <dd>{info.gpu.decode.map((c) => `${c.codec.toUpperCase()} ${c.bitDepth}-bit`).join(", ") || "—"}</dd>
           <dt>{t("admin.settings.encodes")}</dt>
-          <dd>{info.vaapi.encode.map((c) => c.toUpperCase()).join(", ")}</dd>
+          <dd>{info.gpu.encode.map((c) => c.toUpperCase()).join(", ")}</dd>
           <dt>{t("admin.settings.toneMapping")}</dt>
-          <dd>{info.vaapi.tonemap ? t("admin.settings.toneMapGpu") : t("admin.settings.toneMapCpu")}</dd>
+          <dd>{info.gpu.tonemap ? t("admin.settings.toneMapGpu") : t("admin.settings.toneMapCpu")}</dd>
         </dl>
       )}
       {!gpu && info.renderNodes.length === 0 && <p className={s.muted}>{t("admin.settings.noGpuHint")}</p>}

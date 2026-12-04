@@ -1,4 +1,4 @@
-# NVIDIA override. Needs the NVIDIA Container Toolkit on the host.
+# NVIDIA override (NVENC). Needs the NVIDIA Container Toolkit on the host.
 #   docker compose -f docker/compose.yaml -f docker/compose.nvidia.yaml up -d
 services:
   truckbed:

@@ -702,7 +702,8 @@ pub struct TranscodingSettings {
     pub hardware_acceleration: HardwareAcceleration,
     /// Graphics card device
     ///
-    /// Which card to use when there are several. Empty: the first one found.
+    /// Which AMD or Intel card to use when there are several. Empty: the first one found.
+    /// Of several NVIDIA cards, the first is always used.
     #[schemars(extend("x-restart" = true))]
     pub vaapi_device: Option<String>,
     /// Processor encoding speed
@@ -777,6 +778,8 @@ pub enum HardwareAcceleration {
     None,
     /// VAAPI: AMD and Intel graphics cards on Linux. Falls back to the processor.
     Vaapi,
+    /// NVENC: NVIDIA graphics cards. Falls back to the processor.
+    Nvenc,
 }
 
 /// x264 presets, fastest first.

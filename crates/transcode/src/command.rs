@@ -142,6 +142,10 @@ pub trait VideoEncoder: Send + Sync + std::fmt::Debug {
     ) -> String;
     /// Encoder arguments (`-c:v ...`).
     fn encoder_args(&self, target: &EncodeTarget) -> Vec<String>;
+    /// Environment variables its ffmpeg jobs need, on top of the server's own.
+    fn env(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// libx264: the reference backend, available everywhere.

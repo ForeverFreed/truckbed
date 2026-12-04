@@ -529,6 +529,7 @@ impl Rendition {
         tracing::debug!(session = %self.session_id, rendition = %self.id, job = id, index, "ffmpeg {}", args.join(" "));
         let mut child = Command::new(&self.config.ffmpeg_path)
             .args(&args)
+            .envs(encoder.env())
             // Burn-in reads `burn.ass` and `fonts/` relative to here (no path escaping).
             .current_dir(&self.dir)
             .stdin(Stdio::null())

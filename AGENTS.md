@@ -48,7 +48,7 @@ These are the only env vars TruckBed reads. Anything else is a setting.
   - `TRUCKBED_API_PROXY` (Vite).
   - `TRUCKBED_ENFORCE_BUDGETS` (`check-budget.mjs`).
 - **Tests:**
-  - `TRUCKBED_SAMPLE_MEDIA`, `TRUCKBED_TEST_PLUGINS` and `TRUCKBED_VAAPI_DEVICE`.
+  - `TRUCKBED_SAMPLE_MEDIA`, `TRUCKBED_TEST_PLUGINS`, `TRUCKBED_VAAPI_DEVICE` and `TRUCKBED_NVENC`.
   - The `E2E_*` variables in `dev/scripts/ui-e2e.sh` and `apps/ui/tests`.
   - `dev/truckbed` forwards none of these into the container; set them inside it with `dev/truckbed sh -c '...'`.
 

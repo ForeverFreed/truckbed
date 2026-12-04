@@ -33,11 +33,11 @@ fi
 cargo test --workspace --locked
 
 step "tests that need real tools (ffmpeg, ffprobe, the built plugins)"
-# These are #[ignore]d, so a plain `cargo test` shows them as ignored instead of passed. Two
-# stay out, by name: one needs a GPU (dev/hwtest runs it), one needs the network.
+# These are #[ignore]d, so a plain `cargo test` shows them as ignored instead of passed. Three
+# stay out, by name: two need a GPU (dev/hwtest runs them), one needs the network.
 TRUCKBED_SAMPLE_MEDIA=/state/media TRUCKBED_TEST_PLUGINS=/state/plugin-target/wasm32-wasip2/release \
     cargo test --workspace --locked --tests -- --ignored \
-    --skip vaapi_transcodes_on_the_gpu --skip wikidata_live
+    --skip vaapi_transcodes_on_the_gpu --skip nvenc_transcodes_on_the_gpu --skip wikidata_live
 
 step "codegen drift"
 dev/scripts/codegen.sh
