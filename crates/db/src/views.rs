@@ -1,6 +1,6 @@
 //! `smart_views`: saved library views per user (DESIGN.md §10, Smart views in the sidebar).
 
-use sqlx::FromRow;
+use sqlx::{AssertSqlSafe, FromRow};
 
 use crate::{Db, Result, now_ms};
 
@@ -21,9 +21,9 @@ const COLUMNS: &str = "id, user_id, library_id, name, query, position, created_a
 
 /// A user's views, in sidebar order.
 pub async fn list(db: &Db, user_id: i64) -> Result<Vec<SmartView>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM smart_views WHERE user_id = ? ORDER BY position, id"
-    ))
+    )))
     .bind(user_id)
     .fetch_all(db.pool())
     .await?)
@@ -40,9 +40,9 @@ pub async fn count(db: &Db, user_id: i64) -> Result<i64> {
 
 /// One of the user's views (`None` for someone else's).
 pub async fn get(db: &Db, user_id: i64, id: i64) -> Result<Option<SmartView>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM smart_views WHERE id = ? AND user_id = ?"
-    ))
+    )))
     .bind(id)
     .bind(user_id)
     .fetch_optional(db.pool())
@@ -58,11 +58,11 @@ pub async fn create(
     query: &str,
 ) -> Result<SmartView> {
     let now = now_ms();
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "INSERT INTO smart_views (user_id, library_id, name, query, position, created_at, updated_at)
          VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM smart_views WHERE user_id = ?), ?, ?)
          RETURNING {COLUMNS}"
-    ))
+    )))
     .bind(user_id)
     .bind(library_id)
     .bind(name)
@@ -82,10 +82,10 @@ pub async fn update(
     name: &str,
     query: &str,
 ) -> Result<Option<SmartView>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "UPDATE smart_views SET name = ?, query = ?, updated_at = ?
          WHERE id = ? AND user_id = ? RETURNING {COLUMNS}"
-    ))
+    )))
     .bind(name)
     .bind(query)
     .bind(now_ms())

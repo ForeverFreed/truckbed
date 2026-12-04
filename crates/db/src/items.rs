@@ -2,7 +2,7 @@
 //! external subtitles.
 
 use nitrate_core::model::{ImageKind, ItemKind, StreamKind};
-use sqlx::{FromRow, QueryBuilder, Sqlite};
+use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite};
 
 use crate::{Db, Result, json_list, now_ms, parse_enum, to_json_list};
 
@@ -277,19 +277,20 @@ pub async fn upsert_scanned(db: &Db, item: &ScannedItem<'_>) -> Result<(i64, boo
 }
 
 pub async fn get(db: &Db, id: i64) -> Result<Option<Item>> {
-    let row: Option<ItemRow> =
-        sqlx::query_as(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE id = ?"))
-            .bind(id)
-            .fetch_optional(db.pool())
-            .await?;
+    let row: Option<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {ITEM_COLUMNS} FROM items WHERE id = ?"
+    )))
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?;
     row.map(Item::try_from).transpose()
 }
 
 /// Every item of a library of one kind (for metadata refresh jobs).
 pub async fn list_by_kind(db: &Db, library_id: i64, kind: ItemKind) -> Result<Vec<Item>> {
-    let rows: Vec<ItemRow> = sqlx::query_as(&format!(
+    let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM items WHERE library_id = ? AND kind = ? ORDER BY id"
-    ))
+    )))
     .bind(library_id)
     .bind(kind.as_str())
     .fetch_all(db.pool())
@@ -299,11 +300,11 @@ pub async fn list_by_kind(db: &Db, library_id: i64, kind: ItemKind) -> Result<Ve
 
 /// Items whose metadata was never refreshed, oldest first.
 pub async fn needing_metadata(db: &Db, library_id: i64) -> Result<Vec<Item>> {
-    let rows: Vec<ItemRow> = sqlx::query_as(&format!(
+    let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM items
          WHERE library_id = ? AND metadata_refreshed_at IS NULL
          ORDER BY CASE kind WHEN 'series' THEN 0 WHEN 'movie' THEN 1 WHEN 'season' THEN 2 ELSE 3 END, id"
-    ))
+    )))
     .bind(library_id)
     .fetch_all(db.pool())
     .await?;
@@ -603,7 +604,7 @@ fn played_condition(played: bool) -> &'static str {
 
 impl FilterExpr {
     /// Pushes the expression as one parenthesised SQL condition on the summary columns.
-    fn push(&self, qb: &mut QueryBuilder<'_, Sqlite>) {
+    fn push(&self, qb: &mut QueryBuilder<Sqlite>) {
         match self {
             FilterExpr::All(parts) | FilterExpr::Any(parts) if parts.is_empty() => {
                 qb.push("1 = 1");
@@ -629,9 +630,9 @@ impl FilterExpr {
 }
 
 impl FilterRule {
-    fn push(&self, qb: &mut QueryBuilder<'_, Sqlite>) {
+    fn push(&self, qb: &mut QueryBuilder<Sqlite>) {
         // A number column compared; `!=` also matches items without a value.
-        fn number<'a, T>(qb: &mut QueryBuilder<'a, Sqlite>, column: &str, cmp: Cmp, value: T)
+        fn number<'a, T>(qb: &mut QueryBuilder<Sqlite>, column: &str, cmp: Cmp, value: T)
         where
             T: 'a + Send + sqlx::Encode<'a, Sqlite> + sqlx::Type<Sqlite>,
         {
@@ -646,7 +647,7 @@ impl FilterRule {
             }
         }
         // A text column equal (or, negated, not equal or missing).
-        fn text<'a>(qb: &mut QueryBuilder<'a, Sqlite>, column: &str, value: &str, not: bool) {
+        fn text(qb: &mut QueryBuilder<Sqlite>, column: &str, value: &str, not: bool) {
             if not {
                 qb.push(format!("({column} IS NULL OR {column} != "))
                     .push_bind(value.to_owned())
@@ -717,7 +718,7 @@ impl FilterRule {
 
 impl ListQuery {
     /// Appends ` AND ...` conditions on the summary columns (aliased `q`).
-    fn push_filters(&self, qb: &mut QueryBuilder<'_, Sqlite>) {
+    fn push_filters(&self, qb: &mut QueryBuilder<Sqlite>) {
         if let Some(played) = self.played {
             qb.push(" AND ").push(played_condition(played));
         }
@@ -778,16 +779,16 @@ impl ListQuery {
 const SUBTREE: &str = "(SELECT i.id UNION ALL SELECT c.id FROM items c WHERE c.parent_id = i.id
     UNION ALL SELECT g.id FROM items g JOIN items c2 ON g.parent_id = c2.id WHERE c2.parent_id = i.id)";
 
-fn push_summary_select(qb: &mut QueryBuilder<'_, Sqlite>, user_id: i64) {
+fn push_summary_select(qb: &mut QueryBuilder<Sqlite>, user_id: i64) {
     push_summary_select_with(qb, user_id, |_| {});
 }
 
 /// [`push_summary_select`] with extra columns, pushed (with their binds) by `extra` as
 /// `, expr AS name`.
-fn push_summary_select_with<'a>(
-    qb: &mut QueryBuilder<'a, Sqlite>,
+fn push_summary_select_with(
+    qb: &mut QueryBuilder<Sqlite>,
     user_id: i64,
-    extra: impl FnOnce(&mut QueryBuilder<'a, Sqlite>),
+    extra: impl FnOnce(&mut QueryBuilder<Sqlite>),
 ) {
     qb.push(format!(
         "SELECT i.id, i.library_id, i.parent_id, i.kind, i.title, i.year, i.index_number,
@@ -837,7 +838,7 @@ fn push_summary_select_with<'a>(
     qb.push_bind(user_id);
 }
 
-fn push_library_filter(qb: &mut QueryBuilder<'_, Sqlite>, libraries: Option<&[i64]>) {
+fn push_library_filter(qb: &mut QueryBuilder<Sqlite>, libraries: Option<&[i64]>) {
     if let Some(ids) = libraries {
         qb.push(" AND i.library_id IN (");
         if ids.is_empty() {
@@ -895,12 +896,7 @@ pub const MAX_IDS: i64 = 100_000;
 
 /// `<summary subquery>) q WHERE <filters>`: the top level of a library, the summary columns
 /// computed in a subquery so the filters can use them.
-fn push_top_level(
-    qb: &mut QueryBuilder<'_, Sqlite>,
-    library_id: i64,
-    user_id: i64,
-    query: &ListQuery,
-) {
+fn push_top_level(qb: &mut QueryBuilder<Sqlite>, library_id: i64, user_id: i64, query: &ListQuery) {
     push_summary_select(qb, user_id);
     qb.push(" WHERE i.parent_id IS NULL AND i.library_id = ");
     qb.push_bind(library_id);
@@ -1293,18 +1289,18 @@ pub async fn upsert_file(
 }
 
 pub async fn file(db: &Db, id: i64) -> Result<Option<MediaFile>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {FILE_COLUMNS} FROM media_files WHERE id = ?"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?)
 }
 
 pub async fn files_for_item(db: &Db, item_id: i64) -> Result<Vec<MediaFile>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {FILE_COLUMNS} FROM media_files WHERE item_id = ? ORDER BY path"
-    ))
+    )))
     .bind(item_id)
     .fetch_all(db.pool())
     .await?)
@@ -1330,12 +1326,12 @@ pub async fn delete_file(db: &Db, id: i64) -> Result<()> {
 
 /// Files that were never probed, changed, or need the D4 metadata refresh.
 pub async fn files_needing_probe(db: &Db, library_id: i64) -> Result<Vec<MediaFile>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {FILE_COLUMNS} FROM media_files
          WHERE (probed_at IS NULL OR (probe_metadata_at IS NULL AND probe_error IS NULL))
            AND item_id IN (SELECT id FROM items WHERE library_id = ?)
          ORDER BY id"
-    ))
+    )))
     .bind(library_id)
     .fetch_all(db.pool())
     .await?)
@@ -1343,12 +1339,12 @@ pub async fn files_needing_probe(db: &Db, library_id: i64) -> Result<Vec<MediaFi
 
 /// Probed files without a keyframe index.
 pub async fn files_needing_keyframes(db: &Db, library_id: i64) -> Result<Vec<MediaFile>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {FILE_COLUMNS} FROM media_files
          WHERE probed_at IS NOT NULL AND probe_error IS NULL AND keyframes_at IS NULL
            AND item_id IN (SELECT id FROM items WHERE library_id = ?)
          ORDER BY id"
-    ))
+    )))
     .bind(library_id)
     .fetch_all(db.pool())
     .await?)

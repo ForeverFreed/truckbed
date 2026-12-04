@@ -1,7 +1,7 @@
 //! Account extras (Phase 4): invite links, one-time email links, authenticator-app (TOTP)
 //! secrets with recovery codes, and passkeys. Tokens and codes are stored as hashes only.
 
-use sqlx::FromRow;
+use sqlx::{AssertSqlSafe, FromRow};
 
 use crate::{Db, Result, now_ms};
 
@@ -95,18 +95,18 @@ pub async fn create_invite(db: &Db, new: &NewInvite<'_>) -> Result<i64> {
 
 /// Every invite, newest first (used up and expired ones too, until deleted).
 pub async fn list_invites(db: &Db) -> Result<Vec<Invite>> {
-    let rows: Vec<InviteRow> = sqlx::query_as(&format!(
+    let rows: Vec<InviteRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {INVITE_COLUMNS} FROM invites ORDER BY created_at DESC, id DESC"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?;
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
 pub async fn get_invite(db: &Db, id: i64) -> Result<Option<Invite>> {
-    let row: Option<InviteRow> = sqlx::query_as(&format!(
+    let row: Option<InviteRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {INVITE_COLUMNS} FROM invites WHERE id = ?"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
@@ -115,9 +115,9 @@ pub async fn get_invite(db: &Db, id: i64) -> Result<Option<Invite>> {
 
 /// The invite for a link token, usable or not.
 pub async fn find_invite(db: &Db, token_hash: &[u8]) -> Result<Option<Invite>> {
-    let row: Option<InviteRow> = sqlx::query_as(&format!(
+    let row: Option<InviteRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {INVITE_COLUMNS} FROM invites WHERE token_hash = ?"
-    ))
+    )))
     .bind(token_hash)
     .fetch_optional(db.pool())
     .await?;
@@ -426,18 +426,18 @@ pub async fn add_passkey(
 
 /// A user's passkeys, oldest first.
 pub async fn passkeys(db: &Db, user_id: i64) -> Result<Vec<Passkey>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {PASSKEY_COLUMNS} FROM passkeys WHERE user_id = ? ORDER BY created_at, id"
-    ))
+    )))
     .bind(user_id)
     .fetch_all(db.pool())
     .await?)
 }
 
 pub async fn passkey_by_credential(db: &Db, credential_id: &[u8]) -> Result<Option<Passkey>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {PASSKEY_COLUMNS} FROM passkeys WHERE credential_id = ?"
-    ))
+    )))
     .bind(credential_id)
     .fetch_optional(db.pool())
     .await?)

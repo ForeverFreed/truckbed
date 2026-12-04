@@ -165,7 +165,7 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **TB-031 (actions pinned).** Actions in `.github/workflows/ci.yml` are pinned by commit SHA, and checkouts don't keep the token.
 - [x] **TB-032 (licences).** cargo-deny with a licence allow-list (`deny.toml`) runs in `dev/nitrate check`; every dependency is GPL-3-compatible. CI looks up advisories weekly.
 - [ ] **TB-032 (Dependabot).** Add `.github/dependabot.yml` (cargo for the workspace and `plugin-api`, npm, github-actions, docker), so the pinned actions and images get updates. Each of its PRs runs CI.
-- [ ] **Advisories.** Fix what the first lookup found: `quick-xml` 0.38 (RUSTSEC-2026-0194 and -0195; it parses NFO files in `crates/metadata`), the SQLite bundled by `sqlx` 0.8 (RUSTSEC-2026-0459), and the yanked `pin-project-lite` and `sha2` versions in `Cargo.lock`.
+- [x] **Advisories.** The first lookup's findings are fixed: `quick-xml` 0.42, `sqlx` 0.9 with SQLite 3.54, and the yanked `pin-project-lite` and `sha2` versions replaced.
 - [ ] **TB-033.** Build the release image (`docker/Dockerfile`) on PRs, or at least on `main`.
 - [x] **TB-039.** Add `.env*` to `.dockerignore`.
 

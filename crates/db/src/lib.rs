@@ -6,6 +6,10 @@
 //!
 //! Queries are runtime-checked (`sqlx::query_as`), not compile-time macros: no database is
 //! needed to build, and every repository function is covered by the tests in this crate.
+//!
+//! Query text built with `format!` is wrapped in `AssertSqlSafe`. The rule that makes that
+//! true: only this crate's own constants (column lists) go into the text, and every value
+//! is bound.
 
 use std::path::Path;
 use std::str::FromStr;

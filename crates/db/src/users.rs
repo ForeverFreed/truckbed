@@ -1,7 +1,7 @@
 //! `users` and `user_library_access`.
 
 use nitrate_core::model::Role;
-use sqlx::FromRow;
+use sqlx::{AssertSqlSafe, FromRow};
 
 use crate::{Db, DbError, Result, now_ms, parse_enum};
 
@@ -165,10 +165,12 @@ pub async fn create(db: &Db, new: &NewUser) -> Result<i64> {
 }
 
 pub async fn get(db: &Db, id: i64) -> Result<Option<User>> {
-    let row: Option<UserRow> = sqlx::query_as(&format!("SELECT {COLUMNS} FROM users WHERE id = ?"))
-        .bind(id)
-        .fetch_optional(db.pool())
-        .await?;
+    let row: Option<UserRow> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM users WHERE id = ?"
+    )))
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?;
     match row {
         Some(row) => Ok(Some(hydrate(db, row).await?)),
         None => Ok(None),
@@ -247,9 +249,9 @@ pub async fn password_hash(db: &Db, id: i64) -> Result<Option<String>> {
 }
 
 pub async fn list(db: &Db) -> Result<Vec<User>> {
-    let rows: Vec<UserRow> = sqlx::query_as(&format!(
+    let rows: Vec<UserRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM users ORDER BY username COLLATE NOCASE"
-    ))
+    )))
     .fetch_all(db.pool())
     .await?;
     let mut users = Vec::with_capacity(rows.len());

@@ -1,6 +1,6 @@
 //! `sessions`: one row per logged-in device. Only the SHA-256 of a token is stored.
 
-use sqlx::FromRow;
+use sqlx::{AssertSqlSafe, FromRow};
 
 use crate::{Db, Result, now_ms};
 
@@ -44,9 +44,9 @@ pub async fn create(db: &Db, new: &NewSession<'_>) -> Result<i64> {
 
 /// The unexpired session for a token hash.
 pub async fn find_valid(db: &Db, token_hash: &[u8]) -> Result<Option<Session>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM sessions WHERE token_hash = ? AND expires_at > ?"
-    ))
+    )))
     .bind(token_hash)
     .bind(now_ms())
     .fetch_optional(db.pool())
@@ -79,10 +79,10 @@ pub async fn touch(db: &Db, id: i64, expires_at: i64) -> Result<()> {
 
 /// A user's unexpired sessions (signed-in devices), most recently used first.
 pub async fn list_for_user(db: &Db, user_id: i64) -> Result<Vec<Session>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM sessions WHERE user_id = ? AND expires_at > ?
          ORDER BY last_seen_at DESC, id DESC"
-    ))
+    )))
     .bind(user_id)
     .bind(now_ms())
     .fetch_all(db.pool())

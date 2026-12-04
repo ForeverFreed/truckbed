@@ -1,6 +1,6 @@
 //! `plugins`, `plugin_storage`: installed plugins, what admins allowed them, their storage.
 
-use sqlx::FromRow;
+use sqlx::{AssertSqlSafe, FromRow};
 
 use crate::{Db, Result, now_ms};
 
@@ -22,26 +22,26 @@ const COLUMNS: &str =
     "id, version, manifest, enabled, granted, last_error, installed_at, updated_at";
 
 pub async fn list(db: &Db) -> Result<Vec<PluginRow>> {
-    Ok(
-        sqlx::query_as(&format!("SELECT {COLUMNS} FROM plugins ORDER BY id"))
-            .fetch_all(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM plugins ORDER BY id"
+    )))
+    .fetch_all(db.pool())
+    .await?)
 }
 
 pub async fn get(db: &Db, id: &str) -> Result<Option<PluginRow>> {
-    Ok(
-        sqlx::query_as(&format!("SELECT {COLUMNS} FROM plugins WHERE id = ?"))
-            .bind(id)
-            .fetch_optional(db.pool())
-            .await?,
-    )
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM plugins WHERE id = ?"
+    )))
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 /// Records the file found for `id` (a new plugin starts disabled with nothing approved).
 pub async fn upsert(db: &Db, id: &str, version: &str, manifest: &str) -> Result<PluginRow> {
     let now = now_ms();
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
         "INSERT INTO plugins (id, version, manifest, installed_at, updated_at)
          VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
@@ -49,7 +49,7 @@ pub async fn upsert(db: &Db, id: &str, version: &str, manifest: &str) -> Result<
                                THEN excluded.updated_at ELSE updated_at END,
              version = excluded.version, manifest = excluded.manifest
          RETURNING {COLUMNS}"
-    ))
+    )))
     .bind(id)
     .bind(version)
     .bind(manifest)
