@@ -659,10 +659,47 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What the library worker is doing. */
+        /** What the library workers are doing: scans, and the index of the files. */
         get: operations["activity"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/index/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pauses the library index. The file being read is dropped at once and read again after a
+         *     resume. Scans, metadata and playback carry on; the pause survives a restart.
+         */
+        post: operations["pause_index"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/index/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resumes the library index. */
+        post: operations["resume_index"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2140,6 +2177,34 @@ export interface components {
             /** @description A `truckbed.toml` document, as from `GET /settings/export`. */
             toml: string;
         };
+        /**
+         * @description The library index: the server reading every file, first for its tracks, then for its
+         *     keyframes. It runs in the background after scans until an admin pauses it.
+         */
+        IndexActivity: {
+            /**
+             * Format: int64
+             * @description Files whose tracks are known (or that couldn't be read).
+             */
+            analysed: number;
+            /**
+             * Format: int64
+             * @description Files in every library.
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description Files indexed for seeking. `None`: that index is turned off
+             *     (`library.extract_keyframes`).
+             */
+            keyframes?: number | null;
+            phase?: null | components["schemas"]["IndexPhase"];
+            state: components["schemas"]["IndexState"];
+        };
+        /** @enum {string} */
+        IndexPhase: "analysing" | "keyframes";
+        /** @enum {string} */
+        IndexState: "running" | "paused" | "done";
         InviteCreated: {
             /** @description Why emailing it failed (the invite still works). */
             emailError?: string | null;
@@ -2261,6 +2326,8 @@ export interface components {
             year?: number | null;
         };
         LibraryActivity: {
+            /** @description The full index of the files, which runs beside scans. */
+            index: components["schemas"]["IndexActivity"];
             /** @description Libraries waiting to be scanned. */
             queued: number[];
             running?: null | components["schemas"]["TaskDto"];
@@ -3007,7 +3074,7 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
-        TaskPhase: "scanning" | "probing" | "metadata" | "keyframes";
+        TaskPhase: "scanning" | "metadata";
         TestEmailRequest: {
             /** @description Where to send it; your own address when left out. */
             to?: string | null;
@@ -4503,6 +4570,44 @@ export interface operations {
         };
     };
     activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryActivity"];
+                };
+            };
+        };
+    };
+    pause_index: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryActivity"];
+                };
+            };
+        };
+    };
+    resume_index: {
         parameters: {
             query?: never;
             header?: never;

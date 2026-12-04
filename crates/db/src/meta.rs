@@ -6,6 +6,9 @@ use crate::{Db, Result};
 /// (`x-rescan`); cleared when every library's metadata is refreshed.
 pub const METADATA_REFRESH_SUGGESTED: &str = "metadata_refresh_suggested";
 
+/// Set while the owner has the library index paused.
+pub const LIBRARY_INDEX_PAUSED: &str = "library_index_paused";
+
 pub async fn get(db: &Db, key: &str) -> Result<Option<String>> {
     Ok(sqlx::query_scalar("SELECT value FROM meta WHERE key = ?")
         .bind(key)

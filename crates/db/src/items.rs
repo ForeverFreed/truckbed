@@ -1459,6 +1459,48 @@ pub async fn set_probe(db: &Db, file_id: i64, probe: &ProbeResult) -> Result<()>
     Ok(())
 }
 
+/// How far the library index is: files in all, files analysed (or that couldn't be), and
+/// files whose keyframes are indexed (or never will be: the analysis failed).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IndexProgress {
+    pub files: u64,
+    pub analysed: u64,
+    pub keyframes: u64,
+}
+
+/// Counts for [`IndexProgress`], matching [`files_needing_probe`] and
+/// [`files_needing_keyframes`].
+pub async fn index_progress(db: &Db) -> Result<IndexProgress> {
+    let (files, analysed, keyframes): (i64, i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*),
+                COALESCE(SUM(NOT (probed_at IS NULL
+                                  OR (probe_metadata_at IS NULL AND probe_error IS NULL))), 0),
+                COALESCE(SUM(probed_at IS NOT NULL
+                             AND (probe_error IS NOT NULL OR keyframes_at IS NOT NULL)), 0)
+         FROM media_files",
+    )
+    .fetch_one(db.pool())
+    .await?;
+    Ok(IndexProgress {
+        files: files.max(0) as u64,
+        analysed: analysed.max(0) as u64,
+        keyframes: keyframes.max(0) as u64,
+    })
+}
+
+/// Files of a library that couldn't be analysed.
+pub async fn probe_error_count(db: &Db, library_id: i64) -> Result<u64> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM media_files
+         WHERE probe_error IS NOT NULL
+           AND item_id IN (SELECT id FROM items WHERE library_id = ?)",
+    )
+    .bind(library_id)
+    .fetch_one(db.pool())
+    .await?;
+    Ok(count.max(0) as u64)
+}
+
 /// Records that probing failed, so the file isn't retried until it changes.
 pub async fn set_probe_error(db: &Db, file_id: i64, error: &str) -> Result<()> {
     sqlx::query(

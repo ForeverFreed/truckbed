@@ -302,8 +302,8 @@ pub struct LibrarySettings {
     pub scan_interval_minutes: u64,
     /// Files analysed at once
     ///
-    /// How many files a scan reads in parallel. Raise it for fast local disks, lower it for
-    /// slow network shares.
+    /// How many files the library index analyses in parallel. Raise it for fast local
+    /// disks, lower it for slow network shares.
     #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 1, max = 32))]
     pub probe_concurrency: u32,
     /// Index for fast seeking

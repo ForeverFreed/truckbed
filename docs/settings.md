@@ -61,8 +61,8 @@ is actually using gets converted, so a longer ladder costs nothing until it's us
 
 `library.extract_keyframes`: default on.
 
-After a scan, the server reads each video once in the background to note where its keyframes
-are. With that index it can repackage a file without converting it and still let players seek
+As the second part of the full library index (Server → Activity, where it can be paused), the
+server reads each video once in the background to note where its keyframes are. With that index it can repackage a file without converting it and still let players seek
 anywhere and switch quality cleanly. Turning it off saves that one read per file (useful on
 very slow network shares); such files are converted instead when repackaging would be needed.
 

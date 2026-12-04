@@ -7,11 +7,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
 use truckbed_db::libraries;
+use truckbed_library::IndexPhase as WorkerPhase;
 use truckbed_library::Phase;
 
 use crate::dto::{
-    CreateLibraryRequest, DirectoryEntry, DirectoryListing, DirectoryParams, LibraryActivity,
-    LibraryDto, ScanParams, TaskDto, TaskPhase, UpdateLibraryRequest,
+    CreateLibraryRequest, DirectoryEntry, DirectoryListing, DirectoryParams, IndexActivity,
+    IndexPhase, IndexState, LibraryActivity, LibraryDto, ScanParams, TaskDto, TaskPhase,
+    UpdateLibraryRequest,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
@@ -187,29 +189,79 @@ pub async fn scan_all(
     StatusCode::ACCEPTED
 }
 
-/// What the library worker is doing.
+/// What the library workers are doing: scans, and the index of the files.
 #[utoipa::path(get, path = "/libraries/activity", tag = "libraries",
     responses((status = 200, body = LibraryActivity)))]
-pub async fn activity(State(state): State<AppState>, _admin: AdminUser) -> Json<LibraryActivity> {
-    Json(activity_now(&state))
+pub async fn activity(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<LibraryActivity>> {
+    Ok(Json(activity_now(&state).await?))
 }
 
-pub(crate) fn activity_now(state: &AppState) -> LibraryActivity {
+/// Pauses the library index. The file being read is dropped at once and read again after a
+/// resume. Scans, metadata and playback carry on; the pause survives a restart.
+#[utoipa::path(post, path = "/libraries/index/pause", tag = "libraries",
+    responses((status = 200, body = LibraryActivity)))]
+pub async fn pause_index(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<LibraryActivity>> {
+    state.library.set_index_paused(true).await?;
+    Ok(Json(activity_now(&state).await?))
+}
+
+/// Resumes the library index.
+#[utoipa::path(post, path = "/libraries/index/resume", tag = "libraries",
+    responses((status = 200, body = LibraryActivity)))]
+pub async fn resume_index(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<LibraryActivity>> {
+    state.library.set_index_paused(false).await?;
+    Ok(Json(activity_now(&state).await?))
+}
+
+async fn index_now(state: &AppState) -> ApiResult<IndexActivity> {
+    let status = state.library.index_status();
+    let progress = truckbed_db::items::index_progress(&state.db).await?;
+    let keyframes = status.keyframes.then_some(progress.keyframes);
+    let left = progress.files - progress.analysed.min(progress.files)
+        + keyframes.map_or(0, |k| progress.files - k.min(progress.files));
+    Ok(IndexActivity {
+        state: if status.paused {
+            IndexState::Paused
+        } else if left == 0 {
+            IndexState::Done
+        } else {
+            IndexState::Running
+        },
+        phase: status.phase.map(|p| match p {
+            WorkerPhase::Analysing => IndexPhase::Analysing,
+            WorkerPhase::Keyframes => IndexPhase::Keyframes,
+        }),
+        files: progress.files,
+        analysed: progress.analysed,
+        keyframes,
+    })
+}
+
+pub(crate) async fn activity_now(state: &AppState) -> ApiResult<LibraryActivity> {
     let (running, queued) = state.library.status();
-    LibraryActivity {
+    let index = index_now(state).await?;
+    Ok(LibraryActivity {
         running: running.map(|t| TaskDto {
             library_id: t.library_id,
             phase: match t.phase {
                 Phase::Scanning => TaskPhase::Scanning,
-                Phase::Probing => TaskPhase::Probing,
                 Phase::Metadata => TaskPhase::Metadata,
-                Phase::Keyframes => TaskPhase::Keyframes,
             },
             done: t.done,
             total: t.total,
         }),
         queued,
-    }
+        index,
+    })
 }
 
 /// Lists folders on the server, for picking library paths.

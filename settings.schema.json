@@ -215,7 +215,7 @@
         },
         "probe_concurrency": {
           "default": 2,
-          "description": "How many files a scan reads in parallel. Raise it for fast local disks, lower it for slow network shares.",
+          "description": "How many files the library index analyses in parallel. Raise it for fast local disks, lower it for slow network shares.",
           "format": "uint32",
           "maximum": 32,
           "minimum": 1,

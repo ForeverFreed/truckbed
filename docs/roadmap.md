@@ -28,7 +28,7 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Library and metadata
 
-**Done:** movie and TV libraries on a generic `items` schema, the scanner and file watcher with periodic rescans, ffprobe with keyframe, chapter and commentary detection, local NFO and artwork, TMDB, watch state and resume, next episode, and audio and subtitle choices remembered per series.
+**Done:** movie and TV libraries on a generic `items` schema, the scanner and file watcher with periodic rescans, quick scans with a separate pausable index of the files ([decision](decisions.md#scans-are-quick-the-index-is-separate)), ffprobe with keyframe, chapter and commentary detection, local NFO and artwork, TMDB, watch state and resume, next episode, and audio and subtitle choices remembered per series.
 
 **Not yet:**
 - Per-user language preferences for default tracks.

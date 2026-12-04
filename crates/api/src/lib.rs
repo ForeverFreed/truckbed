@@ -143,6 +143,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::scan_library))
         .routes(routes!(libraries::scan_all))
         .routes(routes!(libraries::activity))
+        .routes(routes!(libraries::pause_index))
+        .routes(routes!(libraries::resume_index))
         .routes(routes!(libraries::directories))
         .routes(routes!(items::list_items))
         .routes(routes!(items::list_item_ids))

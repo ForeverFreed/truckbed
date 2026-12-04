@@ -133,6 +133,17 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Consequences:** CI encodes in software only, so every hardware backend has a scripted manual test in `dev/hwtest`.
 - **NVENC floor:** Pascal (6th-generation NVENC): H.264 and 8/10-bit HEVC encode, no HEVC B-frames, no AV1. Ladders target H.264 or HEVC, and AV1 sources decode on the CPU. Segment alignment is tested there with a fixed GOP and forced IDR frames.
 
+### Scans are quick; the index is separate
+
+*2026-12-04*
+
+- **Decision:** a library scan only walks the folders, stores titles and fetches metadata and artwork. Reading the files (ffprobe, then the keyframe index) is the *full library index*: a second worker that runs at the same time, for as long as it takes.
+- **Why:** on a real library the scan used to analyse every file before fetching any metadata, so a new library stayed a wall of bare file names for hours. Titles and posters need nothing from inside the files.
+- **The owner controls the index:** Pause and Resume on the Activity page. A pause kills the read in flight (that file is read again later), holds across restarts, and doesn't stop scans, metadata or playback. Pause and stop are one control, because progress is kept per file.
+- **Playback doesn't wait for it:** a file that hasn't been analysed is analysed when someone plays it. Until its keyframes are indexed it plays as before the index existed (converted where repackaging would need them).
+- **Order:** files waiting to be analysed always go before the next keyframe read, so a scan's new files show their tracks soon even while the slow pass is running.
+- **Consequences:** `library_scan_finished` fires before the files are read. Files that can't be analysed are counted with the library's scan problems from their stored error, not by the scan.
+
 ### NVENC through ffmpeg's CUDA support
 
 *2026-12-04*

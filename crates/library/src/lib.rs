@@ -6,6 +6,9 @@ pub mod probe;
 pub mod scan;
 pub mod watch;
 
-pub use manager::{LibraryManager, MetadataRefresher, NoMetadata, Phase, ScanOptions, TaskStatus};
+pub use manager::{
+    IndexPhase, IndexStatus, LibraryManager, MetadataRefresher, NoMetadata, Phase, ScanOptions,
+    TaskStatus,
+};
 pub use probe::Prober;
 pub use watch::LibraryWatcher;

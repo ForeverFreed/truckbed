@@ -15,13 +15,14 @@ import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatClock, formatDate, joinMeta } from "@/lib/format";
+import { IndexProgress } from "@/routes/admin/IndexProgress";
 import { ScanProgress } from "@/routes/admin/ScanProgress";
 import { ServerPage } from "./ServerPage";
 import s from "./Ops.module.css";
 
 /**
  * Server → Activity (DESIGN.md §9 "long-running work", §10): library scans with determinate
- * progress, and what's playing right now, with a way to stop a stream. Updates live (events),
+ * progress, the full library index with Pause / Resume, and what's playing right now, with a way to stop a stream. Updates live (events),
  * polling as a fallback.
  */
 
@@ -143,6 +144,11 @@ export default function Activity() {
           <p className={s.muted}>{lastScan ? t("activity.idleSince", { when: formatDate(lastScan) }) : t("activity.idle")}</p>
         )}
       </Section>
+      {activity.data && (
+        <Section title={t("admin.index.title")} id="activity-index">
+          <IndexProgress index={activity.data.index} />
+        </Section>
+      )}
       <Section title={t("activity.playbackTitle")} id="setting-playback">
         {sessions.error && !sessions.data ? (
           <ErrorState error={sessions.error} onRetry={() => void sessions.refetch()} />

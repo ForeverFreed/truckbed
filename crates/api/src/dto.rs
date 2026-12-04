@@ -216,9 +216,7 @@ pub struct ScanParams {
 #[serde(rename_all = "snake_case")]
 pub enum TaskPhase {
     Scanning,
-    Probing,
     Metadata,
-    Keyframes,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -233,10 +231,49 @@ pub struct TaskDto {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryActivity {
-    /// What the library worker is doing right now.
+    /// The scan running right now.
     pub running: Option<TaskDto>,
     /// Libraries waiting to be scanned.
     pub queued: Vec<i64>,
+    /// The full index of the files, which runs beside scans.
+    pub index: IndexActivity,
+}
+
+/// The library index: the server reading every file, first for its tracks, then for its
+/// keyframes. It runs in the background after scans until an admin pauses it.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexActivity {
+    pub state: IndexState,
+    /// What it's reading files for right now.
+    pub phase: Option<IndexPhase>,
+    /// Files in every library.
+    pub files: u64,
+    /// Files whose tracks are known (or that couldn't be read).
+    pub analysed: u64,
+    /// Files indexed for seeking. `None`: that index is turned off
+    /// (`library.extract_keyframes`).
+    pub keyframes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum IndexState {
+    /// Reading files.
+    Running,
+    /// An admin paused it; it stays paused until resumed.
+    Paused,
+    /// Every file is read.
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum IndexPhase {
+    /// Tracks, duration and chapters.
+    Analysing,
+    /// Keyframes, for seeking and quality switching: a read of each whole file.
+    Keyframes,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

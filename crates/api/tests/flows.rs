@@ -1225,6 +1225,100 @@ impl truckbed_settings::SettingsSection for Demo {
     }
 }
 
+/// A scan only finds files (titles show at once); the index reads them beside it, can be
+/// paused and resumed by an admin, and playback analyses a file the index hasn't reached.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn scans_are_quick_and_the_index_can_be_paused() {
+    let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
+        .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
+    let h = harness_with("ffprobe").await;
+    let admin = h.admin().await;
+    let activity = || async {
+        let r = h.get("/api/v1/libraries/activity", Some(&admin)).await;
+        assert_eq!(r.status, StatusCode::OK);
+        r.json()["index"].clone()
+    };
+
+    let paused = h
+        .post("/api/v1/libraries/index/pause", Some(&admin), json!({}))
+        .await;
+    assert_eq!(paused.status, StatusCode::OK, "{:?}", paused.json());
+    assert_eq!(paused.json()["index"]["state"], "paused");
+
+    let movies = std::path::Path::new(&media).join("movies");
+    let created = h
+        .post(
+            "/api/v1/libraries",
+            Some(&admin),
+            json!({"name": "Movies", "kind": "movies", "paths": [movies.to_string_lossy()]}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json());
+    let lib = created.json()["id"].as_i64().unwrap();
+    h.state.library.scan(lib, false).await.unwrap();
+
+    // Every title is there, and no file has been read.
+    let page = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?sort=title"),
+            Some(&admin),
+        )
+        .await
+        .json();
+    let files = page["total"].as_u64().unwrap();
+    assert!(files >= 4, "{page}");
+    let index = activity().await;
+    assert_eq!(index["state"], "paused");
+    assert_eq!(index["phase"], Value::Null);
+    assert_eq!(index["files"], files);
+    assert_eq!(index["analysed"], 0);
+    assert_eq!(
+        index["keyframes"],
+        Value::Null,
+        "this server doesn't index keyframes"
+    );
+
+    // Playing one analyses just that file.
+    let item = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["title"].as_str().unwrap().starts_with("Test Pattern One"))
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let played = h
+        .post(
+            &format!("/api/v1/items/{item}/playback"),
+            Some(&admin),
+            json!({"capabilities": {"containers": ["mp4"], "videoCodecs": ["h264"], "audioCodecs": ["aac"]}}),
+        )
+        .await;
+    assert_eq!(played.status, StatusCode::OK, "{:?}", played.json());
+    assert_eq!(activity().await["analysed"], 1);
+
+    // Resumed, it reads the rest and says when it's done.
+    let resumed = h
+        .post("/api/v1/libraries/index/resume", Some(&admin), json!({}))
+        .await;
+    assert_eq!(resumed.status, StatusCode::OK);
+    assert_ne!(resumed.json()["index"]["state"], "paused");
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let index = activity().await;
+        if index["state"] == "done" {
+            assert_eq!(index["analysed"], files);
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the index never finished: {index}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test]
 async fn settings_are_viewed_validated_and_saved() {
     let dir = tempfile::tempdir().unwrap();

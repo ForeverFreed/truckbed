@@ -66,13 +66,18 @@ pub async fn problems(
                 );
             }
         }
-        // Files the last scan couldn't read, analyse or look up; the next clean scan clears it.
-        if lib.last_scan_failures > 0 {
+        // What the last scan couldn't read or look up (the next clean scan clears it), and
+        // files the index couldn't analyse (until they change).
+        let failures = lib.last_scan_failures
+            + truckbed_db::items::probe_error_count(&state.db, lib.id)
+                .await
+                .unwrap_or(0);
+        if failures > 0 {
             out.push(
                 Problem::new("scan_failures", Severity::Warning)
                     .param("library", lib.name.clone())
                     .param("libraryId", lib.id.to_string())
-                    .param("count", lib.last_scan_failures.to_string()),
+                    .param("count", failures.to_string()),
             );
         }
     }
@@ -266,14 +271,16 @@ async fn pump(
             },
             _ = tick.tick(), if admin => {
                 ticks += 1;
-                let activity = libraries::activity_now(&state);
-                let json = serde_json::to_string(&activity).unwrap_or_default();
-                if json != last_activity {
-                    last_activity = json;
-                    if let Some(m) = message("activity", &activity)
-                        && tx.send(m).await.is_err()
-                    {
-                        return;
+                // A failed read of the index counters skips this tick; the next one retries.
+                if let Ok(activity) = libraries::activity_now(&state).await {
+                    let json = serde_json::to_string(&activity).unwrap_or_default();
+                    if json != last_activity {
+                        last_activity = json;
+                        if let Some(m) = message("activity", &activity)
+                            && tx.send(m).await.is_err()
+                        {
+                            return;
+                        }
                     }
                 }
                 if ticks % 2 == 0 {

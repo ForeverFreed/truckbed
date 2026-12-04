@@ -423,7 +423,7 @@ export function useUpdatePreferences() {
 
 // ---- admin -----------------------------------------------------------------------------
 
-/** Scan activity: polled every 2 s while something runs or is queued, every 15 s otherwise. */
+/** Scan and index activity: polled every 2 s while something runs or is queued, every 15 s otherwise. */
 export function useActivity() {
   return useQuery({
     queryKey: keys.activity,
@@ -434,7 +434,18 @@ export function useActivity() {
 }
 
 export function isBusy(a: LibraryActivity | undefined) {
-  return Boolean(a && (a.running || a.queued.length > 0));
+  return Boolean(a && (a.running || a.queued.length > 0 || a.index.state === "running"));
+}
+
+/** Pauses (`true`) or resumes the full library index; the answer is the new activity. */
+export function useIndexControl(onError: (error: unknown) => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pause: boolean) => call(api.POST(pause ? "/api/v1/libraries/index/pause" : "/api/v1/libraries/index/resume")),
+    scope: { id: "library-index" },
+    onSuccess: (activity) => qc.setQueryData(keys.activity, activity),
+    onError,
+  });
 }
 
 export function useLibraryMutations() {

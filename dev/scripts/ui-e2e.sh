@@ -70,10 +70,11 @@ done
 scanned=
 for _ in $(seq 1 300); do
     activity="$(api "$BASE/api/v1/libraries/activity")"
-    case "$activity" in *'"queued":[]'*) case "$activity" in *'"running":{'*) ;; *) scanned=1; break ;; esac ;; esac
+    # Scanned, and every file read by the library index (tests play and seek them).
+    case "$activity" in *'"queued":[]'*'"state":"done"'*) case "$activity" in *'"running":{'*) ;; *) scanned=1; break ;; esac ;; esac
     sleep 0.2
 done
-[ -n "$scanned" ] || { echo "the sample libraries weren't scanned within 60 s: $activity" >&2; exit 1; }
+[ -n "$scanned" ] || { echo "the sample libraries weren't scanned and indexed within 60 s: $activity" >&2; exit 1; }
 
 mkdir -p /state/screens/e2e
 echo "==> Chromium 85 smoke"

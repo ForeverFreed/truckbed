@@ -43,7 +43,7 @@ Adaptive streaming that converts only what's being watched, one UI for every scr
 What works today:
 
 **Library**
-- Movie and TV libraries (series → seasons → episodes), scanned with ffprobe and watched for changes, with periodic rescans for NFS/SMB shares that don't report them.
+- Movie and TV libraries (series → seasons → episodes), watched for changes, with periodic rescans for NFS/SMB shares that don't report them. A scan fills in titles and artwork quickly; reading every file (ffprobe, the seek index) runs in the background and can be paused.
 - Metadata from local Kodi-style `.nfo` files and artwork first, then [TMDB](https://www.themoviedb.org/). Multiple versions of a title, chapters, commentary tracks and external subtitles are picked up.
 - Watch state and resume per user, "next episode", and audio and subtitle choices remembered per series.
 

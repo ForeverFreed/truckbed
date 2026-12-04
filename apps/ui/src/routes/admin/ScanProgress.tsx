@@ -5,7 +5,7 @@ import s from "./Admin.module.css";
 import "@/i18n/admin";
 
 /**
- * What the library worker is doing: the running scan with a determinate bar whenever the
+ * What the scan worker is doing: the running scan with a determinate bar whenever the
  * total is known (DESIGN.md §6.10), in plain words, and how many are queued.
  */
 export function ScanProgress({ activity, nameOf }: { activity: LibraryActivity | undefined; nameOf: (id: number) => string }) {
@@ -14,9 +14,7 @@ export function ScanProgress({ activity, nameOf }: { activity: LibraryActivity |
   const running = activity.running;
   const phases: Record<string, string> = {
     scanning: t("admin.libraries.phaseScanning"),
-    probing: t("admin.libraries.phaseProbing"),
     metadata: t("admin.libraries.phaseMetadata"),
-    keyframes: t("admin.libraries.phaseKeyframes"),
   };
   const pct = running && running.total > 0 ? Math.min(1, running.done / running.total) : null;
   return (

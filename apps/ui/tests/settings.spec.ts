@@ -221,6 +221,28 @@ test("activity page renders scans and playback", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Playing now" })).toBeVisible();
 });
 
+test("the full library index shows its progress and can be paused and resumed", async ({ page }, info) => {
+  test.skip(info.project.name !== "lg", "the tiers share one server: one tier pauses");
+  await signIn(page);
+  await page.goto("/admin/activity");
+  const index = page.getByRole("region", { name: "Full library index" });
+  // The button's spinner is a status too while a request is out.
+  const state = index.locator("p[role=status]");
+  // The harness waited for the index, so every sample file is counted on both bars.
+  await expect(state).toHaveText("Every file is indexed.");
+  for (const name of ["Files analysed", "Indexed for fast seeking"]) {
+    await expect(index.getByRole("progressbar", { name })).toHaveAttribute("aria-valuenow", "100");
+  }
+  await index.getByRole("button", { name: "Pause" }).click();
+  await expect(state).toHaveText("Paused. It stays paused until you resume it.");
+  // The server holds the pause, not the page.
+  await page.reload();
+  await expect(state).toHaveText("Paused. It stays paused until you resume it.");
+  await index.getByRole("button", { name: "Resume" }).click();
+  await expect(state).toHaveText("Every file is indexed.");
+  await expect(index.getByRole("button", { name: "Pause" })).toBeVisible();
+});
+
 test("About credits TMDB and links to licence files that exist", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/about");

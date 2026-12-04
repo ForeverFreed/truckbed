@@ -39,7 +39,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 - **Runtime and web:** tokio, axum and tower. The OpenAPI document is generated from the handlers with `utoipa`; it's the contract every client is generated from.
 - **Database:** `sqlx` with SQLite (WAL mode, no setup). All SQL lives in `crates/db`, behind repository functions. Some of it uses SQLite-specific syntax (`INSERT OR IGNORE`, `COLLATE NOCASE`), so a Postgres backend *(planned)* means porting those queries.
 - **Probing and transcoding:** ffmpeg and ffprobe run as subprocesses behind a `VideoEncoder` backend trait (`crates/transcode`). Subprocesses keep hardware coverage broad and isolate crashes: a bad file kills a child process, not the server.
-- **Background work:** library scans and metadata refreshes go through a de-duplicated queue (`crates/library`); plugins' scheduled tasks run in the plugin host. Progress shows in the dashboard's Activity page.
+- **Background work:** library scans and metadata refreshes go through a de-duplicated queue (`crates/library`), and a second worker, the library index, reads the files beside it; plugins' scheduled tasks run in the plugin host. Progress shows in the dashboard's Activity page.
 - **Single binary:** the web UI is embedded with `rust-embed`, so `truckbed-server` alone gives a working server and UI.
 - **Event bus:** a tokio broadcast bus (`crates/events`) carries events such as `ItemAdded`, `PlaybackProgress` and `UserCreated`. Server features, the live event stream (`GET /events`) and plugins all subscribe to it.
 
@@ -75,7 +75,8 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 
 ### Library and metadata
 
-- **Scanning:** a scanner plus a file watcher (`notify`), with periodic rescans as the fallback. ffprobe reads every audio and subtitle stream, chapters and the keyframe index.
+- **Scanning:** a scanner plus a file watcher (`notify`), with periodic rescans as the fallback. A scan walks the folders, stores the titles and fetches their metadata; it doesn't open the files, so a new library fills in quickly.
+- **Library index:** a second worker reads the files while scans go on: ffprobe for every file's audio and subtitle streams and chapters, then each video's keyframes (a read of the whole file). An admin can pause and resume it on the Activity page; a pause stops the read in flight and survives a restart. Playback analyses a file on the spot if the index hasn't reached it.
 - **Metadata providers,** in order: local files (Kodi-style NFO, sidecar artwork), then TMDB with the project's bundled key ([decision](decisions.md#bundled-tmdb-key)), then metadata plugins, which fill only empty fields. Other sources (Wikidata, TheTVDB, …) come as plugins. A subtitle provider such as OpenSubtitles *(planned)* would be a plugin too.
 - **Tracks:** external `.srt`, `.ass` and `.vtt` files are picked up by file name. Text subtitles are converted to WebVTT once per track and cached. Image subtitles (PGS, VobSub) and styled ASS are burned in only when the client can't draw them. Audio and subtitle choices are remembered per user per series; per-user language preferences *(planned)*.
 
@@ -147,7 +148,7 @@ truckbed/
 │   ├── core/                  # domain types and events shared across crates
 │   ├── db/                    # sqlx, SQLite migrations and queries
 │   ├── events/                # internal event bus (tokio broadcast), log buffer
-│   ├── library/               # scanner, watcher, probing, scan queue
+│   ├── library/               # scanner, watcher, scan queue, library index (ffprobe)
 │   ├── metadata/              # local NFO and artwork, TMDB, plugin providers
 │   ├── transcode/             # playback decision, ffmpeg driver, GPU backends, HLS sessions, ABR ladder
 │   ├── auth/                  # passwords, sessions, TOTP, passkeys, email

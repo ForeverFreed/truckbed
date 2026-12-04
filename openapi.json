@@ -1804,8 +1804,50 @@
         "tags": [
           "libraries"
         ],
-        "summary": "What the library worker is doing.",
+        "summary": "What the library workers are doing: scans, and the index of the files.",
         "operationId": "activity",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryActivity"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries/index/pause": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Pauses the library index. The file being read is dropped at once and read again after a\nresume. Scans, metadata and playback carry on; the pause survives a restart.",
+        "operationId": "pause_index",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryActivity"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries/index/resume": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Resumes the library index.",
+        "operationId": "resume_index",
         "responses": {
           "200": {
             "description": "",
@@ -6277,6 +6319,67 @@
           }
         }
       },
+      "IndexActivity": {
+        "type": "object",
+        "description": "The library index: the server reading every file, first for its tracks, then for its\nkeyframes. It runs in the background after scans until an admin pauses it.",
+        "required": [
+          "state",
+          "files",
+          "analysed"
+        ],
+        "properties": {
+          "analysed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files whose tracks are known (or that couldn't be read).",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files in every library.",
+            "minimum": 0
+          },
+          "keyframes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Files indexed for seeking. `None`: that index is turned off\n(`library.extract_keyframes`).",
+            "minimum": 0
+          },
+          "phase": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IndexPhase",
+                "description": "What it's reading files for right now."
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/IndexState"
+          }
+        }
+      },
+      "IndexPhase": {
+        "type": "string",
+        "enum": [
+          "analysing",
+          "keyframes"
+        ]
+      },
+      "IndexState": {
+        "type": "string",
+        "enum": [
+          "running",
+          "paused",
+          "done"
+        ]
+      },
       "InviteCreated": {
         "type": "object",
         "required": [
@@ -6655,9 +6758,14 @@
       "LibraryActivity": {
         "type": "object",
         "required": [
-          "queued"
+          "queued",
+          "index"
         ],
         "properties": {
+          "index": {
+            "$ref": "#/components/schemas/IndexActivity",
+            "description": "The full index of the files, which runs beside scans."
+          },
           "queued": {
             "type": "array",
             "items": {
@@ -6673,7 +6781,7 @@
               },
               {
                 "$ref": "#/components/schemas/TaskDto",
-                "description": "What the library worker is doing right now."
+                "description": "The scan running right now."
               }
             ]
           }
@@ -8740,9 +8848,7 @@
         "type": "string",
         "enum": [
           "scanning",
-          "probing",
-          "metadata",
-          "keyframes"
+          "metadata"
         ]
       },
       "TestEmailRequest": {
