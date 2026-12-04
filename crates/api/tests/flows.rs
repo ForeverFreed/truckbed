@@ -709,13 +709,12 @@ async fn images_are_resized_and_cached() {
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
 }
 
-/// Real ffprobe/ffmpeg on `dev/nitrate gen-media` output (skipped without `NITRATE_SAMPLE_MEDIA`).
+/// Real ffprobe/ffmpeg on `dev/nitrate gen-media` output, which `NITRATE_SAMPLE_MEDIA` points at.
 #[tokio::test]
+#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
 async fn hls_playback_end_to_end() {
-    let Ok(media) = std::env::var("NITRATE_SAMPLE_MEDIA") else {
-        eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
-        return;
-    };
+    let media = std::env::var("NITRATE_SAMPLE_MEDIA")
+        .expect("NITRATE_SAMPLE_MEDIA points at the sample media (dev/nitrate gen-media)");
     let h = harness_with("ffprobe").await;
     let admin = h.admin().await;
     let movies = std::path::Path::new(&media).join("movies");

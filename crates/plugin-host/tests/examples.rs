@@ -1,5 +1,6 @@
 //! The example plugins (`plugin-api/examples`) against mock servers: the webhook notifier,
-//! Wikidata and TheTVDB. Skipped unless `NITRATE_TEST_PLUGINS` points at the built plugins.
+//! Wikidata and TheTVDB. `NITRATE_TEST_PLUGINS` points at the built plugins; the tests are
+//! ignored by default and `dev/nitrate check` runs them.
 //! The Wikidata fixtures are trimmed real responses (Big Buck Bunny, Q282456; CC0); the
 //! TheTVDB ones follow its v4 API documentation.
 
@@ -15,13 +16,11 @@ use serde_json::{Map, Value, json};
 use wiremock::matchers::{body_json, body_partial_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn plugin(name: &str) -> Option<Vec<u8>> {
-    let Some(dir) = std::env::var_os("NITRATE_TEST_PLUGINS") else {
-        eprintln!("NITRATE_TEST_PLUGINS not set; skipping");
-        return None;
-    };
+fn plugin(name: &str) -> Vec<u8> {
+    let dir = std::env::var_os("NITRATE_TEST_PLUGINS")
+        .expect("NITRATE_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
     let file = PathBuf::from(dir).join(format!("nitrate_plugin_{name}.wasm"));
-    Some(std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display())))
+    std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
 fn fixture(name: &str) -> Value {
@@ -40,8 +39,8 @@ struct Setup {
 }
 
 /// A host with one example plugin installed and enabled, allowed to reach the mock server.
-async fn setup(name: &str, settings: Value) -> Option<Setup> {
-    let bytes = plugin(name)?;
+async fn setup(name: &str, settings: Value) -> Setup {
+    let bytes = plugin(name);
     let dir = tempfile::tempdir().unwrap();
     let db = Db::in_memory().await.unwrap();
     let bus = EventBus::default();
@@ -66,13 +65,13 @@ async fn setup(name: &str, settings: Value) -> Option<Setup> {
         .await
         .unwrap();
     assert_eq!(info.state, PluginState::Enabled, "{:?}", info.error);
-    Some(Setup {
+    Setup {
         host,
         db,
         bus,
         settings,
         _dir: dir,
-    })
+    }
 }
 
 fn query(kind: MediaKind, title: &str, year: Option<i32>, ids: &[(&str, &str)]) -> LookupQuery {
@@ -102,16 +101,14 @@ async fn until<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn webhook_posts_chosen_events_in_the_chosen_format() {
     let server = MockServer::start().await;
-    let Some(s) = setup(
+    let s = setup(
         "webhook",
         json!({ "url": format!("{}/hook", server.uri()), "format": "discord" }),
     )
-    .await
-    else {
-        return;
-    };
+    .await;
     let lib = libraries::create(&s.db, "Movies", LibraryKind::Movies, &[])
         .await
         .unwrap();
@@ -274,9 +271,10 @@ async fn mock_wikidata(server: &MockServer) {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn wikidata_finds_movies_by_id_or_title() {
     let server = MockServer::start().await;
-    let Some(s) = setup(
+    let s = setup(
         "wikidata",
         json!({
             "api_url": format!("{}/w/api.php", server.uri()),
@@ -284,10 +282,7 @@ async fn wikidata_finds_movies_by_id_or_title() {
             "commons_url": server.uri(),
         }),
     )
-    .await
-    else {
-        return;
-    };
+    .await;
     mock_wikidata(&server).await;
 
     let check = |found: &[(String, nitrate_plugin_host::ItemMetadata)]| {
@@ -479,11 +474,10 @@ async fn mock_tvdb(server: &MockServer, logins: u64) {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
     let server = MockServer::start().await;
-    let Some(s) = setup("tvdb", json!({ "api_url": format!("{}/v4", server.uri()) })).await else {
-        return;
-    };
+    let s = setup("tvdb", json!({ "api_url": format!("{}/v4", server.uri()) })).await;
     // Without a key it says what's missing.
     let found = s
         .host
@@ -623,14 +617,12 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
     server.verify().await;
 }
 
-/// Against the real Wikidata (needs the network, so it's not part of the checks):
-/// `NITRATE_TEST_PLUGINS=... cargo test -p nitrate-plugin-host --test examples -- --ignored`.
+/// Against the real Wikidata (needs the network, so `dev/nitrate check` skips it by name):
+/// `NITRATE_TEST_PLUGINS=... cargo test -p nitrate-plugin-host --test examples -- --ignored wikidata_live`.
 #[tokio::test]
-#[ignore = "uses the network"]
+#[ignore = "uses the network, and needs NITRATE_TEST_PLUGINS"]
 async fn wikidata_live() {
-    let Some(s) = setup("wikidata", json!({})).await else {
-        return;
-    };
+    let s = setup("wikidata", json!({})).await;
     let found = s
         .host
         .lookup(&query(MediaKind::Movie, "Big Buck Bunny", Some(2008), &[]))

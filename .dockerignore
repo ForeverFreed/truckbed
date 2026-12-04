@@ -5,3 +5,6 @@ dev/.image-build.log
 apps/ui/dist
 .git
 .pnpm-store
+**/.env*
+spikes
+**/target

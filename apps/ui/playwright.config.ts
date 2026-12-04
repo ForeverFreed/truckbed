@@ -11,10 +11,10 @@ export default defineConfig({
   testDir: "tests",
   testMatch: "*.spec.ts",
   outputDir: "/state/playwright-results",
-  // Pixel baselines (tests/pixels.spec.ts), committed. A missing one is written on first run;
-  // update on purpose with --update-snapshots and review the PNGs.
+  // Pixel baselines (tests/pixels.spec.ts), committed. A missing one is written and fails the
+  // test, so it can't go unnoticed: commit the PNG. Update on purpose with --update-snapshots
+  // and review the PNGs.
   snapshotPathTemplate: "{testDir}/__screenshots__/{arg}-{projectName}{ext}",
-  updateSnapshots: "missing",
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.002 } },
   fullyParallel: true,
   workers: 4,

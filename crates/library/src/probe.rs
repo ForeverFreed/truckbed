@@ -443,14 +443,11 @@ mod tests {
         assert!(parse_probe(b"not json").is_err());
     }
 
-    /// Runs real ffmpeg and ffprobe, so it's gated like the other real-tool tests: skipped unless
-    /// `NITRATE_SAMPLE_MEDIA` is set (`dev/nitrate check` sets it; the Windows CI job has no ffmpeg).
+    /// Runs real ffmpeg and ffprobe on a file it generates. Ignored by default, like the other
+    /// real-tool tests; `dev/nitrate check` runs it.
     #[tokio::test]
+    #[ignore = "needs ffmpeg and ffprobe (dev/nitrate check runs it)"]
     async fn real_ffprobe_reads_chapters_and_commentary_flags() {
-        if std::env::var_os("NITRATE_SAMPLE_MEDIA").is_none() {
-            eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
-            return;
-        }
         let dir = tempfile::tempdir().unwrap();
         let meta = dir.path().join("meta.txt");
         std::fs::write(
@@ -523,14 +520,14 @@ mod tests {
         );
     }
 
-    /// Runs real ffprobe against `dev/nitrate gen-media` output when `NITRATE_SAMPLE_MEDIA` points at
-    /// it (CI sets it; locally: `NITRATE_SAMPLE_MEDIA=/state/media dev/nitrate cargo test`).
+    /// Runs real ffprobe against `dev/nitrate gen-media` output, which `NITRATE_SAMPLE_MEDIA`
+    /// points at. `dev/nitrate check` runs it; on its own:
+    /// `dev/nitrate sh -c 'NITRATE_SAMPLE_MEDIA=/state/media cargo test -p nitrate-library -- --ignored'`.
     #[tokio::test]
+    #[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
     async fn real_ffprobe_on_sample_media() {
-        let Ok(root) = std::env::var("NITRATE_SAMPLE_MEDIA") else {
-            eprintln!("NITRATE_SAMPLE_MEDIA not set; skipping");
-            return;
-        };
+        let root = std::env::var("NITRATE_SAMPLE_MEDIA")
+            .expect("NITRATE_SAMPLE_MEDIA points at the sample media (dev/nitrate gen-media)");
         let root = std::path::PathBuf::from(root);
         let prober = Prober::new("ffprobe");
 

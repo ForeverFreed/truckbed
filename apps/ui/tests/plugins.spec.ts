@@ -264,19 +264,31 @@ test("plugins turned off say how to turn them on", async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
-test("a crowded plugins list and a long plugin page fit every screen", async ({ page }, info) => {
-  const errors = trackErrors(page);
+/** Signed in, with the server's plugin list replaced by the crowded one. */
+async function crowdedPlugins(page: Page) {
   await signIn(page);
   await page.route("**/api/v1/plugins", (route) => (route.request().method() === "GET" ? route.fulfill({ json: crowded() }) : route.continue()));
   await page.route("**/api/v1/plugins/fake_0", (route) => route.fulfill({ json: fakePlugin(0) }));
+}
+
+// One screen per test: each has its own audit (axe and a full-page screenshot of 24 rows),
+// and three of them in one test left no room in the test's time limit on a small machine.
+test("a crowded plugins list fits every screen", async ({ page }, info) => {
+  const errors = trackErrors(page);
+  await crowdedPlugins(page);
   await page.goto("/admin/plugins");
   await expect(page.getByRole("list", { name: "Installed plugins" }).getByRole("listitem")).toHaveCount(24);
   await expect(page.getByRole("heading", { name: "Files that couldn't be loaded" })).toBeVisible();
   await expect(page.getByText("Needs approval").first()).toBeVisible();
   await expect(page.getByText("Needs settings").first()).toBeVisible();
   await audit(page, "plugins-crowded", info.project.name);
+  expect(errors).toEqual([]);
+});
 
-  // A plugin waiting for approval marks what's new since it was approved.
+test("approving a plugin marks what's new since it was approved", async ({ page }, info) => {
+  const errors = trackErrors(page);
+  await crowdedPlugins(page);
+  await page.goto("/admin/plugins");
   await page.getByRole("button", { name: "Review and approve" }).first().click();
   const dialog = page.getByRole("dialog", { name: /^Approve Fake plugin 2/ });
   await expect(dialog).toContainText("Contact these sites:");
@@ -287,7 +299,12 @@ test("a crowded plugins list and a long plugin page fit every screen", async ({ 
   await audit(page, "plugins-review", info.project.name);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  expect(errors).toEqual([]);
+});
 
+test("a plugin page with long names fits every screen", async ({ page }, info) => {
+  const errors = trackErrors(page);
+  await crowdedPlugins(page);
   await page.goto("/admin/plugins/fake_0");
   await expect(page.getByRole("heading", { level: 1, name: LONG })).toBeVisible();
   await expect(page.getByText("Contact any site")).toBeVisible();

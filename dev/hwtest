@@ -19,7 +19,7 @@ case "${1:-}" in
             [ -f '/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv' ] || dev/scripts/gen-media.sh /state/media
             echo '== tests'
             NITRATE_SAMPLE_MEDIA=/state/media NITRATE_VAAPI_DEVICE='$device' \
-                cargo test -p nitrate-transcode --test ffmpeg -- --nocapture vaapi failing_gpu
+                cargo test -p nitrate-transcode --test ffmpeg -- --include-ignored --nocapture vaapi failing_gpu
         "
         ;;
     *) echo "usage: dev/hwtest vaapi [render node]" >&2; exit 2 ;;

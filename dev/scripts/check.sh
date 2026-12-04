@@ -15,14 +15,19 @@ step "plugins (SDK, examples, test plugin for wasm32-wasip2)"
 dev/scripts/plugins.sh check
 
 step "tests"
-# Synthetic sample media enables the tests that run the real ffprobe.
+# Synthetic sample media for the tests that run the real ffprobe and ffmpeg.
 # Regenerated when it predates the newest samples (the subtitle clip, the many/ library).
 if [ ! -f "/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv" ] || [ ! -d /state/media/many ]; then
     dev/scripts/gen-media.sh /state/media
 fi
-# The built plugins enable the plugin host's tests against real components.
+cargo test --workspace --locked
+
+step "tests that need real tools (ffmpeg, ffprobe, the built plugins)"
+# These are #[ignore]d, so a plain `cargo test` shows them as ignored instead of passed. Two
+# stay out, by name: one needs a GPU (dev/hwtest runs it), one needs the network.
 NITRATE_SAMPLE_MEDIA=/state/media NITRATE_TEST_PLUGINS=/state/plugin-target/wasm32-wasip2/release \
-    cargo test --workspace --locked
+    cargo test --workspace --locked --tests -- --ignored \
+    --skip vaapi_transcodes_on_the_gpu --skip wikidata_live
 
 step "codegen drift"
 dev/scripts/codegen.sh

@@ -43,11 +43,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+healthy=
 for _ in $(seq 1 100); do
-    curl -sf "$BASE/health" >/dev/null && break
+    if curl -sf "$BASE/health" >/dev/null; then healthy=1; break; fi
     kill -0 "$SERVER" 2>/dev/null || { cat "$TMP/server.log" >&2; exit 1; }
     sleep 0.2
 done
+[ -n "$healthy" ] || { echo "the server didn't answer /health within 20 s" >&2; cat "$TMP/server.log" >&2; exit 1; }
 
 # First-run setup, then a session for the API calls below (the tests sign in through the UI).
 TOKEN="$(cat "$TMP/config/setup-token")"
@@ -65,11 +67,13 @@ api -X POST "$BASE/api/v1/libraries" -d "{\"name\":\"Catalog\",\"kind\":\"movies
 for tier in xs md lg tv; do
     api -X POST "$BASE/api/v1/users" -d "{\"username\":\"viewer-$tier\",\"password\":\"$E2E_PASSWORD\"}" >/dev/null
 done
+scanned=
 for _ in $(seq 1 300); do
     activity="$(api "$BASE/api/v1/libraries/activity")"
-    case "$activity" in *'"queued":[]'*) case "$activity" in *'"running":{'*) ;; *) break ;; esac ;; esac
+    case "$activity" in *'"queued":[]'*) case "$activity" in *'"running":{'*) ;; *) scanned=1; break ;; esac ;; esac
     sleep 0.2
 done
+[ -n "$scanned" ] || { echo "the sample libraries weren't scanned within 60 s: $activity" >&2; exit 1; }
 
 mkdir -p /state/screens/e2e
 echo "==> Chromium 85 smoke"

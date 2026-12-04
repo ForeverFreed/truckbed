@@ -343,17 +343,16 @@ async fn image_colors_are_filled_and_unreadable_ones_marked() {
 }
 
 /// Metadata plugins fill what local files and TMDB left empty (the probe plugin, built by
-/// `dev/scripts/plugins.sh`; skipped without `NITRATE_TEST_PLUGINS`).
+/// `dev/scripts/plugins.sh`, in the folder `NITRATE_TEST_PLUGINS` points at).
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn plugins_fill_the_gaps() {
     use std::sync::Mutex;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let Some(plugins) = std::env::var_os("NITRATE_TEST_PLUGINS") else {
-        eprintln!("NITRATE_TEST_PLUGINS not set; skipping");
-        return;
-    };
+    let plugins = std::env::var_os("NITRATE_TEST_PLUGINS")
+        .expect("NITRATE_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
     let bytes =
         std::fs::read(std::path::Path::new(&plugins).join("nitrate_plugin_probe.wasm")).unwrap();
     let server = MockServer::start().await;

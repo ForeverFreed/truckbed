@@ -1,6 +1,6 @@
 //! The plugin host against a real plugin: `plugin-api/testing/probe`, built for
-//! `wasm32-wasip2` by `dev/scripts/plugins.sh`. Skipped unless `NITRATE_TEST_PLUGINS` points
-//! at the folder with the built `.wasm` files (`dev/nitrate check` sets it).
+//! `wasm32-wasip2` by `dev/scripts/plugins.sh`. `NITRATE_TEST_PLUGINS` points at the folder with
+//! the built `.wasm` files. The tests are ignored by default; `dev/nitrate check` runs them.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -15,13 +15,11 @@ use serde_json::{Map, Value, json};
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn probe() -> Option<Vec<u8>> {
-    let Some(dir) = std::env::var_os("NITRATE_TEST_PLUGINS") else {
-        eprintln!("NITRATE_TEST_PLUGINS not set; skipping");
-        return None;
-    };
+fn probe() -> Vec<u8> {
+    let dir = std::env::var_os("NITRATE_TEST_PLUGINS")
+        .expect("NITRATE_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
     let file = PathBuf::from(dir).join("nitrate_plugin_probe.wasm");
-    Some(std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display())))
+    std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
 struct Fixture {
@@ -85,8 +83,9 @@ async fn eventually<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn install_approve_enable_and_remove() {
-    let Some(bytes) = probe() else { return };
+    let bytes = probe();
     let f = fixture(Limits::default()).await;
 
     let info = f.host.install(bytes).await.unwrap();
@@ -157,8 +156,9 @@ async fn install_approve_enable_and_remove() {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn files_that_are_not_plugins_are_reported() {
-    let Some(bytes) = probe() else { return };
+    let bytes = probe();
     let f = fixture(Limits::default()).await;
     std::fs::write(f.host.dir().join("garbage.wasm"), b"not wasm").unwrap();
     std::fs::write(f.host.dir().join("a-probe.wasm"), &bytes).unwrap();
@@ -191,8 +191,9 @@ async fn files_that_are_not_plugins_are_reported() {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn host_functions_follow_settings_and_capabilities() {
-    let Some(bytes) = probe() else { return };
+    let bytes = probe();
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/data"))
@@ -263,8 +264,9 @@ async fn host_functions_follow_settings_and_capabilities() {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn events_reach_subscribed_plugins_with_their_details() {
-    let Some(bytes) = probe() else { return };
+    let bytes = probe();
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/hook"))
@@ -313,8 +315,9 @@ async fn events_reach_subscribed_plugins_with_their_details() {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn metadata_lookups_ask_running_providers() {
-    let Some(bytes) = probe() else { return };
+    let bytes = probe();
     let f = fixture(Limits::default()).await;
     f.host.install(bytes).await.unwrap();
     let query = LookupQuery {
@@ -350,8 +353,9 @@ async fn metadata_lookups_ask_running_providers() {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn misbehaving_plugins_are_stopped() {
-    let Some(bytes) = probe() else { return };
+    let bytes = probe();
     let f = fixture(Limits {
         memory_bytes: 64 << 20,
         task: Duration::from_millis(500),

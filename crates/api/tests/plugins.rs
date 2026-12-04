@@ -1,5 +1,6 @@
 //! The plugins API against the real probe plugin (`plugin-api/testing/probe`). The tests
-//! that need it are skipped unless `NITRATE_TEST_PLUGINS` points at the built plugins.
+//! that need it are ignored by default (`dev/nitrate check` runs them): `NITRATE_TEST_PLUGINS`
+//! points at the built plugins.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -19,13 +20,11 @@ use tower::ServiceExt;
 
 const SETUP_TOKEN: &str = "test-setup-token";
 
-fn probe() -> Option<Vec<u8>> {
-    let Some(dir) = std::env::var_os("NITRATE_TEST_PLUGINS") else {
-        eprintln!("NITRATE_TEST_PLUGINS not set; skipping");
-        return None;
-    };
+fn probe() -> Vec<u8> {
+    let dir = std::env::var_os("NITRATE_TEST_PLUGINS")
+        .expect("NITRATE_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
     let file = PathBuf::from(dir).join("nitrate_plugin_probe.wasm");
-    Some(std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display())))
+    std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
 struct Harness {
@@ -251,8 +250,9 @@ async fn plugins_can_be_turned_off() {
 }
 
 #[tokio::test]
+#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
 async fn install_approve_configure_and_remove_a_plugin() {
-    let Some(bytes) = probe() else { return };
+    let bytes = probe();
     let h = harness(true).await;
     let admin = h.admin().await;
     let viewer = h.user(&admin).await;

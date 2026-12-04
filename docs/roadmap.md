@@ -155,14 +155,17 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **UI-008 and UI-009.** Fix the silent Watched column in list view (`apps/ui/src/routes/Library.tsx`) and the log's live region that announces every line (`apps/ui/src/routes/settings/Logs.tsx`).
 
 **Tests and CI**
-- [ ] **TB-001 and TB-002.** Turn env-gated early-return tests (e.g. `crates/transcode/tests/ffmpeg.rs`) into `#[ignore]` tests run with `--include-ignored` in CI, and fix the instructions that don't work (e.g. `crates/library/src/probe.rs`).
-- [ ] **TB-017.** Remove `updateSnapshots: "missing"` from `apps/ui/playwright.config.ts`, so a missing baseline fails CI.
-- [ ] **TB-022.** Make the wait loops in `dev/scripts/ui-e2e.sh` fail on timeout.
+- [x] **Test time: one audited screen per test.** The crowded-plugins test (`apps/ui/tests/plugins.spec.ts`) ran three audits in one test and came within 2 s of the 30 s limit on a CI runner; each screen is its own test.
+- [ ] **TB-019 (priority: test time).** Replace the fixed sleeps in the UI tests (0.7 s in every `audit`, 19 in all) with waits for the condition, and give the negative checks a later event to wait for.
+- [ ] **TB-034 (priority: CI minutes).** Measure what the CI cache saves against what it costs to restore and save, cache the test browsers and the plugin build, and save the cache when the job fails too.
+- [x] **TB-001 and TB-002.** Turn env-gated early-return tests (e.g. `crates/transcode/tests/ffmpeg.rs`) into `#[ignore]` tests run with `--include-ignored` in CI, and fix the instructions that don't work (e.g. `crates/library/src/probe.rs`).
+- [x] **TB-017.** Remove `updateSnapshots: "missing"` from `apps/ui/playwright.config.ts`, so a missing baseline fails CI.
+- [x] **TB-022.** Make the wait loops in `dev/scripts/ui-e2e.sh` fail on timeout.
 - [ ] **TB-030.** Run Windows, including clippy, on every PR (`.github/workflows/ci.yml`). Public repos get free runners.
 - [ ] **TB-031.** Pin actions by commit SHA in `.github/workflows/ci.yml`, and give each job the least `permissions:` it needs.
 - [ ] **TB-032.** Add Dependabot and cargo-deny with a licence allow-list, then confirm that every dependency is GPL-3-compatible.
 - [ ] **TB-033.** Build the release image (`docker/Dockerfile`) on PRs, or at least on `main`.
-- [ ] **TB-039.** Add `.env*` to `.dockerignore`.
+- [x] **TB-039.** Add `.env*` to `.dockerignore`.
 
 **Repo contents and history**
 - [x] **DOC-028.** Remove the private infrastructure details from the current files. *(Decided: history is kept as-is.)*
