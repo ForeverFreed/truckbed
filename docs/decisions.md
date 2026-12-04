@@ -50,7 +50,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-03*
 
 - **Git history** is kept as it is. Private details are removed from the current files only.
-- **Spikes:** `spikes/c2-desktop` stays (it's still used for WebKitGTK re-checks). The mobile and UI-stack spikes move to an archive tag; their verdicts are recorded here.
+- **Spikes:** `spikes/c2-desktop` stays (it's still used for WebKitGTK re-checks). The mobile and UI-stack spikes are in the git tag `archive/spikes`, not on `main`; their verdicts are recorded here.
 - **The planning log** was split into [`architecture.md`](architecture.md), this file and [`roadmap.md`](roadmap.md). The full work log is kept in the git tag `archive/plan-worklog`, not on `main`.
 - **Bundled TMDB key**, **trusted proxies** and **server event keys:** see their own entries below.
 - **Contributions** need nothing signed: opening a pull request licenses the change under the licence of the part it touches (GPL-3.0-or-later; MIT OR Apache-2.0 in `plugin-api/`). A pull request needs no issue or discussion first, for fixes and features alike: the project is too young for that much process. AI-assisted contributions are welcome when reviewed by their author and disclosed ([`CONTRIBUTING.md`](../CONTRIBUTING.md)).
@@ -283,10 +283,13 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 ### CI scope
 
-*2026-12-02*
+*2026-12-02, amended 2026-12-03*
 
-- **Current state:** the Linux checks (x86_64 and aarch64, the same `dev/truckbed check` as locally) run on pushes and PRs to `main`, except docs-only changes. Windows builds and runs its tests weekly, on version tags and on demand, and so does the advisory lookup. The release image (amd64 + arm64) is built only for `v*` tags and on demand, so nothing is published from `main`.
-- **Why:** this was sized for a private repo's free Actions minutes. Running Windows on every PR and building the image more often are on the [pre-public checklist](roadmap.md#before-going-public).
+- **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64 and aarch64, the same `dev/truckbed check` as locally), the Windows job (clippy, build, tests) and a test build of the release image for amd64, which is started once and must report healthy.
+- **Weekly:** the Windows job and the advisory lookup, which also runs on version tags and on demand.
+- **Publishing:** the release image (amd64 + arm64) is pushed only for `v*` tags and on demand, so nothing is published from `main`.
+- **Why:** Windows is a supported platform and the Linux check never compiles its `cfg(windows)` code; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
+- **Updates:** Dependabot (`.github/dependabot.yml`) opens weekly pull requests for crates, npm packages, the pinned actions and the base images.
 
 ### Dependency licences and advisories
 

@@ -1,9 +1,10 @@
 # Minimal TruckBed deployment. Copy next to your other compose files and adjust paths.
+# There are no published images yet: build this one first (see the README, "Running it").
 #   docker compose -f docker/compose.yaml up -d
 # GPU: uncomment the VAAPI block (AMD/Intel), or also use compose.nvidia.yaml (NVIDIA).
 services:
   truckbed:
-    image: ghcr.io/foreverfreed/truckbed:latest
+    image: ghcr.io/foreverfreed/truckbed:dev
     container_name: truckbed
     restart: unless-stopped
     ports:

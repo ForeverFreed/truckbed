@@ -559,7 +559,7 @@ mod tests {
             .await
             .unwrap();
         // Keyframe times are raw PTS: x264 with B-frames in MKV starts at ~21 ms, not 0.
-        // Phase 3 segment alignment must use them relative to the stream's start time.
+        // HLS segment alignment must use them relative to the stream's start time.
         assert!(keyframes[0] < 100, "{keyframes:?}");
         assert!(keyframes.len() >= 2, "{keyframes:?}");
         assert!(keyframes.windows(2).all(|w| w[0] < w[1]));

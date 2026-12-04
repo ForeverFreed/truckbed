@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { WCAG_TAGS } from "./axe";
 import { settled } from "./wait";
 
 /**
@@ -48,7 +49,7 @@ async function remoteBack(page: Page, kind: "webos" | "tizen") {
 }
 
 /** Review screenshots (DESIGN.md §19), not baselines. */
-const SHOTS = "/state/screens/d7";
+const SHOTS = "/state/screens/tv-touch";
 
 const notOnBody = async (page: Page, where: string) =>
   expect(await page.evaluate(() => document.activeElement === document.body || document.activeElement === null), `${where}: focus on <body>`).toBe(false);
@@ -62,7 +63,7 @@ test("10-foot mode switches on for a TV, and the screens stay clean", async ({ p
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("24px");
   const sidebar = await page.getByRole("complementary", { name: "Navigation" }).boundingBox();
   expect(sidebar!.x).toBeGreaterThanOrEqual(1920 * 0.05 - 1);
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
 });
 

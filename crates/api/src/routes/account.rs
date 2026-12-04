@@ -1,4 +1,4 @@
-//! Signing up and getting back in (Phase 4): sign-in options, open and invite sign-up,
+//! Signing up and getting back in: sign-in options, open and invite sign-up,
 //! email confirmation, password reset, the second sign-in step, quick connect (approving a
 //! TV from a phone), passkey sign-in, and the dashboard's test email.
 

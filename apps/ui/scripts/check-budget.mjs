@@ -42,7 +42,7 @@ const ON_DEMAND_ROOTS = [
   "src/components/BulkBar.tsx",
   "src/components/SmartViewDialog.tsx",
 ];
-// Lazy roots of pages a device opens once in a while (see `account JS` above). Proposed in Phase 4b.
+// Lazy roots of pages a device opens once in a while (see `account JS` above).
 const ACCOUNT_ROOTS = [
   "src/routes/Setup.tsx",
   "src/routes/auth/Signup.tsx",

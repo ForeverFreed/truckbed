@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from "@playwright/test";
+import { WCAG_TAGS } from "./axe";
 import { settled } from "./wait";
 
 /**
@@ -47,7 +48,7 @@ async function audit(page: Page, name: string, tier: string) {
   await settled(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, `${name} (${tier}): page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   const violations = axe.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
   expect(violations, `${name} (${tier}): axe`).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/${name}-${tier}.png`, fullPage: true });

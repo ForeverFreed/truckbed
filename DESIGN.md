@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.20.
+> **Status:** Living document. Version 0.21.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -148,7 +148,7 @@ When light theme is added later: mirror every token, pass the same contrast rule
 
 ### 4.3 Typography
 
-- **UI font:** Atkinson Hyperlegible Next. **Self-hosted** in `apps/ui/public/fonts/`, `woff2`, subset. No Google Fonts or CDN requests.
+- **UI font:** Atkinson Hyperlegible Next. **Self-hosted:** `woff2` subsets bundled from the `@fontsource` packages through `src/styles/fonts.css`; the licence texts are in `apps/ui/public/licenses/`. No Google Fonts or CDN requests.
 - **Mono font:** JetBrains Mono. Only for technical values: file paths, codecs, bitrates, logs, IDs, keyboard shortcut hints.
 - **Numbers** in tables, durations and timers use `font-variant-numeric: tabular-nums`.
 
@@ -481,7 +481,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 - No text-heavy UIs; no hover; no tiny targets; no right-click-only actions (menu button opens context menu).
 - Overscan-safe margins (5%).
 
-**How it works (D7):**
+**How it works:**
 - **Mode, per device.** It belongs to the screen, not the account (one person uses a phone and a TV), so it's kept in the browser (`localStorage`), never in server preferences. My settings → Display → **TV layout**: Automatic (on when the browser is a TV: webOS/Web0S, Tizen, SMART-TV, Android/Google TV, Fire TV `AFT…`, BRAVIA, HbbTV), On, Off. `?tv=1`, `?tv=0`, `?tv=auto` in any URL set it too (for testing; remembered). Applied as `data-tv` on `<html>` before the first paint, which switches the token block in §4.9.1.
 - **Look.** Type ×1.5 through the root size; controls, icons and cards scale with it (switches, checkboxes and radios are sized in rem, so they grow with their labels; table columns' default widths scale too). A focused card grows to 1.08 with the 2px accent ring (transform only; with reduced motion it changes size without animating). The shell (sidebar, top bar, content, player chrome) keeps 5% in from every edge; the top bar paints the band above it, so rows don't scroll through the overscan area.
 - **Sidebar.** The full sidebar (labels help at 10 feet), as on desktop: expanded by default at ≥ 1200 px, collapsible and remembered. Left from the leftmost element of the page reaches it; Right returns into the page.
@@ -506,6 +506,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
   - letter edges: outline (`--cue-outline`, default), drop shadow (`--cue-shadow`), raised (`--cue-raised`), depressed (`--cue-depressed`), none. Edges apply with or without the box.
   Burned-in subtitles (image formats, "original styling" ASS) keep the file's own look.
 - Every interactive custom control has the right role, name, and state.
+- **Tested:** the end-to-end sweep runs axe's WCAG 2.0, 2.1 and 2.2 A/AA rules on every main screen at every tier (`apps/ui/tests/axe.ts`). Criteria axe can't judge (focus not hidden by sticky bars, sign-in without a memory test) have no automated test.
 
 ---
 
@@ -535,7 +536,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 
 **Report-only for now (owner, 2026-12-02):** until the app is more finished, `check-budget.mjs` prints the size classes below without failing the build (`over` instead of `FAIL`; `TRUCKBED_ENFORCE_BUDGETS=1` enforces them). Don't cut features or opt out of React Compiler to fit them; they'll be revisited before a release. The Chromium 85 CSS guards in the same script still fail the build, and the runtime targets further down (LCP, INP, CLS, local re-renders) still apply.
 
-- Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling; the CI budget (`apps/ui/scripts/check-budget.mjs`) is stricter and is what's enforced. Route-level code splitting. The HLS engine is lazy and budgeted separately, and so are admin-only screens (the Server area, the problems indicator): everyday clients and TVs never download them, so they mustn't hide growth in what everyone loads.
+- Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling; the CI budget (`apps/ui/scripts/check-budget.mjs`) is stricter (report-only for now, see above). Route-level code splitting. The HLS engine is lazy and budgeted separately, and so are admin-only screens (the Server area, the problems indicator): everyday clients and TVs never download them, so they mustn't hide growth in what everyone loads.
 - The power-user layer (§10: palette, shortcut sheet, More filters, bulk bar, smart-view dialog) loads only when opened and has its own on-demand budget, for the same reason.
 - Account pages a device opens once in a while (first-run setup, the signed-out pages besides sign-in, My settings → Security, the passkey helper) are lazy and budgeted as account JS (a class the CI budget script reports, still awaiting a decision: [open questions](docs/roadmap.md#open-questions)). Sign-in itself stays in the initial bundle and must stay small.
 - Prefer a small hand-rolled hook over a library mode that costs initial JS: the unsaved-changes guard uses the router's navigator and a guard history entry instead of a data router (`useBlocker` would add ~18 KB gzip to the initial bundle).
@@ -616,7 +617,7 @@ Smart TVs don't update their browser engine, so the oldest supported TV sets the
 - **MUST NOT** use direction-dependent offsets and radii (`inset-inline-start`/`-end`, `border-start-start-radius`…): the build lowers them to `:lang()` selectors Chromium 85 drops, so the rule silently does nothing. Write `left`/`right` (or the physical radius) with a `[dir="rtl"] &` override.
 - **MUST NOT** use the `lh`/`rlh` units (Chromium 109) or viewport/container units newer than `vh`/`vw`.
 - **MUST NOT** use `aspect-ratio` (Chromium 88; use the padding-box technique for reserved artwork boxes), `:is()`/`:where()`/`:has()`, container queries, or `:focus-visible` on its own. Focus styles go on `:focus`, and `:focus:not(:focus-visible)` removes them for mouse users on newer engines (on Chromium 85 that rule is dropped, so every focus shows, which is right for a remote).
-- **MUST NOT** rely on JS APIs newer than Chromium 85 without a polyfill in `apps/ui/src/polyfills.ts` (e.g. `Array.prototype.at`, `Object.hasOwn`, `structuredClone`).
+- **MUST NOT** rely on JS APIs newer than Chromium 85 without a polyfill (e.g. `Array.prototype.at`, `Object.hasOwn`, `structuredClone`). None is needed yet; the first one creates `apps/ui/src/polyfills.ts`, imported first in `main.tsx`.
 - Stylelint enforces the CSS bans, the budget script rejects built CSS that still contains a Chromium 87 shorthand or a `:lang()` fallback, and a Chromium 85 smoke test (layout, sign-in, menus, navigation) catches the rest.
 
 ---
@@ -674,9 +675,9 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-01 | v0.8: `--danger-text` token (Section 4.1) for destructive/failed text, used by the Danger button, menu items, badges, field errors and error toasts; Sections 11 and 13: metadata-refresh notice for `x-rescan` settings, subtitle colour and letter-edge choices with their tokens | D5 cleanup: `--danger` text was 3.9:1 on `--surface-3` (under AA); the §13 caption options and §11 "say so and offer to do it" for rescans were still open |
 | 2026-12-01 | v0.9: Section 10 spells out the command palette, `/`, multi-select (selection ring token `--selection-ring`, checkbox, bulk bar, batches and partial failures), More filters and Smart views; Section 16 adds the on-demand JS budget | Written down while building D6 (power-user layer) |
 | 2026-12-01 | v0.10: Section 11 adds My settings → Security (two-step sign-in, recovery codes, passkeys, one password-confirm dialog), the forced two-step setup screen, email on Profile, "Approve a device" on Devices, Server → Users invites, email and two-step state, test email, list settings; new §11.1 for the signed-out pages (sign-in with second step, passkey and code, sign-up, reset, confirm); tokens `--qr-ground` and `--text-code-display`; Section 16 notes the proposed account JS budget | Written down while building Phase 4b (account UI) |
-| 2026-12-01 | v0.11: Section 4.9.1 lists the layout tokens and the 10-foot override block (new: `--card-scale`, `--row-pad-top`, `--overscan-x/y`, `--poster-max`, `--landscape-max`, `--dialog-w(-wide)`, `--pull-distance`); Section 12.4 specifies 10-foot mode (per device, detection, `?tv=`), spatial navigation, focus recovery, remote Back keys and the player's D-pad; Section 6.2 adds holding OK for the card menu; Section 12.2 spells out touch targets, pull-to-refresh and menus as bottom sheets on phones (§6.7); Sections 16 and 18 name the render-count check and the pixel baselines | Written down while building D7 (TV and touch) |
+| 2026-12-01 | v0.11: Section 4.9.1 lists the layout tokens and the 10-foot override block (new: `--card-scale`, `--row-pad-top`, `--overscan-x/y`, `--poster-max`, `--landscape-max`, `--dialog-w(-wide)`, `--pull-distance`); Section 12.4 specifies 10-foot mode (per device, detection, `?tv=`), spatial navigation, focus recovery, remote Back keys and the player's D-pad; Section 6.2 adds holding OK for the card menu; Section 12.2 spells out touch targets, pull-to-refresh and menus as bottom sheets on phones (§6.7); Sections 16 and 18 name the render-count check and the pixel baselines | Written down while building TV mode and touch |
 | 2026-12-02 | v0.12: Section 8 puts the playback-info overlay behind the player's top-bar info button (not a ⋯ menu); Section 10's palette example drops "Toggle theme" (dark only in v1, §4.2); Section 16 says the account JS class is in use but awaiting a decision; Section 18 marks Storybook as not built yet | Documentation pass: the document now matches what was built |
-| 2026-12-02 | v0.13: Section 18's structure adds `src/player/` (the `Player` interface; screens never use an engine directly) and `src/platform/` (device-specific behaviour and the shell bridge) | Track C0: native players (Media3, AVPlayer, Tizen AVPlay, webOS) must plug in behind the same player screen |
+| 2026-12-02 | v0.13: Section 18's structure adds `src/player/` (the `Player` interface; screens never use an engine directly) and `src/platform/` (device-specific behaviour and the shell bridge) | Native players (Media3, AVPlayer, Tizen AVPlay, webOS) must plug in behind the same player screen |
 | 2026-12-02 | v0.14: new §11.2 for Server → Plugins: install (our button, hidden file input, errors in place), the plugin rows and state words, the approval dialog (capabilities in plain words, New for an update's additions, exactly the list shown is approved), a plugin's page with tasks and its settings through the server settings form, and the compiler opt-out for these admin pages | Written down while building Phase 6d (plugins UI) |
 | 2026-12-02 | v0.15: §16 size budgets are report-only until the app is more finished; the plugins pages are compiled by React Compiler again | Owner decision: budgets were starting to drive design choices (the compiler opt-out) this early |
 | 2026-12-02 | v0.16: §12.4 spatial navigation: Up/Down stay inside a grid that goes on that way, waiting for a virtualized grid to render the next row instead of leaving it | Found by debugging the intermittent `dpad.spec.ts` failure: presses that outran the virtualizer (busy machine, held key, slow TV) jumped from the grid to the toolbar |
@@ -684,3 +685,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-03 | v0.18: §8 quality menu: resolutions only (no bitrates), the same labels with or without renditions, fixed steps only below the source's height, and a picked resolution stays picked until Auto | The two menu forms labelled the same choice differently ("720p · 4 Mbps" vs "Up to 720p"), offered sizes above the source, and Auto under a lowered quality silently stayed capped |
 | 2026-12-03 | v0.19: §8 Auto names the original picture "Source" when there's nothing to switch to, and moves once to a stream it can switch down from when that keeps stalling; a single rendition no longer counts as an adaptive stream in the menu | Owner decision: quality switching like YouTube's, also on direct play ([decision](docs/decisions.md#quality-switching-works-like-youtubes)) |
 | 2026-12-03 | v0.20: the project name is TruckBed (locked decisions, wordmark, file names the UI offers, the `window.truckbedShell` bridge) | Owner decision after a trademark search ([decision](docs/decisions.md#project-name)) |
+| 2026-12-03 | v0.21: §13 says what the accessibility tests cover (axe with the WCAG 2.2 rules; a table's resize handle is a 24px target); §4.3 and §18.1 name where the fonts and a first polyfill live; §16 no longer calls the report-only budget enforced | The document named files that don't exist and promised WCAG 2.2 while the tests ran the 2.1 rules |

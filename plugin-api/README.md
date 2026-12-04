@@ -19,4 +19,16 @@ dev/truckbed dev/scripts/plugins.sh
 
 The `.wasm` files land in `dev/state/plugin-target/wasm32-wasip2/release/`. Install one by uploading it in Server → Plugins, or by copying it into the server's plugins folder.
 
-Outside this repo, a plugin is a `cdylib` crate depending on `truckbed-plugin-sdk`, built with `cargo build --release --target wasm32-wasip2`.
+## A plugin outside this repo
+
+The SDK isn't on crates.io yet, so depend on it from git. A plugin is a `cdylib` crate:
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+truckbed-plugin-sdk = { git = "https://github.com/ForeverFreed/truckbed" }
+```
+
+Add `rev = "<commit>"` to stay on one version of the interface; there are no release tags yet. Build with `cargo build --release --target wasm32-wasip2` (`rustup target add wasm32-wasip2` once). The crates in `examples/` are complete plugins to start from.

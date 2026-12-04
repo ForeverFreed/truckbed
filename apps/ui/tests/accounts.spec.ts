@@ -13,7 +13,7 @@ import { expect, request, test, type APIRequestContext, type Browser, type Page 
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8431";
 const PASSWORD = "account-e2e-password";
-const P4_SHOTS = "/state/screens/p4";
+const ACCOUNT_SHOTS = "/state/screens/account";
 
 /** The tiers share one server: one tier runs the account flows. */
 const lgOnly = (project: string) => test.skip(project !== "lg", "the tiers share one server: one tier runs the account flows");
@@ -143,14 +143,14 @@ test("an invite link: sign up signed out, land signed in", async ({ browser, pag
   await expect(dialog.getByRole("heading", { name: "Invite created" })).toBeVisible();
   const link = await dialog.getByLabel("Invite link").inputValue();
   expect(link).toMatch(/\/signup\?invite=/);
-  await page.screenshot({ path: `${P4_SHOTS}/invite-created-lg.png` });
+  await page.screenshot({ path: `${ACCOUNT_SHOTS}/invite-created-lg.png` });
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "for the e2e test" })).toBeVisible();
 
   const visitor = await freshPage(browser);
   await visitor.page.goto(link!);
   await expect(visitor.page.getByText(/You're invited to/)).toBeVisible();
-  await visitor.page.screenshot({ path: `${P4_SHOTS}/signup-invite-lg.png` });
+  await visitor.page.screenshot({ path: `${ACCOUNT_SHOTS}/signup-invite-lg.png` });
   await visitor.page.getByLabel("Username").fill("invited-e2e");
   await visitor.page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await visitor.page.getByLabel("Confirm password").fill(PASSWORD);
@@ -183,7 +183,7 @@ test("forgot password: the emailed link sets a new one", async ({ browser }, inf
     await page.getByLabel("Username or email").fill("reset-e2e@example.test");
     await page.getByRole("button", { name: "Send link" }).click();
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-    await page.screenshot({ path: `${P4_SHOTS}/forgot-sent-lg.png` });
+    await page.screenshot({ path: `${ACCOUNT_SHOTS}/forgot-sent-lg.png` });
 
     await expect.poll(() => smtp.mails.length, { timeout: 15_000 }).toBeGreaterThan(0);
     const text = mailText(smtp.mails[0]!);
@@ -219,7 +219,7 @@ test("forgot password: the emailed link sets a new one", async ({ browser }, inf
     const before = smtp.mails.length;
     await dialog.getByRole("button", { name: "Send", exact: true }).click();
     await expect(dialog.getByText("Sent to someone@example.test.", { exact: false })).toBeVisible();
-    await admin.page.screenshot({ path: `${P4_SHOTS}/test-email-sent-lg.png` });
+    await admin.page.screenshot({ path: `${ACCOUNT_SHOTS}/test-email-sent-lg.png` });
     expect(smtp.mails.length).toBeGreaterThan(before);
     await admin.context.close();
   } finally {
@@ -249,19 +249,19 @@ test("authenticator app: set up, then sign in with a code and with a recovery co
   await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
   const secret = await page.getByRole("button", { name: /^Copy [A-Z2-7]+$/ }).getAttribute("title");
   expect(secret).toBeTruthy();
-  await page.screenshot({ path: `${P4_SHOTS}/security-setup-lg.png`, fullPage: true });
+  await page.screenshot({ path: `${ACCOUNT_SHOTS}/security-setup-lg.png`, fullPage: true });
   const step = Math.floor(Date.now() / 30_000);
   await page.getByLabel("Enter the 6-digit code the app shows").fill(totp(secret!, step));
   await page.getByRole("button", { name: "Turn on" }).click();
   const codes = page.getByRole("list", { name: "Save your recovery codes" }).getByRole("listitem");
   await expect(codes).toHaveCount(10);
   const recovery = (await codes.allTextContents()).map((c) => c.trim());
-  await page.screenshot({ path: `${P4_SHOTS}/security-recovery-codes-lg.png`, fullPage: true });
+  await page.screenshot({ path: `${ACCOUNT_SHOTS}/security-recovery-codes-lg.png`, fullPage: true });
   await expect(page.getByRole("button", { name: "Done" })).toBeDisabled();
   await page.getByText("I saved these codes").click();
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByText("10 recovery codes left")).toBeVisible();
-  await page.screenshot({ path: `${P4_SHOTS}/security-on-lg.png`, fullPage: true });
+  await page.screenshot({ path: `${ACCOUNT_SHOTS}/security-on-lg.png`, fullPage: true });
 
   // Signed out: password, then a code. The setup used this step's code, and each step works
   // once, so the next step's (accepted within the allowed clock skew).
@@ -271,7 +271,7 @@ test("authenticator app: set up, then sign in with a code and with a recovery co
   await second.page.getByLabel("Password").fill(PASSWORD);
   await second.page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(second.page.getByRole("heading", { name: "Two-step sign-in" })).toBeVisible();
-  await second.page.screenshot({ path: `${P4_SHOTS}/login-second-step-lg.png` });
+  await second.page.screenshot({ path: `${ACCOUNT_SHOTS}/login-second-step-lg.png` });
   await second.page.getByLabel("Code", { exact: true }).fill("000000");
   await second.page.getByRole("button", { name: "Verify" }).click();
   await expect(second.page.getByText(/That code isn't right/)).toBeVisible();
@@ -307,7 +307,7 @@ test("quick connect: a code shown signed out, approved from Devices", async ({ b
   await expect(label).toBeAttached();
   const code = (await label.textContent())!.replace("Your code: ", "").replace(/\s/g, "");
   expect(code).toMatch(/^[A-Z0-9]{6}$/);
-  await tv.page.screenshot({ path: `${P4_SHOTS}/quick-connect-code-lg.png` });
+  await tv.page.screenshot({ path: `${ACCOUNT_SHOTS}/quick-connect-code-lg.png` });
 
   const phone = await freshPage(browser);
   await signInWithApi(phone.page, "qc-e2e");
@@ -316,7 +316,7 @@ test("quick connect: a code shown signed out, approved from Devices", async ({ b
   await phone.page.getByLabel("Code", { exact: true }).fill(`${code.slice(0, 3).toLowerCase()}-${code.slice(3)}`);
   await phone.page.getByRole("button", { name: "Approve" }).click();
   await expect(phone.page.getByText(/is now signed in as you/)).toBeVisible();
-  await phone.page.screenshot({ path: `${P4_SHOTS}/devices-approved-lg.png` });
+  await phone.page.screenshot({ path: `${ACCOUNT_SHOTS}/devices-approved-lg.png` });
   await expectSignedIn(tv.page);
   await expect(tv.page).toHaveURL(`${BASE}/`);
   await tv.context.close();
@@ -345,7 +345,7 @@ test("passkeys: add one on the Security page, then sign in with it", async ({ br
   await dialog.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.getByRole("button", { name: "Rename E2E key" })).toBeVisible();
   await expect(page.getByText(/Works on localhost/)).toBeVisible();
-  await page.screenshot({ path: `${P4_SHOTS}/security-passkey-lg.png`, fullPage: true });
+  await page.screenshot({ path: `${ACCOUNT_SHOTS}/security-passkey-lg.png`, fullPage: true });
 
   await context.clearCookies();
   await page.goto("/");
@@ -379,7 +379,7 @@ test("two-step setup required: the app waits for a second step", async ({ page }
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   // Nothing of the app shell.
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
-  await page.screenshot({ path: `${P4_SHOTS}/forced-setup-${info.project.name}.png`, fullPage: true });
+  await page.screenshot({ path: `${ACCOUNT_SHOTS}/forced-setup-${info.project.name}.png`, fullPage: true });
 });
 
 test("list settings are one entry per line", async ({ page }, info) => {
@@ -392,6 +392,6 @@ test("list settings are one entry per line", async ({ page }, info) => {
   await expect(field).toHaveValue("127.0.0.0/8\n::1");
   await field.fill(`${await field.inputValue()}\n203.0.113.7\n\n`);
   await expect(page.getByRole("region", { name: "Unsaved changes" })).toContainText("1 unsaved change");
-  await page.screenshot({ path: `${P4_SHOTS}/trusted-proxies-lg.png` });
+  await page.screenshot({ path: `${ACCOUNT_SHOTS}/trusted-proxies-lg.png` });
   await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Discard" }).click();
 });

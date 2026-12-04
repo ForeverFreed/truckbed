@@ -203,7 +203,7 @@ function audioLabel(stream: MediaStream): string {
   return joinMeta([languageName(stream.language), codecName(stream.codec), channels, title, stream.isCommentary && commentary]);
 }
 
-/** Plain-language "how this is playing", for the settings menu (the full overlay is D4). */
+/** Plain-language "how this is playing", for the quality menu and the playback-info overlay. */
 function modeText(info: PlaybackInfo): string {
   if (info.mode === "direct") return i18n.t("player.modeDirect");
   if (info.mode === "remux") return i18n.t("player.modeRemux");
@@ -372,7 +372,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [player, item.id, file?.id, choice.audio, choice.quality, choice.forceTranscode, choice.adaptive, burnKey, burnKey ? burnOffsetMs : 0, attempt]);
 
-  // Encoder feedback (Phase 3): keep Auto off renditions the server can't encode in
+  // Encoder feedback: keep Auto off renditions the server can't encode in
   // realtime. Engines pick by bandwidth only; this caps them below the slow ones.
   useEffect(() => {
     const id = info?.sessionId;

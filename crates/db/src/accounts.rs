@@ -1,4 +1,4 @@
-//! Account extras (Phase 4): invite links, one-time email links, authenticator-app (TOTP)
+//! Account extras: invite links, one-time email links, authenticator-app (TOTP)
 //! secrets with recovery codes, and passkeys. Tokens and codes are stored as hashes only.
 
 use sqlx::{AssertSqlSafe, FromRow};

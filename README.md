@@ -65,7 +65,7 @@ What works today:
 
 **Plugins**
 - WebAssembly plugins in a sandbox: they react to server events, add metadata sources and run scheduled tasks, and reach only the sites, storage and events an admin approved when turning them on. Install by upload in the dashboard or by dropping a file into the plugins folder; no restart.
-- Comes with a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any licence ([`docs/plugins.md`](docs/plugins.md)).
+- Three example plugins are in the source, not in the server or its image: a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). Build them with `dev/truckbed dev/scripts/plugins.sh` and upload the `.wasm` files. The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any licence ([`docs/plugins.md`](docs/plugins.md)).
 
 **One UI for every screen**
 - Desktop, tablet, phone and TV are all first-class: a 10-foot mode with spatial D-pad navigation and remote Back keys, touch gestures and bottom sheets on phones, full keyboard control, a command palette (`Ctrl/⌘+K`), multi-select with bulk actions, a filter builder and saved smart views.
@@ -83,12 +83,13 @@ docker build --network host -f docker/Dockerfile -t ghcr.io/foreverfreed/truckbe
 docker run -d --name truckbed -p 8420:8420 \
     -v ./config:/config \
     -v /path/to/media:/media:ro \
+    --tmpfs /cache \
     ghcr.io/foreverfreed/truckbed:dev
 ```
 
 **First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec truckbed cat /config/setup-token`). Create your admin account, then add libraries using the paths *inside the container* (e.g. `/media/movies`).
 
-**Compose:** see [`docker/compose.yaml`](docker/compose.yaml). The container drops to `PUID`/`PGID` (default 1000), keeps all its state (settings, database, images, plugins) in `/config`, writes transcodes to `/cache` (disposable; mount a tmpfs there, as the compose file does), and has a built-in `HEALTHCHECK` on `/health`.
+**Compose:** [`docker/compose.yaml`](docker/compose.yaml) uses the `:dev` image built above (`docker compose -f docker/compose.yaml up -d`). The container drops to `PUID`/`PGID` (default 1000), keeps all its state (settings, database, images, plugins) in `/config`, writes transcodes to `/cache` (disposable; mount a tmpfs there, as the compose file does), and has a built-in `HEALTHCHECK` on `/health`.
 
 **GPU conversion (AMD/Intel):** pass the render node with `--device /dev/dri` (or the `devices:` block in the compose file); the entrypoint adds the right groups. Server → Transcoding shows what was found. NVIDIA support is planned; [`docker/compose.nvidia.yaml`](docker/compose.nvidia.yaml) already passes the GPU through for when it lands.
 
@@ -150,13 +151,15 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `crates/metadata` | NFO and local artwork, TMDB |
 | `crates/transcode` | Playback decision, ffmpeg driver, GPU backends, HLS sessions, ABR ladder |
 | `crates/settings` | Typed settings registry: file/env layering, JSON Schema |
+| `crates/plugin-host` | WebAssembly plugin host (wasmtime): sandbox, manifests, capabilities, events, tasks |
+| `plugin-api/` | Plugin interface (WIT), Rust SDK, example plugins. MIT OR Apache-2.0, a Cargo workspace of its own |
 | `apps/ui` | React UI shared by every client (web and TV today; desktop and mobile shells later) |
 | `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
 | `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
 | `docker/` | Release image, entrypoint, compose examples |
 | `dev/` | Sandboxed dev toolchain (`dev/truckbed`), scripts, sample-media generator, GPU tests |
 | `docs/` | User documentation and README screenshots |
-| `spikes/` | Throwaway experiments and their verdicts |
+| `spikes/c2-desktop` | The Linux desktop playback experiment, kept for WebKitGTK re-checks |
 
 **Stack:** Rust (tokio, axum, sqlx/SQLite, utoipa) with ffmpeg as a subprocess; React 19 with the React Compiler, Vite, TypeScript, React Router, TanStack Query, Radix Primitives, CSS Modules and hls.js.
 
@@ -164,15 +167,18 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 
 | | Status |
 |---|---|
-| Phases 0–1: skeleton, library, accounts, direct play | ✅ Done |
-| Phase 2: transcoding (software, VAAPI) | ✅ Done; NVENC and Intel QSV wait on test hardware |
-| Phase 3: adaptive bitrate | ✅ Done |
-| Phase 4: sign-up, invites, email, two-step sign-in, passkeys, quick connect | ✅ Done |
-| Phase 5 and Track D: dashboard, UI rework, TV and touch | ✅ Done |
-| Track C: `Player`/`Platform` interfaces, then client spikes (mobile: Capacitor; Linux desktop: Tauri with the web player) | ✅ Interfaces and mobile/desktop spikes done; Android TV next |
-| Phase 6: WebAssembly plugin host | Done |
-| Phase 7: packaged apps for webOS, Tizen, Android TV, desktop and mobile | Planned |
-| Later: light theme, intro/credit markers, trickplay, offline downloads, SyncPlay, music, books | Planned |
+| Library and metadata: movies and TV, scanning, local files and TMDB, watch state | ✅ Done |
+| Playback: direct play, remux, transcoding in software and on AMD/Intel GPUs (VAAPI) | ✅ Done |
+| Adaptive bitrate streaming | ✅ Done |
+| Accounts: sign-up, invites, email, two-step sign-in, passkeys, quick connect | ✅ Done |
+| Dashboard and settings | ✅ Done |
+| One UI for desktop, tablet, phone and TV | ✅ Done |
+| WebAssembly plugins | ✅ Done |
+| NVIDIA (NVENC) and Intel QSV conversion | Next, waiting on test hardware |
+| Android TV app | Next: a trial on real devices |
+| Desktop and mobile apps | Stack chosen (Tauri, Capacitor); apps planned |
+| webOS and Tizen apps | On hold until a TV is available to test on |
+| Later: light theme, intro/credit markers, trickplay, offline downloads, watch-together, music, books | Planned |
 
 The detailed status, what's next and open questions are in [`docs/roadmap.md`](docs/roadmap.md); every decision and the reasons behind it are in [`docs/decisions.md`](docs/decisions.md).
 

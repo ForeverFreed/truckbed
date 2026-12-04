@@ -1,4 +1,4 @@
-//! Phase 4 account flows end to end: invites and sign-up, email confirmation, password
+//! Account flows end to end: invites and sign-up, email confirmation, password
 //! reset, two-step sign-in (authenticator codes, recovery codes, enforcement), quick
 //! connect, passkeys (with a software authenticator), and the test email.
 

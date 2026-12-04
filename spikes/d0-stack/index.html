@@ -1,9 +1,0 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>D0 stack spike</title>
-<script>
-  // Collect errors before any module runs (Chromium 85 smoke test reads these back).
-  window.__errors = [];
-  addEventListener("error", (e) => window.__errors.push(String(e.message || e.error)));
-  addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + String(e.reason)));
-</script>
-</head><body><div id="root"></div><pre id="report"></pre><script type="module" src="/src/main.tsx"></script></body></html>

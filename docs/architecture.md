@@ -167,7 +167,7 @@ truckbed/
     └── c2-desktop/            # Linux desktop playback spike (Tauri: WebKitGTK vs libmpv), kept for re-checks
 ```
 
-*(planned)*: `crates/client-core`, `apps/tauri`, `apps/capacitor`, `apps/webos`, `apps/tizen`, `apps/android-tv` and `packaging/` (systemd unit, PKGBUILD, Windows). Earlier spikes (mobile shells, the UI stack on Chromium 85) are archived out of `main`; their verdicts are in [`decisions.md`](decisions.md).
+*(planned)*: `crates/client-core`, `apps/tauri`, `apps/capacitor`, `apps/webos`, `apps/tizen`, `apps/android-tv` and `packaging/` (systemd unit, PKGBUILD, Windows). Earlier spikes (mobile shells, the UI stack on Chromium 85) are in the git tag `archive/spikes`, not on `main`; their verdicts are in [`decisions.md`](decisions.md).
 
 ## Tooling and CI
 

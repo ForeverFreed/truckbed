@@ -1,4 +1,4 @@
-//! Your own sign-in security (Phase 4): authenticator app with recovery codes, passkeys;
+//! Your own sign-in security: authenticator app with recovery codes, passkeys;
 //! and the admin's reset for someone who lost theirs.
 
 use axum::Json;

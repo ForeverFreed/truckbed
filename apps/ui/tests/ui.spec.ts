@@ -1,16 +1,17 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { WCAG_TAGS } from "./axe";
 import { settled } from "./wait";
 
 /**
  * Every main screen at every layout tier (DESIGN.md §3, §19): no accessibility violations
- * (axe, WCAG 2.1 A/AA), no horizontal overflow, no script errors. Screenshots go to
- * /state/screens/e2e for review. Pixel baselines come once the D3 screens settle.
+ * (axe, WCAG 2.2 A/AA), no horizontal overflow, no script errors. Screenshots go to
+ * /state/screens/e2e for review.
  */
 
 const SHOTS = "/state/screens/e2e";
-/** Phase 4b screens, also kept apart for review (DESIGN.md §19). */
-const P4_SHOTS = "/state/screens/p4";
+/** The account screens, also kept apart for review (DESIGN.md §19). */
+const ACCOUNT_SHOTS = "/state/screens/account";
 
 async function signIn(page: Page) {
   const res = await page.request.post("/api/v1/auth/login", {
@@ -28,15 +29,15 @@ function trackErrors(page: Page) {
   return errors;
 }
 
-async function audit(page: Page, name: string, project: string, p4 = false) {
+async function audit(page: Page, name: string, project: string, account = false) {
   await settled(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, `${name}: page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   const violations = axe.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
   expect(violations, `${name}: axe`).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/pw-${project}-${name}.png`, fullPage: false });
-  if (p4) await page.screenshot({ path: `${P4_SHOTS}/${name}-${project}.png`, fullPage: true });
+  if (account) await page.screenshot({ path: `${ACCOUNT_SHOTS}/${name}-${project}.png`, fullPage: true });
 }
 
 test("sign-in screen", async ({ page }, info) => {
@@ -55,7 +56,7 @@ test("sign-in screen", async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
-// Signed-out pages besides sign-in (Phase 4b), in their default server configuration.
+// Signed-out pages besides sign-in, in their default server configuration.
 const PUBLIC_SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
   { name: "signup-closed", path: "/signup", ready: (p) => expect(p.getByRole("heading", { name: "This server doesn't take sign-ups" })).toBeVisible() },
   { name: "signup-bad-invite", path: "/signup?invite=nope", ready: (p) => expect(p.getByRole("heading", { name: /invite link doesn't work/ })).toBeVisible() },
@@ -75,26 +76,26 @@ for (const screen of PUBLIC_SCREENS) {
   });
 }
 
-const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; p4?: boolean }[] = [
+const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; account?: boolean }[] = [
   { name: "home", path: "/", ready: (p) => expect(p.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible() },
   { name: "library", path: "/library/1", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
   { name: "item", path: "/item/1", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
   { name: "search", path: "/search?q=test", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
   // My settings (any user) and the Server area (admins), every page.
   { name: "settings", path: "/settings", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
-  { name: "settings-profile", path: "/settings/profile", ready: (p) => expect(p.getByRole("button", { name: "Change password" })).toBeVisible(), p4: true },
+  { name: "settings-profile", path: "/settings/profile", ready: (p) => expect(p.getByRole("button", { name: "Change password" })).toBeVisible(), account: true },
   { name: "settings-playback", path: "/settings/playback", ready: (p) => expect(p.getByText("Play the next episode automatically")).toBeVisible() },
   { name: "settings-subtitles", path: "/settings/subtitles", ready: (p) => expect(p.getByText("Subtitle size")).toBeVisible() },
   { name: "settings-display", path: "/settings/display", ready: (p) => expect(p.getByText("Show 4K and HDR badges")).toBeVisible() },
-  { name: "settings-devices", path: "/settings/devices", ready: (p) => expect(p.getByText("This device")).toBeVisible(), p4: true },
-  { name: "settings-security", path: "/settings/security", ready: (p) => expect(p.getByRole("button", { name: "Set up authenticator app" })).toBeVisible(), p4: true },
+  { name: "settings-devices", path: "/settings/devices", ready: (p) => expect(p.getByText("This device")).toBeVisible(), account: true },
+  { name: "settings-security", path: "/settings/security", ready: (p) => expect(p.getByRole("button", { name: "Set up authenticator app" })).toBeVisible(), account: true },
   { name: "settings-search", path: "/settings?q=subtitle", ready: (p) => expect(p.getByRole("link", { name: /Subtitle size/ })).toBeVisible() },
   { name: "admin", path: "/admin", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
   { name: "admin-general", path: "/admin/general", ready: (p) => expect(p.getByLabel("Server name")).toBeVisible() },
   { name: "admin-libraries", path: "/admin/libraries", ready: (p) => expect(p.getByRole("heading", { name: "Movies" })).toBeVisible() },
-  { name: "admin-users", path: "/admin/users", ready: (p) => expect(p.getByText(/^@admin/)).toBeVisible(), p4: true },
+  { name: "admin-users", path: "/admin/users", ready: (p) => expect(p.getByText(/^@admin/)).toBeVisible(), account: true },
   { name: "admin-transcoding", path: "/admin/transcoding", ready: (p) => expect(p.getByRole("heading", { name: "Transcoding hardware" })).toBeVisible() },
-  { name: "admin-networking", path: "/admin/networking", ready: (p) => expect(p.getByLabel("Listen address")).toBeVisible(), p4: true },
+  { name: "admin-networking", path: "/admin/networking", ready: (p) => expect(p.getByLabel("Listen address")).toBeVisible(), account: true },
   { name: "admin-activity", path: "/admin/activity", ready: (p) => expect(p.getByRole("heading", { name: "Playing now" })).toBeVisible() },
   { name: "admin-logs", path: "/admin/logs", ready: (p) => expect(p.getByRole("region", { name: "Server log" }).getByRole("button").first()).toBeVisible() },
   { name: "admin-about", path: "/admin/about", ready: (p) => expect(p.getByRole("heading", { name: "Settings history" })).toBeVisible() },
@@ -108,7 +109,7 @@ for (const screen of SCREENS) {
     await signIn(page);
     await page.goto(screen.path);
     await screen.ready(page);
-    await audit(page, screen.name, info.project.name, screen.p4);
+    await audit(page, screen.name, info.project.name, screen.account);
     expect(errors).toEqual([]);
   });
 }

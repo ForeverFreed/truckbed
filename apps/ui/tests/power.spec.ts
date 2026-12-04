@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { WCAG_TAGS } from "./axe";
 
 /**
  * The power-user layer (DESIGN.md §10): the command palette, global
@@ -72,7 +73,7 @@ test("the palette reaches settings and actions, with their shortcuts shown", asy
   await expect(palette.getByRole("option", { name: /Home/ }).first()).toContainText("G H");
   // Shortcut hints are `--text-3` by design (DESIGN.md §6.6: the one allowed use, since the
   // action is reachable without them), so they're left out of the contrast check.
-  const axe = await new AxeBuilder({ page }).include("[role=dialog]").exclude("[role=dialog] kbd").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).include("[role=dialog]").exclude("[role=dialog] kbd").withTags(WCAG_TAGS).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
   await palette.getByRole("combobox").pressSequentially("letter edges", { delay: 30 });

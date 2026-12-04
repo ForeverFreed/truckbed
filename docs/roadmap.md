@@ -160,20 +160,20 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **TB-001 and TB-002.** Turn env-gated early-return tests (e.g. `crates/transcode/tests/ffmpeg.rs`) into `#[ignore]` tests run with `--include-ignored` in CI, and fix the instructions that don't work (e.g. `crates/library/src/probe.rs`).
 - [x] **TB-017.** Remove `updateSnapshots: "missing"` from `apps/ui/playwright.config.ts`, so a missing baseline fails CI.
 - [x] **TB-022.** Make the wait loops in `dev/scripts/ui-e2e.sh` fail on timeout.
-- [ ] **TB-030.** Run Windows, including clippy, on every PR (`.github/workflows/ci.yml`). Public repos get free runners.
+- [x] **TB-030.** Windows (clippy, build, tests) runs on every push to `main` and every PR, and weekly (`.github/workflows/ci.yml`).
 - [x] **TB-031 (actions pinned).** Actions in `.github/workflows/ci.yml` are pinned by commit SHA, and checkouts don't keep the token.
 - [x] **TB-032 (licences).** cargo-deny with a licence allow-list (`deny.toml`) runs in `dev/truckbed check`; every dependency is GPL-3-compatible. CI looks up advisories weekly.
-- [ ] **TB-032 (Dependabot).** Add `.github/dependabot.yml` (cargo for the workspace and `plugin-api`, npm, github-actions, docker), so the pinned actions and images get updates. Each of its PRs runs CI.
+- [x] **TB-032 (Dependabot).** `.github/dependabot.yml` covers cargo (the workspace and `plugin-api`), npm, the pinned actions and the base images, weekly and grouped. Each of its PRs runs CI.
 - [x] **Advisories.** The first lookup's findings are fixed: `quick-xml` 0.42, `sqlx` 0.9 with SQLite 3.54, and the yanked `pin-project-lite` and `sha2` versions replaced.
-- [ ] **TB-033.** Build the release image (`docker/Dockerfile`) on PRs, or at least on `main`.
+- [x] **TB-033.** Every push to `main` and every PR builds the release image (`docker/Dockerfile`, amd64, not published) and waits for its health check.
 - [x] **TB-039.** Add `.env*` to `.dockerignore`.
 
 **Repo contents and history**
 - [x] **DOC-028.** Remove the private infrastructure details from the current files. *(Decided: history is kept as-is.)*
-- [ ] **TB-042 and DOC-051 (decided).** Keep `spikes/c2-desktop`. Tag the current tree as an archive, then delete `spikes/c1-mobile` and `spikes/d0-stack` from `main`, along with every mention of them in the docs.
+- [x] **TB-042 and DOC-051 (decided).** `spikes/c2-desktop` stays. The mobile and UI-stack spikes are in the git tag `archive/spikes` and off `main`.
 - [x] **TMDB key (decided: stays committed).** TMDB's API terms have no confidentiality clause, and staff call it the publisher's choice.
 - [ ] **TMDB attribution.** Show the TMDB logo and the current required notice ("This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.") on the app's About page. Today it's only in the README, with older wording.
-- [ ] Remove phase and track codes from code comments (about 40 lines in about 34 files), per the rule in `AGENTS.md`.
+- [x] Phase and track codes are out of the code comments and test names, per the rule in `AGENTS.md`. The applied database migrations keep theirs (file names and header comments): the server checks each applied file against a stored checksum, so they can't be edited.
 
 **Community and legal files**
 - [x] **DOC-001.** CONTRIBUTING.md, CODE_OF_CONDUCT.md, SUPPORT.md, and the issue forms and PR template in `.github/`.
@@ -182,19 +182,19 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **DOC-005.** The AI disclosure in `README.md` says which tools are used and how output is checked, and points to the contribution policy.
 
 **README**
-- [ ] **DOC-006.** Fix the Compose route in `README.md`, which points at a `:latest` image that was never published.
-- [ ] **DOC-008.** Add `crates/plugin-host` and `plugin-api/` to the README's layout table.
+- [x] **DOC-006.** `docker/compose.yaml` uses the `:dev` image the README builds, and the README's `docker run` mounts a tmpfs on `/cache`.
+- [x] **DOC-008.** The README's layout table lists `crates/plugin-host` and `plugin-api/`.
 - [x] **DOC-009.** Add the plugin docs (`docs/plugins.md`, `plugin-api/README.md`) to the README's docs table.
-- [ ] **DOC-010.** Say in `README.md` that the example plugins are built from source, not bundled.
-- [ ] **DOC-012.** Rewrite the README's roadmap table without internal phase and track codes.
-- [ ] **DOC-014.** Retake the screenshots in `docs/screenshots/`, which predate the plugins work.
-- [ ] **DOC-016.** Say in `plugin-api/README.md` that the plugin SDK isn't on crates.io yet, and show how to depend on it.
+- [x] **DOC-010.** `README.md` says the example plugins are built from source, not bundled.
+- [x] **DOC-012.** The README's roadmap table lists features, without internal phase and track codes.
+- [ ] **DOC-014.** The screenshots in `docs/screenshots/` are retaken and show the plugins page, but `settings.jpg` still shows a development machine's driver and kernel versions: retake it.
+- [x] **DOC-016.** `plugin-api/README.md` says the plugin SDK isn't on crates.io yet and shows the git dependency.
 
 **Planning docs and DESIGN.md**
 - [x] **DOC-029 (decided).** Split the planning log into `docs/architecture.md`, `docs/decisions.md` and `docs/roadmap.md`, with the full log in the archive tag `archive/plan-worklog`; update the README and `AGENTS.md`.
 - [x] **DOC-022 to DOC-035.** Fix the planning log's stale or contradictory statements: the name question, the status line, "exists today", CI claims, the React Compiler opt-outs, the admin sidebar, the "Later" list.
-- [ ] **DOC-040 to DOC-043.** Fix the `DESIGN.md` errors: the fonts path, `polyfills.ts`, WCAG 2.2 versus 2.1 tests, budget wording.
-- [ ] **DOC-019.** Split the `AGENTS.md` UI paragraph into separate bullets.
+- [x] **DOC-040 to DOC-043.** Fix the `DESIGN.md` errors: the fonts path, `polyfills.ts`, budget wording. The accessibility sweep runs axe's WCAG 2.2 rules, which found one undersized target (a table's resize handle), since fixed.
+- [x] **DOC-019.** The `AGENTS.md` UI paragraph is one bullet per rule.
 
 **GitHub settings at publish time (not in the repo)**
 - [ ] Branch protection on `main` with required CI, private vulnerability reporting (SECURITY.md and the code of conduct send reports there), Discussions (SUPPORT.md and the issue forms link to it), and a description, topics and social preview image.

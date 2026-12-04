@@ -55,7 +55,7 @@ pub struct AppStateInner {
     pub logs: truckbed_events::LogBuffer,
     /// Problems found while starting (missing ffmpeg, a GPU that doesn't work...).
     pub startup_problems: Vec<crate::dto::Problem>,
-    /// Sign-up, email, two-step sign-in and quick connect (Phase 4).
+    /// Sign-up, email, two-step sign-in and quick connect.
     pub accounts: crate::accounts::Accounts,
     /// The plugin host; `None` when plugins are turned off (`plugins.enabled`) or in tests.
     pub plugins: Option<Arc<truckbed_plugin_host::PluginHost>>,

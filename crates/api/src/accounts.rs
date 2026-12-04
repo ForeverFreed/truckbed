@@ -1,4 +1,4 @@
-//! Account extras (Phase 4) shared state: the live sign-in policy from the settings, the
+//! Shared state for the account extras: the live sign-in policy from the settings, the
 //! mailer, short-lived sign-in steps (two-step challenges, passkey ceremonies, quick
 //! connect), and who the client is behind a reverse proxy.
 
@@ -299,7 +299,7 @@ impl PendingSteps {
     }
 }
 
-/// Everything Phase 4 adds to the app state.
+/// What the account extras add to the app state.
 pub struct Accounts {
     pub policy: RwLock<AccountPolicy>,
     pub mailer: Mailer,

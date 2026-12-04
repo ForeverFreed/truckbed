@@ -87,7 +87,7 @@ test("long-press on a card opens its menu as a bottom sheet", async ({ page }) =
   const at = (await sheet.boundingBox())!;
   expect(Math.abs(at.y + at.height - viewport.height)).toBeLessThan(2);
   expect(at.width).toBeGreaterThan(viewport.width - 2);
-  await page.screenshot({ path: "/state/screens/d7/xs-card-sheet.png" });
+  await page.screenshot({ path: "/state/screens/tv-touch/xs-card-sheet.png" });
   // Choosing an item closes the sheet, then acts.
   await sheet.getByRole("button", { name: "Go to details" }).tap();
   await expect(page).toHaveURL(/\/item\/\d+$/);

@@ -5,7 +5,7 @@
 //! * Sessions: 256-bit random bearer tokens. The database stores only their SHA-256, so a
 //!   leaked database doesn't leak usable tokens.
 //! * Login throttling: per-username and per-IP failure counters with lockout.
-//! * Account extras (Phase 4): outgoing email ([`mail`]), authenticator codes and recovery
+//! * Account extras: outgoing email ([`mail`]), authenticator codes and recovery
 //!   codes ([`mfa`]), passkeys ([`passkeys`]).
 
 pub mod mail;

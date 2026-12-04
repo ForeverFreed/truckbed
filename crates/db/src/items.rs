@@ -1324,7 +1324,7 @@ pub async fn delete_file(db: &Db, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Files that were never probed, changed, or need the D4 metadata refresh.
+/// Files that were never probed, changed, or were probed before chapters and track details were stored.
 pub async fn files_needing_probe(db: &Db, library_id: i64) -> Result<Vec<MediaFile>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {FILE_COLUMNS} FROM media_files
@@ -2160,7 +2160,7 @@ mod tests {
                 title: Some("Opening".into()),
             }]
         );
-        // Existing pre-D4 probes (`probe_metadata_at IS NULL`) queue for one refresh.
+        // Probes without chapters and track details (`probe_metadata_at IS NULL`) queue for one refresh.
         sqlx::query("UPDATE media_files SET probe_metadata_at = NULL WHERE id = ?")
             .bind(file)
             .execute(db.pool())

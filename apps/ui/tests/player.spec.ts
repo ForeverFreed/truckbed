@@ -226,7 +226,7 @@ test("a bridge older than the UI supports is ignored: the browser's player plays
 
 test("a picture size that arrives just after the metadata isn't taken for sound only", async ({ page }) => {
   const movie = await setUp(page, "player-late-size");
-  // WebKit (WebKitGTK, spike C2) sometimes fires `loadedmetadata` with no size and reports it
+  // WebKit (WebKitGTK, `spikes/c2-desktop`) sometimes fires `loadedmetadata` with no size and reports it
   // ~7 ms later in `resize`. Replay that: no size until 50 ms after the metadata.
   await page.addInitScript(() => {
     const width = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, "videoWidth")!;

@@ -68,12 +68,14 @@
   color: var(--text-1);
 }
 
+/* 24px wide and tall: the smallest pointer target WCAG 2.2 allows (2.5.8). Its line sits
+   just inside the column's edge. */
 .resize {
   position: absolute;
   top: var(--space-2);
   bottom: var(--space-2);
   right: 0;
-  inline-size: var(--space-2);
+  inline-size: var(--space-5);
   cursor: col-resize;
   touch-action: none;
 
@@ -88,9 +90,14 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 50%;
+  right: calc(var(--space-1) - 1px);
   inline-size: 1px;
   background: var(--border);
+
+  [dir="rtl"] & {
+    right: auto;
+    left: calc(var(--space-1) - 1px);
+  }
 }
 
 .resize:hover::after,
@@ -178,7 +185,7 @@
 }
 
 /* Touch: header buttons are fingertip-sized; column widths are dragged with a mouse or set
-   with the keyboard, so the 8px handles stay out of a finger's way. */
+   with the keyboard, so the handles stay out of a finger's way. */
 @media (pointer: coarse) {
   .sortButton {
     min-block-size: var(--hit-min);
