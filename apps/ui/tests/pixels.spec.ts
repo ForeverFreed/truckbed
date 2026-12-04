@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { settled } from "./wait";
 
 /**
  * Pixel baselines (DESIGN.md §18, §19) for the main screens at every tier (xs, md, lg, and tv:
@@ -36,10 +37,7 @@ async function ids(page: Page) {
 const DATES = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b|\bago\b|\bnow\b|Today|Yesterday/;
 
 async function settle(page: Page) {
-  await page.waitForLoadState("load");
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  // Past the 300 ms skeleton delay and the progress line.
-  await page.waitForTimeout(800);
+  await settled(page);
   await page.mouse.move(0, 0);
 }
 

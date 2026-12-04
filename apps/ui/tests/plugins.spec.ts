@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from "@playwright/test";
+import { settled } from "./wait";
 
 /**
  * Server → Plugins (DESIGN.md §11.2) against the real plugin host: install
@@ -43,8 +44,7 @@ function trackErrors(page: Page) {
 
 /** No sideways scrolling, no axe violations, a screenshot for review. */
 async function audit(page: Page, name: string, tier: string) {
-  await page.waitForLoadState("load");
-  await page.waitForTimeout(700);
+  await settled(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, `${name} (${tier}): page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

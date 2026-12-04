@@ -112,7 +112,10 @@ export function OfflineBanner() {
   );
 }
 
-/** Thin progress line at the top while anything refetches in the background (§9). */
+/**
+ * Thin progress line at the top while anything refetches in the background (§9). `data-busy`
+ * is there for as long as anything is being fetched or saved, shown or not.
+ */
 export function TopProgress() {
   const busy = useIsFetching() + useIsMutating() > 0;
   const [shown, setShown] = useState(false);
@@ -125,5 +128,5 @@ export function TopProgress() {
       setShown(false);
     };
   }, [busy]);
-  return <div className={cx(s.progress, busy && shown && s.progressOn)} aria-hidden="true" />;
+  return <div className={cx(s.progress, busy && shown && s.progressOn)} data-busy={busy || undefined} aria-hidden="true" />;
 }

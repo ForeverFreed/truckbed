@@ -346,7 +346,11 @@ test("Auto gives up on a stream it can't switch down from when it keeps stalling
   await stall(true);
   await stall(false);
   await stall(true);
-  await page.waitForTimeout(500);
+  // Something later that does happen: the screen follows a seek. A restart asked for by the
+  // stalls above would have been sent before it.
+  await stall(false);
+  await page.keyboard.press("2");
+  await expect(page.getByText("0:12 / 1:00")).toBeVisible();
   expect(bodies).toHaveLength(2);
   await leavePlayer(page);
 });

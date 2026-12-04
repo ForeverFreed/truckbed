@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { idle, settled } from "./wait";
 
 /**
  * DESIGN.md §16: moving focus or hovering one card MUST NOT re-render its row or grid (weak TV
@@ -76,7 +77,7 @@ test("hovering and focusing cards re-renders neither the row nor the cards (home
   await page.goto("/");
   // Every row (each loads on its own; one arriving late would count as renders below).
   for (const library of ["Catalog", "Movies", "Shows"]) await expect(page.getByRole("heading", { name: `Recently added in ${library}` })).toBeVisible();
-  await page.waitForTimeout(1000);
+  await settled(page);
   // The hook sees the app: rows and cards rendered while it loaded.
   const loaded = await counts(page);
   expect(loaded.row, JSON.stringify(loaded)).toBeGreaterThan(0);
@@ -87,14 +88,15 @@ test("hovering and focusing cards re-renders neither the row nor the cards (home
   for (let i = 0; i < 3; i++) {
     const box = (await cards.nth(i).boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
-    await page.waitForTimeout(150);
+    await idle(page);
   }
   await page.mouse.move(5, 5);
   await cards.first().focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowLeft");
-  await page.waitForTimeout(500);
+  // Anything the hovers and key presses set off has been rendered by now.
+  await idle(page);
   const after = await counts(page);
   console.log("home renders after hover and focus:", JSON.stringify(after));
   expect(after.card, JSON.stringify(after)).toBe(0);
@@ -106,7 +108,7 @@ test("hovering and focusing cards doesn't re-render the library grid", async ({ 
   await signIn(page);
   await page.goto("/library/1");
   await expect(page.locator("main a[aria-keyshortcuts]").first()).toBeVisible();
-  await page.waitForTimeout(1000);
+  await settled(page);
   expect((await counts(page)).grid).toBeGreaterThan(0);
 
   await reset(page);
@@ -114,13 +116,14 @@ test("hovering and focusing cards doesn't re-render the library grid", async ({ 
   for (let i = 0; i < 3; i++) {
     const box = (await cards.nth(i).boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
-    await page.waitForTimeout(150);
+    await idle(page);
   }
   await page.mouse.move(5, 5);
   await cards.first().focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowLeft");
-  await page.waitForTimeout(500);
+  // Anything the hovers and key presses set off has been rendered by now.
+  await idle(page);
   const after = await counts(page);
   console.log("library renders after hover and focus:", JSON.stringify(after));
   expect(after.card, JSON.stringify(after)).toBe(0);

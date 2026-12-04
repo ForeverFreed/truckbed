@@ -1,7 +1,7 @@
 name: CI
 
 # Kept within the free Actions allowance for a private repo:
-# - pushes and PRs that only touch docs don't run CI;
+# - pushes and PRs that only touch docs or the issue forms don't run CI;
 # - the Windows job and the advisory lookup run weekly, on version tags and on demand, not on
 #   every push;
 # - the release image (amd64 + arm64, the arm64 half compiled under emulation) is built only for
@@ -16,11 +16,13 @@ on:
       - "**.md"
       - "docs/**"
       - "LICENSE"
+      - ".github/ISSUE_TEMPLATE/**"
   pull_request:
     paths-ignore:
       - "**.md"
       - "docs/**"
       - "LICENSE"
+      - ".github/ISSUE_TEMPLATE/**"
   schedule:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC: the Windows job and the advisory lookup
   workflow_dispatch:
@@ -65,17 +67,23 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
+      # Registry, pnpm store and build output. Restoring and saving take about two minutes and
+      # save about nine of compiling. The test browsers and the plugin build aren't in it:
+      # fetching or building them takes less time than moving them through the cache would.
       # v2: built with CI's cargo settings (see dev/nitrate). A new prefix starts clean, so
       # artifacts built with other settings aren't restored next to the new ones.
-      - name: Cache cargo and pnpm state
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Restore cargo and pnpm state
+        id: cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             dev/state/home/.cargo/registry
             dev/state/home/.pnpm-store
             dev/state/target
           key: dev-v2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}
-          restore-keys: dev-v2-${{ matrix.arch }}-
+          restore-keys: |
+            dev-v2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}-
+            dev-v2-${{ matrix.arch }}-
       - run: dev/nitrate image
       - run: dev/nitrate check
         env:
@@ -83,6 +91,19 @@ jobs:
       - name: Disk space left
         if: always()
         run: df -h /
+      # Saved when the check fails too: what was compiled is still good, and the run that
+      # fixes the failure shouldn't start from nothing. A failed run's state gets a key of its
+      # own, which the next run falls back to, so a half-built folder never becomes the entry
+      # that later runs treat as complete.
+      - name: Save cargo and pnpm state
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            dev/state/home/.cargo/registry
+            dev/state/home/.pnpm-store
+            dev/state/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}', github.run_id) || '' }}
       # Playwright's traces, screenshots and error context for failed UI tests, and the log
       # of the server they ran against.
       - name: Upload UI test results

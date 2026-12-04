@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { idle, settled } from "./wait";
 
 /**
  * Touch (DESIGN.md §12.2) on a phone (the xs tier: touch, coarse pointer): pull-to-refresh,
@@ -21,6 +22,7 @@ type Point = { x: number; y: number };
 async function touch(page: Page, from: Point, to: Point = from, holdMs = 0) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+  // How long the finger stays down: the press itself, not a wait for the page.
   if (holdMs) await page.waitForTimeout(holdMs);
   const steps = to.x === from.x && to.y === from.y ? 0 : 10;
   for (let i = 1; i <= steps; i++)
@@ -38,29 +40,33 @@ test("pull-to-refresh refetches the page; a mouse drag doesn't", async ({ page }
   await signIn(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
-  await page.waitForTimeout(500);
+  await settled(page);
 
-  // A mouse dragging down from the top does nothing.
   let fetched = 0;
   page.on("request", (r) => {
     if (isLibraries(r.url())) fetched++;
   });
+  const pull = async () => {
+    const refetch = page.waitForRequest((r) => isLibraries(r.url()));
+    await touch(page, { x: 195, y: 150 }, { x: 195, y: 450 });
+    await refetch;
+    await settled(page);
+  };
+
+  // A mouse dragging down from the top does nothing.
   await page.mouse.move(195, 150);
   await page.mouse.down();
   await page.mouse.move(195, 500, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(800);
-  expect(fetched).toBe(0);
-
+  await settled(page);
   // A finger pulling down past the distance refetches the page's queries.
-  const refetch = page.waitForRequest((r) => isLibraries(r.url()));
-  await touch(page, { x: 195, y: 150 }, { x: 195, y: 450 });
-  await refetch;
-  // A short pull doesn't.
-  fetched = 0;
+  await pull();
+  expect(fetched, "the mouse drag fetched nothing; the pull fetched once").toBe(1);
+  // A short pull doesn't: after it, the next real pull's request is still only the second.
   await touch(page, { x: 195, y: 150 }, { x: 195, y: 190 });
-  await page.waitForTimeout(800);
-  expect(fetched).toBe(0);
+  await settled(page);
+  await pull();
+  expect(fetched, "the short pull fetched nothing").toBe(2);
 });
 
 test("long-press on a card opens its menu as a bottom sheet", async ({ page }) => {
@@ -136,14 +142,14 @@ for (const screen of SCREENS) {
     await signIn(page);
     await page.goto(screen.path);
     await screen.ready(page);
-    await page.waitForTimeout(500);
+    await settled(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "a coarse pointer").toBe(true);
     // Whole page, a screen at a time.
     const found = new Set<string>();
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
     for (let y = 0; y < Math.min(height, 6000); y += 700) {
       await page.evaluate((top) => window.scrollTo(0, top), y);
-      await page.waitForTimeout(150);
+      await idle(page);
       for (const t of await smallTargets(page)) found.add(t);
     }
     expect([...found]).toEqual([]);

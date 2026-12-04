@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { settled } from "./wait";
 
 /**
  * Every main screen at every layout tier (DESIGN.md §3, §19): no accessibility violations
@@ -28,10 +29,7 @@ function trackErrors(page: Page) {
 }
 
 async function audit(page: Page, name: string, project: string, p4 = false) {
-  // Let skeletons resolve and the 300 ms progress line settle. (Not "networkidle": the live
-  // event stream keeps a request open for as long as the page is.)
-  await page.waitForLoadState("load");
-  await page.waitForTimeout(700);
+  await settled(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, `${name}: page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

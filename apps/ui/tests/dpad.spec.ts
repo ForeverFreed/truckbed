@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { settled } from "./wait";
 
 /**
  * 10-foot mode and remote control (DESIGN.md §12.4). The `tv` project
@@ -69,7 +70,7 @@ test("D-pad: rows, sidebar, details, player and Back with focus restored", async
   await signIn(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
-  await page.waitForTimeout(500);
+  await settled(page);
 
   // Nothing focused yet: Down enters the page at its first card.
   await page.keyboard.press("ArrowDown");
@@ -116,7 +117,7 @@ test("D-pad: rows, sidebar, details, player and Back with focus restored", async
 
   // Player: any key shows the controls; Down focuses a control; Left/Right then move between
   // controls (not seek); Up/Down between the control rows.
-  await page.waitForTimeout(500);
+  await expect(page.getByRole("slider", { name: "Seek" })).toBeVisible();
   await page.keyboard.press("ArrowDown");
   const control = await focused(page);
   expect(control.tag, JSON.stringify(control)).not.toBe("BODY");
@@ -235,6 +236,7 @@ async function focusFirstCard(page: Page) {
 /** Holding OK (no right click on a remote) opens the card's menu instead of the card. */
 async function holdOk(page: Page) {
   await page.keyboard.down("Enter");
+  // How long the key is held: the press itself, not a wait for the page.
   await page.waitForTimeout(900);
   await page.keyboard.up("Enter");
 }
