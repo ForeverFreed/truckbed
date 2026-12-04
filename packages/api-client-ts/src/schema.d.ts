@@ -2093,7 +2093,7 @@ export interface components {
             problem?: string | null;
             /** @description GPU render nodes visible to the server. */
             renderNodes: string[];
-            vaapi?: null | components["schemas"]["VaapiCaps"];
+            vaapi?: components["schemas"]["VaapiCaps"] | null;
         };
         /** @description Response body of `GET /health`. */
         Health: {
@@ -2246,7 +2246,7 @@ export interface components {
         LibraryActivity: {
             /** @description Libraries waiting to be scanned. */
             queued: number[];
-            running?: null | components["schemas"]["TaskDto"];
+            running?: components["schemas"]["TaskDto"] | null;
         };
         LibraryDto: {
             /** Format: int64 */
@@ -2359,7 +2359,7 @@ export interface components {
             height?: number | null;
             /** @description No overview, or no poster (movies, series). */
             missingMetadata: boolean;
-            resolution?: null | components["schemas"]["Resolution"];
+            resolution?: components["schemas"]["Resolution"] | null;
             /**
              * Format: int64
              * @description Bytes on disk (all files).
@@ -2407,7 +2407,7 @@ export interface components {
          */
         MfaMethod: "totp" | "recoveryCode" | "passkey";
         NextEpisodeResponse: {
-            episode?: null | components["schemas"]["ItemSummaryDto"];
+            episode?: components["schemas"]["ItemSummaryDto"] | null;
         };
         ParentRef: {
             /** Format: int64 */
@@ -2461,7 +2461,7 @@ export interface components {
         /** @enum {string} */
         PlayMode: "direct" | "remux" | "transcode";
         PlaybackInfo: {
-            audio?: null | components["schemas"]["AudioPlan"];
+            audio?: components["schemas"]["AudioPlan"] | null;
             /** Format: int32 */
             audioStreamIndex?: number | null;
             /** @description Key of the subtitle drawn into the picture. */
@@ -2731,7 +2731,7 @@ export interface components {
         /** @description What a smart view shows: a library view's sort, search, chips and filter-builder rules. */
         SavedQuery: {
             /** @default null */
-            filter: null | components["schemas"]["FilterGroup"];
+            filter: components["schemas"]["FilterGroup"] | null;
             /**
              * @default {
              *       "addedWithinDays": null,
@@ -2755,8 +2755,8 @@ export interface components {
         };
         /** @description A null subtitle is an explicit choice of Off. No saved document means use defaults. */
         SeriesTrackPreferences: {
-            audio?: null | components["schemas"]["AudioPreference"];
-            subtitle?: null | components["schemas"]["SubtitlePreference"];
+            audio?: components["schemas"]["AudioPreference"] | null;
+            subtitle?: components["schemas"]["SubtitlePreference"] | null;
         };
         /**
          * @description Public, unauthenticated information about a server. Clients use it to show which
@@ -3016,7 +3016,7 @@ export interface components {
             recoveryCodesLeft: number;
         };
         TrackPreferencesResponse: {
-            preferences?: null | components["schemas"]["SeriesTrackPreferences"];
+            preferences?: components["schemas"]["SeriesTrackPreferences"] | null;
         };
         UpdateLibraryRequest: {
             name?: string | null;
@@ -3046,7 +3046,7 @@ export interface components {
             libraryIds?: number[] | null;
             /** @description Sets a new password (admin reset). Logs the user out everywhere. */
             password?: string | null;
-            role?: null | components["schemas"]["Role"];
+            role?: components["schemas"]["Role"] | null;
         };
         UserDataDto: {
             played: boolean;
@@ -3128,9 +3128,15 @@ export interface components {
              * @default true
              */
             subtitleBackground: boolean;
-            /** @default white */
+            /**
+             * @description Colour of subtitle text.
+             * @default white
+             */
             subtitleColor: components["schemas"]["SubtitleColor"];
-            /** @default outline */
+            /**
+             * @description Edge around subtitle letters, for contrast without (or with) the box.
+             * @default outline
+             */
             subtitleEdge: components["schemas"]["SubtitleEdge"];
             /** @default medium */
             subtitleSize: components["schemas"]["SubtitleSize"];

@@ -30,7 +30,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -73,7 +72,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -145,7 +143,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -165,7 +162,6 @@
             }
           },
           "429": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -201,7 +197,6 @@
         "operationId": "me",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -211,7 +206,6 @@
             }
           },
           "401": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -232,7 +226,6 @@
         "operationId": "options",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -264,7 +257,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -306,7 +298,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -361,7 +352,6 @@
             "description": "Password changed"
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -405,7 +395,6 @@
             }
           },
           "429": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -440,7 +429,6 @@
             "description": "Password changed"
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -482,7 +470,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -502,7 +489,6 @@
             }
           },
           "429": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -534,7 +520,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -586,7 +571,6 @@
         },
         "responses": {
           "201": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -606,7 +590,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -646,7 +629,6 @@
             }
           },
           "429": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -678,7 +660,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -731,7 +712,6 @@
             }
           },
           "401": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -752,7 +732,6 @@
         "operationId": "list_invites",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -765,7 +744,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -794,7 +772,6 @@
         },
         "responses": {
           "201": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -804,7 +781,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -840,7 +816,6 @@
             "description": "Revoked"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -871,7 +846,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -881,7 +855,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -912,7 +885,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -922,7 +894,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -965,7 +936,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1011,7 +981,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1047,7 +1016,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1057,7 +1025,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1090,7 +1057,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1103,7 +1069,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1161,7 +1126,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1240,7 +1204,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1273,7 +1236,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1283,7 +1245,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1326,7 +1287,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1336,7 +1296,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1389,7 +1348,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1420,7 +1378,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1463,7 +1420,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1473,7 +1429,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1509,7 +1464,6 @@
             "description": "Refresh queued"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1562,7 +1516,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1575,7 +1528,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1630,7 +1582,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1663,7 +1614,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1673,7 +1623,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1714,7 +1663,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1724,7 +1672,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1745,7 +1692,6 @@
         "operationId": "list_libraries",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1777,7 +1723,6 @@
         },
         "responses": {
           "201": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1787,7 +1732,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1808,7 +1752,6 @@
         "operationId": "activity",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1865,7 +1808,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1875,7 +1817,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1909,7 +1850,6 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1949,7 +1889,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1959,7 +1898,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1992,7 +1930,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2002,7 +1939,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2162,7 +2098,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2172,7 +2107,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2332,7 +2266,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2342,7 +2275,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2352,7 +2284,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2397,7 +2328,6 @@
             "description": "Scan queued"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2428,7 +2358,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2438,7 +2367,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2470,7 +2398,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2480,7 +2407,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2499,7 +2425,6 @@
         "operationId": "delete_avatar",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2520,7 +2445,6 @@
         "operationId": "list_passkeys",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2554,7 +2478,6 @@
         },
         "responses": {
           "201": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2605,7 +2528,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2661,7 +2583,6 @@
             "description": "Removed"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2705,7 +2626,6 @@
             "description": "Renamed"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2726,7 +2646,6 @@
         "operationId": "get_preferences",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2736,7 +2655,6 @@
             }
           },
           "401": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2765,7 +2683,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2775,7 +2692,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2806,7 +2722,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2826,7 +2741,6 @@
             }
           },
           "429": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2847,7 +2761,6 @@
         "operationId": "my_devices",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2860,7 +2773,6 @@
             }
           },
           "401": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2908,7 +2820,6 @@
             "description": "Signed out"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2929,7 +2840,6 @@
         "operationId": "totp_status",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -2958,7 +2868,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3009,7 +2918,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3084,7 +2992,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3125,7 +3032,6 @@
         "operationId": "list_views",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3138,7 +3044,6 @@
             }
           },
           "401": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3167,7 +3072,6 @@
         },
         "responses": {
           "201": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3177,7 +3081,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3187,7 +3090,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3230,7 +3132,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3240,7 +3141,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3250,7 +3150,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3280,11 +3179,8 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": ""
-          },
+          "204": {},
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3323,7 +3219,6 @@
         "operationId": "list_sessions",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3336,7 +3231,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3368,7 +3262,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3378,7 +3271,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3411,7 +3303,6 @@
             "description": "Ended"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3449,7 +3340,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3502,7 +3392,6 @@
             "description": "Playlist or segment"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3533,7 +3422,6 @@
         "operationId": "list_plugins",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3543,7 +3431,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3573,7 +3460,6 @@
         },
         "responses": {
           "201": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3614,7 +3500,6 @@
         "operationId": "rescan_plugins",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3624,7 +3509,6 @@
             }
           },
           "503": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3655,7 +3539,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3665,7 +3548,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3694,11 +3576,8 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": ""
-          },
+          "204": {},
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3729,7 +3608,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3739,7 +3617,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3781,7 +3658,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3791,7 +3667,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3833,7 +3708,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3843,7 +3717,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3900,7 +3773,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3920,7 +3792,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -3984,7 +3855,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4026,7 +3896,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4050,7 +3919,6 @@
         "operationId": "get_settings",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4060,7 +3928,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4103,7 +3970,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4116,7 +3982,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4143,7 +4008,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4174,7 +4038,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4244,7 +4107,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4264,7 +4126,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4295,7 +4156,6 @@
         "operationId": "setup_status",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4325,7 +4185,6 @@
         },
         "responses": {
           "201": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4378,7 +4237,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4388,7 +4246,6 @@
             }
           },
           "400": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4526,7 +4383,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4539,7 +4395,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4560,7 +4415,6 @@
         "operationId": "problems",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4573,7 +4427,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4597,7 +4450,6 @@
             "description": "Restarting"
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4628,7 +4480,6 @@
         "operationId": "hardware",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4638,7 +4489,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4659,7 +4509,6 @@
         "operationId": "list_users",
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4672,7 +4521,6 @@
             }
           },
           "403": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4701,7 +4549,6 @@
         },
         "responses": {
           "201": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4747,7 +4594,6 @@
             "description": "Deleted"
           },
           "409": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4788,7 +4634,6 @@
         },
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4798,7 +4643,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4837,7 +4681,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4873,7 +4716,6 @@
             "description": "Reset"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4906,7 +4748,6 @@
         ],
         "responses": {
           "200": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4919,7 +4760,6 @@
             }
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -4953,7 +4793,6 @@
             "description": "Signed out"
           },
           "404": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -6169,11 +6008,11 @@
           "vaapi": {
             "oneOf": [
               {
-                "type": "null"
-              },
-              {
                 "$ref": "#/components/schemas/VaapiCaps",
                 "description": "What that GPU can do."
+              },
+              {
+                "type": "null"
               }
             ]
           }
@@ -6635,11 +6474,11 @@
           "running": {
             "oneOf": [
               {
-                "type": "null"
-              },
-              {
                 "$ref": "#/components/schemas/TaskDto",
                 "description": "What the library worker is doing right now."
+              },
+              {
+                "type": "null"
               }
             ]
           }
@@ -6798,11 +6637,7 @@
             "default": []
           },
           "filters": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/LibraryFilters"
-              }
-            ],
+            "$ref": "#/components/schemas/LibraryFilters",
             "default": {
               "addedWithinDays": null,
               "codecs": [],
@@ -6813,27 +6648,15 @@
             }
           },
           "order": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SortOrder"
-              }
-            ],
+            "$ref": "#/components/schemas/SortOrder",
             "default": "asc"
           },
           "sort": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SortField"
-              }
-            ],
+            "$ref": "#/components/schemas/SortField",
             "default": "title"
           },
           "view": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/LibraryView"
-              }
-            ],
+            "$ref": "#/components/schemas/LibraryView",
             "default": "grid"
           }
         }
@@ -6957,10 +6780,10 @@
           "resolution": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Resolution"
               },
               {
-                "$ref": "#/components/schemas/Resolution"
+                "type": "null"
               }
             ]
           },
@@ -7113,10 +6936,10 @@
           "episode": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/ItemSummaryDto"
               },
               {
-                "$ref": "#/components/schemas/ItemSummaryDto"
+                "type": "null"
               }
             ]
           }
@@ -7291,10 +7114,10 @@
           "audio": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/AudioPlan"
               },
               {
-                "$ref": "#/components/schemas/AudioPlan"
+                "type": "null"
               }
             ]
           },
@@ -7935,20 +7758,16 @@
           "filter": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/FilterGroup"
               },
               {
-                "$ref": "#/components/schemas/FilterGroup"
+                "type": "null"
               }
             ],
             "default": null
           },
           "filters": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/LibraryFilters"
-              }
-            ],
+            "$ref": "#/components/schemas/LibraryFilters",
             "default": {
               "addedWithinDays": null,
               "codecs": [],
@@ -7959,11 +7778,7 @@
             }
           },
           "order": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SortOrder"
-              }
-            ],
+            "$ref": "#/components/schemas/SortOrder",
             "default": "asc"
           },
           "search": {
@@ -7975,11 +7790,7 @@
             "default": null
           },
           "sort": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SortField"
-              }
-            ],
+            "$ref": "#/components/schemas/SortField",
             "default": "title"
           }
         }
@@ -7991,20 +7802,20 @@
           "audio": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/AudioPreference"
               },
               {
-                "$ref": "#/components/schemas/AudioPreference"
+                "type": "null"
               }
             ]
           },
           "subtitle": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/SubtitlePreference"
               },
               {
-                "$ref": "#/components/schemas/SubtitlePreference"
+                "type": "null"
               }
             ]
           }
@@ -8780,10 +8591,10 @@
           "preferences": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/SeriesTrackPreferences"
               },
               {
-                "$ref": "#/components/schemas/SeriesTrackPreferences"
+                "type": "null"
               }
             ]
           }
@@ -8885,10 +8696,10 @@
           "role": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Role"
               },
               {
-                "$ref": "#/components/schemas/Role"
+                "type": "null"
               }
             ]
           }
@@ -9007,11 +8818,7 @@
             "default": true
           },
           "density": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Density"
-              }
-            ],
+            "$ref": "#/components/schemas/Density",
             "default": "comfortable"
           },
           "disclosure": {
@@ -9052,29 +8859,17 @@
             "default": true
           },
           "subtitleColor": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SubtitleColor",
-                "description": "Colour of subtitle text."
-              }
-            ],
+            "$ref": "#/components/schemas/SubtitleColor",
+            "description": "Colour of subtitle text.",
             "default": "white"
           },
           "subtitleEdge": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SubtitleEdge",
-                "description": "Edge around subtitle letters, for contrast without (or with) the box."
-              }
-            ],
+            "$ref": "#/components/schemas/SubtitleEdge",
+            "description": "Edge around subtitle letters, for contrast without (or with) the box.",
             "default": "outline"
           },
           "subtitleSize": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SubtitleSize"
-              }
-            ],
+            "$ref": "#/components/schemas/SubtitleSize",
             "default": "medium"
           }
         }
