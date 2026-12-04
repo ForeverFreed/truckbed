@@ -28,16 +28,20 @@ use crate::scan::{self, ScanReport};
 /// library crate doesn't depend on providers.
 #[async_trait::async_trait]
 pub trait MetadataRefresher: Send + Sync + 'static {
-    /// Refreshes the given items (parents come before children). Returns how many failed.
-    async fn refresh(&self, item_ids: &[i64]) -> u64;
+    /// Refreshes the given items (parents come before children), calling `progress` with the
+    /// number of items done so far after each one. Returns how many failed.
+    async fn refresh(&self, item_ids: &[i64], progress: &Progress) -> u64;
 }
+
+/// Told how many items are done so far.
+pub type Progress = dyn Fn(u64) + Send + Sync;
 
 /// Does nothing; for tests and for running without metadata providers.
 pub struct NoMetadata;
 
 #[async_trait::async_trait]
 impl MetadataRefresher for NoMetadata {
-    async fn refresh(&self, _item_ids: &[i64]) -> u64 {
+    async fn refresh(&self, _item_ids: &[i64], _progress: &Progress) -> u64 {
         0
     }
 }
@@ -282,7 +286,7 @@ impl LibraryManager {
                     }
                 }
                 Job::Refresh { item_ids } => {
-                    self.inner.refresher.refresh(&item_ids).await;
+                    self.inner.refresher.refresh(&item_ids, &|_| {}).await;
                 }
             }
             self.set_status(None);
@@ -361,7 +365,17 @@ impl LibraryManager {
                 done: 0,
                 total: pending.len() as u64,
             }));
-            report.failed += self.inner.refresher.refresh(&pending).await;
+            let total = pending.len() as u64;
+            let manager = self.clone();
+            let progress = move |done: u64| {
+                manager.set_status(Some(TaskStatus {
+                    library_id,
+                    phase: Phase::Metadata,
+                    done,
+                    total,
+                }));
+            };
+            report.failed += self.inner.refresher.refresh(&pending, &progress).await;
         }
         libraries::set_scanned(db, library_id, report.failed - missing_roots).await?;
 
@@ -583,15 +597,25 @@ impl LibraryManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
     use truckbed_core::model::LibraryKind;
 
-    struct CountingRefresher(AtomicU64);
+    /// Counts the items it's given, and notes the scan's status after reporting the first.
+    #[derive(Default)]
+    struct CountingRefresher {
+        items: AtomicU64,
+        manager: Mutex<Option<LibraryManager>>,
+        seen: Mutex<Option<TaskStatus>>,
+    }
 
     #[async_trait::async_trait]
     impl MetadataRefresher for CountingRefresher {
-        async fn refresh(&self, item_ids: &[i64]) -> u64 {
-            self.0.fetch_add(item_ids.len() as u64, Ordering::SeqCst);
+        async fn refresh(&self, item_ids: &[i64], progress: &Progress) -> u64 {
+            self.items
+                .fetch_add(item_ids.len() as u64, Ordering::SeqCst);
+            progress(1);
+            if let Some(manager) = self.manager.lock().unwrap().as_ref() {
+                *self.seen.lock().unwrap() = manager.status().0;
+            }
             0
         }
     }
@@ -629,13 +653,14 @@ mod tests {
         let lib = libraries::create(&db, "Movies", LibraryKind::Movies, &[root, missing_root])
             .await
             .unwrap();
-        let refresher = Arc::new(CountingRefresher(AtomicU64::new(0)));
+        let refresher = Arc::new(CountingRefresher::default());
         let options = ScanOptions {
             ffprobe_path: "/nonexistent/ffprobe".into(),
             ..Default::default()
         };
         let manager =
             LibraryManager::new(db.clone(), EventBus::default(), options, refresher.clone());
+        *refresher.manager.lock().unwrap() = Some(manager.clone());
 
         let report = manager.scan(lib, false).await.unwrap();
         assert_eq!(report.added, 1);
@@ -649,10 +674,21 @@ mod tests {
         );
         assert!(stored.last_scan_at.is_some());
         assert_eq!(
-            refresher.0.load(Ordering::SeqCst),
+            refresher.items.load(Ordering::SeqCst),
             1,
             "new item sent for metadata"
         );
+        // The scan's status follows the refresher's progress, so the bar moves.
+        assert_eq!(
+            *refresher.seen.lock().unwrap(),
+            Some(TaskStatus {
+                library_id: lib,
+                phase: Phase::Metadata,
+                done: 1,
+                total: 1,
+            })
+        );
+        *refresher.manager.lock().unwrap() = None;
 
         let again = manager.scan(lib, false).await.unwrap();
         assert_eq!((again.added, again.removed), (0, 0), "rescan is a no-op");

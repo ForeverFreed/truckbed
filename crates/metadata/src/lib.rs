@@ -747,8 +747,8 @@ pub fn average_color(path: &std::path::Path) -> Option<String> {
 
 #[async_trait::async_trait]
 impl MetadataRefresher for MetadataService {
-    async fn refresh(&self, item_ids: &[i64]) -> u64 {
-        let failed = self.refresh_all(item_ids).await;
+    async fn refresh(&self, item_ids: &[i64], progress: &truckbed_library::Progress) -> u64 {
+        let failed = self.refresh_all(item_ids, progress).await;
         if let Err(e) = fill_image_colors(&self.db).await {
             tracing::warn!("computing image colours failed: {e}");
         }
@@ -757,9 +757,10 @@ impl MetadataRefresher for MetadataService {
 }
 
 impl MetadataService {
-    async fn refresh_all(&self, item_ids: &[i64]) -> u64 {
+    async fn refresh_all(&self, item_ids: &[i64], progress: &truckbed_library::Progress) -> u64 {
         let mut failed = 0;
         for (n, id) in item_ids.iter().enumerate() {
+            progress(n as u64);
             if let Err(e) = self.refresh_item(*id).await {
                 tracing::warn!(item_id = id, "metadata refresh failed: {e}");
                 failed += 1;
@@ -769,6 +770,7 @@ impl MetadataService {
                 }
             }
         }
+        progress(item_ids.len() as u64);
         failed
     }
 }

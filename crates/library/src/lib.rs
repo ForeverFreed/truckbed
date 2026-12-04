@@ -7,8 +7,8 @@ pub mod scan;
 pub mod watch;
 
 pub use manager::{
-    IndexPhase, IndexStatus, LibraryManager, MetadataRefresher, NoMetadata, Phase, ScanOptions,
-    TaskStatus,
+    IndexPhase, IndexStatus, LibraryManager, MetadataRefresher, NoMetadata, Phase, Progress,
+    ScanOptions, TaskStatus,
 };
 pub use probe::Prober;
 pub use watch::LibraryWatcher;
