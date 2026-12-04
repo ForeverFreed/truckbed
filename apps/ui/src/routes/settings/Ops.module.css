@@ -57,6 +57,45 @@
   overflow-wrap: anywhere;
 }
 
+/* Credits: TMDB's logo stays small, well below the app's own name (TMDB's attribution rules). */
+.credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  max-inline-size: 760px;
+}
+
+.creditLogo {
+  display: flex;
+  flex: none;
+}
+
+.creditLogo img {
+  display: block;
+  block-size: var(--space-4);
+}
+
+.credit p {
+  flex: 1 1 280px;
+}
+
+.creditLinks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .creditLogo,
+  .creditLinks a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--hit-min);
+  }
+}
+
 /* ---- logs ---- */
 .toolbar {
   display: flex;

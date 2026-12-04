@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TruckBed server: third-party licences</title>
+<pre>
+The TruckBed server includes code from these Rust crates, grouped by licence text.
+{{#each licenses}}
+
+
+== {{name}} ({{id}})
+{{#each used_by}}
+{{crate.name}} {{crate.version}}{{#if crate.repository}}  {{crate.repository}}{{/if}}
+{{/each}}
+
+{{text}}
+{{/each}}
+</pre>

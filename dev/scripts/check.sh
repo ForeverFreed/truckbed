@@ -14,6 +14,12 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 step "dependency licences and sources (deny.toml)"
 cargo deny check licenses bans sources
 cargo deny --manifest-path plugin-api/Cargo.toml check licenses bans sources
+# about.toml (the licence notices) lists the same licences as deny.toml.
+licences() { sed -n "/^$2 = \\[/,/^\\]/p" "$1" | grep -o '"[^"]*"' | sort; }
+if ! diff <(licences deny.toml allow) <(licences about.toml accepted); then
+    echo "about.toml's accepted list differs from deny.toml's allow list." >&2
+    exit 1
+fi
 
 step "plugins (SDK, examples, test plugin for wasm32-wasip2)"
 dev/scripts/plugins.sh check
@@ -44,6 +50,9 @@ step "UI typecheck + lint + build"
 pnpm -r typecheck
 pnpm --filter @truckbed/ui lint
 pnpm --filter @truckbed/ui build
+
+step "third-party licence notices (the server's crates)"
+dev/scripts/notices.sh
 
 step "UI size report (budgets report-only) + Chromium 85 CSS guards"
 pnpm --filter @truckbed/ui budget

@@ -172,13 +172,13 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **DOC-028.** Remove the private infrastructure details from the current files. *(Decided: history is kept as-is.)*
 - [x] **TB-042 and DOC-051 (decided).** `spikes/c2-desktop` stays. The mobile and UI-stack spikes are in the git tag `archive/spikes` and off `main`.
 - [x] **TMDB key (decided: stays committed).** TMDB's API terms have no confidentiality clause, and staff call it the publisher's choice.
-- [ ] **TMDB attribution.** Show the TMDB logo and the current required notice ("This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.") on the app's About page. Today it's only in the README, with older wording.
+- [x] **TMDB attribution.** Server → About shows the TMDB logo and the current required notice ("This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."), and the README uses the same wording.
 - [x] Phase and track codes are out of the code comments and test names, per the rule in `AGENTS.md`. The applied database migrations keep theirs (file names and header comments): the server checks each applied file against a stored checksum, so they can't be edited.
 
 **Community and legal files**
 - [x] **DOC-001.** CONTRIBUTING.md, CODE_OF_CONDUCT.md, SUPPORT.md, and the issue forms and PR template in `.github/`.
 - [x] **DOC-002.** SECURITY.md. Turning on private vulnerability reporting is in the GitHub settings list below.
-- [ ] **DOC-003.** Add third-party licence notices for the npm and cargo dependencies shipped in the binary and image. *(The copyright line is in the README.)*
+- [x] **DOC-003.** The build collects the licence notices of the npm packages and crates that ship ([decision](decisions.md#dependency-licences-and-advisories)); the binary embeds them and Server → About links to them. *(The copyright line is in the README.)*
 - [x] **DOC-005.** The AI disclosure in `README.md` says which tools are used and how output is checked, and points to the contribution policy.
 
 **README**
@@ -187,7 +187,7 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **DOC-009.** Add the plugin docs (`docs/plugins.md`, `plugin-api/README.md`) to the README's docs table.
 - [x] **DOC-010.** `README.md` says the example plugins are built from source, not bundled.
 - [x] **DOC-012.** The README's roadmap table lists features, without internal phase and track codes.
-- [ ] **DOC-014.** The screenshots in `docs/screenshots/` are retaken and show the plugins page, but `settings.jpg` still shows a development machine's driver and kernel versions: retake it.
+- [x] **DOC-014.** The screenshots in `docs/screenshots/` are retaken: they show the plugins page, and no machine's driver or kernel versions.
 - [x] **DOC-016.** `plugin-api/README.md` says the plugin SDK isn't on crates.io yet and shows the git dependency.
 
 **Planning docs and DESIGN.md**

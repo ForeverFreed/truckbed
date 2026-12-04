@@ -2,7 +2,7 @@ import { i18n } from "./index";
 
 /**
  * English strings for the Server area's admin pages (libraries, users, invites, test email, the
- * transcoding hardware panel, plugins) and the plugin problems of the problems indicator (admins
+ * transcoding hardware panel, plugins, About's credits) and the plugin problems of the problems indicator (admins
  * only too). They load with those lazy pages instead of with every page, like
  * `account.ts`: each page imports this module, which merges the strings into the default
  * namespace before it renders. Keys other pages also use (the settings search, the profile's role
@@ -10,6 +10,17 @@ import { i18n } from "./index";
  */
 export const enAdmin = {
   admin: {
+    about: {
+      creditsTitle: "Credits and licences",
+      tmdbLogo: "TMDB",
+      tmdbNotice: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.",
+      licence: "TruckBed is free software under the GNU General Public License, version 3 or later. It comes with no warranty.",
+      source: "Source code",
+      licencesUi: "Licences of the packages in the web UI",
+      licencesServer: "Licences of the packages in the server",
+      licenceAtkinson: "Licence of the Atkinson Hyperlegible Next font",
+      licenceJetBrainsMono: "Licence of the JetBrains Mono font",
+    },
     libraries: {
       addAndScan: "Add and scan",
       added: "Added \u201c{{name}}\u201d. Scanning now.",

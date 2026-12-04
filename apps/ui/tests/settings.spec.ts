@@ -221,6 +221,24 @@ test("activity page renders scans and playback", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Playing now" })).toBeVisible();
 });
 
+test("About credits TMDB and links to licence files that exist", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/about");
+  const credits = page.getByRole("region", { name: "Credits and licences" });
+  await expect(credits.getByText("not endorsed, certified, or otherwise approved by TMDB")).toBeVisible();
+  const logo = credits.getByRole("img", { name: "TMDB" });
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  // The notices are written by the build (Vite and dev/scripts/notices.sh), the font licences
+  // come from public/: a link to a file the build didn't produce would be a 404.
+  const files = await credits.locator('a[href^="/licenses/"]').evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
+  expect(files).toHaveLength(4);
+  for (const href of files) {
+    const res = await page.request.get(href);
+    expect(res.status(), href).toBe(200);
+    expect((await res.text()).length, href).toBeGreaterThan(1000);
+  }
+});
+
 /** A 1×1 PNG: enough for the browser to shrink and the server to re-encode. */
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
 

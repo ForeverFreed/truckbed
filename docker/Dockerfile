@@ -21,12 +21,29 @@ WORKDIR /src
 # TruckBed ships with its project TMDB key; --build-arg TRUCKBED_TMDB_API_KEY=... replaces it
 # (e.g. for a fork with its own key).
 ARG TRUCKBED_TMDB_API_KEY=
-COPY Cargo.toml Cargo.lock ./
+# cargo-about collects the licence texts of the server's crates (dev/scripts/notices.sh). A release
+# binary, pinned by checksum; dev/Dockerfile installs the same one.
+ARG CARGO_ABOUT=0.9.3
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) triple=x86_64-unknown-linux-musl sum=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4 ;; \
+        arm64) triple=aarch64-unknown-linux-musl sum=eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e ;; \
+        *) echo "no cargo-about build for this architecture" >&2; exit 1 ;; \
+    esac \
+    && curl -4 -sSfL -o /tmp/cargo-about.tar.gz \
+        "https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT}/cargo-about-${CARGO_ABOUT}-${triple}.tar.gz" \
+    && echo "${sum}  /tmp/cargo-about.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/cargo-about.tar.gz -C /usr/local/cargo/bin --strip-components=1 \
+        "cargo-about-${CARGO_ABOUT}-${triple}/cargo-about" \
+    && rm /tmp/cargo-about.tar.gz
+COPY Cargo.toml Cargo.lock about.toml ./
 COPY crates crates
 # The plugin host generates its bindings from plugin-api/wit at compile time.
 COPY plugin-api/wit plugin-api/wit
+COPY dev/scripts/notices.sh dev/scripts/third-party-server.hbs dev/scripts/
 COPY --from=ui /src/apps/ui/dist apps/ui/dist
-RUN cargo build --release --locked -p truckbed-server --features embed-ui \
+# The crates' licence notices go into the UI build before the binary embeds it.
+RUN dev/scripts/notices.sh \
+    && cargo build --release --locked -p truckbed-server --features embed-ui \
     && cp target/release/truckbed-server /usr/local/bin/truckbed-server
 
 # ---- runtime ------------------------------------------------------------------------------

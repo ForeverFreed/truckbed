@@ -297,7 +297,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** `dev/truckbed check` runs cargo-deny's licence, source and wildcard checks (`deny.toml`) on the server workspace and on `plugin-api`. A crate with a licence that isn't on the allow-list fails the check until someone reads the licence and adds it. Known vulnerabilities (RustSec) are looked up by a separate CI job: weekly, on version tags and on demand.
 - **Why:** the licence answer depends only on `Cargo.lock`, so it belongs in the check. The advisory answer changes without the repo changing and needs the network, so in the check it would fail commits that touched nothing.
-- **Current state:** every licence in the tree is GPL-3.0-or-later compatible (the list is in `deny.toml`). The npm packages shipped in the UI are MIT, ISC, 0BSD or Apache-2.0, plus the two fonts under the SIL Open Font License; nothing checks those automatically *(planned)*.
+- **Current state:** every licence in the tree is GPL-3.0-or-later compatible (the list is in `deny.toml`). The npm packages shipped in the UI are MIT, ISC, 0BSD or Apache-2.0, plus the two fonts under the SIL Open Font License; an allow-list check for those *(planned)*.
+- **Notices:** the licence texts of what ships are collected at build time, not committed: the UI build writes the npm packages' (`apps/ui/scripts/third-party-notices.ts`, which stops the build on a package with no licence), and `dev/scripts/notices.sh` writes the crates' with cargo-about (`about.toml`). Both land in the UI build, so the binary embeds them, and Server → About links to them. A committed copy would go stale with every dependency update.
 
 ### Image name
 

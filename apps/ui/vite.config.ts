@@ -2,6 +2,7 @@ import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { thirdPartyNotices } from "./scripts/third-party-notices";
 
 // The oldest engine we support is Samsung Tizen 6.5 (2022 TVs, Chromium M85); LG webOS 22
 // is Chromium 87. JS and CSS are compiled down to that (DESIGN.md §18.1, docs/decisions.md).
@@ -16,6 +17,7 @@ export default defineConfig({
     // React Compiler (stable Babel build): automatic memoization, so components don't
     // re-render needlessly on weak TV CPUs.
     babel({ presets: [reactCompilerPreset()] }),
+    thirdPartyNotices(),
   ],
   resolve: {
     // `@/components`, `@/api`… (DESIGN.md §6, §18).

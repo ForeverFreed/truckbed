@@ -26,7 +26,7 @@ Adaptive streaming that converts only what's being watched, one UI for every scr
 |---|---|
 | ![Details page with backdrop, metadata line and Resume button](docs/screenshots/details.jpg) | ![The player paused on Night of the Living Dead, with the scrub bar and controls](docs/screenshots/player.jpg) |
 | **Library** | **Server settings** |
-| ![A movie library as a poster grid with filter chips](docs/screenshots/library.jpg) | ![Server → Transcoding settings, generated from the settings schema, showing the detected GPU](docs/screenshots/settings.jpg) |
+| ![A movie library as a poster grid with filter chips](docs/screenshots/library.jpg) | ![Server → Transcoding settings, generated from the settings schema](docs/screenshots/settings.jpg) |
 
 <table>
 <tr><th>10-foot TV mode</th><th>Phone</th></tr>
@@ -125,7 +125,7 @@ Every tool runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): R
 dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
 dev/truckbed check       # everything CI runs: fmt, clippy, licences, tests, codegen drift, UI lint/build/size report/e2e
 dev/truckbed codegen     # regenerate openapi.json, settings.schema.json and the TS client
-dev/truckbed ui          # build the web UI into apps/ui/dist
+dev/truckbed ui          # build the web UI into apps/ui/dist, with the third-party licence notices
 dev/truckbed server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist
 dev/truckbed ui-dev      # Vite dev server on http://127.0.0.1:5173 (with dev/truckbed server running)
 dev/truckbed ui-e2e      # Chromium 85 smoke + Playwright (axe, layout, pixels) against a throwaway server
@@ -204,4 +204,6 @@ The detailed status, what's next and open questions are in [`docs/roadmap.md`](d
 
 Copyright (C) 2026 The TruckBed contributors. TruckBed is free software under the [GPL-3.0-or-later](LICENSE); the plugin interface and SDK in [`plugin-api/`](plugin-api/) are MIT OR Apache-2.0. The bundled fonts (Atkinson Hyperlegible Next, JetBrains Mono) are under the SIL Open Font License; their licence texts ship with the UI build.
 
-This product uses the TMDB API but is not endorsed or certified by TMDB.
+The licences of the Rust crates and npm packages built into the server and the web UI are collected at build time; Server → About links to them, and to the font licences.
+
+This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.

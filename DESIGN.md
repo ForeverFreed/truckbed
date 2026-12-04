@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.21.
+> **Status:** Living document. Version 0.22.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -427,6 +427,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - Changes that require restart/rescan say so before saving, and offer to do it.
 - **Layout:** the sub-nav (area name, search field, page list) sits left of the page from `md` up; the area's bare URL opens its first page. On phones the area's URL *is* the page list (with search), and each page starts with a "‹ Area name" link back to it.
 - **Server pages** are generated from the settings schema: one page per `x-category` (General, Libraries, Users, Transcoding, Networking, Logs, plus Activity and About; a category the UI doesn't know gets its own page). A page that also manages things (libraries, users, the transcoding hardware, the live log) shows them first and its settings below.
+- **About** shows what's running, Restart, settings export and import, then **Credits and licences**: the TMDB logo (bundled, small, linked to TMDB) beside TMDB's required notice, the licence line, and links to the source code and to the licence files the build writes (the web UI's packages, the server's packages, the two fonts). The settings history comes last.
 - **Field anatomy:** label (the schema title), one-line description, then a quiet line: "Default: X", "Applies after a restart", "Learn more" (new tab) and "Reset to default" when the value differs. A setting fixed by an environment variable is read-only and says "Set by TRUCKBED__…". Secrets are password fields that never show the saved value ("A value is saved; it isn't shown.").
 - **Advanced** options of a page sit in one collapsed section at the bottom, its open state remembered per page and user; a search hit inside it opens it.
 - **Search** covers every page of the area (titles, descriptions, keys, environment names) and lives in the URL (`?q=`). Results are grouped by page; picking one opens the page with the field scrolled into view, focused and outlined for a few seconds. No match: "No settings match "x"". Unsaved edits survive a search.
@@ -686,3 +687,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-03 | v0.19: §8 Auto names the original picture "Source" when there's nothing to switch to, and moves once to a stream it can switch down from when that keeps stalling; a single rendition no longer counts as an adaptive stream in the menu | Owner decision: quality switching like YouTube's, also on direct play ([decision](docs/decisions.md#quality-switching-works-like-youtubes)) |
 | 2026-12-03 | v0.20: the project name is TruckBed (locked decisions, wordmark, file names the UI offers, the `window.truckbedShell` bridge) | Owner decision after a trademark search ([decision](docs/decisions.md#project-name)) |
 | 2026-12-03 | v0.21: §13 says what the accessibility tests cover (axe with the WCAG 2.2 rules; a table's resize handle is a 24px target); §4.3 and §18.1 name where the fonts and a first polyfill live; §16 no longer calls the report-only budget enforced | The document named files that don't exist and promised WCAG 2.2 while the tests ran the 2.1 rules |
+| 2026-12-03 | v0.22: §11 Server → About gets Credits and licences (TMDB logo and notice, licence line, links to the third-party licence files) | TMDB's API terms ask for the logo and notice inside the app, and the bundled packages' licences ask for their notices to ship with it |

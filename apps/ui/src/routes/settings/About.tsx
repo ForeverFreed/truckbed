@@ -16,16 +16,28 @@ import { isApiError } from "@/api/client";
 import { errorText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { MASK, settingFields } from "@/lib/settingsSchema";
+import "@/i18n/admin";
+// `?no-inline`: a file of its own, not a data URL inside the admin chunk.
+import tmdbLogo from "@/assets/tmdb.svg?no-inline";
 import { RestartButton } from "./Restart";
 import { ServerPage } from "./ServerPage";
 import s from "./Ops.module.css";
 
 /**
- * Server → About: what's running, Restart, settings Export/Import, and who changed which
- * setting when (the settings audit log).
+ * Server → About: what's running, Restart, settings Export/Import, credits and licences, and
+ * who changed which setting when (the settings audit log).
  */
 
 const EXPORT_URL = "/api/v1/settings/export";
+const TMDB_URL = "https://www.themoviedb.org/";
+const SOURCE_URL = "https://github.com/ForeverFreed/truckbed";
+/** Written into the UI build: by Vite (`scripts/third-party-notices.ts`), by `dev/scripts/notices.sh`, and from `public/licenses/`. */
+const LICENCE_FILES = [
+  { key: "licencesUi", href: "/licenses/third-party-ui.html" },
+  { key: "licencesServer", href: "/licenses/third-party-server.html" },
+  { key: "licenceAtkinson", href: "/licenses/OFL-atkinson-hyperlegible-next.txt" },
+  { key: "licenceJetBrainsMono", href: "/licenses/OFL-jetbrains-mono.txt" },
+] as const;
 
 type Row = { key: string; entry: SettingsAuditEntry; section: string; field: string; from: unknown; to: unknown };
 
@@ -71,8 +83,39 @@ export default function About() {
           <ImportButton />
         </div>
       </Section>
+      <Credits />
       <History view={settings.data} />
     </ServerPage>
+  );
+}
+
+/** TMDB's attribution (its API terms ask for the logo and this notice), and the licences. */
+function Credits() {
+  const { t } = useTranslation();
+  return (
+    <Section title={t("admin.about.creditsTitle")} id="about-credits">
+      <div className={s.credit}>
+        <a href={TMDB_URL} target="_blank" rel="noreferrer" className={s.creditLogo}>
+          <img src={tmdbLogo} alt={t("admin.about.tmdbLogo")} />
+        </a>
+        <p className={s.muted}>{t("admin.about.tmdbNotice")}</p>
+      </div>
+      <p className={s.muted}>{t("admin.about.licence")}</p>
+      <ul className={s.creditLinks}>
+        <li>
+          <a href={SOURCE_URL} target="_blank" rel="noreferrer">
+            {t("admin.about.source")}
+          </a>
+        </li>
+        {LICENCE_FILES.map((f) => (
+          <li key={f.key}>
+            <a href={f.href} target="_blank" rel="noreferrer">
+              {t(`admin.about.${f.key}`)}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
