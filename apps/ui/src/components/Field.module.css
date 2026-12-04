@@ -63,9 +63,9 @@
   border-color: var(--border);
 }
 
+/* Focus keeps the global ring (base.css) and adds the accent border. */
 .input:focus {
   border-color: var(--accent);
-  outline: none;
 }
 
 .input::placeholder {
@@ -77,6 +77,7 @@
   opacity: 0.6;
 }
 
+/* An invalid field keeps its danger border while focused; the ring sits outside it. */
 .input[aria-invalid="true"] {
   border-color: var(--danger);
 }

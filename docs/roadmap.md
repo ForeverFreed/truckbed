@@ -149,7 +149,7 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **RUST-003.** Make the plugin memory cap (`crates/plugin-host/src/runtime.rs`) cover all of a plugin's memories.
 
 **UI bugs a first tester would hit**
-- [ ] **UI-001 and UI-002.** Visible focus on text fields, including invalid ones (`apps/ui/src/components/Field.module.css`), and on Select options (`Select.module.css`).
+- [x] **UI-001 and UI-002.** Visible focus on text fields, including invalid ones (`apps/ui/src/components/Field.module.css`), and on Select options (`Select.module.css`).
 - [ ] **UI-005.** The player's Back (`apps/ui/src/routes/Player.tsx`) must not leave Nitrate when a `/play` link was opened from outside.
 - [ ] **UI-006.** Fix "Unknown×" for the encoder speed in Playback info (`apps/ui/src/routes/Player.tsx`).
 - [ ] **UI-008 and UI-009.** Fix the silent Watched column in list view (`apps/ui/src/routes/Library.tsx`) and the log's live region that announces every line (`apps/ui/src/routes/settings/Logs.tsx`).

@@ -156,6 +156,47 @@ test("search finds a setting and focuses it", async ({ page }) => {
   await expect(page.getByText("No settings match “zzzz-nothing”")).toBeVisible();
 });
 
+/** The focused element's outline, with what it is (DESIGN.md §12.3: 2px accent, solid). */
+const focusRing = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el) return "nothing focused";
+    const css = getComputedStyle(el);
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    const probe = document.createElement("i");
+    probe.style.color = accent;
+    document.body.append(probe);
+    const accentRgb = getComputedStyle(probe).color;
+    probe.remove();
+    const what = `${el.tagName.toLowerCase()}[role=${el.getAttribute("role")}][aria-invalid=${el.getAttribute("aria-invalid")}]`;
+    return `${what} ${css.outlineStyle} ${css.outlineWidth} ${css.outlineColor === accentRgb ? "accent" : css.outlineColor}`;
+  });
+
+test("a focused text field shows the focus ring, valid or not", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/transcoding");
+  const conversions = page.getByLabel("Conversions at once");
+  await conversions.focus();
+  await expect.poll(() => focusRing(page)).toBe("input[role=null][aria-invalid=null] solid 2px accent");
+  await conversions.fill("0");
+  await conversions.blur();
+  await expect(page.getByText("Enter 1 or more.")).toBeVisible();
+  await conversions.focus();
+  await expect.poll(() => focusRing(page)).toBe("input[role=null][aria-invalid=true] solid 2px accent");
+  await saveBar(page).getByRole("button", { name: "Discard" }).click();
+});
+
+test("the highlighted option of a Select shows the focus ring", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/logs");
+  await page.getByRole("combobox", { name: "Show", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => focusRing(page)).toBe("div[role=option][aria-invalid=null] solid 2px accent");
+  await page.keyboard.press("Escape");
+});
+
 test("logs page shows lines and filters by level", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/logs");

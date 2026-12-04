@@ -60,6 +60,16 @@
   background: var(--surface-2);
 }
 
+/* Radix moves focus to the highlighted option: show the ring for keyboards and remotes. */
+.item:focus {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: calc(var(--focus-ring) * -1);
+}
+
+.item:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .indicator {
   position: absolute;
   left: var(--space-3);
