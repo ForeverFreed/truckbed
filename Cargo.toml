@@ -30,7 +30,7 @@ futures = "0.3"
 http-body-util = "0.1"
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1-rustls-tls"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-notify = "8"
+notify = "9"
 p256 = "0.14"
 qrcodegen = "1"
 quick-xml = { version = "0.42", features = ["serialize"] }
