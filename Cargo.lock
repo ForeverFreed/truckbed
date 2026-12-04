@@ -4520,7 +4520,7 @@ name = "truckbed-api"
 version = "0.0.1"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures",
  "http-body-util",
  "image",
@@ -4553,7 +4553,7 @@ name = "truckbed-auth"
 version = "0.0.1"
 dependencies = [
  "argon2 0.5.3",
- "base64 0.22.1",
+ "base64 0.23.1",
  "lettre",
  "qrcodegen",
  "rand 0.9.5",
