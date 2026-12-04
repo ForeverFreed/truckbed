@@ -1,11 +1,13 @@
 name: CI
 
-# Kept within the free Actions allowance for a private repo:
+# What runs when:
 # - pushes and PRs that only touch docs or the issue forms don't run CI;
-# - the Windows job and the advisory lookup run weekly, on version tags and on demand, not on
-#   every push;
-# - the release image (amd64 + arm64, the arm64 half compiled under emulation) is built only for
-#   version tags (v*) and on demand.
+# - the Linux checks, the Windows job and a test build of the release image run on every other
+#   push to main and PR; the Windows job also runs weekly, so a new toolchain or runner image
+#   shows up without a push;
+# - the advisory lookup runs weekly, on version tags and on demand;
+# - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
+#   for version tags (v*) and on demand.
 # `dev/truckbed check` runs the same Linux checks locally before every commit.
 # Actions are pinned by commit, with the version in a comment.
 on:
@@ -27,10 +29,6 @@ on:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC: the Windows job and the advisory lookup
   workflow_dispatch:
     inputs:
-      windows:
-        description: Run the Windows job
-        type: boolean
-        default: true
       image:
         description: Build and push the image (tagged with the branch name)
         type: boolean
@@ -117,12 +115,8 @@ jobs:
           retention-days: 5
           if-no-files-found: ignore
 
-  # Tier 2: Windows builds and runs the Rust tests natively (no UI embedding needed).
+  # Tier 2: Windows lints, builds and runs the Rust tests natively (no UI embedding needed).
   windows:
-    if: >-
-      github.event_name == 'schedule'
-      || startsWith(github.ref, 'refs/tags/v')
-      || (github.event_name == 'workflow_dispatch' && inputs.windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -131,7 +125,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.100"
+          components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The Linux check never compiles the cfg(windows) code, so it is linted here.
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo build --workspace --locked
       # --no-fail-fast: report every failing crate, not just the first.
       - run: cargo test --workspace --locked --no-fail-fast
@@ -151,6 +148,38 @@ jobs:
       - run: dev/truckbed image
       - run: dev/truckbed cargo deny check advisories
       - run: dev/truckbed cargo deny --manifest-path plugin-api/Cargo.toml check advisories
+
+  # `dev/truckbed check` doesn't build the release image, so a Dockerfile that misses a file the
+  # build reads would only show at release time. This builds it for amd64 without publishing it,
+  # then starts it and waits for its HEALTHCHECK.
+  image-build:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          push: false
+          tags: truckbed:ci
+          cache-from: type=gha,scope=image-build
+          cache-to: type=gha,mode=max,scope=image-build
+      - name: Start the image and wait for it to report healthy
+        run: |
+          docker run -d --name truckbed --tmpfs /cache truckbed:ci
+          for _ in $(seq 60); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' truckbed)
+            if [ "$status" = healthy ]; then exit 0; fi
+            sleep 2
+          done
+          echo "The container didn't become healthy (last status: $status)" >&2
+          docker logs truckbed >&2
+          exit 1
 
   image:
     needs: check

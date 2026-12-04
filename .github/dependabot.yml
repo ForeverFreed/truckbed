@@ -1,0 +1,36 @@
+# Dependabot keeps the pinned build inputs current: crates, npm packages, the actions in
+# ci.yml (pinned by commit) and the base images. Each of its pull requests runs CI.
+# Minor and patch updates of one kind arrive together in one pull request a week; a major
+# version gets its own. spikes/ isn't listed: it doesn't ship.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories: ["/", "/plugin-api"]
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  # dev/Dockerfile and docker/Dockerfile share their base images (Rust, Node, Debian), so
+  # they move together. The Rust version is also named in ci.yml's Windows job.
+  - package-ecosystem: docker
+    directories: ["/dev", "/docker"]
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        patterns: ["*"]
