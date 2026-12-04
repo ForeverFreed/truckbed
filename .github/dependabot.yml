@@ -18,6 +18,10 @@ updates:
     groups:
       npm:
         update-types: [minor, patch]
+    # puppeteer-core stays at 5.2: its protocol matches the Chromium 85 snapshot the smoke
+    # test drives (apps/ui/tests/chromium85.cjs).
+    ignore:
+      - dependency-name: puppeteer-core
   - package-ecosystem: github-actions
     directory: /
     schedule:
