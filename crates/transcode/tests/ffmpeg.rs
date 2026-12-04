@@ -322,7 +322,11 @@ async fn abr_switching_every_segment_stays_on_the_timeline() {
     let mut encoders: Vec<Arc<dyn VideoEncoder>> = vec![software()];
     if let Ok(device) = std::env::var("TRUCKBED_VAAPI_DEVICE") {
         let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
-        encoders.push(Arc::new(Vaapi { device, caps }));
+        encoders.push(Arc::new(Vaapi {
+            device,
+            caps,
+            cpu_decode: false,
+        }));
     }
     let compute_cache = tempfile::tempdir().unwrap();
     if std::env::var_os("TRUCKBED_NVENC").is_some() {
@@ -331,6 +335,7 @@ async fn abr_switching_every_segment_stays_on_the_timeline() {
         encoders.push(Arc::new(Nvenc {
             caps,
             compute_cache: Some(cache.to_path_buf()),
+            cpu_decode: false,
         }));
     }
     for encoder in encoders {
@@ -417,6 +422,29 @@ fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
     );
     assert_eq!(out.stdout.len(), 640 * 100);
     out.stdout.iter().filter(|&&p| p > 200).count() as f64 / out.stdout.len() as f64
+}
+
+/// Mean luma (0–255) of a segment's frame 1.5 s in.
+fn mean_luma(init: &Path, segment: &Path) -> f64 {
+    let dir = tempfile::tempdir().unwrap();
+    let joined = dir.path().join("seg.mp4");
+    let mut bytes = std::fs::read(init).unwrap();
+    bytes.extend(std::fs::read(segment).unwrap());
+    std::fs::write(&joined, bytes).unwrap();
+    let out = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(&joined)
+        .args(["-ss", "1.5", "-vf", "scale=96:54", "-frames:v", "1"])
+        .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout.len(), 96 * 54);
+    out.stdout.iter().map(|&p| f64::from(p)).sum::<f64>() / out.stdout.len() as f64
 }
 
 /// Burns in PGS, embedded ASS and an external ASS file; captions must also show in jobs
@@ -591,6 +619,7 @@ async fn failing_gpu_falls_back_to_software() {
         caps: vaapi::parse_vainfo(
             "VAProfileH264Main : VAEntrypointVLD\nVAProfileH264Main : VAEntrypointEncSlice",
         ),
+        cpu_decode: false,
     });
     let work = tempfile::tempdir().unwrap();
     let m = manager_with(work.path(), broken, Some(software()));
@@ -615,7 +644,12 @@ async fn vaapi_transcodes_on_the_gpu() {
         std::env::var("TRUCKBED_VAAPI_DEVICE").expect("TRUCKBED_VAAPI_DEVICE names the GPU");
     let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
     eprintln!("{caps:#?}");
-    gpu_transcodes(Arc::new(Vaapi { device, caps })).await;
+    gpu_transcodes(Arc::new(Vaapi {
+        device,
+        caps,
+        cpu_decode: false,
+    }))
+    .await;
 }
 
 /// The NVENC backend on a real NVIDIA card. Needs `TRUCKBED_NVENC` (see `dev/hwtest`).
@@ -635,6 +669,7 @@ async fn nvenc_transcodes_on_the_gpu() {
     );
     assert!(!caps.decodes("h264", 10), "10-bit H.264 has no GPU decoder");
     assert!(caps.driver.starts_with("NVIDIA "), "{}", caps.driver);
+    assert!(caps.tonemap, "tone-mapping through OpenCL doesn't work");
     // The probe left the driver's compiled filters behind, so jobs don't compile them again.
     assert!(
         std::fs::read_dir(cache).unwrap().next().is_some(),
@@ -643,6 +678,7 @@ async fn nvenc_transcodes_on_the_gpu() {
     gpu_transcodes(Arc::new(Nvenc {
         caps,
         compute_cache: Some(cache.to_path_buf()),
+        cpu_decode: false,
     }))
     .await;
 }
@@ -730,6 +766,12 @@ async fn gpu_transcodes(gpu: Arc<dyn VideoEncoder>) {
                 let share = bright_share(&init, &seg);
                 assert!(share > 0.02, "{what}: {share}");
             }
+            if what.contains("HDR") {
+                // The sample is a test pattern with white at 203 nits: tone-mapped, it's a
+                // mid-bright picture again, neither crushed nor blown out.
+                let luma = mean_luma(&init, &seg);
+                assert!((70.0..190.0).contains(&luma), "{what}: mean luma {luma}");
+            }
             eprintln!(
                 "{what} from {start_ms} ms: segment {index} in {:?}",
                 started.elapsed()
@@ -737,6 +779,43 @@ async fn gpu_transcodes(gpu: Arc<dyn VideoEncoder>) {
             m.stop(&s.id).await;
         }
     }
+
+    // 4:2:2 H.264: a codec these GPUs decode, in a form they refuse. The CPU decodes it
+    // and the GPU still encodes.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("422.mkv");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=1280x720:rate=25:duration=8")
+        .args([
+            "-pix_fmt",
+            "yuv422p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+        ])
+        .args(["-g", "50"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let (file, streams, keyframes) = probe(&path).await;
+    let req = Request {
+        force_transcode: true,
+        ..Default::default()
+    };
+    let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
+    let s = m.create(spec(&file, &streams, keyframes, d)).await.unwrap();
+    let init = s.init_segment().await.unwrap();
+    let seg = s.segment(0).await.unwrap();
+    assert_eq!(s.encoder_name(), gpu.name(), "4:2:2 H.264 left the GPU");
+    assert!((start_of(&init, &seg) - s.plan.start_ms(0)).abs() < 200);
+    m.stop(&s.id).await;
 }
 
 /// The cap on conversions counts encoders wherever they run: a remux's lower quality takes a

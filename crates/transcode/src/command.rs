@@ -146,6 +146,17 @@ pub trait VideoEncoder: Send + Sync + std::fmt::Debug {
     fn env(&self) -> Vec<(String, String)> {
         Vec::new()
     }
+    /// This backend decoding on the CPU instead, if it would decode this source on the GPU.
+    /// A card can refuse a file in a codec it otherwise decodes (4:2:2 video, odd sizes), so
+    /// a job that fails before producing anything is tried this way before the encoding
+    /// leaves the GPU too.
+    fn cpu_decode_fallback(
+        &self,
+        _source_codec: &str,
+        _source_bit_depth: u32,
+    ) -> Option<std::sync::Arc<dyn VideoEncoder>> {
+        None
+    }
 }
 
 /// libx264: the reference backend, available everywhere.

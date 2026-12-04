@@ -24,7 +24,8 @@ far less power.
 - **vaapi** and **nvenc** insist on that one and log an error when it doesn't work.
 - **none** always uses the processor.
 
-If the card fails on one file, that playback continues on the processor. Server → Transcoding
+If the card can't decode one file, the processor decodes it and the card still encodes; if
+that fails too, that playback continues on the processor. Server → Transcoding
 shows what was found and why a card isn't used.
 
 In Docker, pass an AMD or Intel card in with `--device /dev/dri`; the image's entrypoint gives
@@ -34,8 +35,8 @@ planned.
 
 With NVIDIA, the server tries each kind of video on the card at startup (a few seconds) to
 learn what it decodes; the rest is decoded on the processor and encoded on the card. Of
-several NVIDIA cards, the first is used. HDR video is scaled on the card and tone-mapped on the
-processor.
+several NVIDIA cards, the first is used. HDR video is tone-mapped on the card too (through
+OpenCL, which the Container Toolkit passes in with the card).
 
 ## Processor encoding speed
 

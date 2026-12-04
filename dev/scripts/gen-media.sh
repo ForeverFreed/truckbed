@@ -3,7 +3,7 @@
 # Synthetic test patterns only: no copyrighted content, reproducible, ~30 MB total.
 #
 #   movies/  H.264 1080p 23.976 with 2 audio tracks + embedded and external subtitles
-#            HEVC 10-bit 4K HDR10 (PQ/BT.2020 tagged)
+#            HEVC 10-bit 4K HDR10 (PQ/BT.2020, white at 203 nits)
 #            MPEG-4 Part 2 in AVI (needs transcoding everywhere)
 #   tv/      a 2-episode season, H.264 720p 25 fps, standard naming
 #   many/    260 one-second movies sharing one file (hard links): a library big enough to
@@ -51,8 +51,11 @@ rm "$OUT/sub-en.srt"
 
 m="$(movie "HDR Test Pattern (2023)")"
 mkdir -p "$(dirname "$m")"
+# Real HDR levels, not an SDR picture with HDR tags: the pattern is converted to PQ with its
+# white at 203 nits (the reference white of BT.2408), so tone-mapping it gives the pattern back.
 ff -f lavfi -i "testsrc2=size=3840x2160:rate=24000/1001:duration=$DUR" \
    -f lavfi -i "sine=frequency=330:sample_rate=48000:duration=$DUR" \
+   -vf "format=gbrpf32le,zscale=tin=iec61966-2-1:pin=bt709:rin=full:t=smpte2084:p=bt2020:m=bt2020nc:r=tv:npl=203" \
    -c:v libx265 -preset ultrafast -crf 28 -pix_fmt yuv420p10le \
    -x265-params "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400" \
    -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc \

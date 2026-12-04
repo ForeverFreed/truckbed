@@ -227,7 +227,8 @@ pub struct Rendition {
     input: PathBuf,
     dir: PathBuf,
     config: TranscodeConfig,
-    /// Current encoder; switched to `fallback` if it fails before producing anything.
+    /// Current encoder. If it fails before producing anything it is switched to its own
+    /// CPU-decoding variant, then to `fallback`.
     encoder: StdMutex<Arc<dyn VideoEncoder>>,
     fallback: Option<Arc<dyn VideoEncoder>>,
     source_width: u32,
@@ -655,12 +656,12 @@ impl Rendition {
                     .last()
                     .unwrap_or("ffmpeg exited with an error")
                     .to_owned();
-                // A GPU that fails before the first segment: the session continues in
-                // software. (Later, the output format is fixed by the segments already sent.)
-                let fallback = self
-                    .fallback
-                    .clone()
-                    .filter(|f| f.name() != encoder.name())
+                // A GPU that fails before the first segment: the session continues with the
+                // GPU encoding what the CPU decodes, then in software. (Later, the output
+                // format is fixed by the segments already sent.)
+                let fallback = encoder
+                    .cpu_decode_fallback(&self.source_codec, self.source_bit_depth)
+                    .or_else(|| self.fallback.clone().filter(|f| f.name() != encoder.name()))
                     .filter(|_| {
                         st.tracks.is_none()
                             && matches!(self.decision.video, VideoPlan::Encode { .. })

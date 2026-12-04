@@ -183,7 +183,7 @@ pub async fn start_playback(
         (Some(a), Some(b)) => Some(a.min(b.max(144))),
         (a, b) => a.or(b.map(|h| h.max(144))),
     };
-    // Tone-mapping HDR on the CPU (all AMD GPUs, and NVIDIA without CUDA filters) costs
+    // Tone-mapping HDR on the CPU (AMD GPUs, and NVIDIA ones where OpenCL doesn't work) costs
     // several times a plain encode, so a 4K one can't keep up with playback. Cap it.
     let source_hdr = streams
         .iter()

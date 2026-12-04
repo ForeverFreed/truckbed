@@ -43,16 +43,17 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Transcoding
 
-**Done:** direct play, remux and transcode with reasons; software (x264), VAAPI (tested on AMD; Intel tone mapping on the GPU) and NVENC (tested on a Pascal card: decode, scale and encode on the GPU); audio track choice; WebVTT conversion; burn-in of image subtitles and styled ASS; HDR → SDR tone mapping (GPU on Intel, CPU elsewhere).
+**Done:** direct play, remux and transcode with reasons; software (x264), VAAPI (tested on AMD; Intel tone mapping on the GPU) and NVENC (tested on a Pascal card: decode, scale, tone mapping and encode on the GPU); audio track choice; WebVTT conversion; burn-in of image subtitles and styled ASS; HDR → SDR tone mapping (GPU on Intel and NVIDIA, CPU elsewhere); a file the GPU refuses to decode is decoded on the CPU and still encoded on the GPU.
 
 **Next:** Intel QSV, waiting on test hardware. AMF and VideoToolbox are community-supported until the project has hardware for them.
 
 **Open (NVENC):**
-- HDR is tone-mapped on the CPU, so it is capped like on AMD. `tonemap_opencl` runs on the card with Debian's ffmpeg (about 3× faster at 1080p), but came out much darker than the CPU result on the synthetic sample: compare both on a sample with real PQ levels before using it.
+- Tone-mapped frames pass through system memory between CUDA and OpenCL (stock ffmpeg can't map one to the other). On the test card 4K HDR → 1080p runs at about 5× realtime and 4K → 4K at about 2×, so two 4K HDR conversions at full size won't keep up.
+- The CPU tone-mapping chain (AMD, software) and the GPU ones disagree on brightness: on the sample with white at 203 nits the CPU chain comes out darker than the original pattern, `tonemap_opencl` close to it. Nobody has compared them on real films.
 - Only `dev/hwtest nvenc` has run on a card. The server itself (startup probe, dashboard, a browser playing) hasn't run with one yet, in the release image or otherwise.
 - Tested on one Pascal card. Newer generations (B-frames by default, AV1) are untested.
 - Of several NVIDIA cards the first is always used; there's no setting to pick one.
-- Sources the card can't decode in a codec it otherwise does (4:2:2 or 4:4:4 video) fail on the GPU, and the session continues in software, encoding included. Decoding alone should move to the CPU.
+- A file the card refuses (4:2:2 video) costs one failed start before the CPU decodes it, on every playback and seek. The scan knows the pixel format, so the first try could be skipped.
 
 ### Streaming and adaptive bitrate
 

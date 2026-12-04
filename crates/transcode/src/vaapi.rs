@@ -9,6 +9,7 @@
 //! decoding of codecs the GPU can't decode.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::process::Command;
@@ -147,13 +148,15 @@ pub fn render_nodes() -> Vec<String> {
 pub struct Vaapi {
     pub device: String,
     pub caps: GpuCaps,
+    /// Decode everything on the CPU (see [`VideoEncoder::cpu_decode_fallback`]).
+    pub cpu_decode: bool,
 }
 
 const HW_TONEMAP: &str = "tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709";
 
 impl Vaapi {
     fn hw_decode(&self, t: &EncodeTarget) -> bool {
-        self.caps.decodes(&t.source_codec, t.source_bit_depth)
+        !self.cpu_decode && self.caps.decodes(&t.source_codec, t.source_bit_depth)
     }
 }
 
@@ -227,6 +230,19 @@ impl VideoEncoder for Vaapi {
         }
     }
 
+    fn cpu_decode_fallback(
+        &self,
+        source_codec: &str,
+        source_bit_depth: u32,
+    ) -> Option<Arc<dyn VideoEncoder>> {
+        (!self.cpu_decode && self.caps.decodes(source_codec, source_bit_depth)).then(|| {
+            Arc::new(Self {
+                cpu_decode: true,
+                ..self.clone()
+            }) as Arc<dyn VideoEncoder>
+        })
+    }
+
     fn encoder_args(&self, t: &EncodeTarget) -> Vec<String> {
         let rate = t.bitrate.max(100_000);
         // Forced keyframes put IDRs on segment boundaries; the GOP length is a backstop.
@@ -297,6 +313,7 @@ vainfo: Supported profile and entrypoints
         Vaapi {
             device: "/dev/dri/renderD128".into(),
             caps: parse_vainfo(VAINFO),
+            cpu_decode: false,
         }
     }
 
@@ -347,6 +364,19 @@ vainfo: Supported profile and entrypoints
         // MPEG-4 Part 2 isn't decoded on the GPU: frames are uploaded.
         let t = target("mpeg4", 8, false);
         assert!(!v.input_args(&t).join(" ").contains("-hwaccel"));
+        assert!(v.cpu_decode_fallback("mpeg4", 8).is_none());
+        // The same for a file the GPU refused, once: there's no second CPU-decoding variant.
+        let h264 = target("h264", 8, false);
+        let retry = v
+            .cpu_decode_fallback("h264", 8)
+            .expect("h264 is GPU-decoded");
+        assert_eq!(retry.name(), "vaapi");
+        assert!(!retry.input_args(&h264).join(" ").contains("-hwaccel"));
+        assert_eq!(
+            retry.filter_graph("[0:0]", None, &h264),
+            "[0:0]format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12[vout]"
+        );
+        assert!(retry.cpu_decode_fallback("h264", 8).is_none());
         assert_eq!(
             v.filter_graph("[0:0]", None, &t),
             "[0:0]format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12[vout]"

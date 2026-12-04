@@ -333,6 +333,7 @@ async fn pick_gpu(
                     driver = %caps.driver,
                     decode = ?decode_list(&caps),
                     encode = ?caps.encode,
+                    tonemap_on_gpu = caps.tonemap,
                     "transcoding with NVENC"
                 );
                 info.encoder = "nvenc".into();
@@ -341,6 +342,7 @@ async fn pick_gpu(
                 let nvenc = truckbed_transcode::Nvenc {
                     caps,
                     compute_cache: Some(compute_cache),
+                    cpu_decode: false,
                 };
                 return (Some(Arc::new(nvenc)), info);
             }
@@ -396,7 +398,11 @@ async fn pick_gpu(
             info.gpu = Some(caps.clone());
             info.problem = None;
             (
-                Some(Arc::new(truckbed_transcode::Vaapi { device, caps })),
+                Some(Arc::new(truckbed_transcode::Vaapi {
+                    device,
+                    caps,
+                    cpu_decode: false,
+                })),
                 info,
             )
         }

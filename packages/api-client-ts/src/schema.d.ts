@@ -2094,7 +2094,10 @@ export interface components {
             driver: string;
             /** @description Codecs it encodes. */
             encode: string[];
-            /** @description HDR is tone-mapped on the GPU (`tonemap_vaapi`, Intel). Otherwise on the CPU. */
+            /**
+             * @description HDR is tone-mapped on the GPU (`tonemap_vaapi` on Intel, `tonemap_opencl` on NVIDIA).
+             *     Otherwise on the CPU.
+             */
             tonemap: boolean;
         };
         /** @description The transcoding hardware in use, for the dashboard. */

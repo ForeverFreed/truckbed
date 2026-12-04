@@ -1,17 +1,19 @@
 //! NVENC (NVIDIA): GPU decoding (NVDEC), scaling and H.264 encoding through ffmpeg's CUDA
-//! support.
+//! support, and HDR tone-mapping through OpenCL on the same card.
 //!
 //! The driver has no list of what a card decodes that ffmpeg can read, and with
 //! `-hwaccel cuda` ffmpeg quietly decodes on the CPU when the card can't, which then breaks a
 //! filter graph that expects GPU frames. So what a card can do is found by trying: a short
 //! clip of each codec is encoded in software and decoded on the card.
 //!
-//! ffmpeg's CUDA filters are compiled for the card by the driver when a job starts, which takes
-//! seconds unless the driver can keep the result. It keeps it in the folder `CUDA_CACHE_PATH`
+//! ffmpeg's CUDA and OpenCL filters are compiled for the card by the driver when a job starts,
+//! which takes seconds unless the driver can keep the result. It keeps it in the folder `CUDA_CACHE_PATH`
 //! names, so every ffmpeg run gets one ([`Nvenc::compute_cache`]); the tests at startup fill it.
 //!
-//! Frames stay on the GPU whenever possible. Subtitle burn-in, HDR tone-mapping and decoding
-//! of codecs the card can't decode go through the CPU, at the output size where they can.
+//! Frames are scaled on the GPU first, so every later stage works at the output size. Subtitle
+//! burn-in is drawn on the CPU. Tone-mapping runs on the GPU, but stock ffmpeg can't hand a
+//! CUDA frame to OpenCL, so those frames pass through system memory on the way. What the card
+//! can't decode is decoded on the CPU and uploaded.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -29,9 +31,10 @@ use crate::hardware::{CodecDepth, GpuCaps, last_line, run};
 /// The device node every process using an NVIDIA card opens.
 const CONTROL_DEVICE: &str = "/dev/nvidiactl";
 
-/// ffmpeg's name for the CUDA device every job creates.
-const DEVICE_ARGS: [&str; 4] = ["-init_hw_device", "cuda=nv", "-filter_hw_device", "nv"];
-const DECODE_ARGS: [&str; 6] = [
+/// Decoding on the card, into frames that stay on it.
+const DECODE_ARGS: [&str; 8] = [
+    "-init_hw_device",
+    "cuda=nv",
     "-hwaccel",
     "cuda",
     "-hwaccel_device",
@@ -39,6 +42,19 @@ const DECODE_ARGS: [&str; 6] = [
     "-hwaccel_output_format",
     "cuda",
 ];
+/// An OpenCL device on the NVIDIA card (a machine can have other OpenCL devices), which the
+/// graph's plain `hwupload` then uploads to.
+const OPENCL_ARGS: [&str; 4] = [
+    "-init_hw_device",
+    "opencl=ocl:,device_vendor=NVIDIA",
+    "-filter_hw_device",
+    "ocl",
+];
+/// HDR (PQ/HLG) to SDR BT.709 on the GPU, from P010 frames in system memory to NV12 ones. The
+/// filter follows each scene's own brightness, so the result doesn't depend on how bright the
+/// file was mastered.
+const OPENCL_TONEMAP: &str = "hwupload,tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:r=tv:format=nv12,\
+     hwdownload,format=nv12";
 
 /// A decoding test: (ffprobe codec name, bit depth, software encoder, its pixel format).
 /// Codecs without a software encoder in ffmpeg (VC-1) are decoded on the CPU.
@@ -151,9 +167,8 @@ impl Tool {
 /// Encodes a test frame sequence with `encoder` on the card.
 async fn encode_test(tool: &Tool, encoder: &str) -> Result<(), String> {
     let mut cmd = tool.ffmpeg();
-    cmd.args(DEVICE_ARGS)
-        .args(["-f", "lavfi", "-i", TEST_CLIP])
-        .args(["-vf", "format=nv12,hwupload", "-c:v", encoder])
+    cmd.args(["-f", "lavfi", "-i", TEST_CLIP])
+        .args(["-vf", "format=nv12,hwupload_cuda", "-c:v", encoder])
         .args(["-f", "null", "-"]);
     let out = run(&mut cmd, TEST_TIMEOUT).await?;
     if out.status.success() {
@@ -161,6 +176,20 @@ async fn encode_test(tool: &Tool, encoder: &str) -> Result<(), String> {
     } else {
         Err(last_line(&out.stderr))
     }
+}
+
+/// Whether tone-mapping through OpenCL works on the card, on a clip tagged as HDR10.
+async fn tonemap_test(tool: &Tool) -> bool {
+    let graph = format!(
+        "format=p010le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,{OPENCL_TONEMAP}"
+    );
+    let mut cmd = tool.ffmpeg();
+    cmd.args(OPENCL_ARGS)
+        .args(["-f", "lavfi", "-i", TEST_CLIP])
+        .args(["-vf", &graph, "-c:v", "h264_nvenc", "-f", "null", "-"]);
+    run(&mut cmd, TEST_TIMEOUT)
+        .await
+        .is_ok_and(|out| out.status.success())
 }
 
 /// Whether the card decodes a clip made with the software `encoder` in `pix_fmt`. The decoded
@@ -176,7 +205,6 @@ async fn decode_test(tool: &Tool, encoder: &str, pix_fmt: &str) -> bool {
     };
     let mut decode = tool.ffmpeg();
     decode
-        .args(DEVICE_ARGS)
         .args(DECODE_ARGS)
         .args(["-f", "matroska", "-i", "pipe:0"])
         .args(["-vf", "scale_cuda=w=320:h=180:format=nv12"])
@@ -241,6 +269,14 @@ pub async fn probe(ffmpeg: &str, compute_cache: Option<&Path>) -> Result<Probed,
             (true, index, codec, depth, ok)
         });
     }
+    // With the others, so it waits for a permit like them.
+    let tonemap = {
+        let (tool, permits) = (tool.clone(), permits.clone());
+        tokio::spawn(async move {
+            let _permit = permits.acquire().await.expect("semaphore open");
+            tonemap_test(&tool).await
+        })
+    };
     let mut passed = Vec::new();
     while let Some(result) = tests.join_next().await {
         if let Ok((decode, index, codec, depth, true)) = result {
@@ -251,6 +287,7 @@ pub async fn probe(ffmpeg: &str, compute_cache: Option<&Path>) -> Result<Probed,
 
     let mut caps = GpuCaps {
         encode: vec!["h264".to_owned()],
+        tonemap: tonemap.await.unwrap_or(false),
         ..Default::default()
     };
     for (decode, _, codec, depth) in passed {
@@ -290,11 +327,13 @@ pub struct Nvenc {
     /// A writable folder where the driver keeps the CUDA code it compiles for the card.
     /// Without one, every job that scales on the GPU starts seconds late.
     pub compute_cache: Option<PathBuf>,
+    /// Decode everything on the CPU (see [`VideoEncoder::cpu_decode_fallback`]).
+    pub cpu_decode: bool,
 }
 
 impl Nvenc {
     fn hw_decode(&self, t: &EncodeTarget) -> bool {
-        self.caps.decodes(&t.source_codec, t.source_bit_depth)
+        !self.cpu_decode && self.caps.decodes(&t.source_codec, t.source_bit_depth)
     }
 }
 
@@ -304,7 +343,10 @@ impl VideoEncoder for Nvenc {
     }
 
     fn input_args(&self, t: &EncodeTarget) -> Vec<String> {
-        let mut a: Vec<String> = DEVICE_ARGS.map(String::from).into();
+        let mut a = Vec::new();
+        if t.tonemap && self.caps.tonemap {
+            a.extend(OPENCL_ARGS.map(String::from));
+        }
         if self.hw_decode(t) {
             a.extend(DECODE_ARGS.map(String::from));
         }
@@ -312,40 +354,54 @@ impl VideoEncoder for Nvenc {
     }
 
     fn filter_graph(&self, video: &str, overlay: Option<Overlay<'_>>, t: &EncodeTarget) -> String {
-        let hw = self.hw_decode(t);
-        // Scaling (and conversion of 10-bit frames to 8-bit) always happens on the GPU.
-        let scale = format!("scale_cuda=w={}:h={}:format=nv12", t.width, t.height);
-        if overlay.is_none() && !t.tonemap {
-            let upload = if hw { "" } else { "format=nv12,hwupload," };
-            return format!("{video}{upload}{scale}[vout]");
-        }
-        // A CPU stage for tone-mapping or subtitles. What the overlay hands back isn't
-        // always NV12.
-        let upload = if overlay.is_some() {
-            "format=nv12,hwupload"
-        } else {
-            "hwupload"
+        // Frames the CPU decoded go to the card first: scaling (and conversion of 10-bit
+        // frames to 8-bit) always happens there.
+        let on_gpu = |format: &str| {
+            let upload = if self.hw_decode(t) {
+                String::new()
+            } else {
+                format!("format={format},hwupload_cuda,")
+            };
+            format!(
+                "{upload}scale_cuda=w={}:h={}:format={format}",
+                t.width, t.height
+            )
         };
-        if hw {
-            // Scale on the GPU first, so the CPU handles the output size, not the source.
-            // Subtitles are then drawn at the output size.
-            let pre = if t.tonemap {
-                format!(
-                    "scale_cuda=w={}:h={}:format=p010le,hwdownload,format=p010le,{SOFTWARE_TONEMAP},format=nv12",
-                    t.width, t.height
-                )
-            } else {
-                format!("{scale},hwdownload,format=nv12")
-            };
-            burn_graph(video, &pre, overlay, upload)
-        } else {
-            let pre = if t.tonemap {
-                format!("{SOFTWARE_TONEMAP},format=nv12")
-            } else {
-                "format=nv12".to_owned()
-            };
-            burn_graph(video, &pre, overlay, &format!("{upload},{scale}"))
+        if overlay.is_none() && !t.tonemap {
+            return format!("{video}{}[vout]", on_gpu("nv12"));
         }
+        // Stages in system memory, at the output size: tone-mapping (through OpenCL, or on
+        // the CPU where that doesn't work) and subtitles. The encoder takes the frames from
+        // there.
+        let pre = if !t.tonemap {
+            format!("{},hwdownload,format=nv12", on_gpu("nv12"))
+        } else if self.caps.tonemap {
+            format!(
+                "{},hwdownload,format=p010le,{OPENCL_TONEMAP}",
+                on_gpu("p010le")
+            )
+        } else {
+            format!(
+                "{},hwdownload,format=p010le,{SOFTWARE_TONEMAP},format=nv12",
+                on_gpu("p010le")
+            )
+        };
+        // What the overlay hands back isn't always NV12.
+        let post = if overlay.is_some() { "format=nv12" } else { "" };
+        burn_graph(video, &pre, overlay, post)
+    }
+
+    fn cpu_decode_fallback(
+        &self,
+        source_codec: &str,
+        source_bit_depth: u32,
+    ) -> Option<Arc<dyn VideoEncoder>> {
+        (!self.cpu_decode && self.caps.decodes(source_codec, source_bit_depth)).then(|| {
+            Arc::new(Self {
+                cpu_decode: true,
+                ..self.clone()
+            }) as Arc<dyn VideoEncoder>
+        })
     }
 
     fn env(&self) -> Vec<(String, String)> {
@@ -416,9 +472,10 @@ mod tests {
                 driver: "NVIDIA 580.126.09, Quadro P1000".into(),
                 decode: vec![depth("h264", 8), depth("hevc", 12), depth("mpeg4", 8)],
                 encode: vec!["h264".into(), "hevc".into()],
-                tonemap: false,
+                tonemap: true,
             },
             compute_cache: Some("/cache/cuda".into()),
+            cpu_decode: false,
         }
     }
 
@@ -437,10 +494,9 @@ mod tests {
     fn all_gpu_when_possible() {
         let n = pascal();
         let t = target("hevc", 10, false);
-        let input = n.input_args(&t).join(" ");
         assert_eq!(
-            input,
-            "-init_hw_device cuda=nv -filter_hw_device nv -hwaccel cuda -hwaccel_device nv -hwaccel_output_format cuda"
+            n.input_args(&t).join(" "),
+            "-init_hw_device cuda=nv -hwaccel cuda -hwaccel_device nv -hwaccel_output_format cuda"
         );
         assert_eq!(
             n.filter_graph("[0:0]", None, &t),
@@ -462,37 +518,77 @@ mod tests {
     }
 
     #[test]
-    fn cpu_stage_for_tonemap_burn_in_and_software_decode() {
+    fn tone_mapping_on_the_gpu_or_the_cpu() {
         let n = pascal();
-        // Scale on the GPU, tone-map on the CPU, upload.
+        let t = target("hevc", 10, true);
+        // Scaled on the card, tone-mapped through OpenCL at the output size.
+        assert!(
+            n.input_args(&t)
+                .join(" ")
+                .starts_with("-init_hw_device opencl=ocl:,device_vendor=NVIDIA -filter_hw_device ocl -init_hw_device cuda=nv")
+        );
         assert_eq!(
-            n.filter_graph("[0:0]", None, &target("hevc", 10, true)),
+            n.filter_graph("[0:0]", None, &t),
             format!(
-                "[0:0]scale_cuda=w=1280:h=720:format=p010le,hwdownload,format=p010le,{SOFTWARE_TONEMAP},format=nv12,hwupload[vout]"
+                "[0:0]scale_cuda=w=1280:h=720:format=p010le,hwdownload,format=p010le,{OPENCL_TONEMAP}[vout]"
             )
         );
-        // The card can't decode these: frames are uploaded.
+        // Without OpenCL: the same, tone-mapped on the CPU.
+        let mut cpu = n.clone();
+        cpu.caps.tonemap = false;
+        assert!(!cpu.input_args(&t).join(" ").contains("opencl"));
+        assert_eq!(
+            cpu.filter_graph("[0:0]", None, &t),
+            format!(
+                "[0:0]scale_cuda=w=1280:h=720:format=p010le,hwdownload,format=p010le,{SOFTWARE_TONEMAP},format=nv12[vout]"
+            )
+        );
+        // HDR the card can't decode (AV1 on Pascal) is uploaded, then takes the same path.
+        let av1 = target("av1", 10, true);
+        assert_eq!(n.input_args(&av1).join(" "), OPENCL_ARGS.join(" "));
+        assert_eq!(
+            n.filter_graph("[0:0]", None, &av1),
+            format!(
+                "[0:0]format=p010le,hwupload_cuda,scale_cuda=w=1280:h=720:format=p010le,hwdownload,format=p010le,{OPENCL_TONEMAP}[vout]"
+            )
+        );
+    }
+
+    #[test]
+    fn cpu_decode_and_burn_in() {
+        let n = pascal();
+        // The card can't decode these: frames are uploaded, and nothing asks it to decode.
         for t in [target("av1", 8, false), target("h264", 10, false)] {
-            assert_eq!(n.input_args(&t).join(" "), DEVICE_ARGS.join(" "));
+            assert!(n.input_args(&t).is_empty());
             assert_eq!(
                 n.filter_graph("[0:0]", None, &t),
-                "[0:0]format=nv12,hwupload,scale_cuda=w=1280:h=720:format=nv12[vout]"
+                "[0:0]format=nv12,hwupload_cuda,scale_cuda=w=1280:h=720:format=nv12[vout]"
+            );
+            assert!(
+                n.cpu_decode_fallback(&t.source_codec, t.source_bit_depth)
+                    .is_none()
             );
         }
+        // The same for a file the card refused, once: there's no second CPU-decoding variant.
+        let h264 = target("h264", 8, false);
+        let retry = n
+            .cpu_decode_fallback("h264", 8)
+            .expect("h264 is GPU-decoded");
+        assert_eq!(retry.name(), "nvenc");
+        assert!(retry.input_args(&h264).is_empty());
         assert_eq!(
-            n.filter_graph("[0:0]", None, &target("av1", 10, true)),
-            format!(
-                "[0:0]{SOFTWARE_TONEMAP},format=nv12,hwupload,scale_cuda=w=1280:h=720:format=nv12[vout]"
-            )
+            retry.filter_graph("[0:0]", None, &h264),
+            "[0:0]format=nv12,hwupload_cuda,scale_cuda=w=1280:h=720:format=nv12[vout]"
         );
-        // Burn-in at the output size, between download and upload.
+        assert!(retry.cpu_decode_fallback("h264", 8).is_none());
+        // Burn-in at the output size, on frames downloaded from the card.
         let g = n.filter_graph(
             "[0:0]",
             Some(Overlay::Image {
                 label: "[0:3]",
                 offset_ms: 0,
             }),
-            &target("h264", 8, false),
+            &h264,
         );
         assert!(
             g.starts_with(
@@ -501,7 +597,7 @@ mod tests {
             "{g}"
         );
         assert!(
-            g.ends_with("overlay=eof_action=pass:repeatlast=0,format=nv12,hwupload[vout]"),
+            g.ends_with("overlay=eof_action=pass:repeatlast=0,format=nv12[vout]"),
             "{g}"
         );
     }
