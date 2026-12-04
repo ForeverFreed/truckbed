@@ -156,6 +156,7 @@ export function PlayerControls(props: {
         max={s0.duration || 1}
         step={1}
         trackOverlay={<ChapterTicks chapters={props.chapters} durationSec={s0.duration} />}
+        preview={s0.duration > 0 ? (v) => joinChapter(formatClock(v * 1000), chapterAt(props.chapters, v)?.title) : undefined}
         buffered={s0.duration > 0 ? s0.buffered / s0.duration : 0}
         onValueChange={setScrub}
         onValueCommit={(v) => {

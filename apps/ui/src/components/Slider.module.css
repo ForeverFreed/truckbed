@@ -40,6 +40,22 @@
   }
 }
 
+/* Up to the mouse: where a click would seek to. Under the played part, over the buffered one. */
+.hoverFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  inline-size: var(--hover);
+  background: var(--text-2);
+  opacity: 0.55;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: 0;
+  }
+}
+
 .range {
   position: absolute;
   block-size: 100%;
@@ -53,4 +69,33 @@
   border-radius: var(--radius-full);
   background: var(--text-1);
   box-shadow: var(--shadow-float);
+}
+
+.root:hover .thumb {
+  transform: scale(1.25);
+}
+
+/* The value under the mouse, above the bar and kept inside its ends. */
+.preview {
+  position: absolute;
+  bottom: 100%;
+  left: clamp(var(--space-6), var(--hover), calc(100% - var(--space-6)));
+  z-index: var(--z-base);
+  margin-block-end: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+  color: var(--text-1);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+
+  [dir="rtl"] & {
+    left: auto;
+    right: clamp(var(--space-6), var(--hover), calc(100% - var(--space-6)));
+    transform: translateX(50%);
+  }
 }

@@ -209,6 +209,25 @@ test("a shell's player drives the player screen", async ({ page }) => {
   expect((await fakeLog(page)).mediaKeys).toEqual([true, false]);
 });
 
+test("hovering the scrub bar shows the time a click would seek to", async ({ page }) => {
+  const movie = await setUp(page, "player-scrub-hover");
+  await page.goto(`/play/${movie}?t=0`);
+  const thumb = page.getByRole("slider", { name: "Seek" });
+  await expect(thumb).toBeVisible();
+  // The sample is 20 s long; the bar needs the duration before it can say a time.
+  await expect.poll(async () => Number(await thumb.getAttribute("aria-valuemax"))).toBeGreaterThan(19);
+  const bar = thumb.locator("xpath=ancestor::*[@data-orientation][last()]");
+  const preview = bar.locator("[data-slider-preview]");
+  await expect(preview).toHaveCount(0);
+  const box = (await bar.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(preview).toContainText("0:10");
+  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
+  await expect(preview).toContainText("0:05");
+  await page.mouse.move(box.x + box.width / 2, box.y - 200);
+  await expect(preview).toHaveCount(0);
+});
+
 test("a bridge older than the UI supports is ignored: the browser's player plays", async ({ page }) => {
   const movie = await setUp(page, "player-old-shell");
   await page.addInitScript(installFakeShell, 0);
