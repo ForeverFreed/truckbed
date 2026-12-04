@@ -203,6 +203,13 @@ test("logs page shows lines and filters by level", async ({ page }) => {
   const log = page.getByRole("region", { name: "Server log" });
   await expect(log.getByRole("button").first()).toBeVisible();
   await expect(page.getByText(/lines?, live/)).toBeVisible();
+  // The running count isn't announced (it changes with every line); Pause and Resume are.
+  await expect(page.getByRole("status").filter({ hasText: /lines?, live/ })).toHaveCount(0);
+  const state = page.getByRole("status").filter({ hasText: /^Log / });
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(state).toHaveText("Log paused");
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(state).toHaveText("Log is live again");
   await page.goto("/admin/logs?level=error&text=zzzz-nothing");
   await expect(page.getByText("No log lines match these filters")).toBeVisible();
 });

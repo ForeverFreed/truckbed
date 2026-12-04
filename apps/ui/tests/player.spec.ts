@@ -288,6 +288,17 @@ test("the browser's player shows text subtitles as tracks, at the chosen timing"
   await expect.poll(async () => (await showing()).showing.length).toBe(0);
 });
 
+test("Back in a player opened from outside goes to the title's page, not out of Nitrate", async ({ page }) => {
+  const movie = await setUp(page, "player-outside");
+  await page.addInitScript(installFakeShell, 1);
+  // A page that isn't the app, then a /play link: the tab has history, the app has none.
+  await page.goto("/health");
+  await page.goto(`/play/${movie}?t=0`);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(new RegExp(`/item/${movie}$`));
+});
+
 /**
  * Leaves the player so its session ends now: the server converts at most `max_transcodes` (4)
  * streams at once, and an abandoned one lingers until its idle timeout.

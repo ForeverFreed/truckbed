@@ -660,9 +660,10 @@ function ItemTable({
         r.unplayedCount > 0 ? (
           <span className={s.muted}>{t("media.unwatched", { count: r.unplayedCount })}</span>
         ) : isWatched(r) ? (
-          <span aria-label={t("media.watched")}>
+          <>
             <Icon icon={Check} size="sm" />
-          </span>
+            <span className="visually-hidden">{t("media.watched")}</span>
+          </>
         ) : (
           ""
         ),

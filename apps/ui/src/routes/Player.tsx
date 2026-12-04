@@ -2,7 +2,7 @@ import { itemImageUrl, type ImageKind, type ItemDetail, type MediaStream, type P
 import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { reportProgress, sessionInfo, startPlayback, stopPlayback } from "@/api/playback";
 import { useItem, usePreferences } from "@/api/queries";
 import { useNextEpisode, useSeriesTrackPreferences, useSaveSeriesTrackPreferences } from "@/api/seriesPlayback";
@@ -119,8 +119,11 @@ function useCastAvailable(player: Engine | null, source: string | null): boolean
 export default function Player({ id }: { id: number }) {
   const navigate = useNavigate();
   const item = useItem(id);
+  // "default" is the first page of this visit (React Router): a /play link opened from
+  // outside has nothing in the app to go back to, whatever the tab's history holds.
+  const { key } = useLocation();
   const back = () => {
-    if (window.history.length > 1) void navigate(-1);
+    if (key !== "default") void navigate(-1);
     else void navigate(`/item/${id}`, { replace: true });
   };
   if (item.error && !item.data)
@@ -227,6 +230,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   /** Renditions to choose between: a single one is nothing to switch to. */
   const ladder = levels.length > 1 ? levels : NO_LEVELS;
   const [session, setSession] = useState<SessionInfo | null>(null);
+  /** How fast the server converts the rendition that's playing, once it has measured it. */
+  const encoderSpeed = session?.renditions.find((r) => r.height === levelHeight)?.speed;
   const [showPlaybackInfo, setShowPlaybackInfo] = useState(false);
   const [stats, setStats] = useState({ buffered: 0, dropped: 0, decoded: 0 });
   const sessionRef = useRef<string | null>(null);
@@ -936,10 +941,10 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
               <dd>{t("player.infoSeconds", { count: Math.round(stats.buffered) })}</dd>
               <dt>{t("player.infoFrames")}</dt>
               <dd>{t("player.infoDropped", { dropped: stats.dropped, decoded: stats.decoded })}</dd>
-              {info.mode === "transcode" && session && (
+              {info.mode === "transcode" && typeof encoderSpeed === "number" && (
                 <>
                   <dt>{t("player.infoEncoderSpeed")}</dt>
-                  <dd>{session.renditions.find((r) => r.height === levelHeight)?.speed?.toFixed(2) ?? t("common.unknown")}×</dd>
+                  <dd>{t("activity.speed", { speed: encoderSpeed.toFixed(2) })}</dd>
                 </>
               )}
             </dl>

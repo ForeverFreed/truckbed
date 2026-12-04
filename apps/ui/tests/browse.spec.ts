@@ -76,6 +76,14 @@ test("list view sorts by header and is remembered for the library", async ({ pag
   await rows.first().focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/item\/\d+/);
+  // A watched title says so in its row, in words a screen reader gets (not only a tick).
+  const itemId = new URL(page.url()).pathname.split("/").pop();
+  const marked = await page.request.post(`/api/v1/items/${itemId}/played`);
+  expect(marked.ok()).toBeTruthy();
+  await page.goto(`/library/${id}`);
+  await expect(rows.first().getByText("Watched", { exact: true })).toHaveCount(1);
+  const unmarked = await page.request.delete(`/api/v1/items/${itemId}/played`);
+  expect(unmarked.ok()).toBeTruthy();
 });
 
 test("W on a focused card toggles watched, with Undo", async ({ page }) => {

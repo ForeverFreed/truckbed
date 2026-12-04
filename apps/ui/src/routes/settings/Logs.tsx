@@ -126,6 +126,8 @@ function LogView({ level, text, onClear }: { level: LogLevel | undefined; text: 
   const initial = useLogs(level, text);
   const [live, setLive] = useState<LogLine[]>([]);
   const [pausedAt, setPausedAt] = useState<number | null>(null);
+  // Resume was pressed on this page: the status line says so (it stays empty until then).
+  const [resumed, setResumed] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const needle = text.toLowerCase();
@@ -195,10 +197,14 @@ function LogView({ level, text, onClear }: { level: LogLevel | undefined; text: 
   return (
     <div className={s.logs} id="setting-log">
       <div className={s.logBar}>
-        <p className={s.muted} role="status">
+        <p className={s.muted}>
           {pausedAt !== null
             ? t("logs.paused", { count: waiting, formatted: formatNumber(waiting) })
             : t("logs.count", { count: shown.length, formatted: formatNumber(shown.length) })}
+        </p>
+        {/* Announces Pause and Resume only: the count above changes with every line. */}
+        <p className="visually-hidden" role="status">
+          {pausedAt !== null ? t("logs.statePaused") : resumed ? t("logs.stateLive") : ""}
         </p>
         <div className={s.logActions}>
           {pausedAt === null ? (
@@ -206,7 +212,11 @@ function LogView({ level, text, onClear }: { level: LogLevel | undefined; text: 
               {t("logs.pause")}
             </Button>
           ) : (
-            <Button size="sm" icon={Play} onClick={() => setPausedAt(null)}>
+            <Button size="sm" icon={Play} onClick={() => {
+                setPausedAt(null);
+                setResumed(true);
+              }}
+            >
               {t("logs.resume")}
             </Button>
           )}
