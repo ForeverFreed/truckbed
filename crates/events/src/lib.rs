@@ -7,8 +7,8 @@ pub mod logs;
 
 pub use logs::LogBuffer;
 
-pub use nitrate_core::events::Event;
 use tokio::sync::broadcast;
+pub use truckbed_core::events::Event;
 
 pub type Receiver = broadcast::Receiver<Arc<Event>>;
 

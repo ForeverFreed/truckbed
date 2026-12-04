@@ -1,4 +1,4 @@
-import type { ClientCapabilities } from "@nitrate/api-client";
+import type { ClientCapabilities } from "@truckbed/api-client";
 import { shell } from "./index";
 
 /**

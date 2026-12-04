@@ -1,4 +1,4 @@
-package dev.nitrate.shell
+package dev.truckbed.shell
 
 import android.app.Activity
 import android.webkit.WebView
@@ -9,18 +9,18 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
 import org.json.JSONObject
 
-/** C1 spike: Tauri's side of the bridge. JS calls `invoke("plugin:nitrate|call", {method, args})`. */
+/** C1 spike: Tauri's side of the bridge. JS calls `invoke("plugin:truckbed|call", {method, args})`. */
 @UnstableApi
 @TauriPlugin
-class NitrateTauriPlugin(private val activity: Activity) : Plugin(activity) {
+class TruckBedTauriPlugin(private val activity: Activity) : Plugin(activity) {
     override fun load(webView: WebView) {
-        NitrateMedia.attach(activity, webView)
+        TruckBedMedia.attach(activity, webView)
     }
 
     @Command
     fun call(invoke: Invoke) {
         val a = JSONObject(invoke.getRawArgs())
-        NitrateMedia.call(a.getString("method"), a.optJSONObject("args") ?: JSONObject())
+        TruckBedMedia.call(a.getString("method"), a.optJSONObject("args") ?: JSONObject())
         invoke.resolve()
     }
 }

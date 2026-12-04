@@ -6,12 +6,12 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nitrate_plugin_sdk::{
+use serde::Deserialize;
+use serde_json::{Value, json};
+use truckbed_plugin_sdk::{
     Image, ImageKind, ItemMetadata, LookupQuery, MediaKind, Plugin, export_plugin, http, log,
     serde_json, settings, storage,
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 struct Settings {

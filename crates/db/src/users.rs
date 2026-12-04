@@ -1,7 +1,7 @@
 //! `users` and `user_library_access`.
 
-use nitrate_core::model::Role;
 use sqlx::{AssertSqlSafe, FromRow};
+use truckbed_core::model::Role;
 
 use crate::{Db, DbError, Result, now_ms, parse_enum};
 
@@ -381,7 +381,7 @@ pub async fn delete(db: &Db, id: i64) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::test_support;
-    use nitrate_core::model::LibraryKind;
+    use truckbed_core::model::LibraryKind;
 
     #[tokio::test]
     async fn create_get_update_delete() {

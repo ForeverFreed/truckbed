@@ -1,4 +1,4 @@
-import type { SettingsAuditEntry, SettingsView } from "@nitrate/api-client";
+import type { SettingsAuditEntry, SettingsView } from "@truckbed/api-client";
 import { Download, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -62,7 +62,7 @@ export default function About() {
         <div className={s.panelActions}>
           <span id="setting-export">
             <Button asChild>
-              <a href={EXPORT_URL} download="nitrate-settings.toml">
+              <a href={EXPORT_URL} download="truckbed-settings.toml">
                 <Icon icon={Download} size="md" />
                 {t("about.export")}
               </a>

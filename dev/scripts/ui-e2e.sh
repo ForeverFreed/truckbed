@@ -1,33 +1,33 @@
 #!/usr/bin/env bash
 # End-to-end UI checks against a real, throwaway server :
-#   1. builds and starts nitrate-server on a temp config/data/cache, serving apps/ui/dist;
+#   1. builds and starts truckbed-server on a temp config/data/cache, serving apps/ui/dist;
 #   2. creates the admin through the first-run setup API and adds the synthetic sample
 #      libraries (dev/scripts/gen-media.sh), then waits for the scan;
 #   3. runs the Chromium 85 smoke test (the 2022-TV floor, DESIGN.md §18.1) and the
 #      Playwright suite (axe + screenshots at xs/md/lg/TV).
-# Runs inside the dev container (dev/nitrate ui-e2e, and from dev/scripts/check.sh). Needs the UI
+# Runs inside the dev container (dev/truckbed ui-e2e, and from dev/scripts/check.sh). Needs the UI
 # built first. Screenshots land in /state/screens/e2e.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 PORT="${E2E_PORT:-8431}"
 BASE="http://127.0.0.1:$PORT"
-MEDIA="${NITRATE_SAMPLE_MEDIA:-/state/media}"
+MEDIA="${TRUCKBED_SAMPLE_MEDIA:-/state/media}"
 TMP="$(mktemp -d /state/e2e.XXXXXX)"
 export E2E_BASE="$BASE" E2E_USER=admin E2E_PASSWORD="e2e-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
-[ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @nitrate/ui build)" >&2; exit 1; }
+[ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @truckbed/ui build)" >&2; exit 1; }
 [ -d "$MEDIA/many" ] || dev/scripts/gen-media.sh "$MEDIA"
 # The test plugin the plugins pages install (tests/plugins.spec.ts), built by dev/scripts/plugins.sh.
-export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-/state/plugin-target/wasm32-wasip2/release/nitrate_plugin_probe.wasm}"
+export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-/state/plugin-target/wasm32-wasip2/release/truckbed_plugin_probe.wasm}"
 [ -f "$E2E_PROBE_PLUGIN" ] || dev/scripts/plugins.sh >/dev/null
 
-cargo build -q -p nitrate-server --locked
+cargo build -q -p truckbed-server --locked
 # TMDB off: the built-in project key would otherwise look up every synthetic title online,
 # making the run slow, rate-limited and the pixel baselines dependent on TMDB's data.
-NITRATE__SERVER__BIND="127.0.0.1:$PORT" NITRATE__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
-NITRATE__METADATA__TMDB_ENABLED=false \
-    "${CARGO_TARGET_DIR:-target}/debug/nitrate-server" \
+TRUCKBED__SERVER__BIND="127.0.0.1:$PORT" TRUCKBED__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
+TRUCKBED__METADATA__TMDB_ENABLED=false \
+    "${CARGO_TARGET_DIR:-target}/debug/truckbed-server" \
     --config-dir "$TMP/config" --data-dir "$TMP/data" --cache-dir "$TMP/cache" >"$TMP/server.log" 2>&1 &
 SERVER=$!
 cleanup() {
@@ -88,8 +88,8 @@ fi
 if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
     echo "==> Playwright (axe + screenshots)"
     # Playwright's own Chromium, cached in the container's HOME (/state/home).
-    pnpm --filter @nitrate/ui exec playwright install chromium >/dev/null
+    pnpm --filter @truckbed/ui exec playwright install chromium >/dev/null
     # E2E_PW_ARGS narrows the run while working on one spec, e.g. "tests/dpad.spec.ts --project tv".
     # shellcheck disable=SC2086
-    pnpm --filter @nitrate/ui exec playwright test ${E2E_PW_ARGS:-}
+    pnpm --filter @truckbed/ui exec playwright test ${E2E_PW_ARGS:-}
 fi

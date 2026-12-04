@@ -1,6 +1,6 @@
 # Roadmap
 
-What's built, what's next, and what's still open. Nitrate is pre-alpha: there are no releases yet. How the pieces work is in [`architecture.md`](architecture.md); the decisions behind them are in [`decisions.md`](decisions.md).
+What's built, what's next, and what's still open. TruckBed is pre-alpha: there are no releases yet. How the pieces work is in [`architecture.md`](architecture.md); the decisions behind them are in [`decisions.md`](decisions.md).
 
 When work changes the status of an area, update this file in the same commit.
 
@@ -24,7 +24,7 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Foundations
 
-**Done:** Cargo and pnpm workspaces with a sandboxed Docker toolchain (`dev/nitrate`), the typed settings registry, the event bus, OpenAPI export with a generated TS client and drift check, a synthetic sample-media generator, the release image, and CI on GitHub Actions.
+**Done:** Cargo and pnpm workspaces with a sandboxed Docker toolchain (`dev/truckbed`), the typed settings registry, the event bus, OpenAPI export with a generated TS client and drift check, a synthetic sample-media generator, the release image, and CI on GitHub Actions.
 
 ### Library and metadata
 
@@ -122,7 +122,6 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 
 ## Open questions
 
-- **Trademark check.** Nitrate is the official name; a proper trademark search (USPTO, EUIPO, app stores, Flathub, domains) is still due before the first release or store listing.
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
 - **Account JS budget class.** The budget script already reports it (40 KB: first-run setup, the signed-out pages besides sign-in, Security, the passkey helper). Decide with the other budgets before a release; budgets are [report-only](decisions.md#size-budgets-are-report-only) until then.
@@ -141,7 +140,7 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **RUST-002.** Make the transcode cap atomic, and count every encoder, including the lower ABR qualities of a remuxed stream. Add a per-user cap ([Transcode slots](decisions.md#transcode-slots), `crates/transcode/src/slots.rs`).
 - [x] **RUST-015.** Put subtitle-conversion ffmpeg runs (`crates/api/src/routes/playback.rs`) under the shared limit, and merge duplicate runs.
 - [x] **RUST-010.** Give thumbnail temp files (`crates/api/src/routes/items.rs`) unique names.
-- [x] **RUST-013.** Write `nitrate.toml` with mode 0600 (`crates/settings/src/lib.rs`), and keep the existing mode when replacing it.
+- [x] **RUST-013.** Write `truckbed.toml` with mode 0600 (`crates/settings/src/lib.rs`), and keep the existing mode when replacing it.
 - [x] **RUST-007.** Send security headers (`crates/server/src/lib.rs`): `X-Content-Type-Options`, `frame-ancestors`/`X-Frame-Options`, `Referrer-Policy` ([decision](decisions.md#response-headers-and-compression)).
 - [x] **RUST-014.** Re-check the user on open SSE streams (`crates/api/src/routes/system.rs`) after sign-out, demotion or disabling.
 - [x] **RUST-008 (decided).** Make the trusted-proxy default (`crates/server/src/config.rs`) loopback only (`127.0.0.0/8`, `::1`), and document how to add a reverse proxy.
@@ -150,20 +149,20 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 
 **UI bugs a first tester would hit**
 - [x] **UI-001 and UI-002.** Visible focus on text fields, including invalid ones (`apps/ui/src/components/Field.module.css`), and on Select options (`Select.module.css`).
-- [x] **UI-005.** The player's Back (`apps/ui/src/routes/Player.tsx`) must not leave Nitrate when a `/play` link was opened from outside.
+- [x] **UI-005.** The player's Back (`apps/ui/src/routes/Player.tsx`) must not leave TruckBed when a `/play` link was opened from outside.
 - [x] **UI-006.** Fix "Unknown×" for the encoder speed in Playback info (`apps/ui/src/routes/Player.tsx`).
 - [x] **UI-008 and UI-009.** Fix the silent Watched column in list view (`apps/ui/src/routes/Library.tsx`) and the log's live region that announces every line (`apps/ui/src/routes/settings/Logs.tsx`).
 
 **Tests and CI**
 - [x] **Test time: one audited screen per test.** The crowded-plugins test (`apps/ui/tests/plugins.spec.ts`) ran three audits in one test and came within 2 s of the 30 s limit on a CI runner; each screen is its own test.
-- [ ] **TB-019 (priority: test time).** Replace the fixed sleeps in the UI tests (0.7 s in every `audit`, 19 in all) with waits for the condition, and give the negative checks a later event to wait for.
-- [ ] **TB-034 (priority: CI minutes).** Measure what the CI cache saves against what it costs to restore and save, cache the test browsers and the plugin build, and save the cache when the job fails too.
+- [x] **TB-019.** The UI tests wait for the page (`apps/ui/tests/wait.ts`: nothing loading, or drawn and idle) instead of for a fixed time; the two waits left are how long a key or a finger is held.
+- [x] **TB-034.** The CI cache is saved when the check fails too, so the next run doesn't compile from nothing. It stays limited to the registry, the pnpm store and the build output: the browsers and the plugin build are quicker to fetch or build than to cache.
 - [x] **TB-001 and TB-002.** Turn env-gated early-return tests (e.g. `crates/transcode/tests/ffmpeg.rs`) into `#[ignore]` tests run with `--include-ignored` in CI, and fix the instructions that don't work (e.g. `crates/library/src/probe.rs`).
 - [x] **TB-017.** Remove `updateSnapshots: "missing"` from `apps/ui/playwright.config.ts`, so a missing baseline fails CI.
 - [x] **TB-022.** Make the wait loops in `dev/scripts/ui-e2e.sh` fail on timeout.
 - [ ] **TB-030.** Run Windows, including clippy, on every PR (`.github/workflows/ci.yml`). Public repos get free runners.
 - [x] **TB-031 (actions pinned).** Actions in `.github/workflows/ci.yml` are pinned by commit SHA, and checkouts don't keep the token.
-- [x] **TB-032 (licences).** cargo-deny with a licence allow-list (`deny.toml`) runs in `dev/nitrate check`; every dependency is GPL-3-compatible. CI looks up advisories weekly.
+- [x] **TB-032 (licences).** cargo-deny with a licence allow-list (`deny.toml`) runs in `dev/truckbed check`; every dependency is GPL-3-compatible. CI looks up advisories weekly.
 - [ ] **TB-032 (Dependabot).** Add `.github/dependabot.yml` (cargo for the workspace and `plugin-api`, npm, github-actions, docker), so the pinned actions and images get updates. Each of its PRs runs CI.
 - [x] **Advisories.** The first lookup's findings are fixed: `quick-xml` 0.42, `sqlx` 0.9 with SQLite 3.54, and the yanked `pin-project-lite` and `sha2` versions replaced.
 - [ ] **TB-033.** Build the release image (`docker/Dockerfile`) on PRs, or at least on `main`.
@@ -177,10 +176,10 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [ ] Remove phase and track codes from code comments (about 40 lines in about 34 files), per the rule in `AGENTS.md`.
 
 **Community and legal files**
-- [ ] **DOC-001.** Add CONTRIBUTING.md (how to run things, commit style, how AI-assisted PRs are handled), CODE_OF_CONDUCT.md, SUPPORT.md, and issue and PR templates.
-- [ ] **DOC-002.** Add SECURITY.md, and turn on GitHub private vulnerability reporting.
-- [ ] **DOC-003.** Add third-party licence notices for the npm and cargo dependencies shipped in the binary and image, and a copyright line for the GPL code.
-- [ ] **DOC-005.** Expand the AI disclosure in `README.md`: which tools are used, how output is reviewed and tested, and the policy for AI-assisted contributions.
+- [x] **DOC-001.** CONTRIBUTING.md, CODE_OF_CONDUCT.md, SUPPORT.md, and the issue forms and PR template in `.github/`.
+- [x] **DOC-002.** SECURITY.md. Turning on private vulnerability reporting is in the GitHub settings list below.
+- [ ] **DOC-003.** Add third-party licence notices for the npm and cargo dependencies shipped in the binary and image. *(The copyright line is in the README.)*
+- [x] **DOC-005.** The AI disclosure in `README.md` says which tools are used and how output is checked, and points to the contribution policy.
 
 **README**
 - [ ] **DOC-006.** Fix the Compose route in `README.md`, which points at a `:latest` image that was never published.
@@ -198,4 +197,4 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [ ] **DOC-019.** Split the `AGENTS.md` UI paragraph into separate bullets.
 
 **GitHub settings at publish time (not in the repo)**
-- [ ] Branch protection on `main` with required CI, private vulnerability reporting, Discussions (or a support channel), and a description, topics and social preview image.
+- [ ] Branch protection on `main` with required CI, private vulnerability reporting (SECURITY.md and the code of conduct send reports there), Discussions (SUPPORT.md and the issue forms link to it), and a description, topics and social preview image.

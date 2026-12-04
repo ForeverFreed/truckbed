@@ -1,4 +1,4 @@
-import type { components } from "@nitrate/api-client";
+import type { components } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, callStatus } from "./client";
 import { CLIENT, keys, signedIn } from "./queries";

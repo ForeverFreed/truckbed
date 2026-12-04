@@ -1,4 +1,4 @@
-//! The Nitrate server: wiring of settings, API, UI and process lifecycle.
+//! The TruckBed server: wiring of settings, API, UI and process lifecycle.
 
 pub mod config;
 pub mod logs;
@@ -12,7 +12,6 @@ use anyhow::{Context, bail};
 use axum::Router;
 use axum::http::header::{self, HeaderName};
 use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, Version};
-use nitrate_api::AppState;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tower_http::compression::CompressionLayer;
@@ -20,6 +19,7 @@ use tower_http::compression::predicate::{Predicate, SizeAbove};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
+use truckbed_api::AppState;
 
 use crate::config::{LogFormat, LoggingSettings, ServerSettings};
 
@@ -32,7 +32,7 @@ pub fn app(state: AppState, server: &ServerSettings) -> Router {
         }
         None => embedded_ui(),
     };
-    with_layers(nitrate_api::router(state).fallback_service(ui), server)
+    with_layers(truckbed_api::router(state).fallback_service(ui), server)
 }
 
 /// What every response goes through: compression of text, the security headers, and the
@@ -49,7 +49,7 @@ fn with_layers(router: Router, server: &ServerSettings) -> Router {
     let fixed = |name: HeaderName, value: &'static str| {
         SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value))
     };
-    // Only Nitrate itself and the sites the owner listed may show it in a frame
+    // Only TruckBed itself and the sites the owner listed may show it in a frame
     // (clickjacking). Settings are validated before the server starts, so this is the list.
     let allowed = server.frame_ancestors().unwrap_or_default();
     let ancestors = std::iter::once("frame-ancestors 'self'")
@@ -213,7 +213,7 @@ pub fn restart_process() -> anyhow::Error {
 
 /// Sets up the global tracing subscriber. `RUST_LOG` overrides the configured level. Every
 /// line that passes the filter is also kept in the returned buffer (the dashboard's log view).
-pub fn init_logging(logging: &LoggingSettings) -> anyhow::Result<nitrate_events::LogBuffer> {
+pub fn init_logging(logging: &LoggingSettings) -> anyhow::Result<truckbed_events::LogBuffer> {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
     let filter = match std::env::var("RUST_LOG") {
@@ -221,7 +221,7 @@ pub fn init_logging(logging: &LoggingSettings) -> anyhow::Result<nitrate_events:
         _ => EnvFilter::try_new(&logging.level),
     }
     .context("invalid log filter")?;
-    let buffer = nitrate_events::LogBuffer::default();
+    let buffer = truckbed_events::LogBuffer::default();
     let registry = tracing_subscriber::registry()
         .with(filter)
         .with(logs::BufferLayer::new(buffer.clone()));
@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn listed_sites_may_embed_nitrate() {
+    async fn listed_sites_may_embed_truckbed() {
         let server = ServerSettings {
             frame_ancestors: vec![
                 " https://dash.example.com/ ".into(),

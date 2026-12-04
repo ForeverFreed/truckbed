@@ -1,4 +1,4 @@
-package dev.nitrate.shell
+package dev.truckbed.shell
 
 import android.annotation.SuppressLint
 import android.util.Log
@@ -12,27 +12,27 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import org.json.JSONObject
 
 /**
- * C1 spike: Capacitor's side of the bridge. JS calls `Capacitor.Plugins.NitrateShell.call({method, args})`.
+ * C1 spike: Capacitor's side of the bridge. JS calls `Capacitor.Plugins.TruckBedShell.call({method, args})`.
  * Capacitor has no app-level "initialization script" API, so shell.js is injected here, natively.
  */
 @UnstableApi
-@CapacitorPlugin(name = "NitrateShell")
-class NitrateCapPlugin : Plugin() {
+@CapacitorPlugin(name = "TruckBedShell")
+class TruckBedCapPlugin : Plugin() {
     @SuppressLint("RequiresFeature")
     override fun load() {
         val wv = bridge.webView
-        NitrateMedia.attach(activity, wv)
-        val js = activity.assets.open("nitrate/shell.js").bufferedReader().readText()
+        TruckBedMedia.attach(activity, wv)
+        val js = activity.assets.open("truckbed/shell.js").bufferedReader().readText()
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(wv, "window.__nitrateShellName='capacitor-android';\n$js", setOf("*"))
-            Log.i(NitrateMedia.TAG, "shell.js injected at document start; Capacitor origins ${bridge.allowedOriginRules}")
+            WebViewCompat.addDocumentStartJavaScript(wv, "window.__truckbedShellName='capacitor-android';\n$js", setOf("*"))
+            Log.i(TruckBedMedia.TAG, "shell.js injected at document start; Capacitor origins ${bridge.allowedOriginRules}")
         }
     }
 
     @PluginMethod
     fun call(call: PluginCall) {
         val d = call.data
-        NitrateMedia.call(d.getString("method")!!, d.optJSONObject("args") ?: JSONObject())
+        TruckBedMedia.call(d.getString("method")!!, d.optJSONObject("args") ?: JSONObject())
         call.resolve()
     }
 
@@ -40,8 +40,8 @@ class NitrateCapPlugin : Plugin() {
     @PluginMethod
     fun connect(call: PluginCall) {
         val url = call.getString("url")!!.trimEnd('/')
-        activity.getSharedPreferences("nitrate", 0).edit().putString("server", url).commit()
-        Log.i(NitrateMedia.TAG, "connect $url: recreating the activity with server.url")
+        activity.getSharedPreferences("truckbed", 0).edit().putString("server", url).commit()
+        Log.i(TruckBedMedia.TAG, "connect $url: recreating the activity with server.url")
         call.resolve()
         activity.runOnUiThread { activity.recreate() }
     }

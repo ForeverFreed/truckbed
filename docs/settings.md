@@ -5,8 +5,8 @@ longer story for the technical ones; their "Learn more" links land here. (The da
 to these headings by name, so a heading can't be renamed without changing the setting's
 `x-docs` link in the Rust source.)
 
-Every setting can also be set in `nitrate.toml` (in the config folder) or with an environment
-variable, `NITRATE__<SECTION>__<KEY>`, e.g. `NITRATE__TRANSCODING__MAX_HEIGHT=1080`.
+Every setting can also be set in `truckbed.toml` (in the config folder) or with an environment
+variable, `TRUCKBED__<SECTION>__<KEY>`, e.g. `TRUCKBED__TRANSCODING__MAX_HEIGHT=1080`.
 Environment variables win over the file, and the dashboard shows those settings read-only.
 `settings.schema.json` in the repository lists every setting with its default.
 
@@ -62,14 +62,14 @@ very slow network shares); such files are converted instead when repackaging wou
 
 `metadata.tmdb_api_key`: empty by default.
 
-Nitrate ships with its own key for The Movie Database, so metadata works out of the box. If
+TruckBed ships with its own key for The Movie Database, so metadata works out of the box. If
 you have your own (free at themoviedb.org → Settings → API), set it here and it's used
 instead: the v3 "API key" or the v4 "API read access token" works. The key is never shown
 again or included in settings exports.
 
 ## Metadata settings and existing titles
 
-Fetch details from TMDB, Metadata language and Download artwork are used whenever Nitrate looks
+Fetch details from TMDB, Metadata language and Download artwork are used whenever TruckBed looks
 a title up. New titles get the new settings straight away; titles already in your libraries
 keep the details they were given until their metadata is refreshed. After you change one of
 these (and restart), the dashboard offers **Refresh all metadata**, which rescans every library
@@ -89,7 +89,7 @@ dashboard is at the new address.
 
 `auth.secure_cookies`: default off.
 
-Browsers sign in with a cookie. Turn this on when Nitrate is reached over HTTPS, usually
+Browsers sign in with a cookie. Turn this on when TruckBed is reached over HTTPS, usually
 through a reverse proxy (Caddy, nginx, Traefik) that handles the certificate: the browser
 then never sends the cookie over plain HTTP. Leave it off if you also reach the server over
 plain `http://` on your network, or sign-in won't stick there.
@@ -98,9 +98,9 @@ plain `http://` on your network, or sign-in won't stick there.
 
 `server.public_url`: default empty.
 
-The address people use to reach Nitrate, as they'd type it in a browser, e.g.
+The address people use to reach TruckBed, as they'd type it in a browser, e.g.
 `https://media.example.com`. Links in emails (password resets, address confirmations,
-invitations) point here, so those emails can't be sent without it. Nitrate doesn't take the
+invitations) point here, so those emails can't be sent without it. TruckBed doesn't take the
 address from incoming requests for this: a forged `Host` header could otherwise make it email
 a reset link to someone else's site.
 
@@ -113,11 +113,11 @@ addresses may say who the real client is in an `X-Forwarded-For` header; from an
 the header is ignored, so nobody can pretend to be someone else to get around sign-in
 throttling. An empty list ignores the header altogether.
 
-A proxy that runs on the same machine as Nitrate, outside containers, works without changes.
+A proxy that runs on the same machine as TruckBed, outside containers, works without changes.
 Any other proxy has to be added, or everyone behind it shares one throttle and a few wrong
 passwords from one person lock the others out for a minute:
 
-- **A proxy in a container** (Caddy, Traefik, nginx next to Nitrate in Compose): add the
+- **A proxy in a container** (Caddy, Traefik, nginx next to TruckBed in Compose): add the
   network the two share, e.g. `172.18.0.0/16` (`docker network inspect <network>` shows it),
   or give the proxy a fixed address and add only that.
 - **A proxy on another machine:** add its address, e.g. `192.168.1.5`.
@@ -133,11 +133,11 @@ The proxy must set `X-Forwarded-For` itself (append to it, or replace it); most 
 default. When the header arrives from an address that isn't in the list, the server log says
 so once.
 
-## Sites that may embed Nitrate
+## Sites that may embed TruckBed
 
 `server.frame_ancestors`: default empty.
 
-Browsers refuse to show Nitrate inside another site's page, so a hostile page can't put it in
+Browsers refuse to show TruckBed inside another site's page, so a hostile page can't put it in
 a hidden frame and trick a signed-in person into clicking something. A dashboard that shows
 your apps in frames (Homarr, Organizr and the like) has to be listed here, as the address
 you open it at:
@@ -150,9 +150,9 @@ frame_ancestors = ["https://dash.example.com", "http://192.168.1.5:7575"]
 `https://*.example.com` covers every subdomain, and `*` allows every site, which gives the
 protection up. Changing it needs a restart.
 
-Signing in inside the frame only works when the dashboard and Nitrate are on the same site:
+Signing in inside the frame only works when the dashboard and TruckBed are on the same site:
 the same host name or IP address (ports may differ), or subdomains of one domain. Browsers
-don't send Nitrate's sign-in cookie to a frame on an unrelated site.
+don't send TruckBed's sign-in cookie to a frame on an unrelated site.
 
 ## Anyone can create an account
 
@@ -190,7 +190,7 @@ Passkeys only work on the address they were added on, and browsers allow them on
 `email.smtp_host`, `email.smtp_port`, `email.smtp_security`, `email.smtp_username`,
 `email.smtp_password`, `email.from_address`: default empty (no email).
 
-Nitrate sends email for password resets, address confirmations and invitations through your
+TruckBed sends email for password resets, address confirmations and invitations through your
 mail provider's SMTP server. Typical settings: port 587 with STARTTLS, or 465 with TLS. The
 sender address must usually be one your provider lets you send from. "Send test email" on the
 Users page checks the settings. Links in the emails need the [public address](#public-address).
@@ -200,6 +200,6 @@ Users page checks the settings. Links in the emails need the [public address](#p
 `logging.level`: default `info`.
 
 One of `error`, `warn`, `info`, `debug` or `trace`, from quietest to noisiest. It can also
-be set per part of the server, e.g. `info,nitrate_transcode=debug` logs the ffmpeg command
+be set per part of the server, e.g. `info,truckbed_transcode=debug` logs the ffmpeg command
 lines of each conversion. The `RUST_LOG` environment variable, when set, wins. Server → Logs
 shows the recent log live.

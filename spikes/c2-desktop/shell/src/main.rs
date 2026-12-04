@@ -1,5 +1,5 @@
-//! C2 spike: a minimal Linux desktop shell. It opens a Nitrate server's own web UI and injects
-//! `window.nitrateShell` (name "linux-desktop") before the UI loads. With C2_PLAYER=mpv-window or
+//! C2 spike: a minimal Linux desktop shell. It opens a TruckBed server's own web UI and injects
+//! `window.truckbedShell` (name "linux-desktop") before the UI loads. With C2_PLAYER=mpv-window or
 //! mpv-embed the bridge's `createPlayer` drives libmpv through the commands below.
 //! Throwaway code: see spikes/c2-desktop/README.md.
 
@@ -376,7 +376,7 @@ fn main() {
                 None => WebviewUrl::App("index.html".into()),
             };
             let mut b = WebviewWindowBuilder::new(app, "main", url)
-                .title("Nitrate")
+                .title("TruckBed")
                 .inner_size(1600.0, 900.0)
                 .initialization_script(&script)
                 .on_page_load(|_, p| println!("[c2 +{}ms] page {:?} {}", ms(), p.event(), p.url()));

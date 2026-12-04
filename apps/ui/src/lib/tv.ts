@@ -11,7 +11,7 @@ import { platform } from "@/platform";
  */
 export type TvLayout = "auto" | "on" | "off";
 
-const KEY = "nitrate.tv";
+const KEY = "truckbed.tv";
 
 const listeners = new Set<() => void>();
 

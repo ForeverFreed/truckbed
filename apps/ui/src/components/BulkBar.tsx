@@ -1,4 +1,4 @@
-import type { BulkResult } from "@nitrate/api-client";
+import type { BulkResult } from "@truckbed/api-client";
 import { Check, EyeOff, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

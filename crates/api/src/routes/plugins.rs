@@ -7,11 +7,11 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use nitrate_plugin_host::{
-    BrokenPlugin, Capabilities, PluginError, PluginHost, PluginInfo, PluginState, settings,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use truckbed_plugin_host::{
+    BrokenPlugin, Capabilities, PluginError, PluginHost, PluginInfo, PluginState, settings,
+};
 use utoipa::ToSchema;
 
 use crate::error::{ApiError, ApiResult};
@@ -248,7 +248,7 @@ async fn view(state: &AppState) -> ApiResult<PluginsView> {
 
 /// Installed plugins, and files in the plugins folder that couldn't be loaded.
 #[utoipa::path(get, path = "/plugins", tag = "plugins",
-    responses((status = 200, body = PluginsView), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = PluginsView), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_plugins(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -262,8 +262,8 @@ pub async fn list_plugins(
     request_body(content = crate::dto::BinaryBody, content_type = "application/wasm", description = "The plugin file"),
     responses(
         (status = 201, body = PluginDto),
-        (status = 400, description = "Not a plugin, or an invalid manifest", body = nitrate_core::ApiErrorBody),
-        (status = 503, description = "Plugins are turned off", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "Not a plugin, or an invalid manifest", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Plugins are turned off", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn install_plugin(
     State(state): State<AppState>,
@@ -278,7 +278,7 @@ pub async fn install_plugin(
 
 /// Loads the plugins folder again: new, changed and removed files.
 #[utoipa::path(post, path = "/plugins/rescan", tag = "plugins",
-    responses((status = 200, body = PluginsView), (status = 503, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = PluginsView), (status = 503, body = truckbed_core::ApiErrorBody)))]
 pub async fn rescan_plugins(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -289,7 +289,7 @@ pub async fn rescan_plugins(
 
 #[utoipa::path(get, path = "/plugins/{id}", tag = "plugins",
     params(("id" = String, Path, description = "Plugin id")),
-    responses((status = 200, body = PluginDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = PluginDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_plugin(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -303,7 +303,7 @@ pub async fn get_plugin(
 /// config file.
 #[utoipa::path(delete, path = "/plugins/{id}", tag = "plugins",
     params(("id" = String, Path, description = "Plugin id")),
-    responses((status = 204), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn remove_plugin(
     State(state): State<AppState>,
     AdminUser(user): AdminUser,
@@ -321,8 +321,8 @@ pub async fn remove_plugin(
     params(("id" = String, Path, description = "Plugin id")),
     responses(
         (status = 200, body = PluginDto),
-        (status = 404, body = nitrate_core::ApiErrorBody),
-        (status = 409, description = "Asks for capabilities that weren't approved", body = nitrate_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "Asks for capabilities that weren't approved", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn enable_plugin(
     State(state): State<AppState>,
@@ -340,7 +340,7 @@ pub async fn enable_plugin(
 
 #[utoipa::path(post, path = "/plugins/{id}/disable", tag = "plugins",
     params(("id" = String, Path, description = "Plugin id")),
-    responses((status = 200, body = PluginDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = PluginDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn disable_plugin(
     State(state): State<AppState>,
     AdminUser(user): AdminUser,
@@ -357,8 +357,8 @@ pub async fn disable_plugin(
     params(("id" = String, Path, description = "Plugin id"), ("task" = String, Path, description = "Task name")),
     responses(
         (status = 202, description = "Started"),
-        (status = 400, description = "The plugin isn't running", body = nitrate_core::ApiErrorBody),
-        (status = 404, body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "The plugin isn't running", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn run_plugin_task(
     State(state): State<AppState>,
@@ -404,10 +404,10 @@ fn plugin_schema(id: &str, schema: Option<Value>) -> (Value, Vec<String>) {
     if let Some(Value::Object(props)) = schema.get_mut("properties") {
         for (field, prop) in props.iter_mut() {
             if let Value::Object(prop) = prop {
-                let sep = nitrate_settings::ENV_SEPARATOR;
+                let sep = truckbed_settings::ENV_SEPARATOR;
                 let env = format!(
                     "{}{}{sep}{}{sep}{}",
-                    nitrate_settings::ENV_PREFIX,
+                    truckbed_settings::ENV_PREFIX,
                     TABLE.to_uppercase(),
                     id.to_uppercase(),
                     field.to_uppercase()
@@ -433,13 +433,13 @@ fn settings_view(
             .get(field)
             .is_some_and(|v| !v.is_null() && v.as_str() != Some(""))
         {
-            values.insert(field.clone(), Value::String(nitrate_settings::MASK.into()));
+            values.insert(field.clone(), Value::String(truckbed_settings::MASK.into()));
         }
     }
     let prefix = format!("{TABLE}.{id}.");
     PluginSettingsView {
         schema,
-        version: nitrate_settings::version_of(&Value::Object(saved.clone())),
+        version: truckbed_settings::version_of(&Value::Object(saved.clone())),
         values: Value::Object(values),
         env_overrides: s
             .registry
@@ -464,7 +464,7 @@ async fn saved_table(s: &crate::state::SettingsAdmin, id: &str) -> ApiResult<Map
 /// A plugin's settings: schema, saved values and what environment variables set.
 #[utoipa::path(get, path = "/plugins/{id}/settings", tag = "plugins",
     params(("id" = String, Path, description = "Plugin id")),
-    responses((status = 200, body = PluginSettingsView), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = PluginSettingsView), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_plugin_settings(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -479,7 +479,7 @@ pub async fn get_plugin_settings(
     Ok(Json(settings_view(s, &id, schema, &saved)))
 }
 
-/// Changes a plugin's settings (stored in `nitrate.toml` under `[plugin.<id>]`). Fields set
+/// Changes a plugin's settings (stored in `truckbed.toml` under `[plugin.<id>]`). Fields set
 /// to `null` go back to their defaults; a secret sent as `"********"` keeps its value. The
 /// result is checked against the plugin's schema before anything is written, and the plugin
 /// restarts with it. Send the version from `GET` as `If-Match` (412 `settings_changed` if
@@ -492,9 +492,9 @@ pub async fn get_plugin_settings(
     request_body(content = std::collections::HashMap<String, serde_json::Value>, description = "Fields to set"),
     responses(
         (status = 200, body = PluginSettingsView),
-        (status = 400, description = "Invalid value", body = nitrate_core::ApiErrorBody),
-        (status = 404, body = nitrate_core::ApiErrorBody),
-        (status = 412, description = "Changed by someone else since it was loaded", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "Invalid value", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 412, description = "Changed by someone else since it was loaded", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn put_plugin_settings(
     State(state): State<AppState>,
@@ -527,7 +527,7 @@ pub async fn put_plugin_settings(
     if let Some(expected) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) {
         let expected = expected.trim().trim_matches('"');
         if expected != "*"
-            && expected != nitrate_settings::version_of(&Value::Object(before.clone()))
+            && expected != truckbed_settings::version_of(&Value::Object(before.clone()))
         {
             return Err(ApiError::new(
                 StatusCode::PRECONDITION_FAILED,
@@ -566,12 +566,12 @@ pub async fn put_plugin_settings(
         }
         let mask = |v: Value| {
             if secrets.contains(field) && !v.is_null() {
-                Value::String(nitrate_settings::MASK.into())
+                Value::String(truckbed_settings::MASK.into())
             } else {
                 v
             }
         };
-        changes.push(nitrate_settings::SettingChange {
+        changes.push(truckbed_settings::SettingChange {
             section: format!("{TABLE}.{id}"),
             key: field.clone(),
             from: mask(from),
@@ -580,7 +580,7 @@ pub async fn put_plugin_settings(
     }
     if !changes.is_empty() {
         let json = serde_json::to_string(&changes).map_err(ApiError::internal)?;
-        nitrate_db::audit::record(&state.db, user.user.id, &user.user.username, "save", &json)
+        truckbed_db::audit::record(&state.db, user.user.id, &user.user.username, "save", &json)
             .await?;
         tracing::info!(user = %user.user.username, plugin = id, "plugin settings changed");
     }

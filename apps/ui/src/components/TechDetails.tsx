@@ -1,4 +1,4 @@
-import type { MediaFile, MediaStream } from "@nitrate/api-client";
+import type { MediaFile, MediaStream } from "@truckbed/api-client";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {

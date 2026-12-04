@@ -1,6 +1,6 @@
 # Architecture
 
-What Nitrate is built from, and why. This is for contributors; [`decisions.md`](decisions.md) records the decisions behind it and [`roadmap.md`](roadmap.md) what's built and what's next. Anything not built yet is marked *(planned)*.
+What TruckBed is built from, and why. This is for contributors; [`decisions.md`](decisions.md) records the decisions behind it and [`roadmap.md`](roadmap.md) what's built and what's next. Anything not built yet is marked *(planned)*.
 
 ## Requirements
 
@@ -22,7 +22,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 ## Overview
 
 ```
-                ┌──────────────────────── nitrate-server (Rust) ────────────────────────┐
+                ┌──────────────────────── truckbed-server (Rust) ────────────────────────┐
  clients ──HTTP─►  api (axum)  ── auth ── settings registry ── plugin host (wasmtime)   │
   (web/TV/      │      │                                                               │
    mobile/      │      ├── library (scanner, watcher, probing)                         │
@@ -40,12 +40,12 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 - **Database:** `sqlx` with SQLite (WAL mode, no setup). All SQL lives in `crates/db`, behind repository functions. Some of it uses SQLite-specific syntax (`INSERT OR IGNORE`, `COLLATE NOCASE`), so a Postgres backend *(planned)* means porting those queries.
 - **Probing and transcoding:** ffmpeg and ffprobe run as subprocesses behind a `VideoEncoder` backend trait (`crates/transcode`). Subprocesses keep hardware coverage broad and isolate crashes: a bad file kills a child process, not the server.
 - **Background work:** library scans and metadata refreshes go through a de-duplicated queue (`crates/library`); plugins' scheduled tasks run in the plugin host. Progress shows in the dashboard's Activity page.
-- **Single binary:** the web UI is embedded with `rust-embed`, so `nitrate-server` alone gives a working server and UI.
+- **Single binary:** the web UI is embedded with `rust-embed`, so `truckbed-server` alone gives a working server and UI.
 - **Event bus:** a tokio broadcast bus (`crates/events`) carries events such as `ItemAdded`, `PlaybackProgress` and `UserCreated`. Server features, the live event stream (`GET /events`) and plugins all subscribe to it.
 
 ### Deployment
 
-- **Tier 1:** Linux x86_64 and aarch64, and a multi-arch OCI image (`ghcr.io/foreverfreed/nitrate`). See [CI](#tooling-and-ci) for what's checked when.
+- **Tier 1:** Linux x86_64 and aarch64, and a multi-arch OCI image (`ghcr.io/foreverfreed/truckbed`). See [CI](#tooling-and-ci) for what's checked when.
 - **Tier 2:** Windows x86_64. It builds and runs its tests; there's no hardware transcoding on Windows yet (NVENC, QSV or AMF through D3D11 *(planned)*). No Windows-only features.
 - **Container:**
   - One volume, `/config`, for all state (settings, database, images, plugins); `/cache` for transcodes (disposable, not a volume, tmpfs recommended); read-only media mounts.
@@ -53,7 +53,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
   - A `HEALTHCHECK` on `/health`.
   - On SIGTERM, active encodes are stopped and the database is checkpointed.
   - Logs go to stdout as pretty text or JSON (`logging.format`).
-  - Every setting can be overridden by an environment variable (`NITRATE__<SECTION>__<KEY>`).
+  - Every setting can be overridden by an environment variable (`TRUCKBED__<SECTION>__<KEY>`).
 - **GPU in containers:** for VAAPI, pass `/dev/dri`; the entrypoint adds the render and video groups. NVIDIA through the NVIDIA Container Toolkit is prepared in `docker/compose.nvidia.yaml` for when NVENC lands *(planned)*. The image uses Debian's ffmpeg; a pinned build with every backend is *(planned)*.
 - **Bare metal** *(planned)*: a hardened systemd unit, a tarball and an Arch PKGBUILD; Deb and RPM packages later.
 - **File systems:** network shares (NFS, SMB) don't report changes, so periodic rescans (`library.scan_interval_minutes`) back up the file watcher. Paths go through the platform's separator, so Windows paths work.
@@ -92,7 +92,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 ### Settings registry and dashboard
 
 - **Declared once in Rust:** every setting is a field on a `SettingsSection` struct whose JSON Schema comes from `schemars`. The doc comment is the help text; schema extensions add the dashboard page (`x-category`), `x-advanced`, `x-restart`, `x-rescan` and `x-docs`.
-- **Layering:** defaults, then `nitrate.toml`, then `NITRATE__<SECTION>__<KEY>` environment variables.
+- **Layering:** defaults, then `truckbed.toml`, then `TRUCKBED__<SECTION>__<KEY>` environment variables.
 - **The dashboard renders forms from the schema** (`settings.schema.json`), so a new setting appears without frontend work. Plugin settings use the same form on each plugin's own page.
 - **Changes** are versioned per section (a stale save gets a 412), audit-logged, and can be exported and imported (without secrets).
 
@@ -125,7 +125,7 @@ Reference: [`docs/plugins.md`](plugins.md); writing one: [`plugin-api/README.md`
 - **One TypeScript UI** (`apps/ui`, React and Vite) with a responsive layout, a 10-foot TV layout and spatial navigation.
 - **Shells load that UI from the user's server** instead of bundling it ([decision](decisions.md#tv-and-mobile-apps-load-the-ui-from-the-server)). A shell is a server picker plus the native bridge.
 - **Generated API clients:** `packages/api-client-ts` is generated from `openapi.json`, and CI fails if the committed copy drifts, so in-repo clients and the server agree at build time. Deployed clients meet servers of other versions; the [compatibility policy](decisions.md#api-and-bridge-compatibility-policy) covers that.
-- **The player is the one piece that goes native,** behind the `Player` interface: hls.js on the web, Media3 on Android, AVPlayer on Apple, possibly the TVs' own players. Everything else that differs (Back key, media keys, full screen, TV detection, capabilities, safe areas) sits behind `Platform`. A shell overrides either through the versioned bridge (`window.nitrateShell`, [decision](decisions.md#player-and-platform-interfaces)).
+- **The player is the one piece that goes native,** behind the `Player` interface: hls.js on the web, Media3 on Android, AVPlayer on Apple, possibly the TVs' own players. Everything else that differs (Back key, media keys, full screen, TV detection, capabilities, safe areas) sits behind `Platform`. A shell overrides either through the versioned bridge (`window.truckbedShell`, [decision](decisions.md#player-and-platform-interfaces)).
 - **A shared Rust client core** (`crates/client-core`, compiled to native for Tauri and through UniFFI for Swift) *(planned)*, if a native client needs it.
 - **tvOS** gets its own repo *(planned)*: a thin SwiftUI app or `react-native-tvos`, decided when it's built.
 
@@ -139,10 +139,10 @@ Alternatives considered: Flutter with flutter_rust_bridge (good on mobile and An
 ## Repository layout
 
 ```
-nitrate/
+truckbed/
 ├── Cargo.toml                 # Cargo workspace
 ├── crates/
-│   ├── server/                # binary: nitrate-server (CLI, config, UI embedding, lifecycle)
+│   ├── server/                # binary: truckbed-server (CLI, config, UI embedding, lifecycle)
 │   ├── api/                   # axum routes and the OpenAPI contract (utoipa)
 │   ├── core/                  # domain types and events shared across crates
 │   ├── db/                    # sqlx, SQLite migrations and queries
@@ -161,7 +161,7 @@ nitrate/
 ├── openapi.json               # GENERATED, committed, checked in CI
 ├── settings.schema.json       # GENERATED, committed, checked in CI
 ├── docker/                    # release Dockerfile, entrypoint, compose examples (VAAPI, NVIDIA)
-├── dev/                       # sandboxed toolchain (dev/nitrate), scripts, sample media, dev/hwtest
+├── dev/                       # sandboxed toolchain (dev/truckbed), scripts, sample media, dev/hwtest
 ├── docs/                      # architecture, decisions, roadmap, settings and plugin references, screenshots
 └── spikes/
     └── c2-desktop/            # Linux desktop playback spike (Tauri: WebKitGTK vs libmpv), kept for re-checks
@@ -171,8 +171,8 @@ nitrate/
 
 ## Tooling and CI
 
-- **One entry point:** `dev/nitrate` runs everything in the Docker dev image (`dev/Dockerfile`), so nothing is installed on the host: `image`, `check`, `codegen`, `ui`, `ui-e2e`, `server`, `ui-dev`, `gen-media`, or any other command.
-- **`dev/nitrate check`** is what CI runs: fmt, clippy, tests, codegen drift, plugin builds, UI lint, build, size report and end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines).
+- **One entry point:** `dev/truckbed` runs everything in the Docker dev image (`dev/Dockerfile`), so nothing is installed on the host: `image`, `check`, `codegen`, `ui`, `ui-e2e`, `server`, `ui-dev`, `gen-media`, or any other command.
+- **`dev/truckbed check`** is what CI runs: fmt, clippy, tests, codegen drift, plugin builds, UI lint, build, size report and end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines).
 - **CI** (`.github/workflows/ci.yml`):
   - the Linux check (x86_64 and aarch64) on pushes and PRs to `main`, skipping docs-only changes;
   - Windows build and tests weekly, on `v*` tags and on demand;

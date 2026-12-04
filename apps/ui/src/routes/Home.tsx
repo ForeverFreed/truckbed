@@ -1,4 +1,4 @@
-import type { Library } from "@nitrate/api-client";
+import type { Library } from "@truckbed/api-client";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useLatest, useLibraries, useResume } from "@/api/queries";

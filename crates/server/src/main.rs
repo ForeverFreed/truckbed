@@ -3,20 +3,20 @@ use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use nitrate_server::config::{self, Dirs, LoggingSettings, ServerSettings};
+use truckbed_server::config::{self, Dirs, LoggingSettings, ServerSettings};
 
-/// The Nitrate media server.
+/// The TruckBed media server.
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Directory holding nitrate.toml.
-    #[arg(long, env = "NITRATE_CONFIG_DIR", global = true)]
+    /// Directory holding truckbed.toml.
+    #[arg(long, env = "TRUCKBED_CONFIG_DIR", global = true)]
     config_dir: Option<PathBuf>,
     /// Directory for the database, metadata and images.
-    #[arg(long, env = "NITRATE_DATA_DIR", global = true)]
+    #[arg(long, env = "TRUCKBED_DATA_DIR", global = true)]
     data_dir: Option<PathBuf>,
     /// Directory for transcodes and other disposable files.
-    #[arg(long, env = "NITRATE_CACHE_DIR", global = true)]
+    #[arg(long, env = "TRUCKBED_CACHE_DIR", global = true)]
     cache_dir: Option<PathBuf>,
 
     #[command(subcommand)]
@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
 
     let command = match cli.command.unwrap_or(Command::Serve) {
         Command::Openapi => {
-            println!("{}", nitrate_api::openapi().to_pretty_json()?);
+            println!("{}", truckbed_api::openapi().to_pretty_json()?);
             return Ok(());
         }
         Command::SettingsSchema => {
@@ -68,12 +68,12 @@ fn main() -> anyhow::Result<()> {
         Command::Healthcheck => {
             let server: ServerSettings = loaded.settings.get();
             let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
-            runtime.block_on(nitrate_server::healthcheck(nitrate_server::probe_addr(
+            runtime.block_on(truckbed_server::healthcheck(truckbed_server::probe_addr(
                 bind,
             )))
         }
         Command::Serve | Command::Openapi | Command::SettingsSchema => {
-            let logs = nitrate_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
+            let logs = truckbed_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
             for warning in &loaded.warnings {
                 tracing::warn!("{warning}");
             }
@@ -83,7 +83,7 @@ fn main() -> anyhow::Result<()> {
             runtime.shutdown_timeout(Duration::from_secs(5));
             if restart {
                 tracing::warn!("restarting");
-                return Err(nitrate_server::restart_process());
+                return Err(truckbed_server::restart_process());
             }
             Ok(())
         }
@@ -93,8 +93,8 @@ fn main() -> anyhow::Result<()> {
 /// Runs the server until it stops. `true`: it stopped to restart.
 async fn serve(
     dirs: &Dirs,
-    settings: &nitrate_settings::Settings,
-    logs: nitrate_events::LogBuffer,
+    settings: &truckbed_settings::Settings,
+    logs: truckbed_events::LogBuffer,
 ) -> anyhow::Result<bool> {
     let server: ServerSettings = settings.get();
     tracing::info!(
@@ -102,17 +102,17 @@ async fn serve(
         config = %dirs.config.display(),
         data = %dirs.data.display(),
         cache = %dirs.cache.display(),
-        "starting Nitrate"
+        "starting TruckBed"
     );
     let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
-    let started = nitrate_server::startup::start(dirs, settings, logs).await?;
+    let started = truckbed_server::startup::start(dirs, settings, logs).await?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("cannot listen on {bind}"))?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
-    let app = nitrate_server::app(started.state.clone(), &server);
+    let app = truckbed_server::app(started.state.clone(), &server);
     let (lifecycle, draining) = (started.state.clone(), started.state.clone());
-    let result = nitrate_server::serve(
+    let result = truckbed_server::serve(
         listener,
         app,
         Duration::from_secs(server.shutdown_grace_secs),

@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use nitrate_core::events::Event;
-use nitrate_db::libraries;
-use nitrate_library::Phase;
+use truckbed_core::events::Event;
+use truckbed_db::libraries;
+use truckbed_library::Phase;
 
 use crate::dto::{
     CreateLibraryRequest, DirectoryEntry, DirectoryListing, DirectoryParams, LibraryActivity,
@@ -36,7 +36,7 @@ pub async fn list_libraries(
 
 #[utoipa::path(get, path = "/libraries/{id}", tag = "libraries",
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 200, body = LibraryDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = LibraryDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_library(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -80,7 +80,7 @@ fn validate_paths(paths: &[String]) -> ApiResult<Vec<String>> {
 
 /// Adds a library and starts scanning it.
 #[utoipa::path(post, path = "/libraries", tag = "libraries", request_body = CreateLibraryRequest,
-    responses((status = 201, body = LibraryDto), (status = 400, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 201, body = LibraryDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn create_library(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -106,7 +106,7 @@ pub async fn create_library(
 
 #[utoipa::path(patch, path = "/libraries/{id}", tag = "libraries", request_body = UpdateLibraryRequest,
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 200, body = LibraryDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = LibraryDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn update_library(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -132,10 +132,10 @@ pub async fn update_library(
     Ok(Json(LibraryDto::new(lib, true)))
 }
 
-/// Removes a library and everything in it from Nitrate. Files on disk are untouched.
+/// Removes a library and everything in it from TruckBed. Files on disk are untouched.
 #[utoipa::path(delete, path = "/libraries/{id}", tag = "libraries",
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 204, description = "Deleted"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Deleted"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn delete_library(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -152,7 +152,7 @@ pub async fn delete_library(
 /// Queues a scan of one library.
 #[utoipa::path(post, path = "/libraries/{id}/scan", tag = "libraries",
     params(("id" = i64, Path, description = "Library id"), ScanParams),
-    responses((status = 202, description = "Scan queued"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 202, description = "Scan queued"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn scan_library(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -178,7 +178,8 @@ pub async fn scan_all(
     if params.refresh_metadata {
         // Every title gets the current metadata settings: nothing left to suggest.
         if let Err(e) =
-            nitrate_db::meta::delete(&state.db, nitrate_db::meta::METADATA_REFRESH_SUGGESTED).await
+            truckbed_db::meta::delete(&state.db, truckbed_db::meta::METADATA_REFRESH_SUGGESTED)
+                .await
         {
             tracing::warn!("cannot clear the metadata refresh suggestion: {e}");
         }
@@ -213,7 +214,7 @@ pub(crate) fn activity_now(state: &AppState) -> LibraryActivity {
 
 /// Lists folders on the server, for picking library paths.
 #[utoipa::path(get, path = "/system/directories", tag = "system", params(DirectoryParams),
-    responses((status = 200, body = DirectoryListing), (status = 400, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = DirectoryListing), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn directories(
     _admin: AdminUser,
     Query(params): Query<DirectoryParams>,

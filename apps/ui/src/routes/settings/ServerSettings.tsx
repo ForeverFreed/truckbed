@@ -1,4 +1,4 @@
-import type { HardwareInfo } from "@nitrate/api-client";
+import type { HardwareInfo } from "@truckbed/api-client";
 import { Activity, Cpu, FolderCog, Info, Network, Puzzle, ScrollText, SlidersHorizontal, Users } from "lucide-react";
 import { lazy } from "react";
 import { useTranslation } from "react-i18next";

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Generated from the settings registry. Do not edit; run `dev/nitrate codegen`.",
+  "description": "Generated from the settings registry. Do not edit; run `dev/truckbed codegen`.",
   "properties": {
     "auth": {
       "additionalProperties": false,
@@ -12,8 +12,8 @@
           "title": "Anyone can create an account",
           "type": "boolean",
           "x-category": "users",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#anyone-can-create-an-account",
-          "x-env": "NITRATE__AUTH__OPEN_SIGNUP"
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#anyone-can-create-an-account",
+          "x-env": "TRUCKBED__AUTH__OPEN_SIGNUP"
         },
         "password_reset": {
           "default": false,
@@ -21,7 +21,7 @@
           "title": "Password reset by email",
           "type": "boolean",
           "x-category": "users",
-          "x-env": "NITRATE__AUTH__PASSWORD_RESET"
+          "x-env": "TRUCKBED__AUTH__PASSWORD_RESET"
         },
         "quick_connect": {
           "default": true,
@@ -29,7 +29,7 @@
           "title": "Sign in with a code",
           "type": "boolean",
           "x-category": "users",
-          "x-env": "NITRATE__AUTH__QUICK_CONNECT"
+          "x-env": "TRUCKBED__AUTH__QUICK_CONNECT"
         },
         "require_mfa": {
           "default": "off",
@@ -53,18 +53,18 @@
           ],
           "title": "Require two-step sign-in",
           "x-category": "users",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#require-two-step-sign-in",
-          "x-env": "NITRATE__AUTH__REQUIRE_MFA"
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#require-two-step-sign-in",
+          "x-env": "TRUCKBED__AUTH__REQUIRE_MFA"
         },
         "secure_cookies": {
           "default": false,
-          "description": "Turn on when Nitrate is reached over HTTPS, e.g. behind a reverse proxy. Browsers then never send the sign-in cookie over plain HTTP.",
+          "description": "Turn on when TruckBed is reached over HTTPS, e.g. behind a reverse proxy. Browsers then never send the sign-in cookie over plain HTTP.",
           "title": "HTTPS-only sign-in cookie",
           "type": "boolean",
           "x-advanced": true,
           "x-category": "networking",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#https-only-sign-in-cookie",
-          "x-env": "NITRATE__AUTH__SECURE_COOKIES",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#https-only-sign-in-cookie",
+          "x-env": "TRUCKBED__AUTH__SECURE_COOKIES",
           "x-restart": true
         },
         "session_days": {
@@ -75,7 +75,7 @@
           "title": "Stay signed in for",
           "type": "integer",
           "x-category": "users",
-          "x-env": "NITRATE__AUTH__SESSION_DAYS",
+          "x-env": "TRUCKBED__AUTH__SESSION_DAYS",
           "x-restart": true
         },
         "signup_all_libraries": {
@@ -85,7 +85,7 @@
           "type": "boolean",
           "x-advanced": true,
           "x-category": "users",
-          "x-env": "NITRATE__AUTH__SIGNUP_ALL_LIBRARIES"
+          "x-env": "TRUCKBED__AUTH__SIGNUP_ALL_LIBRARIES"
         },
         "verify_email": {
           "default": false,
@@ -93,7 +93,7 @@
           "title": "Confirm email addresses",
           "type": "boolean",
           "x-category": "users",
-          "x-env": "NITRATE__AUTH__VERIFY_EMAIL"
+          "x-env": "TRUCKBED__AUTH__VERIFY_EMAIL"
         }
       },
       "title": "Accounts & sign-in",
@@ -105,26 +105,26 @@
       "properties": {
         "from_address": {
           "default": null,
-          "description": "Who the email comes from, e.g. Nitrate <nitrate@example.com>. Many mail servers only accept their own addresses here.",
+          "description": "Who the email comes from, e.g. TruckBed <truckbed@example.com>. Many mail servers only accept their own addresses here.",
           "title": "Sender",
           "type": [
             "string",
             "null"
           ],
           "x-category": "users",
-          "x-env": "NITRATE__EMAIL__FROM_ADDRESS"
+          "x-env": "TRUCKBED__EMAIL__FROM_ADDRESS"
         },
         "smtp_host": {
           "default": null,
-          "description": "The SMTP server that sends Nitrate's email (password resets, confirmations, invitations), e.g. smtp.example.com. Empty: no email.",
+          "description": "The SMTP server that sends TruckBed's email (password resets, confirmations, invitations), e.g. smtp.example.com. Empty: no email.",
           "title": "Mail server",
           "type": [
             "string",
             "null"
           ],
           "x-category": "users",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#email",
-          "x-env": "NITRATE__EMAIL__SMTP_HOST"
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#email",
+          "x-env": "TRUCKBED__EMAIL__SMTP_HOST"
         },
         "smtp_password": {
           "default": null,
@@ -135,7 +135,7 @@
             "null"
           ],
           "x-category": "users",
-          "x-env": "NITRATE__EMAIL__SMTP_PASSWORD",
+          "x-env": "TRUCKBED__EMAIL__SMTP_PASSWORD",
           "x-secret": true
         },
         "smtp_port": {
@@ -147,7 +147,7 @@
           "title": "Port",
           "type": "integer",
           "x-category": "users",
-          "x-env": "NITRATE__EMAIL__SMTP_PORT"
+          "x-env": "TRUCKBED__EMAIL__SMTP_PORT"
         },
         "smtp_security": {
           "default": "starttls",
@@ -171,7 +171,7 @@
           ],
           "title": "Connection security",
           "x-category": "users",
-          "x-env": "NITRATE__EMAIL__SMTP_SECURITY"
+          "x-env": "TRUCKBED__EMAIL__SMTP_SECURITY"
         },
         "smtp_username": {
           "default": null,
@@ -182,7 +182,7 @@
             "null"
           ],
           "x-category": "users",
-          "x-env": "NITRATE__EMAIL__SMTP_USERNAME"
+          "x-env": "TRUCKBED__EMAIL__SMTP_USERNAME"
         }
       },
       "title": "Email",
@@ -199,8 +199,8 @@
           "type": "boolean",
           "x-advanced": true,
           "x-category": "libraries",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#index-for-fast-seeking",
-          "x-env": "NITRATE__LIBRARY__EXTRACT_KEYFRAMES",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#index-for-fast-seeking",
+          "x-env": "TRUCKBED__LIBRARY__EXTRACT_KEYFRAMES",
           "x-restart": true
         },
         "ffprobe_path": {
@@ -210,7 +210,7 @@
           "type": "string",
           "x-advanced": true,
           "x-category": "libraries",
-          "x-env": "NITRATE__LIBRARY__FFPROBE_PATH",
+          "x-env": "TRUCKBED__LIBRARY__FFPROBE_PATH",
           "x-restart": true
         },
         "probe_concurrency": {
@@ -223,7 +223,7 @@
           "type": "integer",
           "x-advanced": true,
           "x-category": "libraries",
-          "x-env": "NITRATE__LIBRARY__PROBE_CONCURRENCY",
+          "x-env": "TRUCKBED__LIBRARY__PROBE_CONCURRENCY",
           "x-restart": true
         },
         "scan_interval_minutes": {
@@ -234,7 +234,7 @@
           "title": "Scan every",
           "type": "integer",
           "x-category": "libraries",
-          "x-env": "NITRATE__LIBRARY__SCAN_INTERVAL_MINUTES",
+          "x-env": "TRUCKBED__LIBRARY__SCAN_INTERVAL_MINUTES",
           "x-restart": true
         },
         "watch_files": {
@@ -243,7 +243,7 @@
           "title": "Watch folders for changes",
           "type": "boolean",
           "x-category": "libraries",
-          "x-env": "NITRATE__LIBRARY__WATCH_FILES",
+          "x-env": "TRUCKBED__LIBRARY__WATCH_FILES",
           "x-restart": true
         }
       },
@@ -272,17 +272,17 @@
           "title": "Log format",
           "x-advanced": true,
           "x-category": "logs",
-          "x-env": "NITRATE__LOGGING__FORMAT",
+          "x-env": "TRUCKBED__LOGGING__FORMAT",
           "x-restart": true
         },
         "level": {
           "default": "info",
-          "description": "How much the server writes to its log: error, warn, info, debug or trace. Experts can set it per part, e.g. info,nitrate_api=debug. RUST_LOG, when set, wins.",
+          "description": "How much the server writes to its log: error, warn, info, debug or trace. Experts can set it per part, e.g. info,truckbed_api=debug. RUST_LOG, when set, wins.",
           "title": "Log detail",
           "type": "string",
           "x-category": "logs",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#log-detail",
-          "x-env": "NITRATE__LOGGING__LEVEL",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#log-detail",
+          "x-env": "TRUCKBED__LOGGING__LEVEL",
           "x-restart": true
         }
       },
@@ -299,8 +299,8 @@
           "title": "Download artwork",
           "type": "boolean",
           "x-category": "libraries",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
-          "x-env": "NITRATE__METADATA__DOWNLOAD_IMAGES",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
+          "x-env": "TRUCKBED__METADATA__DOWNLOAD_IMAGES",
           "x-rescan": true,
           "x-restart": true
         },
@@ -310,14 +310,14 @@
           "title": "Metadata language",
           "type": "string",
           "x-category": "libraries",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
-          "x-env": "NITRATE__METADATA__LANGUAGE",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
+          "x-env": "TRUCKBED__METADATA__LANGUAGE",
           "x-rescan": true,
           "x-restart": true
         },
         "tmdb_api_key": {
           "default": null,
-          "description": "Your own key from themoviedb.org (a v3 key or a v4 read-access token). Leave empty to use the key built into Nitrate.",
+          "description": "Your own key from themoviedb.org (a v3 key or a v4 read-access token). Leave empty to use the key built into TruckBed.",
           "title": "Your TMDB API key",
           "type": [
             "string",
@@ -325,8 +325,8 @@
           ],
           "x-advanced": true,
           "x-category": "libraries",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#your-tmdb-api-key",
-          "x-env": "NITRATE__METADATA__TMDB_API_KEY",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#your-tmdb-api-key",
+          "x-env": "TRUCKBED__METADATA__TMDB_API_KEY",
           "x-restart": true,
           "x-secret": true
         },
@@ -336,8 +336,8 @@
           "title": "Fetch details from TMDB",
           "type": "boolean",
           "x-category": "libraries",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
-          "x-env": "NITRATE__METADATA__TMDB_ENABLED",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#metadata-settings-and-existing-titles",
+          "x-env": "TRUCKBED__METADATA__TMDB_ENABLED",
           "x-rescan": true,
           "x-restart": true
         }
@@ -359,7 +359,7 @@
           ],
           "x-advanced": true,
           "x-category": "plugins",
-          "x-env": "NITRATE__PLUGINS__DIRECTORY",
+          "x-env": "TRUCKBED__PLUGINS__DIRECTORY",
           "x-restart": true
         },
         "enabled": {
@@ -368,8 +368,8 @@
           "title": "Run plugins",
           "type": "boolean",
           "x-category": "plugins",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/plugins.md",
-          "x-env": "NITRATE__PLUGINS__ENABLED",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/plugins.md",
+          "x-env": "TRUCKBED__PLUGINS__ENABLED",
           "x-restart": true
         }
       },
@@ -386,44 +386,44 @@
           "title": "Listen address",
           "type": "string",
           "x-category": "networking",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#listen-address",
-          "x-env": "NITRATE__SERVER__BIND",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#listen-address",
+          "x-env": "TRUCKBED__SERVER__BIND",
           "x-restart": true
         },
         "frame_ancestors": {
           "default": [],
-          "description": "Web addresses (like https://dash.example.com) that may show Nitrate inside their own pages, for dashboards that frame their apps. * allows every site. Empty: none.",
+          "description": "Web addresses (like https://dash.example.com) that may show TruckBed inside their own pages, for dashboards that frame their apps. * allows every site. Empty: none.",
           "items": {
             "type": "string"
           },
-          "title": "Sites that may embed Nitrate",
+          "title": "Sites that may embed TruckBed",
           "type": "array",
           "x-advanced": true,
           "x-category": "networking",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#sites-that-may-embed-nitrate",
-          "x-env": "NITRATE__SERVER__FRAME_ANCESTORS",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#sites-that-may-embed-truckbed",
+          "x-env": "TRUCKBED__SERVER__FRAME_ANCESTORS",
           "x-restart": true
         },
         "name": {
-          "default": "Nitrate",
+          "default": "TruckBed",
           "description": "Shown to users and on the sign-in screens of apps.",
           "title": "Server name",
           "type": "string",
           "x-category": "general",
-          "x-env": "NITRATE__SERVER__NAME",
+          "x-env": "TRUCKBED__SERVER__NAME",
           "x-restart": true
         },
         "public_url": {
           "default": null,
-          "description": "The address people use to reach Nitrate, e.g. https://media.example.com. Links in emails (password resets, invitations) point here.",
+          "description": "The address people use to reach TruckBed, e.g. https://media.example.com. Links in emails (password resets, invitations) point here.",
           "title": "Public address",
           "type": [
             "string",
             "null"
           ],
           "x-category": "networking",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#public-address",
-          "x-env": "NITRATE__SERVER__PUBLIC_URL"
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#public-address",
+          "x-env": "TRUCKBED__SERVER__PUBLIC_URL"
         },
         "shutdown_grace_secs": {
           "default": 10,
@@ -434,7 +434,7 @@
           "type": "integer",
           "x-advanced": true,
           "x-category": "general",
-          "x-env": "NITRATE__SERVER__SHUTDOWN_GRACE_SECS",
+          "x-env": "TRUCKBED__SERVER__SHUTDOWN_GRACE_SECS",
           "x-restart": true
         },
         "trusted_proxies": {
@@ -450,8 +450,8 @@
           "type": "array",
           "x-advanced": true,
           "x-category": "networking",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#trusted-proxies",
-          "x-env": "NITRATE__SERVER__TRUSTED_PROXIES"
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#trusted-proxies",
+          "x-env": "TRUCKBED__SERVER__TRUSTED_PROXIES"
         },
         "web_dir": {
           "default": null,
@@ -463,7 +463,7 @@
           ],
           "x-advanced": true,
           "x-category": "networking",
-          "x-env": "NITRATE__SERVER__WEB_DIR",
+          "x-env": "TRUCKBED__SERVER__WEB_DIR",
           "x-restart": true
         }
       },
@@ -484,8 +484,8 @@
           "type": "integer",
           "x-advanced": true,
           "x-category": "transcoding",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#qualities-per-playback",
-          "x-env": "NITRATE__TRANSCODING__ABR_RENDITIONS",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#qualities-per-playback",
+          "x-env": "TRUCKBED__TRANSCODING__ABR_RENDITIONS",
           "x-restart": true
         },
         "ffmpeg_path": {
@@ -495,7 +495,7 @@
           "type": "string",
           "x-advanced": true,
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__FFMPEG_PATH",
+          "x-env": "TRUCKBED__TRANSCODING__FFMPEG_PATH",
           "x-restart": true
         },
         "hardware_acceleration": {
@@ -520,8 +520,8 @@
           ],
           "title": "Graphics card",
           "x-category": "transcoding",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#graphics-card",
-          "x-env": "NITRATE__TRANSCODING__HARDWARE_ACCELERATION",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#graphics-card",
+          "x-env": "TRUCKBED__TRANSCODING__HARDWARE_ACCELERATION",
           "x-restart": true
         },
         "idle_timeout_seconds": {
@@ -533,7 +533,7 @@
           "type": "integer",
           "x-advanced": true,
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__IDLE_TIMEOUT_SECONDS",
+          "x-env": "TRUCKBED__TRANSCODING__IDLE_TIMEOUT_SECONDS",
           "x-restart": true
         },
         "max_height": {
@@ -547,7 +547,7 @@
             "null"
           ],
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__MAX_HEIGHT",
+          "x-env": "TRUCKBED__TRANSCODING__MAX_HEIGHT",
           "x-restart": true
         },
         "max_transcodes": {
@@ -558,7 +558,7 @@
           "title": "Conversions at once",
           "type": "integer",
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__MAX_TRANSCODES",
+          "x-env": "TRUCKBED__TRANSCODING__MAX_TRANSCODES",
           "x-restart": true
         },
         "max_transcodes_per_user": {
@@ -569,7 +569,7 @@
           "title": "Conversions per person",
           "type": "integer",
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__MAX_TRANSCODES_PER_USER",
+          "x-env": "TRUCKBED__TRANSCODING__MAX_TRANSCODES_PER_USER",
           "x-restart": true
         },
         "segment_seconds": {
@@ -582,7 +582,7 @@
           "type": "integer",
           "x-advanced": true,
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__SEGMENT_SECONDS",
+          "x-env": "TRUCKBED__TRANSCODING__SEGMENT_SECONDS",
           "x-restart": true
         },
         "software_preset": {
@@ -603,8 +603,8 @@
           "type": "string",
           "x-advanced": true,
           "x-category": "transcoding",
-          "x-docs": "https://github.com/ForeverFreed/nitrate/blob/main/docs/settings.md#processor-encoding-speed",
-          "x-env": "NITRATE__TRANSCODING__SOFTWARE_PRESET",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#processor-encoding-speed",
+          "x-env": "TRUCKBED__TRANSCODING__SOFTWARE_PRESET",
           "x-restart": true
         },
         "throttle_seconds": {
@@ -616,7 +616,7 @@
           "type": "integer",
           "x-advanced": true,
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__THROTTLE_SECONDS",
+          "x-env": "TRUCKBED__TRANSCODING__THROTTLE_SECONDS",
           "x-restart": true
         },
         "transcode_dir": {
@@ -629,7 +629,7 @@
           ],
           "x-advanced": true,
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__TRANSCODE_DIR",
+          "x-env": "TRUCKBED__TRANSCODING__TRANSCODE_DIR",
           "x-restart": true
         },
         "vaapi_device": {
@@ -641,7 +641,7 @@
             "null"
           ],
           "x-category": "transcoding",
-          "x-env": "NITRATE__TRANSCODING__VAAPI_DEVICE",
+          "x-env": "TRUCKBED__TRANSCODING__VAAPI_DEVICE",
           "x-restart": true
         }
       },
@@ -650,6 +650,6 @@
       "x-category": "transcoding"
     }
   },
-  "title": "Nitrate settings",
+  "title": "TruckBed settings",
   "type": "object"
 }

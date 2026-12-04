@@ -1,4 +1,4 @@
-import { itemImageUrl, type ImageKind, type ItemDetail, type MediaStream, type PlaybackInfo, type PlaybackRequest, type SessionInfo, type SubtitleTrack } from "@nitrate/api-client";
+import { itemImageUrl, type ImageKind, type ItemDetail, type MediaStream, type PlaybackInfo, type PlaybackRequest, type SessionInfo, type SubtitleTrack } from "@truckbed/api-client";
 import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

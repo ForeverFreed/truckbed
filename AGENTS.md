@@ -2,42 +2,42 @@
 
 Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`](docs/decisions.md) first: it lists decisions that are already made; don't relitigate them in code.
 
-**Docs map:** `README.md` (what Nitrate is, running it, developing it), `docs/architecture.md` (how Nitrate is built and why), `docs/decisions.md` (decisions already made), `docs/roadmap.md` (status, what's next, open questions), `DESIGN.md` (UI source of truth), `docs/settings.md` (user-facing setting details), `docs/plugins.md` (plugin reference), `plugin-api/README.md` (writing plugins), `IDEA.md` (the original brief, kept as written), `spikes/*/README.md` (spike verdicts, historical). When work changes what a doc says, update the doc in the same commit: status in `docs/roadmap.md`, UI rules in `DESIGN.md` (bump its version, add a §20 row), and the README's feature list and screenshots when the user-visible app changes.
+**Docs map:** `README.md` (what TruckBed is, running it, developing it), `docs/architecture.md` (how TruckBed is built and why), `docs/decisions.md` (decisions already made), `docs/roadmap.md` (status, what's next, open questions), `DESIGN.md` (UI source of truth), `docs/settings.md` (user-facing setting details), `docs/plugins.md` (plugin reference), `plugin-api/README.md` (writing plugins), `IDEA.md` (the original brief, kept as written), `CONTRIBUTING.md` (how to contribute, for people), `SUPPORT.md`, `SECURITY.md` and `CODE_OF_CONDUCT.md` (community files), `spikes/*/README.md` (spike verdicts, historical). When work changes what a doc says, update the doc in the same commit: status in `docs/roadmap.md`, UI rules in `DESIGN.md` (bump its version, add a §20 row), and the README's feature list and screenshots when the user-visible app changes.
 
 ## Hard rules
 
-- **Sandboxed toolchain.** Run cargo/pnpm/node/ffmpeg only through `dev/nitrate` (Docker). Don't install toolchains or packages on the host, and don't use the host's `cargo`/`node`.
-- **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. Nitrate is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
-- **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/nitrate codegen`, commit both.
-- **`dev/nitrate check` must pass before every commit.** It is exactly what CI runs.
+- **Sandboxed toolchain.** Run cargo/pnpm/node/ffmpeg only through `dev/truckbed` (Docker). Don't install toolchains or packages on the host, and don't use the host's `cargo`/`node`.
+- **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. TruckBed is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
+- **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/truckbed codegen`, commit both.
+- **`dev/truckbed check` must pass before every commit.** It is exactly what CI runs.
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
 
 - **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart, `x-rescan` if existing titles only pick it up from a metadata refresh), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files; the env vars that do exist are listed under *Environment variables* below, and a new one gets added there. A technical setting's `x-docs` link points at a heading in `docs/settings.md`; renaming a heading breaks that link.
 - **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Every handler carries a `#[utoipa::path]`, so it appears in the contract.
-- **UI:** `DESIGN.md` is the source of truth for all UI work (read §0–3 first, finish with the §19 checklist); it's a living document, so change it when the owner changes the design. Build from `@/components` (Radix wrappers), CSS Modules over `src/styles/tokens.css`, Lucide icons, React Router, and the TanStack Query hooks in `src/api/`, which are the only path to the server (through `@nitrate/api-client`). The player screen talks to its engine only through `Player` (`src/player/`), and anything device-specific (TV detection, Back keys, full screen, media keys, capabilities) goes through `src/platform/`, which a native shell can override via its versioned bridge; new members of that bridge are optional and feature-detected. Every string goes in `src/i18n/` (`en.ts`, or for strings only lazy pages use, a module those pages import, like `account.ts` and `admin.ts`). A text field whose value lives in the URL keeps a draft with `useDraft` (`src/lib/useDraft.ts`): bound straight to the URL, it drops keystrokes on slow devices. Must run on Chromium 85 (2022 TVs): no logical shorthands or start/end offsets in CSS (DESIGN.md §18.1; stylelint and the budget script enforce it). `dev/nitrate ui-e2e` runs the Chromium 85 smoke and the Playwright axe/layout sweep. Virtualize long lists. The JS/CSS size budgets (`apps/ui/scripts/check-budget.mjs`) are report-only until the app is more finished (`docs/decisions.md`, *Size budgets are report-only*): read the numbers, but don't trade features or React Compiler memoization for them; its Chromium 85 CSS guards still fail the build. Keep the initial chunk small: `Home`, `ProfileMenu`, `Toaster` and the Radix tooltip implementation are deliberately deferred with `lazy()` + `Suspense`. Don't statically import them from the app entry or shell; `Tooltip` renders its children while its implementation loads, and the toast store retains early messages.
-- **Dev server for owner checks:** when asked to leave it running, use `NITRATE_DEV_VAAPI=1 dev/nitrate server` as a persistent background process and verify `http://127.0.0.1:8420/health`. `dev/nitrate check` can stop the container, so re-check health afterward and restart it if needed (unless the owner asks for it to stay down).
+- **UI:** `DESIGN.md` is the source of truth for all UI work (read §0–3 first, finish with the §19 checklist); it's a living document, so change it when the owner changes the design. Build from `@/components` (Radix wrappers), CSS Modules over `src/styles/tokens.css`, Lucide icons, React Router, and the TanStack Query hooks in `src/api/`, which are the only path to the server (through `@truckbed/api-client`). The player screen talks to its engine only through `Player` (`src/player/`), and anything device-specific (TV detection, Back keys, full screen, media keys, capabilities) goes through `src/platform/`, which a native shell can override via its versioned bridge; new members of that bridge are optional and feature-detected. Every string goes in `src/i18n/` (`en.ts`, or for strings only lazy pages use, a module those pages import, like `account.ts` and `admin.ts`). A text field whose value lives in the URL keeps a draft with `useDraft` (`src/lib/useDraft.ts`): bound straight to the URL, it drops keystrokes on slow devices. Must run on Chromium 85 (2022 TVs): no logical shorthands or start/end offsets in CSS (DESIGN.md §18.1; stylelint and the budget script enforce it). `dev/truckbed ui-e2e` runs the Chromium 85 smoke and the Playwright axe/layout sweep. Virtualize long lists. The JS/CSS size budgets (`apps/ui/scripts/check-budget.mjs`) are report-only until the app is more finished (`docs/decisions.md`, *Size budgets are report-only*): read the numbers, but don't trade features or React Compiler memoization for them; its Chromium 85 CSS guards still fail the build. Keep the initial chunk small: `Home`, `ProfileMenu`, `Toaster` and the Radix tooltip implementation are deliberately deferred with `lazy()` + `Suspense`. Don't statically import them from the app entry or shell; `Tooltip` renders its children while its implementation loads, and the toast store retains early messages.
+- **Dev server for owner checks:** when asked to leave it running, use `TRUCKBED_DEV_VAAPI=1 dev/truckbed server` as a persistent background process and verify `http://127.0.0.1:8420/health`. `dev/truckbed check` can stop the container, so re-check health afterward and restart it if needed (unless the owner asks for it to stay down).
 - **Platforms:** Linux first (x86_64 + aarch64), Windows must build and pass its tests. Wrap Unix-only code in `#[cfg(unix)]` with a Windows fallback.
-- **Media in tests:** synthetic only (`dev/nitrate gen-media`). Never commit real media.
+- **Media in tests:** synthetic only (`dev/truckbed gen-media`). Never commit real media.
 
 ## Environment variables
 
-These are the only env vars Nitrate reads. Anything else is a setting.
+These are the only env vars TruckBed reads. Anything else is a setting.
 
-- **Bootstrap paths:** `NITRATE_{CONFIG,DATA,CACHE}_DIR`.
-- **Setting overrides:** `NITRATE__<SECTION>__<KEY>` (e.g. `NITRATE__SERVER__BIND`), applied by the settings registry on top of `nitrate.toml`.
+- **Bootstrap paths:** `TRUCKBED_{CONFIG,DATA,CACHE}_DIR`.
+- **Setting overrides:** `TRUCKBED__<SECTION>__<KEY>` (e.g. `TRUCKBED__SERVER__BIND`), applied by the settings registry on top of `truckbed.toml`.
 - **Runtime:** `RUST_LOG` overrides `logging.level` when it is set and not empty.
-- **Build time:** `NITRATE_TMDB_API_KEY` (`option_env!`) replaces the bundled TMDB key.
+- **Build time:** `TRUCKBED_TMDB_API_KEY` (`option_env!`) replaces the bundled TMDB key.
 - **Dev tooling:**
-  - `NITRATE_DEV_VAAPI`, `NITRATE_DEV_VAAPI_DEVICE` and `NITRATE_DEV_HOSTNET` (`dev/nitrate`).
-  - `NITRATE_DEV_MEDIA_SECONDS` (`gen-media.sh`).
-  - `NITRATE_API_PROXY` (Vite).
-  - `NITRATE_ENFORCE_BUDGETS` (`check-budget.mjs`).
+  - `TRUCKBED_DEV_VAAPI`, `TRUCKBED_DEV_VAAPI_DEVICE` and `TRUCKBED_DEV_HOSTNET` (`dev/truckbed`).
+  - `TRUCKBED_DEV_MEDIA_SECONDS` (`gen-media.sh`).
+  - `TRUCKBED_API_PROXY` (Vite).
+  - `TRUCKBED_ENFORCE_BUDGETS` (`check-budget.mjs`).
 - **Tests:**
-  - `NITRATE_SAMPLE_MEDIA`, `NITRATE_TEST_PLUGINS` and `NITRATE_VAAPI_DEVICE`.
+  - `TRUCKBED_SAMPLE_MEDIA`, `TRUCKBED_TEST_PLUGINS` and `TRUCKBED_VAAPI_DEVICE`.
   - The `E2E_*` variables in `dev/scripts/ui-e2e.sh` and `apps/ui/tests`.
-  - `dev/nitrate` forwards none of these into the container; set them inside it with `dev/nitrate sh -c '...'`.
+  - `dev/truckbed` forwards none of these into the container; set them inside it with `dev/truckbed sh -c '...'`.
 
 ## Comments and docs
 
@@ -53,7 +53,7 @@ Comments are documentation, and the repo is public.
 ## Code hygiene
 
 - **Reuse before adding.** Search `src/lib`, `src/platform`, existing CSS modules, Rust sibling modules and test helpers before writing a helper, class or harness. If something needs a second copy, turn it into a shared component, token or module.
-- **One source of truth.** Use the API types generated in `@nitrate/api-client`; never redeclare them or cast with `as unknown as`/`as never`. If a type is wrong, fix the Rust schema.
+- **One source of truth.** Use the API types generated in `@truckbed/api-client`; never redeclare them or cast with `as unknown as`/`as never`. If a type is wrong, fix the Rust schema.
 - **Derived lists.** Rust lists and names come from their enum or constant, or an exhaustive test ties them to it. Don't document values the code can't produce.
 - **Dead code.** When you remove the last user of an export, dependency, CSS class, i18n key or config entry, delete it in the same commit. A crate goes under `[dependencies]` only if non-test code uses it.
 
@@ -62,7 +62,7 @@ Comments are documentation, and the repo is public.
 - **Atomic limits.** Enforce limits and invariants in one step: one SQL statement, an `IMMEDIATE` transaction, or a permit taken before the first `.await`. Never count, await, then insert (transcode slots, the last-admin guard, first-run setup).
 - **ffmpeg runs.** Every ffmpeg/ffprobe run goes through a shared concurrency limit, and identical runs already in flight are merged. Temp files get unique names, never a fixed `<name>.tmp`.
 - **Blocking I/O.** No `std::fs` or blocking `Path::exists`/`is_dir` calls inside async functions. Use `tokio::fs` or `spawn_blocking`.
-- **Secret files.** A file that can hold secrets (`nitrate.toml`, tokens) is written with mode 0600 on Unix, and a rewrite keeps the existing file's mode.
+- **Secret files.** A file that can hold secrets (`truckbed.toml`, tokens) is written with mode 0600 on Unix, and a rewrite keeps the existing file's mode.
 
 ## Tests and CI
 

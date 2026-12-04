@@ -27,16 +27,16 @@ mod tests {
 
     #[test]
     fn relying_party_follows_the_origin() {
-        let (rp, id) = relying_party("https://media.example.com", "Nitrate").unwrap();
+        let (rp, id) = relying_party("https://media.example.com", "TruckBed").unwrap();
         assert_eq!(id, "media.example.com");
         let (options, _state) = rp
             .start_passkey_registration(prelude::Uuid::new_v4(), "sam", "Sam", None)
             .unwrap();
         let json = serde_json::to_value(&options).unwrap();
         assert_eq!(json["publicKey"]["rp"]["id"], "media.example.com");
-        assert_eq!(json["publicKey"]["rp"]["name"], "Nitrate");
-        let (_, id) = relying_party("http://localhost:8420", "Nitrate").unwrap();
+        assert_eq!(json["publicKey"]["rp"]["name"], "TruckBed");
+        let (_, id) = relying_party("http://localhost:8420", "TruckBed").unwrap();
         assert_eq!(id, "localhost");
-        assert!(relying_party("not a url", "Nitrate").is_err());
+        assert!(relying_party("not a url", "TruckBed").is_err());
     }
 }

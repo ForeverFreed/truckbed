@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Nitrate C2 spike",
+  "productName": "TruckBed C2 spike",
   "version": "0.0.0",
-  "identifier": "dev.nitrate.c2spike",
+  "identifier": "dev.truckbed.c2spike",
   "build": { "frontendDist": "picker" },
   "app": {
     "withGlobalTauri": false,

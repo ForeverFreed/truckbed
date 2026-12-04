@@ -10,17 +10,17 @@ use axum::Json;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use nitrate_auth::mail::{OutgoingEmail, check_email};
-use nitrate_auth::passkeys::prelude::{Passkey, PublicKeyCredential};
-use nitrate_auth::{check_password_policy, check_username, mfa};
-use nitrate_core::events::Event;
-use nitrate_core::model::Role;
-use nitrate_db::accounts::{self, EmailPurpose};
-use nitrate_db::sessions;
-use nitrate_db::users::{self, NewUser, UserUpdate};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use truckbed_auth::mail::{OutgoingEmail, check_email};
+use truckbed_auth::passkeys::prelude::{Passkey, PublicKeyCredential};
+use truckbed_auth::{check_password_policy, check_username, mfa};
+use truckbed_core::events::Event;
+use truckbed_core::model::Role;
+use truckbed_db::accounts::{self, EmailPurpose};
+use truckbed_db::sessions;
+use truckbed_db::users::{self, NewUser, UserUpdate};
 use utoipa::ToSchema;
 
 use super::auth::{client_ip, device_name, sign_in};
@@ -130,13 +130,13 @@ pub struct InviteInfo {
     params(("token" = String, Path, description = "The token from the invite link")),
     responses(
         (status = 200, body = InviteInfo),
-        (status = 404, description = "`invite_invalid`: unknown, used up or expired", body = nitrate_core::ApiErrorBody),
+        (status = 404, description = "`invite_invalid`: unknown, used up or expired", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn invite_info(
     State(state): State<AppState>,
     Path(token): Path<String>,
 ) -> ApiResult<Json<InviteInfo>> {
-    let invite = accounts::find_invite(&state.db, &nitrate_auth::hash_token(&token))
+    let invite = accounts::find_invite(&state.db, &truckbed_auth::hash_token(&token))
         .await?
         .filter(accounts::Invite::usable)
         .ok_or_else(invite_invalid)?;
@@ -162,11 +162,11 @@ fn invite_invalid() -> ApiError {
     responses(
         (status = 201, body = LoginResponse),
         (status = 202, description = "Check your email", body = SignupPending),
-        (status = 400, body = nitrate_core::ApiErrorBody),
-        (status = 403, description = "`signup_closed`", body = nitrate_core::ApiErrorBody),
-        (status = 404, description = "`invite_invalid`", body = nitrate_core::ApiErrorBody),
-        (status = 409, description = "Username or email address taken", body = nitrate_core::ApiErrorBody),
-        (status = 429, body = nitrate_core::ApiErrorBody),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`signup_closed`", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "`invite_invalid`", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "Username or email address taken", body = truckbed_core::ApiErrorBody),
+        (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn signup(
     State(state): State<AppState>,
@@ -178,7 +178,7 @@ pub async fn signup(
     let policy = state.accounts.policy();
     let invite = match req.invite_token.as_deref().filter(|t| !t.is_empty()) {
         Some(token) => Some(
-            accounts::find_invite(&state.db, &nitrate_auth::hash_token(token))
+            accounts::find_invite(&state.db, &truckbed_auth::hash_token(token))
                 .await?
                 .filter(accounts::Invite::usable)
                 .ok_or_else(invite_invalid)?,
@@ -226,7 +226,7 @@ pub async fn signup(
     {
         return Err(invite_invalid());
     }
-    let hash = nitrate_auth::hash_password(req.password).await?;
+    let hash = truckbed_auth::hash_password(req.password).await?;
     let created = users::create(
         &state.db,
         &NewUser {
@@ -306,7 +306,7 @@ pub struct TokenRequest {
     responses(
         (status = 200, body = LoginResponse),
         (status = 204, description = "Confirmed"),
-        (status = 404, description = "`link_invalid`: unknown, used or expired", body = nitrate_core::ApiErrorBody),
+        (status = 404, description = "`link_invalid`: unknown, used or expired", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn verify_email(
     State(state): State<AppState>,
@@ -316,7 +316,7 @@ pub async fn verify_email(
     let token = accounts::take_email_token(
         &state.db,
         EmailPurpose::VerifyEmail,
-        &nitrate_auth::hash_token(&req.token),
+        &truckbed_auth::hash_token(&req.token),
     )
     .await?
     .ok_or_else(link_invalid)?;
@@ -373,8 +373,8 @@ pub struct ResetRequest {
 #[utoipa::path(post, path = "/auth/password-reset", tag = "auth", security(), request_body = ResetRequest,
     responses(
         (status = 202, description = "If the account has a confirmed address, a link is on its way"),
-        (status = 403, description = "`password_reset_unavailable`", body = nitrate_core::ApiErrorBody),
-        (status = 429, body = nitrate_core::ApiErrorBody),
+        (status = 403, description = "`password_reset_unavailable`", body = truckbed_core::ApiErrorBody),
+        (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn request_reset(
     State(state): State<AppState>,
@@ -406,7 +406,7 @@ pub async fn request_reset(
         let recent = accounts::last_email_token_at(&state.db, user.id, EmailPurpose::ResetPassword)
             .await?
             .is_some_and(|at| {
-                nitrate_db::now_ms() - at < crate::emails::RESEND_AFTER.as_millis() as i64
+                truckbed_db::now_ms() - at < crate::emails::RESEND_AFTER.as_millis() as i64
             });
         if !recent
             && let Err(e) =
@@ -433,8 +433,8 @@ pub struct ResetConfirmRequest {
 #[utoipa::path(post, path = "/auth/password-reset/confirm", tag = "auth", security(), request_body = ResetConfirmRequest,
     responses(
         (status = 204, description = "Password changed"),
-        (status = 400, body = nitrate_core::ApiErrorBody),
-        (status = 404, description = "`link_invalid`", body = nitrate_core::ApiErrorBody),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "`link_invalid`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn confirm_reset(
     State(state): State<AppState>,
@@ -444,14 +444,14 @@ pub async fn confirm_reset(
     let token = accounts::take_email_token(
         &state.db,
         EmailPurpose::ResetPassword,
-        &nitrate_auth::hash_token(&req.token),
+        &truckbed_auth::hash_token(&req.token),
     )
     .await?
     .ok_or_else(link_invalid)?;
     let user = users::get(&state.db, token.user_id)
         .await?
         .ok_or_else(link_invalid)?;
-    let hash = nitrate_auth::hash_password(req.new_password).await?;
+    let hash = truckbed_auth::hash_password(req.new_password).await?;
     let same_address = user
         .email
         .as_deref()
@@ -492,8 +492,8 @@ pub struct MfaLoginRequest {
 #[utoipa::path(post, path = "/auth/login/mfa", tag = "auth", security(), request_body = MfaLoginRequest,
     responses(
         (status = 200, body = LoginResponse),
-        (status = 401, description = "`invalid_code`, or `mfa_expired` (start again)", body = nitrate_core::ApiErrorBody),
-        (status = 429, body = nitrate_core::ApiErrorBody),
+        (status = 401, description = "`invalid_code`, or `mfa_expired` (start again)", body = truckbed_core::ApiErrorBody),
+        (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn mfa_login(
     State(state): State<AppState>,
@@ -587,9 +587,9 @@ pub(crate) fn passkey_origin(state: &AppState, headers: &HeaderMap) -> ApiResult
 pub(crate) fn relying_party(
     state: &AppState,
     headers: &HeaderMap,
-) -> ApiResult<(nitrate_auth::passkeys::prelude::Webauthn, String)> {
+) -> ApiResult<(truckbed_auth::passkeys::prelude::Webauthn, String)> {
     let origin = passkey_origin(state, headers)?;
-    nitrate_auth::passkeys::relying_party(&origin, &state.server_name).map_err(|e| {
+    truckbed_auth::passkeys::relying_party(&origin, &state.server_name).map_err(|e| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
             "passkeys_unavailable",
@@ -620,8 +620,8 @@ pub struct PasskeyChallenge {
 #[utoipa::path(post, path = "/auth/passkey/start", tag = "auth", security(), request_body = PasskeyStartRequest,
     responses(
         (status = 200, body = PasskeyChallenge),
-        (status = 400, description = "`passkeys_unavailable`, `no_passkeys`", body = nitrate_core::ApiErrorBody),
-        (status = 401, description = "`mfa_expired`", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "`passkeys_unavailable`, `no_passkeys`", body = truckbed_core::ApiErrorBody),
+        (status = 401, description = "`mfa_expired`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn passkey_start(
     State(state): State<AppState>,
@@ -630,7 +630,7 @@ pub async fn passkey_start(
     Json(req): Json<PasskeyStartRequest>,
 ) -> ApiResult<Json<PasskeyChallenge>> {
     let (rp, rp_id) = relying_party(&state, &headers)?;
-    let failed = |e: nitrate_auth::passkeys::prelude::WebauthnError| ApiError::internal(e);
+    let failed = |e: truckbed_auth::passkeys::prelude::WebauthnError| ApiError::internal(e);
     let (options, pending) = match req.mfa_token {
         Some(mfa) => {
             let user_id = state
@@ -725,7 +725,7 @@ fn passkey_failed() -> ApiError {
 #[utoipa::path(post, path = "/auth/passkey/finish", tag = "auth", security(), request_body = PasskeyFinishRequest,
     responses(
         (status = 200, body = LoginResponse),
-        (status = 401, description = "`passkey_failed`", body = nitrate_core::ApiErrorBody),
+        (status = 401, description = "`passkey_failed`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn passkey_finish(
     State(state): State<AppState>,
@@ -842,8 +842,8 @@ fn normalize_code(code: &str) -> String {
 #[utoipa::path(post, path = "/auth/quick-connect", tag = "auth", security(), request_body = QuickConnectRequest,
     responses(
         (status = 200, body = QuickConnectCode),
-        (status = 403, description = "`quick_connect_disabled`", body = nitrate_core::ApiErrorBody),
-        (status = 429, body = nitrate_core::ApiErrorBody),
+        (status = 403, description = "`quick_connect_disabled`", body = truckbed_core::ApiErrorBody),
+        (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn quick_connect_start(
     State(state): State<AppState>,
@@ -888,7 +888,7 @@ pub async fn quick_connect_start(
     Ok(Json(QuickConnectCode {
         code,
         secret,
-        expires_at: nitrate_db::now_ms() + QUICK_CONNECT_TTL.as_millis() as i64,
+        expires_at: truckbed_db::now_ms() + QUICK_CONNECT_TTL.as_millis() as i64,
     }))
 }
 
@@ -919,7 +919,7 @@ pub struct QuickConnectWaiting {
     responses(
         (status = 200, body = LoginResponse),
         (status = 202, description = "Waiting for approval", body = QuickConnectWaiting),
-        (status = 404, description = "`quick_connect_expired`: start again", body = nitrate_core::ApiErrorBody),
+        (status = 404, description = "`quick_connect_expired`: start again", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn quick_connect_poll(
     State(state): State<AppState>,
@@ -983,8 +983,8 @@ pub struct ApprovedDevice {
 #[utoipa::path(post, path = "/me/quick-connect", tag = "users", request_body = ApproveRequest,
     responses(
         (status = 200, body = ApprovedDevice),
-        (status = 404, description = "`code_not_found`", body = nitrate_core::ApiErrorBody),
-        (status = 429, body = nitrate_core::ApiErrorBody),
+        (status = 404, description = "`code_not_found`", body = truckbed_core::ApiErrorBody),
+        (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn quick_connect_approve(
     State(state): State<AppState>,
@@ -1047,9 +1047,9 @@ pub struct TestEmailRequest {
 #[utoipa::path(post, path = "/system/email/test", tag = "settings", request_body = TestEmailRequest,
     responses(
         (status = 204, description = "Sent"),
-        (status = 400, description = "No address to send to", body = nitrate_core::ApiErrorBody),
-        (status = 409, description = "`email_not_configured`", body = nitrate_core::ApiErrorBody),
-        (status = 502, description = "`email_failed`: the mail server refused or couldn't be reached", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "No address to send to", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "`email_not_configured`", body = truckbed_core::ApiErrorBody),
+        (status = 502, description = "`email_failed`: the mail server refused or couldn't be reached", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn test_email(
     State(state): State<AppState>,

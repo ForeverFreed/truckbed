@@ -1,7 +1,7 @@
 {
   "identifier": "default",
-  "description": "The picker (local) and the server's UI (remote) may call the nitrate plugin. A real shell adds the chosen server's origin at runtime (Manager::add_capability).",
+  "description": "The picker (local) and the server's UI (remote) may call the truckbed plugin. A real shell adds the chosen server's origin at runtime (Manager::add_capability).",
   "windows": ["main"],
   "remote": { "urls": ["http://10.0.2.2:8421/*"] },
-  "permissions": ["core:default", "nitrate:default"]
+  "permissions": ["core:default", "truckbed:default"]
 }

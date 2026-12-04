@@ -1,4 +1,4 @@
-import type { User } from "@nitrate/api-client";
+import type { User } from "@truckbed/api-client";
 import { LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLogout } from "@/api/queries";

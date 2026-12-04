@@ -696,7 +696,7 @@ export interface paths {
         get: operations["get_library"];
         put?: never;
         post?: never;
-        /** Removes a library and everything in it from Nitrate. Files on disk are untouched. */
+        /** Removes a library and everything in it from TruckBed. Files on disk are untouched. */
         delete: operations["delete_library"];
         options?: never;
         head?: never;
@@ -1266,7 +1266,7 @@ export interface paths {
         /** A plugin's settings: schema, saved values and what environment variables set. */
         get: operations["get_plugin_settings"];
         /**
-         * Changes a plugin's settings (stored in `nitrate.toml` under `[plugin.<id>]`). Fields set
+         * Changes a plugin's settings (stored in `truckbed.toml` under `[plugin.<id>]`). Fields set
          *     to `null` go back to their defaults; a secret sent as `"********"` keeps its value. The
          *     result is checked against the plugin's schema before anything is written, and the plugin
          *     restarts with it. Send the version from `GET` as `If-Match` (412 `settings_changed` if
@@ -1362,7 +1362,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The config file's settings as a `nitrate.toml`, for backups: only settings changed from
+         * The config file's settings as a `truckbed.toml`, for backups: only settings changed from
          *     their defaults. Secrets (API keys, passwords) and settings from environment variables are
          *     left out.
          */
@@ -1921,7 +1921,7 @@ export interface components {
         Density: "comfortable" | "compact";
         /** @description A signed-in device (one session). */
         DeviceDto: {
-            /** @description The app, e.g. `nitrate-web`. */
+            /** @description The app, e.g. `truckbed-web`. */
             client: string;
             /** Format: int64 */
             createdAt: number;
@@ -2120,7 +2120,7 @@ export interface components {
             tag: number;
         };
         ImportSettingsRequest: {
-            /** @description A `nitrate.toml` document, as from `GET /settings/export`. */
+            /** @description A `truckbed.toml` document, as from `GET /settings/export`. */
             toml: string;
         };
         InviteCreated: {
@@ -2335,11 +2335,11 @@ export interface components {
              * @description Increases by one per line since the server started; use it to ask for newer lines.
              */
             seq: number;
-            /** @description The part of the server that wrote it, e.g. `nitrate_transcode::session`. */
+            /** @description The part of the server that wrote it, e.g. `truckbed_transcode::session`. */
             target: string;
         };
         LoginRequest: {
-            /** @description Client app identifier, e.g. "nitrate-web". */
+            /** @description Client app identifier, e.g. "truckbed-web". */
             client?: string | null;
             /** @description Shown in the device list, e.g. "Living room TV". */
             deviceName?: string | null;
@@ -3135,7 +3135,7 @@ export interface components {
             /** @default medium */
             subtitleSize: components["schemas"]["SubtitleSize"];
         };
-        /** @description What a VAAPI device supports, as far as Nitrate cares. */
+        /** @description What a VAAPI device supports, as far as TruckBed cares. */
         VaapiCaps: {
             /** @description Codecs the GPU decodes, with the highest bit depth (`hevc` 10 = Main10). */
             decode: components["schemas"]["CodecDepth"][];
@@ -6155,7 +6155,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description nitrate-settings.toml */
+            /** @description truckbed-settings.toml */
             200: {
                 headers: {
                     [name: string]: unknown;

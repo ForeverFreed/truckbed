@@ -1,4 +1,4 @@
-import type { LibraryActivity } from "@nitrate/api-client";
+import type { LibraryActivity } from "@truckbed/api-client";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "@/lib/format";
 import s from "./Admin.module.css";

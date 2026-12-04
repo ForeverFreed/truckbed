@@ -317,5 +317,5 @@ test("10-foot mode follows ?tv= and the Display setting, per device", async ({ p
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-tv"))).toBe(false);
   await page.goto("/settings/display?tv=auto");
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-tv"))).toBe(true);
-  expect(await page.evaluate(() => localStorage.getItem("nitrate.tv"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("truckbed.tv"))).toBeNull();
 });

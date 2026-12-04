@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-server"
-description = "The Nitrate media server"
+name = "truckbed-server"
+description = "The TruckBed media server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "nitrate-server"
+name = "truckbed-server"
 path = "src/main.rs"
 
 [features]
@@ -23,15 +23,15 @@ axum.workspace = true
 clap.workspace = true
 directories.workspace = true
 mime_guess = { workspace = true, optional = true }
-nitrate-api.workspace = true
-nitrate-auth.workspace = true
-nitrate-db.workspace = true
-nitrate-events.workspace = true
-nitrate-library.workspace = true
-nitrate-metadata.workspace = true
-nitrate-plugin-host.workspace = true
-nitrate-transcode.workspace = true
-nitrate-settings.workspace = true
+truckbed-api.workspace = true
+truckbed-auth.workspace = true
+truckbed-db.workspace = true
+truckbed-events.workspace = true
+truckbed-library.workspace = true
+truckbed-metadata.workspace = true
+truckbed-plugin-host.workspace = true
+truckbed-transcode.workspace = true
+truckbed-settings.workspace = true
 rust-embed = { workspace = true, optional = true }
 schemars.workspace = true
 serde.workspace = true

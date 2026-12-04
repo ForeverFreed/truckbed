@@ -1,5 +1,5 @@
 {
-  "name": "nitrate-c1-capacitor",
+  "name": "truckbed-c1-capacitor",
   "private": true,
   "dependencies": {
     "@capacitor/android": "latest",

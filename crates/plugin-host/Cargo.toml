@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-plugin-host"
-description = "Nitrate plugin host: WebAssembly components in a sandbox (wasmtime)"
+name = "truckbed-plugin-host"
+description = "TruckBed plugin host: WebAssembly components in a sandbox (wasmtime)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,9 +9,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-nitrate-core.workspace = true
-nitrate-db.workspace = true
-nitrate-events.workspace = true
+truckbed-core.workspace = true
+truckbed-db.workspace = true
+truckbed-events.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

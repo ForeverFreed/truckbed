@@ -87,7 +87,7 @@ export const enAccount = {
     turnOn: "Turn on",
     codesTitle: "Save your recovery codes",
     codesBody: "If you lose your phone, each of these codes signs you in once instead of a code from the app. Keep them somewhere safe, like a password manager. They won't be shown again.",
-    codesFileHeader: "Nitrate recovery codes for {{user}} on {{server}}. Each one works once.",
+    codesFileHeader: "TruckBed recovery codes for {{user}} on {{server}}. Each one works once.",
     copyAll: "Copy all",
     download: "Download",
     savedThese: "I saved these codes",

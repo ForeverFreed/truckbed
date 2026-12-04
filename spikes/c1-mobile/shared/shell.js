@@ -1,17 +1,17 @@
-// C1 spike: the `window.nitrateShell` bridge (apps/ui/src/platform/bridge.ts, version 1) for an
+// C1 spike: the `window.truckbedShell` bridge (apps/ui/src/platform/bridge.ts, version 1) for an
 // Android shell whose player is native Media3. Injected at document start by the shell (Tauri:
 // plugin js_init_script; Capacitor: WebViewCompat.addDocumentStartJavaScript), so it exists
 // before the server-hosted UI's scripts run. Calls go to native through the framework's own
-// plugin IPC; native state/events come back through window.__nitrateNative.emit (evaluateJavascript).
+// plugin IPC; native state/events come back through window.__truckbedNative.emit (evaluateJavascript).
 (function () {
-  if (window.nitrateShell || window.top !== window) return;
-  var NAME = window.__nitrateShellName || "android-shell";
+  if (window.truckbedShell || window.top !== window) return;
+  var NAME = window.__truckbedShellName || "android-shell";
   var injectedAt = { readyState: document.readyState, scripts: document.scripts.length, perf: performance.now() };
 
   function transport() {
     var t = window.__TAURI_INTERNALS__;
-    if (t && t.invoke) return function (p) { return t.invoke("plugin:nitrate|call", p); };
-    var c = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NitrateShell;
+    if (t && t.invoke) return function (p) { return t.invoke("plugin:truckbed|call", p); };
+    var c = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TruckBedShell;
     if (c) return function (p) { return c.call(p); };
     return null;
   }
@@ -23,19 +23,19 @@
       (function attempt() {
         var send = transport();
         if (send) return send(payload).then(resolve, reject);
-        if (++tries > 150) return reject(new Error("nitrate shell: no native transport"));
+        if (++tries > 150) return reject(new Error("truckbed shell: no native transport"));
         setTimeout(attempt, 20);
       })();
     });
   }
   function send(method, args) {
     native(method, args).catch(function (e) {
-      console.error("nitrate shell: " + method + " failed", e);
+      console.error("truckbed shell: " + method + " failed", e);
     });
   }
 
   var current = null;
-  window.__nitrateNative = {
+  window.__truckbedNative = {
     emit: function (msg) {
       if (current) current._native(msg);
     },
@@ -135,7 +135,7 @@
     setSubtitle: function (key) { send("setSubtitle", { key: key }); },
     setSubtitleOffset: function (ms) {
       // Media3 has no cue offset for side-loaded WebVTT; a real shell would re-time cues itself.
-      if (ms) console.warn("nitrate shell: subtitle offset not supported by the Media3 spike", ms);
+      if (ms) console.warn("truckbed shell: subtitle offset not supported by the Media3 spike", ms);
     },
     stats: function () { return this._stats; },
     on: function (e, fn) {
@@ -153,12 +153,12 @@
     },
   };
 
-  window.nitrateShell = {
+  window.truckbedShell = {
     version: 1,
     name: NAME,
     createPlayer: function (video) { return new NativePlayer(video); },
-    // MediaCodecList, computed natively and injected before this script (window.__nitrateCaps).
-    playbackCapabilities: function () { return window.__nitrateCaps && window.__nitrateCaps.capabilities; },
+    // MediaCodecList, computed natively and injected before this script (window.__truckbedCaps).
+    playbackCapabilities: function () { return window.__truckbedCaps && window.__truckbedCaps.capabilities; },
   };
 
   // Evidence for the spike: when the shell was injected, and when the UI became usable.
@@ -173,7 +173,7 @@
         href: location.href,
         perf: Math.round(performance.now()),
         what: ready.tagName,
-        uiSawShell: !!(window.nitrateShell && window.nitrateShell.name === NAME),
+        uiSawShell: !!(window.truckbedShell && window.truckbedShell.name === NAME),
       });
     });
     obs.observe(document, { childList: true, subtree: true });

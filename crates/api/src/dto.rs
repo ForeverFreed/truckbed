@@ -1,11 +1,11 @@
 //! Request and response bodies. These are the public contract (via OpenAPI); database
 //! rows never leave the server directly.
 
-use nitrate_core::model::{ImageKind, ItemKind, LibraryKind, Role, StreamKind};
-use nitrate_db::items::{Chapter, ExternalSubtitle, ItemSummary, MediaFile, MediaStream};
-use nitrate_db::libraries::Library;
-use nitrate_db::users::User;
 use serde::{Deserialize, Serialize};
+use truckbed_core::model::{ImageKind, ItemKind, LibraryKind, Role, StreamKind};
+use truckbed_db::items::{Chapter, ExternalSubtitle, ItemSummary, MediaFile, MediaStream};
+use truckbed_db::libraries::Library;
+use truckbed_db::users::User;
 use utoipa::{IntoParams, ToSchema};
 
 // ---- auth & users -------------------------------------------------------------------------
@@ -88,7 +88,7 @@ pub struct LoginRequest {
     pub password: String,
     /// Shown in the device list, e.g. "Living room TV".
     pub device_name: Option<String>,
-    /// Client app identifier, e.g. "nitrate-web".
+    /// Client app identifier, e.g. "truckbed-web".
     pub client: Option<String>,
 }
 
@@ -359,21 +359,21 @@ impl Resolution {
         }
     }
 
-    pub fn to_db(self) -> nitrate_db::items::Resolution {
+    pub fn to_db(self) -> truckbed_db::items::Resolution {
         match self {
-            Self::Sd => nitrate_db::items::Resolution::Sd,
-            Self::Hd => nitrate_db::items::Resolution::Hd,
-            Self::Fhd => nitrate_db::items::Resolution::FullHd,
-            Self::Uhd => nitrate_db::items::Resolution::Uhd,
+            Self::Sd => truckbed_db::items::Resolution::Sd,
+            Self::Hd => truckbed_db::items::Resolution::Hd,
+            Self::Fhd => truckbed_db::items::Resolution::FullHd,
+            Self::Uhd => truckbed_db::items::Resolution::Uhd,
         }
     }
 
-    pub fn from_db(r: nitrate_db::items::Resolution) -> Self {
+    pub fn from_db(r: truckbed_db::items::Resolution) -> Self {
         match r {
-            nitrate_db::items::Resolution::Sd => Self::Sd,
-            nitrate_db::items::Resolution::Hd => Self::Hd,
-            nitrate_db::items::Resolution::FullHd => Self::Fhd,
-            nitrate_db::items::Resolution::Uhd => Self::Uhd,
+            truckbed_db::items::Resolution::Sd => Self::Sd,
+            truckbed_db::items::Resolution::Hd => Self::Hd,
+            truckbed_db::items::Resolution::FullHd => Self::Fhd,
+            truckbed_db::items::Resolution::Uhd => Self::Uhd,
         }
     }
 }
@@ -941,7 +941,7 @@ const MAX_FILTER_DEPTH: usize = 3;
 
 impl FilterGroup {
     /// Checks the rules and turns them into the database's filter (a message on bad input).
-    pub fn to_db(&self) -> Result<nitrate_db::items::FilterExpr, String> {
+    pub fn to_db(&self) -> Result<truckbed_db::items::FilterExpr, String> {
         let mut rules = 0;
         self.convert(1, &mut rules)
     }
@@ -950,8 +950,8 @@ impl FilterGroup {
         &self,
         depth: usize,
         rules: &mut usize,
-    ) -> Result<nitrate_db::items::FilterExpr, String> {
-        use nitrate_db::items::FilterExpr;
+    ) -> Result<truckbed_db::items::FilterExpr, String> {
+        use truckbed_db::items::FilterExpr;
         if depth > MAX_FILTER_DEPTH {
             return Err(format!(
                 "filter groups nest at most {MAX_FILTER_DEPTH} deep"
@@ -977,8 +977,8 @@ impl FilterGroup {
 }
 
 impl FilterRule {
-    fn to_db(&self) -> Result<nitrate_db::items::FilterRule, String> {
-        use nitrate_db::items::{Cmp, FilterRule as R};
+    fn to_db(&self) -> Result<truckbed_db::items::FilterRule, String> {
+        use truckbed_db::items::{Cmp, FilterRule as R};
         let field = serde_json::to_value(self.field).unwrap_or_default();
         let field = field.as_str().unwrap_or("?");
         let bad_op = || format!("{field} can't use {:?}", self.op);
@@ -1159,7 +1159,7 @@ pub struct LogParams {
     /// Only lines newer than this `seq` (for polling).
     pub after: Option<u64>,
     /// Least severe level to include (default `trace`: everything kept).
-    pub level: Option<nitrate_core::logs::LogLevel>,
+    pub level: Option<truckbed_core::logs::LogLevel>,
     /// Case-insensitive text to look for in the message or target.
     pub q: Option<String>,
     /// At most this many of the newest matching lines (default 1000, max 5000).
@@ -1173,7 +1173,7 @@ pub struct DeviceDto {
     pub id: i64,
     /// As the device named itself at sign-in, e.g. "Firefox on Linux".
     pub device_name: String,
-    /// The app, e.g. `nitrate-web`.
+    /// The app, e.g. `truckbed-web`.
     pub client: String,
     pub created_at: i64,
     pub last_seen_at: i64,
@@ -1186,7 +1186,7 @@ pub struct DeviceDto {
 #[serde(rename_all = "camelCase")]
 pub struct ActiveSession {
     #[serde(flatten)]
-    pub info: nitrate_transcode::SessionInfo,
+    pub info: truckbed_transcode::SessionInfo,
     pub username: Option<String>,
     /// The movie or episode.
     pub item_title: Option<String>,

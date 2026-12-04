@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Run a command inside the sandboxed TruckBed dev container.
+#   dev/truckbed image               -> build the dev image
+#   dev/truckbed check               -> everything CI runs (fmt, clippy, licences, tests, codegen drift, UI lint/build/budget/e2e)
+#   dev/truckbed ui-e2e              -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built)
+#   dev/truckbed codegen             -> regenerate openapi.json, settings.schema.json and the TS API client
+#   dev/truckbed ui                  -> build the web UI (apps/ui/dist)
+#   dev/truckbed server [args]       -> run truckbed-server on 127.0.0.1:8420, serving apps/ui/dist
+#   dev/truckbed ui-dev              -> Vite dev server on 127.0.0.1:5173 (proxies /api to the server)
+#   dev/truckbed gen-media           -> generate sample clips into dev/state/media
+#   dev/truckbed <any command>       -> e.g. dev/truckbed cargo test -p truckbed-settings
+#
+# Sandboxing: runs as your uid (no root-owned files). The only host paths mounted are the
+# repo (/src) and dev/state (HOME, cargo/pnpm caches, build output, server data, sample
+# media). Ports are published on loopback only. Nothing is installed on the host.
+set -euo pipefail
+
+DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$DEV_DIR/.." && pwd)"
+STATE="$DEV_DIR/state"
+IMAGE="truckbed-dev:latest"
+
+if [[ "${1:-}" == "image" ]]; then
+    # Host networking: apt fetches from the default build bridge stall on this host.
+    exec docker build --network host -t "$IMAGE" "$DEV_DIR"
+fi
+
+mkdir -p "$STATE/home" "$STATE/target" "$STATE/config" "$STATE/data" "$STATE/cache" "$STATE/media"
+
+common=(
+    --rm --init
+    --user "$(id -u):$(id -g)"
+    -v "$REPO:/src"
+    -v "$STATE:/state"
+    -e HOME=/state/home
+    -e CI="${CI:-}"
+    -w /src
+)
+# CI runners have little disk: a restored target folder plus a rebuild with full debug info and
+# incremental data doesn't fit. Line tables keep file and line in panics and backtraces.
+if [[ -n "${CI:-}" ]]; then
+    common+=(-e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only)
+fi
+[[ -t 0 && -t 1 ]] && common+=(-it)
+
+# Opt-in GPU access for hardware transcoding: TRUCKBED_DEV_VAAPI=1 passes only the DRM render node
+# (TRUCKBED_DEV_VAAPI_DEVICE, default /dev/dri/renderD128). Also works with `dev/truckbed server`.
+if [[ "${TRUCKBED_DEV_VAAPI:-0}" == "1" ]]; then
+    node="${TRUCKBED_DEV_VAAPI_DEVICE:-/dev/dri/renderD128}"
+    common+=(--device "$node" --group-add "$(stat -c %g "$node")")
+fi
+
+# Opt-in host networking: TRUCKBED_DEV_HOSTNET=1. Only for when the Docker bridge is broken (e.g. the
+# kernel was upgraded and the running one can't load `veth` until a reboot). Less isolated:
+# the container shares the host's network, and servers bind wherever they're told.
+if [[ "${TRUCKBED_DEV_HOSTNET:-0}" == "1" ]]; then
+    common+=(--network host)
+fi
+
+run() { exec docker run "${common[@]}" "$@"; }
+
+case "${1:-}" in
+    check)    shift; run "$IMAGE" dev/scripts/check.sh "$@" ;;
+    codegen)  shift; run "$IMAGE" dev/scripts/codegen.sh "$@" ;;
+    ui-e2e)   shift; run "$IMAGE" dev/scripts/ui-e2e.sh "$@" ;;
+    ui)       shift; run "$IMAGE" sh -c 'pnpm install --frozen-lockfile && pnpm --filter @truckbed/ui build' ;;
+    gen-media) shift; run "$IMAGE" dev/scripts/gen-media.sh "$@" ;;
+    server)
+        shift
+        # Bridge networking publishes on loopback only; with TRUCKBED_DEV_HOSTNET the server itself must
+        # bind to loopback, or it would be reachable from the LAN.
+        bind=0.0.0.0:8420
+        [[ "${TRUCKBED_DEV_HOSTNET:-0}" == "1" ]] && bind=127.0.0.1:8420
+        run --name truckbed-dev-server -p 127.0.0.1:8420:8420 \
+            -e TRUCKBED__SERVER__BIND="$bind" \
+            -e TRUCKBED__SERVER__WEB_DIR=/src/apps/ui/dist \
+            "$IMAGE" cargo run -p truckbed-server -- \
+            --config-dir /state/config --data-dir /state/data --cache-dir /state/cache "$@"
+        ;;
+    ui-dev)
+        shift
+        run --name truckbed-dev-ui -p 127.0.0.1:5173:5173 --add-host=host.docker.internal:host-gateway \
+            -e TRUCKBED_API_PROXY="${TRUCKBED_API_PROXY:-http://host.docker.internal:8420}" \
+            "$IMAGE" pnpm --filter @truckbed/ui dev --host 0.0.0.0 "$@"
+        ;;
+    "") echo "usage: dev/truckbed <image|check|codegen|ui|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
+    *) run "$IMAGE" "$@" ;;
+esac

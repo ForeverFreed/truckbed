@@ -1,3 +1,3 @@
 fn main() {
-    nitrate_c1_tauri_lib::run()
+    truckbed_c1_tauri_lib::run()
 }

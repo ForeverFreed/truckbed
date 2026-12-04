@@ -52,7 +52,7 @@ pub async fn list(db: &Db, limit: i64, before: Option<i64>) -> Result<Vec<AuditE
 mod tests {
     use super::*;
     use crate::test_support;
-    use nitrate_core::model::Role;
+    use truckbed_core::model::Role;
 
     #[tokio::test]
     async fn records_and_pages_newest_first() {

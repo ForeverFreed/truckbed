@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-transcode"
-description = "Nitrate playback decisions, ffmpeg jobs and HLS packaging"
+name = "truckbed-transcode"
+description = "TruckBed playback decisions, ffmpeg jobs and HLS packaging"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,8 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-nitrate-core.workspace = true
-nitrate-db.workspace = true
+truckbed-core.workspace = true
+truckbed-db.workspace = true
 rand.workspace = true
 serde.workspace = true
 thiserror.workspace = true
@@ -22,7 +22,7 @@ utoipa.workspace = true
 nix = { workspace = true }
 
 [dev-dependencies]
-nitrate-library.workspace = true
+truckbed-library.workspace = true
 tempfile.workspace = true
 
 [lints]

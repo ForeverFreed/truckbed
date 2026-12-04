@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Nitrate server image. Build from the repo root:
-#   docker build -f docker/Dockerfile -t ghcr.io/foreverfreed/nitrate:dev .
+# TruckBed server image. Build from the repo root:
+#   docker build -f docker/Dockerfile -t ghcr.io/foreverfreed/truckbed:dev .
 # Multi-arch (CI): docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile .
 
 # ---- web UI -------------------------------------------------------------------------------
@@ -13,21 +13,21 @@ COPY packages/api-client-ts/package.json packages/api-client-ts/
 RUN pnpm install --frozen-lockfile
 COPY apps/ui apps/ui
 COPY packages packages
-RUN pnpm --filter @nitrate/ui build
+RUN pnpm --filter @truckbed/ui build
 
 # ---- server -------------------------------------------------------------------------------
 FROM rust:1.100-trixie AS server
 WORKDIR /src
-# Nitrate ships with its project TMDB key; --build-arg NITRATE_TMDB_API_KEY=... replaces it
+# TruckBed ships with its project TMDB key; --build-arg TRUCKBED_TMDB_API_KEY=... replaces it
 # (e.g. for a fork with its own key).
-ARG NITRATE_TMDB_API_KEY=
+ARG TRUCKBED_TMDB_API_KEY=
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 # The plugin host generates its bindings from plugin-api/wit at compile time.
 COPY plugin-api/wit plugin-api/wit
 COPY --from=ui /src/apps/ui/dist apps/ui/dist
-RUN cargo build --release --locked -p nitrate-server --features embed-ui \
-    && cp target/release/nitrate-server /usr/local/bin/nitrate-server
+RUN cargo build --release --locked -p truckbed-server --features embed-ui \
+    && cp target/release/truckbed-server /usr/local/bin/truckbed-server
 
 # ---- runtime ------------------------------------------------------------------------------
 FROM debian:trixie-slim
@@ -40,30 +40,30 @@ RUN apt-get update \
     && if [ "$(dpkg --print-architecture)" = amd64 ]; then \
         apt-get install -y --no-install-recommends intel-media-va-driver; fi \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 1000 nitrate \
-    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /config --shell /usr/sbin/nologin nitrate \
+    && groupadd --gid 1000 truckbed \
+    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /config --shell /usr/sbin/nologin truckbed \
     && mkdir -p /config /cache \
-    && chown nitrate:nitrate /config /cache
+    && chown truckbed:truckbed /config /cache
 
-COPY --from=server /usr/local/bin/nitrate-server /usr/local/bin/nitrate-server
+COPY --from=server /usr/local/bin/truckbed-server /usr/local/bin/truckbed-server
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 # One volume for all state: settings, database, images and plugins all live in /config.
 # /cache (transcodes) is disposable and deliberately not a volume: mount a tmpfs there.
-ENV NITRATE_CONFIG_DIR=/config \
-    NITRATE_DATA_DIR=/config \
-    NITRATE_CACHE_DIR=/cache \
-    NITRATE__SERVER__BIND=0.0.0.0:8420
+ENV TRUCKBED_CONFIG_DIR=/config \
+    TRUCKBED_DATA_DIR=/config \
+    TRUCKBED_CACHE_DIR=/cache \
+    TRUCKBED__SERVER__BIND=0.0.0.0:8420
 
 VOLUME ["/config"]
 EXPOSE 8420
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["nitrate-server", "healthcheck"]
+    CMD ["truckbed-server", "healthcheck"]
 
-LABEL org.opencontainers.image.title="Nitrate" \
+LABEL org.opencontainers.image.title="TruckBed" \
       org.opencontainers.image.description="Open-source media server" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.source="https://github.com/ForeverFreed/nitrate"
+      org.opencontainers.image.source="https://github.com/ForeverFreed/truckbed"
 
 ENTRYPOINT ["tini", "--", "entrypoint.sh"]
-CMD ["nitrate-server"]
+CMD ["truckbed-server"]

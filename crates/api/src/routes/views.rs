@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use nitrate_db::views;
+use truckbed_db::views;
 
 use crate::dto::{SavedQuery, SmartViewDto, SmartViewRequest};
 use crate::error::{ApiError, ApiResult};
@@ -37,7 +37,7 @@ async fn validate(
         )));
     }
     if !current.user.can_access_library(req.library_id)
-        || nitrate_db::libraries::get(&state.db, req.library_id)
+        || truckbed_db::libraries::get(&state.db, req.library_id)
             .await?
             .is_none()
     {
@@ -60,7 +60,7 @@ async fn validate(
 
 /// Your smart views, in sidebar order (only those of libraries you can still see).
 #[utoipa::path(get, path = "/me/views", tag = "users",
-    responses((status = 200, body = Vec<SmartViewDto>), (status = 401, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = Vec<SmartViewDto>), (status = 401, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_views(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -76,8 +76,8 @@ pub async fn list_views(
 
 /// Saves a library view under a name; it's added at the end of your sidebar list.
 #[utoipa::path(post, path = "/me/views", tag = "users", request_body = SmartViewRequest,
-    responses((status = 201, body = SmartViewDto), (status = 400, body = nitrate_core::ApiErrorBody),
-        (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 201, body = SmartViewDto), (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn create_view(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -96,8 +96,8 @@ pub async fn create_view(
 /// Renames one of your views and replaces what it shows.
 #[utoipa::path(put, path = "/me/views/{id}", tag = "users", request_body = SmartViewRequest,
     params(("id" = i64, Path, description = "View id")),
-    responses((status = 200, body = SmartViewDto), (status = 400, body = nitrate_core::ApiErrorBody),
-        (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = SmartViewDto), (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn update_view(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -120,7 +120,7 @@ pub async fn update_view(
 /// Deletes one of your views.
 #[utoipa::path(delete, path = "/me/views/{id}", tag = "users",
     params(("id" = i64, Path, description = "View id")),
-    responses((status = 204), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn delete_view(
     State(state): State<AppState>,
     current: CurrentUser,

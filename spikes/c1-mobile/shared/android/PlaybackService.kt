@@ -1,4 +1,4 @@
-package dev.nitrate.shell
+package dev.truckbed.shell
 
 import android.app.PendingIntent
 import android.content.Intent
@@ -20,8 +20,8 @@ class PlaybackService : MediaSessionService() {
         val launch = packageManager.getLaunchIntentForPackage(packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         val pi = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaSession.Builder(this, NitrateMedia.ensurePlayer(this)).setSessionActivity(pi).build()
-        Log.i(NitrateMedia.TAG, "PlaybackService created")
+        session = MediaSession.Builder(this, TruckBedMedia.ensurePlayer(this)).setSessionActivity(pi).build()
+        Log.i(TruckBedMedia.TAG, "PlaybackService created")
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -33,7 +33,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         session?.release()
         session = null
-        Log.i(NitrateMedia.TAG, "PlaybackService destroyed")
+        Log.i(TruckBedMedia.TAG, "PlaybackService destroyed")
         super.onDestroy()
     }
 }

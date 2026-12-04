@@ -15,7 +15,7 @@ import { settled } from "./wait";
  */
 
 const SHOTS = "/state/screens/p6d";
-const PROBE = process.env.E2E_PROBE_PLUGIN ?? "/state/plugin-target/wasm32-wasip2/release/nitrate_plugin_probe.wasm";
+const PROBE = process.env.E2E_PROBE_PLUGIN ?? "/state/plugin-target/wasm32-wasip2/release/truckbed_plugin_probe.wasm";
 const TV_USER_AGENT =
   "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager";
 /** The tiers of playwright.config.ts, for the screens the one-tier flow passes through. */
@@ -104,14 +104,14 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   // The probe: installed, off. Installing compiles the plugin, which takes a while on a server
   // that's busy converting video for the other tests, so wait for the server's answer first.
   const installed = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/plugins", { timeout: 60_000 });
-  await file.setInputFiles({ name: "nitrate_plugin_probe.wasm", mimeType: "application/wasm", buffer: readFileSync(PROBE) });
+  await file.setInputFiles({ name: "truckbed_plugin_probe.wasm", mimeType: "application/wasm", buffer: readFileSync(PROBE) });
   expect((await installed).ok()).toBeTruthy();
   await expect(page.getByRole("status").filter({ hasText: "Installed Probe 1.2.3" })).toBeVisible();
   const row = page.getByRole("list", { name: "Installed plugins" }).getByRole("listitem").filter({ has: page.getByRole("link", { name: "Probe" }) });
   await expect(row).toContainText("Off");
   await expect(row).toContainText("Exercises every host function");
   await expect(page.getByRole("alert").filter({ hasText: "Couldn't install" })).toHaveCount(0);
-  // Settings an earlier run saved stay in nitrate.toml: back to the defaults.
+  // Settings an earlier run saved stay in truckbed.toml: back to the defaults.
   expect((await page.request.put("/api/v1/plugins/probe/settings", { data: PROBE_DEFAULTS, headers: { "If-Match": "*" } })).ok()).toBeTruthy();
   expect((await probe())?.state).toBe("disabled");
 

@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use nitrate_db::{Db, plugins as db};
 use serde_json::Value;
+use truckbed_db::{Db, plugins as db};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
@@ -22,17 +22,17 @@ use crate::manifest::Capabilities;
 
 mod bindings {
     wasmtime::component::bindgen!({
-        world: "nitrate-plugin",
+        world: "truckbed-plugin",
         path: "../../plugin-api/wit",
         imports: { default: async },
         exports: { default: async },
     });
 }
 
-pub use bindings::exports::nitrate::plugin::metadata::{
+pub use bindings::exports::truckbed::plugin::metadata::{
     Image, ImageKind, ItemMetadata, LookupQuery, MediaKind,
 };
-use bindings::nitrate::plugin::host::{self, HttpRequest, HttpResponse, LogLevel};
+use bindings::truckbed::plugin::host::{self, HttpRequest, HttpResponse, LogLevel};
 
 /// How often the epoch advances; call budgets are counted in these.
 const TICK: Duration = Duration::from_millis(10);
@@ -100,7 +100,7 @@ impl Runtime {
         let engine = Engine::new(&config)?;
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
-        bindings::NitratePlugin::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)?;
+        bindings::TruckbedPlugin::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)?;
 
         // Advances the epoch until the engine is dropped.
         let weak = engine.weak();
@@ -159,7 +159,7 @@ impl Runtime {
         store.set_epoch_deadline(ticks(self.limits.manifest));
         store.epoch_deadline_trap();
         let plugin =
-            bindings::NitratePlugin::instantiate_async(&mut store, component, &self.linker)
+            bindings::TruckbedPlugin::instantiate_async(&mut store, component, &self.linker)
                 .await
                 .map_err(|e| CallError::Trap(format!("{e:#}")))?;
         Ok(Sandbox {
@@ -191,9 +191,9 @@ impl PluginContext {
         let allowed = capabilities.clone();
         let http = reqwest::Client::builder()
             .user_agent(concat!(
-                "Nitrate/",
+                "TruckBed/",
                 env!("CARGO_PKG_VERSION"),
-                " (https://github.com/ForeverFreed/nitrate; plugin)"
+                " (https://github.com/ForeverFreed/truckbed; plugin)"
             ))
             .timeout(HTTP_TIMEOUT)
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
@@ -465,7 +465,7 @@ fn truncate(s: &str, max: usize) -> &str {
 /// A running plugin instance.
 pub struct Sandbox {
     store: Store<State>,
-    plugin: bindings::NitratePlugin,
+    plugin: bindings::TruckbedPlugin,
     runtime: Arc<Runtime>,
 }
 
@@ -477,7 +477,7 @@ impl Sandbox {
     pub async fn manifest(&mut self) -> Result<String, CallError> {
         self.budget(self.runtime.limits.manifest);
         self.plugin
-            .nitrate_plugin_plugin()
+            .truckbed_plugin_plugin()
             .call_manifest(&mut self.store)
             .await
             .map_err(trap)
@@ -486,7 +486,7 @@ impl Sandbox {
     pub async fn on_event(&mut self, kind: &str, payload: &str) -> Result<(), CallError> {
         self.budget(self.runtime.limits.event);
         self.plugin
-            .nitrate_plugin_plugin()
+            .truckbed_plugin_plugin()
             .call_on_event(&mut self.store, kind, payload)
             .await
             .map_err(trap)?
@@ -496,7 +496,7 @@ impl Sandbox {
     pub async fn run_task(&mut self, name: &str) -> Result<(), CallError> {
         self.budget(self.runtime.limits.task);
         self.plugin
-            .nitrate_plugin_plugin()
+            .truckbed_plugin_plugin()
             .call_run_task(&mut self.store, name)
             .await
             .map_err(trap)?
@@ -506,7 +506,7 @@ impl Sandbox {
     pub async fn lookup(&mut self, query: &LookupQuery) -> Result<Option<ItemMetadata>, CallError> {
         self.budget(self.runtime.limits.lookup);
         self.plugin
-            .nitrate_plugin_metadata()
+            .truckbed_plugin_metadata()
             .call_lookup(&mut self.store, query)
             .await
             .map_err(trap)?

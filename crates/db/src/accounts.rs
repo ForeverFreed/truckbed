@@ -494,7 +494,7 @@ mod tests {
     use super::*;
     use crate::test_support;
     use crate::users;
-    use nitrate_core::model::Role;
+    use truckbed_core::model::Role;
 
     #[tokio::test]
     async fn invites_are_used_up_and_expire() {
@@ -636,11 +636,11 @@ mod tests {
         assert!(!use_recovery_code(&db, user, b"c1").await.unwrap());
         assert_eq!(recovery_codes_left(&db, user).await.unwrap(), 1);
 
-        let id = add_passkey(&db, user, b"cred", "nitrate.example", "Phone", "{}")
+        let id = add_passkey(&db, user, b"cred", "truckbed.example", "Phone", "{}")
             .await
             .unwrap();
         assert!(
-            add_passkey(&db, user, b"cred", "nitrate.example", "Dup", "{}")
+            add_passkey(&db, user, b"cred", "truckbed.example", "Dup", "{}")
                 .await
                 .unwrap_err()
                 .is_unique_violation()

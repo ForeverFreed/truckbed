@@ -25,11 +25,11 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 ### Project name
 
-*2026-11-30, amended 2026-12-02*
+*2026-11-30, amended 2026-12-03*
 
-- **Decision:** the project is called **Nitrate** (after nitrate film stock). Identifiers follow it: `nitrate-*` crates, `@nitrate/*` packages, `NITRATE_*`/`NITRATE__*` env vars, the `nitrate_session` cookie, `dev/nitrate`.
-- **Why:** the earlier working name, MyFlix, collided with an existing trademark and media projects.
-- **Open:** a proper trademark check before the first release or store listing ([roadmap](roadmap.md#open-questions)).
+- **Decision:** the project is called **TruckBed**. Identifiers follow it: `truckbed-*` crates, `@truckbed/*` packages, `TRUCKBED_*`/`TRUCKBED__*` env vars, the `truckbed_session` cookie, `dev/truckbed`.
+- **Why:** a search of the US, EU and UK trademark registers, app stores, package registries and domains found no mark or project using the name for media software. The two earlier names both failed that search: other film and media software already used them, some of it registered.
+- **Limits:** the search was a screening, not a legal clearance. An unrelated construction app uses the same word.
 
 ### Scope: movies and TV first
 
@@ -43,7 +43,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-02*
 
 - **Decision:** this repo holds the server, `apps/ui`, the generated clients and the thin shells (Tauri, webOS, Tizen, Android TV, mobile): everything that shares the UI or builds against the same contract.
-- **Consequences:** clients that share only the HTTP API (tvOS, Roku, a fully native phone app if ever needed) live in their own repos and consume the published `openapi.json` like any third-party client. Their toolchains stay out of `dev/nitrate`.
+- **Consequences:** clients that share only the HTTP API (tvOS, Roku, a fully native phone app if ever needed) live in their own repos and consume the published `openapi.json` like any third-party client. Their toolchains stay out of `dev/truckbed`.
 
 ### Decisions for going public
 
@@ -53,6 +53,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Spikes:** `spikes/c2-desktop` stays (it's still used for WebKitGTK re-checks). The mobile and UI-stack spikes move to an archive tag; their verdicts are recorded here.
 - **The planning log** was split into [`architecture.md`](architecture.md), this file and [`roadmap.md`](roadmap.md). The full work log is kept in the git tag `archive/plan-worklog`, not on `main`.
 - **Bundled TMDB key**, **trusted proxies** and **server event keys:** see their own entries below.
+- **Contributions** need nothing signed: opening a pull request licenses the change under the licence of the part it touches (GPL-3.0-or-later; MIT OR Apache-2.0 in `plugin-api/`). A pull request needs no issue or discussion first, for fixes and features alike: the project is too young for that much process. AI-assisted contributions are welcome when reviewed by their author and disclosed ([`CONTRIBUTING.md`](../CONTRIBUTING.md)).
+- **Community:** the Contributor Covenant 2.1 is the code of conduct. Questions go to GitHub Discussions, bugs and feature requests to Issues. Security and conduct reports go through GitHub's private report form, so no email address is published.
 
 ## Server
 
@@ -76,7 +78,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** TMDB is the default metadata source, using a project API key committed in `crates/metadata/src/lib.rs`, so every build works out of the box. Local NFO and sidecar files always win over it.
 - **Why committed:** TMDB's API terms have no confidentiality clause, and TMDB staff call it the publisher's choice (<https://www.themoviedb.org/talk/58ff62be925141080b0094f9>). Any shipped binary contains the key anyway.
-- **Consequences:** abuse could get the key blocked. `NITRATE_TMDB_API_KEY` at build time replaces it (forks), and an owner's own key in settings wins over both. TMDB's terms require its logo and notice in the app (About), not only in the README. The e2e harness runs with `metadata.tmdb_enabled = false`, so CI never calls TMDB.
+- **Consequences:** abuse could get the key blocked. `TRUCKBED_TMDB_API_KEY` at build time replaces it (forks), and an owner's own key in settings wins over both. TMDB's terms require its logo and notice in the app (About), not only in the README. The e2e harness runs with `metadata.tmdb_enabled = false`, so CI never calls TMDB.
 
 ### Trusted proxies default to loopback
 
@@ -171,9 +173,9 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Install:** upload a `.wasm` file in the dashboard, or drop it into the plugins folder. Installing from repository URLs waits for a signing and trust model *(planned)*.
 - **Capabilities:** the manifest declares them (network hosts, storage, the events it sees). An admin approves that list when turning the plugin on; an update that asks for more stops the plugin until it's approved again.
-- **Interface:** one WIT world, `nitrate:plugin@1.0.0`, with every export; the SDK fills in what a plugin doesn't provide. 1.x versions only add interfaces and functions. Events cross as kind + JSON, so new events and fields never change the WIT types.
+- **Interface:** one WIT world, `truckbed:plugin@1.0.0`, with every export; the SDK fills in what a plugin doesn't provide. 1.x versions only add interfaces and functions. Events cross as kind + JSON, so new events and fields never change the WIT types.
 - **Sandbox:** network access is a host function (`http-fetch`) checked against the approved hosts, redirects included; WASI sockets, files and environment stay off. Each plugin runs in its own store with a memory cap (all of its memories and tables together) and a time budget per call; three crashes in a row turn it off.
-- **Ids** are `snake_case`, because they name the settings table (`[plugin.<id>]`) and env vars (`NITRATE__PLUGIN__<ID>__<KEY>`).
+- **Ids** are `snake_case`, because they name the settings table (`[plugin.<id>]`) and env vars (`TRUCKBED__PLUGIN__<ID>__<KEY>`).
 - **Examples:** a webhook notifier, Wikidata metadata, and TheTVDB metadata with the owner's own key (a plugin setting). There is no project TVDB key.
 
 ## UI
@@ -213,7 +215,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-11-30, amended 2026-12-01 and 2026-12-02*
 
-- **Decision:** `apps/ui/scripts/check-budget.mjs` reports JS and CSS sizes per class, but going over doesn't fail `dev/nitrate check` until the app is more finished. `NITRATE_ENFORCE_BUDGETS=1` brings enforcement back. Its Chromium 85 CSS guards always fail the build.
+- **Decision:** `apps/ui/scripts/check-budget.mjs` reports JS and CSS sizes per class, but going over doesn't fail `dev/truckbed check` until the app is more finished. `TRUCKBED_ENFORCE_BUDGETS=1` brings enforcement back. Its Chromium 85 CSS guards always fail the build.
 - **Classes:** initial JS 180 KB (under `DESIGN.md`'s 200 KB ceiling), total JS 300 KB, admin-only JS 60 KB, on-demand JS 30 KB, HLS engine 130 KB, CSS 30 KB, fonts 80 KB. Admin and on-demand chunks are counted apart because TVs and everyday clients never download them.
 - **Why:** the locked libraries alone are ~146 KB gzip. TV smoothness comes from lazy routes, virtualization, the React Compiler, the Chromium 85 smoke test and real-TV profiling, not from a tighter byte cap.
 - **Consequences:** don't trade features or React Compiler memoization for bytes. Revisit before a release, together with the proposed account JS class ([roadmap](roadmap.md#open-questions)).
@@ -243,7 +245,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-02*
 
 - **Decision:** the player screen talks to its engine only through `Player` (`apps/ui/src/player/`), and device-specific behaviour goes through `Platform` (`apps/ui/src/platform/`). hls.js is the first `Player`; native engines (Media3, AVPlayer, AVPlay, webOS video, possibly mpv) plug in through the shell.
-- **Bridge:** a shell injects `window.nitrateShell` before the UI loads. `version` is the bridge's major; the UI accepts one major behind the current and ignores an older bridge with a console warning rather than half-using it.
+- **Bridge:** a shell injects `window.truckbedShell` before the UI loads. `version` is the bridge's major; the UI accepts one major behind the current and ignores an older bridge with a console warning rather than half-using it.
 - **Optional members:** every other member is optional and detected one by one (a missing one falls back to the browser), so additions keep the major version. `apps/ui/src/platform/bridge.ts` documents them.
 - **Shape:** `Player` is media-element-shaped with methods for every action (no setters), so bridges forward calls naturally and React Compiler can treat state objects as immutable.
 
@@ -283,14 +285,14 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-02*
 
-- **Current state:** the Linux checks (x86_64 and aarch64, the same `dev/nitrate check` as locally) run on pushes and PRs to `main`, except docs-only changes. Windows builds and runs its tests weekly, on version tags and on demand, and so does the advisory lookup. The release image (amd64 + arm64) is built only for `v*` tags and on demand, so nothing is published from `main`.
+- **Current state:** the Linux checks (x86_64 and aarch64, the same `dev/truckbed check` as locally) run on pushes and PRs to `main`, except docs-only changes. Windows builds and runs its tests weekly, on version tags and on demand, and so does the advisory lookup. The release image (amd64 + arm64) is built only for `v*` tags and on demand, so nothing is published from `main`.
 - **Why:** this was sized for a private repo's free Actions minutes. Running Windows on every PR and building the image more often are on the [pre-public checklist](roadmap.md#before-going-public).
 
 ### Dependency licences and advisories
 
 *2026-12-03*
 
-- **Decision:** `dev/nitrate check` runs cargo-deny's licence, source and wildcard checks (`deny.toml`) on the server workspace and on `plugin-api`. A crate with a licence that isn't on the allow-list fails the check until someone reads the licence and adds it. Known vulnerabilities (RustSec) are looked up by a separate CI job: weekly, on version tags and on demand.
+- **Decision:** `dev/truckbed check` runs cargo-deny's licence, source and wildcard checks (`deny.toml`) on the server workspace and on `plugin-api`. A crate with a licence that isn't on the allow-list fails the check until someone reads the licence and adds it. Known vulnerabilities (RustSec) are looked up by a separate CI job: weekly, on version tags and on demand.
 - **Why:** the licence answer depends only on `Cargo.lock`, so it belongs in the check. The advisory answer changes without the repo changing and needs the network, so in the check it would fail commits that touched nothing.
 - **Current state:** every licence in the tree is GPL-3.0-or-later compatible (the list is in `deny.toml`). The npm packages shipped in the UI are MIT, ISC, 0BSD or Apache-2.0, plus the two fonts under the SIL Open Font License; nothing checks those automatically *(planned)*.
 
@@ -298,19 +300,19 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-11-29*
 
-- **Decision:** the image is `ghcr.io/foreverfreed/nitrate`, from the repo `ForeverFreed/nitrate`.
+- **Decision:** the image is `ghcr.io/foreverfreed/truckbed`, from the repo `ForeverFreed/truckbed`.
 
 ### The container keeps all state in /config
 
 *2026-12-03*
 
-- **Decision:** settings, `setup-token`, `nitrate.db`, `metadata/` and `plugins/` all live in one volume, `/config` (the image sets `NITRATE_CONFIG_DIR` and `NITRATE_DATA_DIR` to it). `/cache` (transcodes) stays separate and isn't a declared volume; mount a tmpfs there.
+- **Decision:** settings, `setup-token`, `truckbed.db`, `metadata/` and `plugins/` all live in one volume, `/config` (the image sets `TRUCKBED_CONFIG_DIR` and `TRUCKBED_DATA_DIR` to it). `/cache` (transcodes) stays separate and isn't a declared volume; mount a tmpfs there.
 - **Why:** one folder to mount and back up, and no anonymous cache volumes piling up.
 - **Consequences:** native installs keep the platform's separate config and data folders; the server code doesn't care.
 
 ## Superseded
 
-- **MyFlix** (2026-11-29): the first working name, replaced by [Nitrate](#project-name).
+- **MyFlix** (2026-11-29): the first working name, replaced by [TruckBed](#project-name).
 - **"Midnight" purple theme and Light/OLED/High-contrast themes** (2026-11-29): replaced by [`DESIGN.md`](#designmd-is-the-ui-source-of-truth)'s dark amber look.
 - **wouter, hand-rolled fetching and four global stylesheets** (2026-11-29): replaced by React Router, TanStack Query and CSS Modules over `tokens.css`.
 - **Size budgets enforced in CI** (2026-11-30): now [report-only](#size-budgets-are-report-only).

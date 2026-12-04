@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-library"
-description = "Nitrate library scanning, probing and watching"
+name = "truckbed-library"
+description = "TruckBed library scanning, probing and watching"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,9 +11,9 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 futures.workspace = true
-nitrate-core.workspace = true
-nitrate-db.workspace = true
-nitrate-events.workspace = true
+truckbed-core.workspace = true
+truckbed-db.workspace = true
+truckbed-events.workspace = true
 notify.workspace = true
 regex = "1"
 serde.workspace = true

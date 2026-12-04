@@ -282,7 +282,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
 }
 
 /** Not prose: the downloaded file's name. */
-const CODES_FILE = "nitrate-recovery-codes.txt";
+const CODES_FILE = "truckbed-recovery-codes.txt";
 
 // ---- passkeys ------------------------------------------------------------------------------
 

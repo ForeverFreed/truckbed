@@ -1,5 +1,5 @@
 [package]
-name = "nitrate-c2-shell"
+name = "truckbed-c2-shell"
 version = "0.0.0"
 edition = "2021"
 publish = false

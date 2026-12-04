@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use nitrate_core::model::{ImageKind, ItemKind, LibraryKind};
-use nitrate_db::{Db, items, libraries};
-use nitrate_events::EventBus;
-use nitrate_library::{LibraryManager, ScanOptions};
 use serde_json::json;
+use truckbed_core::model::{ImageKind, ItemKind, LibraryKind};
+use truckbed_db::{Db, items, libraries};
+use truckbed_events::EventBus;
+use truckbed_library::{LibraryManager, ScanOptions};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -343,18 +343,18 @@ async fn image_colors_are_filled_and_unreadable_ones_marked() {
 }
 
 /// Metadata plugins fill what local files and TMDB left empty (the probe plugin, built by
-/// `dev/scripts/plugins.sh`, in the folder `NITRATE_TEST_PLUGINS` points at).
+/// `dev/scripts/plugins.sh`, in the folder `TRUCKBED_TEST_PLUGINS` points at).
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn plugins_fill_the_gaps() {
     use std::sync::Mutex;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let plugins = std::env::var_os("NITRATE_TEST_PLUGINS")
-        .expect("NITRATE_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
+    let plugins = std::env::var_os("TRUCKBED_TEST_PLUGINS")
+        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
     let bytes =
-        std::fs::read(std::path::Path::new(&plugins).join("nitrate_plugin_probe.wasm")).unwrap();
+        std::fs::read(std::path::Path::new(&plugins).join("truckbed_plugin_probe.wasm")).unwrap();
     let server = MockServer::start().await;
     let mut png = Vec::new();
     image::RgbImage::from_pixel(4, 6, image::Rgb([1, 2, 3]))
@@ -375,7 +375,7 @@ async fn plugins_fill_the_gaps() {
         serde_json::Value::String(format!("{}/poster", server.uri())),
     );
     let source = settings.clone();
-    let host = nitrate_plugin_host::PluginHost::start(
+    let host = truckbed_plugin_host::PluginHost::start(
         db.clone(),
         &bus,
         dir.path().join("plugins"),

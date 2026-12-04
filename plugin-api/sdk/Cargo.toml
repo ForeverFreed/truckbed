@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-plugin-sdk"
-description = "Write Nitrate plugins in Rust"
+name = "truckbed-plugin-sdk"
+description = "Write TruckBed plugins in Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -6,11 +6,11 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use nitrate_auth::{check_display_name, check_password_policy, check_username};
-use nitrate_core::events::Event;
-use nitrate_core::model::Role;
-use nitrate_db::sessions;
-use nitrate_db::users::{self, NewUser, UserUpdate};
+use truckbed_auth::{check_display_name, check_password_policy, check_username};
+use truckbed_core::events::Event;
+use truckbed_core::model::Role;
+use truckbed_db::sessions;
+use truckbed_db::users::{self, NewUser, UserUpdate};
 
 use crate::dto::{
     CreateUserRequest, DeviceDto, UpdateMeRequest, UpdateUserRequest, UserDto, UserPreferences,
@@ -34,7 +34,7 @@ fn email_change(email: Option<String>) -> ApiResult<Option<Option<String>>> {
     match email.as_deref().map(str::trim) {
         None => Ok(None),
         Some("") => Ok(Some(None)),
-        Some(e) => nitrate_auth::mail::check_email(e)
+        Some(e) => truckbed_auth::mail::check_email(e)
             .map(|e| Some(Some(e)))
             .map_err(ApiError::bad_request),
     }
@@ -42,7 +42,7 @@ fn email_change(email: Option<String>) -> ApiResult<Option<Option<String>>> {
 
 /// Every account on the server.
 #[utoipa::path(get, path = "/users", tag = "users",
-    responses((status = 200, body = [UserDto]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [UserDto]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_users(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -58,7 +58,7 @@ pub async fn list_users(
 
 /// Creates an account.
 #[utoipa::path(post, path = "/users", tag = "users", request_body = CreateUserRequest,
-    responses((status = 201, body = UserDto), (status = 409, description = "Username taken", body = nitrate_core::ApiErrorBody)))]
+    responses((status = 201, body = UserDto), (status = 409, description = "Username taken", body = truckbed_core::ApiErrorBody)))]
 pub async fn create_user(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -67,7 +67,7 @@ pub async fn create_user(
     check_username(&req.username).map_err(ApiError::bad_request)?;
     check_password_policy(&req.password).map_err(ApiError::bad_request)?;
     let email = email_change(req.email)?.flatten();
-    let hash = nitrate_auth::hash_password(req.password).await?;
+    let hash = truckbed_auth::hash_password(req.password).await?;
     let id = users::create(
         &state.db,
         &NewUser {
@@ -92,7 +92,7 @@ pub async fn create_user(
 /// Changes an account. Resetting the password or disabling signs the user out everywhere.
 #[utoipa::path(patch, path = "/users/{id}", tag = "users", request_body = UpdateUserRequest,
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 200, body = UserDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = UserDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn update_user(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,
@@ -113,7 +113,7 @@ pub async fn update_user(
     let password_hash = match req.password {
         Some(password) => {
             check_password_policy(&password).map_err(ApiError::bad_request)?;
-            Some(nitrate_auth::hash_password(password).await?)
+            Some(truckbed_auth::hash_password(password).await?)
         }
         None => None,
     };
@@ -157,7 +157,7 @@ pub async fn update_user(
 /// Deletes an account and its watch history.
 #[utoipa::path(delete, path = "/users/{id}", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 204, description = "Deleted"), (status = 409, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Deleted"), (status = 409, body = truckbed_core::ApiErrorBody)))]
 pub async fn delete_user(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,
@@ -179,12 +179,12 @@ pub async fn delete_user(
 
 /// Your UI preferences (defaults until first saved).
 #[utoipa::path(get, path = "/me/preferences", tag = "users",
-    responses((status = 200, body = UserPreferences), (status = 401, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = UserPreferences), (status = 401, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> ApiResult<Json<UserPreferences>> {
-    let stored = nitrate_db::user_data::preferences(&state.db, current.user.id).await?;
+    let stored = truckbed_db::user_data::preferences(&state.db, current.user.id).await?;
     // A document from an older version may not parse field-for-field: fall back to
     // defaults rather than locking the user out of their settings.
     let prefs = stored
@@ -195,7 +195,7 @@ pub async fn get_preferences(
 
 /// Replaces your UI preferences.
 #[utoipa::path(put, path = "/me/preferences", tag = "users", request_body = UserPreferences,
-    responses((status = 200, body = UserPreferences), (status = 400, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = UserPreferences), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn put_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -203,7 +203,7 @@ pub async fn put_preferences(
 ) -> ApiResult<Json<UserPreferences>> {
     prefs.validate().map_err(ApiError::bad_request)?;
     let data = serde_json::to_string(&prefs).map_err(ApiError::internal)?;
-    nitrate_db::user_data::set_preferences(&state.db, current.user.id, &data).await?;
+    truckbed_db::user_data::set_preferences(&state.db, current.user.id, &data).await?;
     Ok(Json(prefs))
 }
 
@@ -222,7 +222,7 @@ fn devices(list: Vec<sessions::Session>, current: Option<i64>) -> Vec<DeviceDto>
 
 /// Devices you're signed in on, most recently used first.
 #[utoipa::path(get, path = "/me/sessions", tag = "users",
-    responses((status = 200, body = [DeviceDto]), (status = 401, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [DeviceDto]), (status = 401, body = truckbed_core::ApiErrorBody)))]
 pub async fn my_devices(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -234,7 +234,7 @@ pub async fn my_devices(
 /// Signs one of your devices out.
 #[utoipa::path(delete, path = "/me/sessions/{id}", tag = "users",
     params(("id" = i64, Path, description = "Session id")),
-    responses((status = 204, description = "Signed out"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Signed out"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn sign_out_device(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -260,7 +260,7 @@ pub async fn sign_out_other_devices(
 /// A user's signed-in devices (admins).
 #[utoipa::path(get, path = "/users/{id}/sessions", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 200, body = [DeviceDto]), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [DeviceDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn user_devices(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,
@@ -276,7 +276,7 @@ pub async fn user_devices(
 /// Signs a user out on every device (admins). Your own current device stays signed in.
 #[utoipa::path(delete, path = "/users/{id}/sessions", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 204, description = "Signed out"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Signed out"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn sign_out_user(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,
@@ -294,7 +294,7 @@ pub async fn sign_out_user(
 /// address gets a confirmation link (when email is set up); until it's confirmed, reset
 /// links don't go there.
 #[utoipa::path(patch, path = "/me", tag = "users", request_body = UpdateMeRequest,
-    responses((status = 200, body = UserDto), (status = 400, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = UserDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn update_me(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -392,7 +392,7 @@ fn avatar_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
 /// 2 MB); it's cropped to a square and stored small.
 #[utoipa::path(put, path = "/me/avatar", tag = "users",
     request_body(content = crate::dto::BinaryBody, content_type = "image/*", description = "The picture"),
-    responses((status = 200, body = UserDto), (status = 400, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = UserDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn put_avatar(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -435,7 +435,7 @@ pub async fn delete_avatar(
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 200, description = "The picture", content_type = "image/jpeg"),
-        (status = 404, body = nitrate_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn get_avatar(
     State(state): State<AppState>,

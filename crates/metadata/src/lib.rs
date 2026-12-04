@@ -8,14 +8,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use nitrate_core::events::Event;
-use nitrate_core::model::{ImageKind, ItemKind};
-use nitrate_db::items::{self, Item, ItemMetadata};
-use nitrate_db::{Db, DbError};
-use nitrate_events::EventBus;
-use nitrate_library::MetadataRefresher;
-use nitrate_library::naming;
-use nitrate_plugin_host::PluginHost;
+use truckbed_core::events::Event;
+use truckbed_core::model::{ImageKind, ItemKind};
+use truckbed_db::items::{self, Item, ItemMetadata};
+use truckbed_db::{Db, DbError};
+use truckbed_events::EventBus;
+use truckbed_library::MetadataRefresher;
+use truckbed_library::naming;
+use truckbed_plugin_host::PluginHost;
 
 pub mod local;
 pub mod nfo;
@@ -24,16 +24,16 @@ pub mod tmdb;
 use nfo::Nfo;
 use tmdb::{SeasonDetails, TmdbClient, TmdbError};
 
-/// Nitrate's project key for The Movie Database (a v3 API key), shipped so metadata works out of
+/// TruckBed's project key for The Movie Database (a v3 API key), shipped so metadata works out of
 /// the box, as docs/decisions.md ("Bundled TMDB key") records. It's public by nature: any shipped
 /// binary contains it.
 const PROJECT_TMDB_KEY: &str = "b9e63257c6feceb88b8e33bae7561474";
 
-/// The TMDB key built into this binary: `NITRATE_TMDB_API_KEY` at build time when it's set and
+/// The TMDB key built into this binary: `TRUCKBED_TMDB_API_KEY` at build time when it's set and
 /// not empty (e.g. a fork with its own key), otherwise the project key. Owners can always set
 /// their own key in the settings, which wins over this one.
 pub fn built_in_tmdb_key() -> Option<&'static str> {
-    let key = option_env!("NITRATE_TMDB_API_KEY")
+    let key = option_env!("TRUCKBED_TMDB_API_KEY")
         .map(str::trim)
         .filter(|k| !k.is_empty())
         .unwrap_or(PROJECT_TMDB_KEY);
@@ -528,7 +528,7 @@ impl MetadataService {
         let Some(host) = self.plugins.as_ref().filter(|h| h.has_metadata_providers()) else {
             return Ok(merged);
         };
-        use nitrate_plugin_host::{ImageKind as PluginImage, LookupQuery, MediaKind};
+        use truckbed_plugin_host::{ImageKind as PluginImage, LookupQuery, MediaKind};
         let ids = items::external_ids(&self.db, item.id).await?;
         let (mut series_ids, mut season_number, mut episode_number) = (vec![], None, None);
         match item.kind {

@@ -1,7 +1,7 @@
-//! The Nitrate plugin host (`docs/plugins.md`).
+//! The TruckBed plugin host (`docs/plugins.md`).
 //!
 //! Plugins are WebAssembly components built against `plugin-api/wit` (the
-//! `nitrate:plugin@1` world). They live as `.wasm` files in the plugins folder, either
+//! `truckbed:plugin@1` world). They live as `.wasm` files in the plugins folder, either
 //! dropped there or uploaded from the dashboard. A plugin runs only once an admin has
 //! enabled it and approved the capabilities its manifest asks for; when an update asks for
 //! more, it stops until they're approved again.
@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
-use nitrate_db::{Db, items, libraries, meta, plugins as db, users};
-use nitrate_events::{Event, EventBus};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
+use truckbed_db::{Db, items, libraries, meta, plugins as db, users};
+use truckbed_events::{Event, EventBus};
 use wasmtime::component::Component;
 
 pub mod manifest;
@@ -53,7 +53,7 @@ pub enum PluginError {
     #[error(transparent)]
     Call(#[from] CallError),
     #[error(transparent)]
-    Db(#[from] nitrate_db::DbError),
+    Db(#[from] truckbed_db::DbError),
     #[error("cannot write the plugin file: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -593,7 +593,7 @@ impl Inner {
 
     async fn run_task(&self, plugin: &Loaded, task: &str) -> Result<(), CallError> {
         let id = plugin.manifest.id.as_str();
-        let started = nitrate_db::now_ms();
+        let started = truckbed_db::now_ms();
         let _ = meta::set(&self.db, &task_key(id, task), &started.to_string()).await;
         tracing::info!(plugin = id, task, "plugin task started");
         let result = call(&self.runtime, &self.db, plugin, async |s| {
@@ -700,7 +700,7 @@ async fn event_worker(
 }
 
 /// Fans bus events out to the plugins that subscribed (and were allowed to).
-async fn dispatch_events(host: Weak<Inner>, mut rx: nitrate_events::Receiver) {
+async fn dispatch_events(host: Weak<Inner>, mut rx: truckbed_events::Receiver) {
     loop {
         let event = match rx.recv().await {
             Ok(event) => event,
@@ -761,7 +761,7 @@ async fn schedule_tasks(host: Weak<Inner>) {
             .filter(|p| p.running())
             .cloned()
             .collect();
-        let now = nitrate_db::now_ms();
+        let now = truckbed_db::now_ms();
         for plugin in plugins {
             for task in &plugin.manifest.tasks {
                 let Some(minutes) = task.interval_minutes else {
@@ -875,7 +875,7 @@ mod tests {
             Event::UserDeleted { user_id: 1 },
             Event::LibraryCreated {
                 library_id: 1,
-                kind: nitrate_core::model::LibraryKind::Movies,
+                kind: truckbed_core::model::LibraryKind::Movies,
             },
             Event::LibraryUpdated { library_id: 1 },
             Event::LibraryDeleted { library_id: 1 },
@@ -890,7 +890,7 @@ mod tests {
             Event::ItemAdded {
                 item_id: 1,
                 library_id: 1,
-                kind: nitrate_core::model::ItemKind::Movie,
+                kind: truckbed_core::model::ItemKind::Movie,
             },
             Event::ItemUpdated { item_id: 1 },
             Event::ItemRemoved {

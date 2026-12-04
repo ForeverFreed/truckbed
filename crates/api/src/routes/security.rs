@@ -4,13 +4,13 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use nitrate_auth::mfa;
-use nitrate_auth::passkeys::prelude::{Passkey, RegisterPublicKeyCredential, Uuid};
-use nitrate_core::events::Event;
-use nitrate_db::accounts;
-use nitrate_db::users;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use truckbed_auth::mfa;
+use truckbed_auth::passkeys::prelude::{Passkey, RegisterPublicKeyCredential, Uuid};
+use truckbed_core::events::Event;
+use truckbed_db::accounts;
+use truckbed_db::users;
 use utoipa::ToSchema;
 
 use super::account::{CEREMONY_TTL, PasskeyChallenge, relying_party, stored_passkeys};
@@ -33,7 +33,7 @@ async fn confirm_password(state: &AppState, user_id: i64, password: String) -> A
     let hash = users::password_hash(&state.db, user_id)
         .await?
         .ok_or_else(ApiError::unauthorized)?;
-    if !nitrate_auth::verify_password(password, hash).await {
+    if !truckbed_auth::verify_password(password, hash).await {
         state.accounts.code_limiter.record_failure(&key, None);
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -84,8 +84,8 @@ pub struct TotpSetup {
 #[utoipa::path(post, path = "/me/totp", tag = "users", request_body = PasswordConfirm,
     responses(
         (status = 200, body = TotpSetup),
-        (status = 403, description = "`wrong_password`", body = nitrate_core::ApiErrorBody),
-        (status = 409, description = "Already set up", body = nitrate_core::ApiErrorBody),
+        (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "Already set up", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn totp_begin(
     State(state): State<AppState>,
@@ -131,7 +131,7 @@ fn fresh_codes() -> (Vec<String>, Vec<Vec<u8>>) {
 #[utoipa::path(post, path = "/me/totp/confirm", tag = "users", request_body = CodeRequest,
     responses(
         (status = 200, body = RecoveryCodes),
-        (status = 400, description = "`invalid_code`, or no setup started", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "`invalid_code`, or no setup started", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn totp_confirm(
     State(state): State<AppState>,
@@ -170,7 +170,7 @@ pub async fn totp_confirm(
 #[utoipa::path(post, path = "/me/totp/disable", tag = "users", request_body = PasswordConfirm,
     responses(
         (status = 204, description = "Turned off"),
-        (status = 403, description = "`wrong_password`", body = nitrate_core::ApiErrorBody),
+        (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn totp_disable(
     State(state): State<AppState>,
@@ -190,8 +190,8 @@ pub async fn totp_disable(
 #[utoipa::path(post, path = "/me/totp/recovery-codes", tag = "users", request_body = PasswordConfirm,
     responses(
         (status = 200, body = RecoveryCodes),
-        (status = 403, description = "`wrong_password`", body = nitrate_core::ApiErrorBody),
-        (status = 409, description = "No authenticator app set up", body = nitrate_core::ApiErrorBody),
+        (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "No authenticator app set up", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn new_recovery_codes(
     State(state): State<AppState>,
@@ -254,8 +254,8 @@ pub async fn list_passkeys(
 #[utoipa::path(post, path = "/me/passkeys/start", tag = "users", request_body = PasswordConfirm,
     responses(
         (status = 200, body = PasskeyChallenge),
-        (status = 400, description = "`passkeys_unavailable`: not on this address", body = nitrate_core::ApiErrorBody),
-        (status = 403, description = "`wrong_password`", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "`passkeys_unavailable`: not on this address", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn passkey_register_start(
     State(state): State<AppState>,
@@ -330,8 +330,8 @@ fn passkey_name(name: Option<String>) -> ApiResult<String> {
 #[utoipa::path(post, path = "/me/passkeys/finish", tag = "users", request_body = PasskeyRegisterFinish,
     responses(
         (status = 201, body = PasskeyDto),
-        (status = 400, description = "`passkey_failed`", body = nitrate_core::ApiErrorBody),
-        (status = 409, description = "That passkey is already registered", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "`passkey_failed`", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "That passkey is already registered", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn passkey_register_finish(
     State(state): State<AppState>,
@@ -396,7 +396,7 @@ pub struct RenamePasskey {
 /// Renames one of your passkeys.
 #[utoipa::path(patch, path = "/me/passkeys/{id}", tag = "users", request_body = RenamePasskey,
     params(("id" = i64, Path, description = "Passkey id")),
-    responses((status = 204, description = "Renamed"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Renamed"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn rename_passkey(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -413,7 +413,7 @@ pub async fn rename_passkey(
 /// Removes one of your passkeys.
 #[utoipa::path(delete, path = "/me/passkeys/{id}", tag = "users",
     params(("id" = i64, Path, description = "Passkey id")),
-    responses((status = 204, description = "Removed"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Removed"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn delete_passkey(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -432,7 +432,7 @@ pub async fn delete_passkey(
 /// their phone (admins). They sign in with just their password again.
 #[utoipa::path(delete, path = "/users/{id}/mfa", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 204, description = "Reset"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Reset"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn reset_user_mfa(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,

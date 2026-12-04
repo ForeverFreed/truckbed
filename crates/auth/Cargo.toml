@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-auth"
-description = "Nitrate authentication: password hashing, session tokens, login throttling"
+name = "truckbed-auth"
+description = "TruckBed authentication: password hashing, session tokens, login throttling"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,14 +18,14 @@ serde_json.workspace = true
 totp-rs.workspace = true
 tracing.workspace = true
 webauthn-rs.workspace = true
-nitrate-db.workspace = true
+truckbed-db.workspace = true
 rand.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-nitrate-core.workspace = true
+truckbed-core.workspace = true
 
 [lints]
 workspace = true

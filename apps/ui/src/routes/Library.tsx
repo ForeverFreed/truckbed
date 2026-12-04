@@ -1,4 +1,4 @@
-import type { FilterGroup, ItemSummary, LibraryFilters, LibraryFilterOptions, Resolution, SmartView, SortField } from "@nitrate/api-client";
+import type { FilterGroup, ItemSummary, LibraryFilters, LibraryFilterOptions, Resolution, SmartView, SortField } from "@truckbed/api-client";
 import { useQueries } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, BookmarkPlus, Check, Ellipsis, LayoutGrid, List, Search, X } from "lucide-react";

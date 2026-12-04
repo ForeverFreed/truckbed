@@ -1,5 +1,5 @@
 // Injected by the C2 shell before the server's UI loads (Tauri initialization script). Defines
-// `window.nitrateShell` (apps/ui/src/platform/bridge.ts, version 1). With C2_PLAYER=mpv-* the
+// `window.truckbedShell` (apps/ui/src/platform/bridge.ts, version 1). With C2_PLAYER=mpv-* the
 // bridge's `createPlayer` returns a `Player` (apps/ui/src/player/types.ts) backed by libmpv
 // through the shell's Rust commands. Throwaway spike code.
 (() => {
@@ -262,5 +262,5 @@
       "html.c2-mpv, html.c2-mpv body, html.c2-mpv #root, html.c2-mpv #root > *, html.c2-mpv [class*='player'], html.c2-mpv [class*='Player'], html.c2-mpv video { background: transparent !important; }";
     document.addEventListener("DOMContentLoaded", () => document.head.appendChild(css));
   }
-  window.nitrateShell = bridge;
+  window.truckbedShell = bridge;
 })();

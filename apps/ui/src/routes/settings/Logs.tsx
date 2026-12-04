@@ -1,4 +1,4 @@
-import type { LogLevel, LogLine } from "@nitrate/api-client";
+import type { LogLevel, LogLine } from "@truckbed/api-client";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Download, Pause, Play, Search as SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -179,7 +179,7 @@ function LogView({ level, text, onClear }: { level: LogLevel | undefined; text: 
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "nitrate.log";
+    a.download = "truckbed.log";
     document.body.appendChild(a);
     a.click();
     a.remove();

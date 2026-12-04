@@ -7,20 +7,20 @@ version = "0.0.1"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/ForeverFreed/nitrate"
+repository = "https://github.com/ForeverFreed/truckbed"
 publish = false
 
 [workspace.dependencies]
-nitrate-core = { path = "crates/core" }
-nitrate-settings = { path = "crates/settings" }
-nitrate-api = { path = "crates/api" }
-nitrate-auth = { path = "crates/auth" }
-nitrate-db = { path = "crates/db" }
-nitrate-events = { path = "crates/events" }
-nitrate-library = { path = "crates/library" }
-nitrate-metadata = { path = "crates/metadata" }
-nitrate-plugin-host = { path = "crates/plugin-host" }
-nitrate-transcode = { path = "crates/transcode" }
+truckbed-core = { path = "crates/core" }
+truckbed-settings = { path = "crates/settings" }
+truckbed-api = { path = "crates/api" }
+truckbed-auth = { path = "crates/auth" }
+truckbed-db = { path = "crates/db" }
+truckbed-events = { path = "crates/events" }
+truckbed-library = { path = "crates/library" }
+truckbed-metadata = { path = "crates/metadata" }
+truckbed-plugin-host = { path = "crates/plugin-host" }
+truckbed-transcode = { path = "crates/transcode" }
 
 anyhow = "1"
 argon2 = { version = "0.5", features = ["std"] }

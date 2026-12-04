@@ -1,5 +1,5 @@
-// Typed client for the Nitrate API. Types come from src/schema.d.ts, which is generated
-// from openapi.json by `dev/nitrate codegen`; CI fails if either is stale.
+// Typed client for the TruckBed API. Types come from src/schema.d.ts, which is generated
+// from openapi.json by `dev/truckbed codegen`; CI fails if either is stale.
 import createFetchClient, { type ClientOptions } from "openapi-fetch";
 import type { components, paths } from "./schema";
 
@@ -67,7 +67,7 @@ export function createClient(options: ClientOptions = {}) {
   return createFetchClient<paths>(options);
 }
 
-export type NitrateClient = ReturnType<typeof createClient>;
+export type TruckBedClient = ReturnType<typeof createClient>;
 
 /**
  * URL of an item's artwork, or `null` when the item has no image of that kind.

@@ -1,8 +1,8 @@
 //! `items` and everything hanging off them: external ids, images, media files, streams and
 //! external subtitles.
 
-use nitrate_core::model::{ImageKind, ItemKind, StreamKind};
 use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite};
+use truckbed_core::model::{ImageKind, ItemKind, StreamKind};
 
 use crate::{Db, Result, json_list, now_ms, parse_enum, to_json_list};
 
@@ -472,7 +472,7 @@ pub struct ItemSummary {
 pub struct KindColumn(pub ItemKind);
 
 impl TryFrom<String> for KindColumn {
-    type Error = nitrate_core::model::UnknownVariant;
+    type Error = truckbed_core::model::UnknownVariant;
 
     fn try_from(value: String) -> std::result::Result<Self, Self::Error> {
         value.parse().map(KindColumn)
@@ -1658,7 +1658,7 @@ pub async fn external_subtitles(db: &Db, file_id: i64) -> Result<Vec<ExternalSub
 mod tests {
     use super::*;
     use crate::test_support;
-    use nitrate_core::model::{LibraryKind, Role};
+    use truckbed_core::model::{LibraryKind, Role};
 
     fn scanned<'a>(lib: i64, kind: ItemKind, identity: &'a str, title: &'a str) -> ScannedItem<'a> {
         ScannedItem {

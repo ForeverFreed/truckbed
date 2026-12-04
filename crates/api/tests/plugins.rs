@@ -1,5 +1,5 @@
 //! The plugins API against the real probe plugin (`plugin-api/testing/probe`). The tests
-//! that need it are ignored by default (`dev/nitrate check` runs them): `NITRATE_TEST_PLUGINS`
+//! that need it are ignored by default (`dev/truckbed check` runs them): `TRUCKBED_TEST_PLUGINS`
 //! points at the built plugins.
 
 use std::path::PathBuf;
@@ -10,20 +10,20 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
-use nitrate_api::{AppState, AppStateInner, AuthConfig};
-use nitrate_auth::LoginLimiter;
-use nitrate_db::Db;
-use nitrate_events::EventBus;
-use nitrate_library::{LibraryManager, NoMetadata, ScanOptions};
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use truckbed_api::{AppState, AppStateInner, AuthConfig};
+use truckbed_auth::LoginLimiter;
+use truckbed_db::Db;
+use truckbed_events::EventBus;
+use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
 
 const SETUP_TOKEN: &str = "test-setup-token";
 
 fn probe() -> Vec<u8> {
-    let dir = std::env::var_os("NITRATE_TEST_PLUGINS")
-        .expect("NITRATE_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let file = PathBuf::from(dir).join("nitrate_plugin_probe.wasm");
+    let dir = std::env::var_os("TRUCKBED_TEST_PLUGINS")
+        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
+    let file = PathBuf::from(dir).join("truckbed_plugin_probe.wasm");
     std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
@@ -36,15 +36,15 @@ struct Harness {
 
 async fn harness(with_plugins: bool) -> Harness {
     let dir = tempfile::tempdir().unwrap();
-    let config_file = dir.path().join("nitrate.toml");
+    let config_file = dir.path().join("truckbed.toml");
     let db = Db::in_memory().await.unwrap();
     let bus = EventBus::default();
-    let mut registry = nitrate_settings::SettingsRegistry::new();
+    let mut registry = truckbed_settings::SettingsRegistry::new();
     registry.reserve("plugin");
     let registry = Arc::new(registry);
     let plugins = if with_plugins {
         let (source_registry, source_file) = (registry.clone(), config_file.clone());
-        let host = nitrate_plugin_host::PluginHost::start(
+        let host = truckbed_plugin_host::PluginHost::start(
             db.clone(),
             &bus,
             dir.path().join("plugins"),
@@ -88,19 +88,19 @@ async fn harness(with_plugins: bool) -> Harness {
         setup_token_file: None,
         image_cache: cache.clone(),
         subtitle_cache: cache.join("subtitles"),
-        transcoder: nitrate_transcode::TranscodeManager::start(
-            nitrate_transcode::TranscodeConfig {
+        transcoder: truckbed_transcode::TranscodeManager::start(
+            truckbed_transcode::TranscodeConfig {
                 work_dir: cache.join("transcodes"),
                 ..Default::default()
             },
-            Arc::new(nitrate_transcode::Software {
+            Arc::new(truckbed_transcode::Software {
                 preset: "ultrafast".into(),
             }),
         )
         .unwrap(),
         max_transcode_height: None,
         hardware: Default::default(),
-        settings: Some(nitrate_api::state::SettingsAdmin {
+        settings: Some(truckbed_api::state::SettingsAdmin {
             registry,
             config_file: config_file.clone(),
             running,
@@ -115,7 +115,7 @@ async fn harness(with_plugins: bool) -> Harness {
         stream_tokens: Default::default(),
     }));
     Harness {
-        app: nitrate_api::router(state.clone()),
+        app: truckbed_api::router(state.clone()),
         state,
         config_file,
         _dir: dir,
@@ -250,7 +250,7 @@ async fn plugins_can_be_turned_off() {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn install_approve_configure_and_remove_a_plugin() {
     let bytes = probe();
     let h = harness(true).await;
@@ -356,7 +356,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
         .json();
     assert_eq!(
         view["schema"]["properties"]["token"]["x-env"],
-        "NITRATE__PLUGIN__PROBE__TOKEN"
+        "TRUCKBED__PLUGIN__PROBE__TOKEN"
     );
     assert_eq!(view["values"], json!({}));
     assert_eq!(view["error"], Value::Null);
@@ -441,7 +441,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
     assert_eq!(r.status, StatusCode::ACCEPTED);
     let mut echoed = None;
     for _ in 0..200 {
-        echoed = nitrate_db::plugins::storage_get(&h.state.db, "probe", "settings")
+        echoed = truckbed_db::plugins::storage_get(&h.state.db, "probe", "settings")
             .await
             .unwrap();
         if echoed.is_some() {

@@ -7,14 +7,14 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use nitrate_core::model::StreamKind;
-use nitrate_db::items;
-use nitrate_transcode::decision::{
+use serde::{Deserialize, Serialize};
+use truckbed_core::model::StreamKind;
+use truckbed_db::items;
+use truckbed_transcode::decision::{
     self, AudioPlan, BurnSource, ClientCapabilities, PlayMode, Reason, VideoPlan,
 };
-use nitrate_transcode::subtitles::{self, SubtitleKey, SubtitleTrack};
-use nitrate_transcode::{SessionInfo, SessionSpec};
-use serde::{Deserialize, Serialize};
+use truckbed_transcode::subtitles::{self, SubtitleKey, SubtitleTrack};
+use truckbed_transcode::{SessionInfo, SessionSpec};
 use utoipa::ToSchema;
 
 use super::items::{serve_file, visible_item};
@@ -121,9 +121,9 @@ pub struct PlaybackInfo {
     params(("id" = i64, Path, description = "Item id")),
     responses(
         (status = 200, body = PlaybackInfo),
-        (status = 404, body = nitrate_core::ApiErrorBody),
-        (status = 422, description = "This client can't play the file", body = nitrate_core::ApiErrorBody),
-        (status = 503, description = "Too many videos are being converted, on the server or by this user", body = nitrate_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 422, description = "This client can't play the file", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Too many videos are being converted, on the server or by this user", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn start_playback(
     State(state): State<AppState>,
@@ -301,7 +301,7 @@ fn own_session(
     state: &AppState,
     current: &CurrentUser,
     id: &str,
-) -> ApiResult<std::sync::Arc<nitrate_transcode::session::Session>> {
+) -> ApiResult<std::sync::Arc<truckbed_transcode::session::Session>> {
     state
         .transcoder
         .get(id)
@@ -341,7 +341,7 @@ async fn media_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response
     params(("session" = String, Path, description = "Playback session id")),
     responses(
         (status = 200, description = "HLS master playlist", content_type = "application/vnd.apple.mpegurl"),
-        (status = 404, body = nitrate_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn master(
     State(state): State<AppState>,
@@ -363,8 +363,8 @@ pub async fn master(
     ),
     responses(
         (status = 200, description = "Playlist or segment"),
-        (status = 404, body = nitrate_core::ApiErrorBody),
-        (status = 503, description = "Not ready in time; retry", body = nitrate_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Not ready in time; retry", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn rendition_file(
     State(state): State<AppState>,
@@ -394,7 +394,7 @@ pub async fn rendition_file(
 /// `slow` to stop picking renditions the server can't encode in time (ABR encoder feedback).
 #[utoipa::path(get, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
-    responses((status = 200, body = SessionInfo), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = SessionInfo), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn session_info(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -407,7 +407,7 @@ pub async fn session_info(
 /// Ends a playback session (stops its encoder and deletes its files).
 #[utoipa::path(delete, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
-    responses((status = 204, description = "Ended"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Ended"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn stop_playback(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -430,8 +430,8 @@ pub async fn stop_playback(
     ),
     responses(
         (status = 200, description = "WebVTT, ASS or PGS", content_type = "text/vtt"),
-        (status = 404, body = nitrate_core::ApiErrorBody),
-        (status = 422, description = "Image subtitles can't be converted", body = nitrate_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 422, description = "Image subtitles can't be converted", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn subtitle(
     State(state): State<AppState>,
@@ -531,7 +531,7 @@ pub async fn subtitle(
 /// Every running playback session (admins), with who is watching what. Stop one with
 /// `DELETE /playback/{session}`.
 #[utoipa::path(get, path = "/playback", tag = "playback",
-    responses((status = 200, body = [crate::dto::ActiveSession]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [crate::dto::ActiveSession]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_sessions(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -544,7 +544,7 @@ pub async fn list_sessions(
 pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveSession> {
     let mut out = Vec::new();
     for info in state.transcoder.list().await {
-        let username = nitrate_db::users::get(&state.db, info.user_id)
+        let username = truckbed_db::users::get(&state.db, info.user_id)
             .await
             .ok()
             .flatten()
@@ -552,7 +552,7 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
         let item = items::get(&state.db, info.item_id).await.ok().flatten();
         let (mut series_title, mut season_number) = (None, None);
         if let Some(item) = &item
-            && item.kind == nitrate_core::model::ItemKind::Episode
+            && item.kind == truckbed_core::model::ItemKind::Episode
             && let Some(season_id) = item.parent_id
             && let Ok(Some(season)) = items::get(&state.db, season_id).await
         {
@@ -563,7 +563,7 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
                 series_title = Some(series.title);
             }
         }
-        let position_ms = nitrate_db::user_data::get(&state.db, info.user_id, info.item_id)
+        let position_ms = truckbed_db::user_data::get(&state.db, info.user_id, info.item_id)
             .await
             .ok()
             .map(|d| d.position_ms);
@@ -583,12 +583,12 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
 /// The transcoding hardware in use (admins): encoder, GPU and what it can do.
 #[utoipa::path(get, path = "/system/transcoding", tag = "system",
     responses(
-        (status = 200, body = nitrate_transcode::vaapi::HardwareInfo),
-        (status = 403, body = nitrate_core::ApiErrorBody),
+        (status = 200, body = truckbed_transcode::vaapi::HardwareInfo),
+        (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn hardware(
     State(state): State<AppState>,
     _admin: AdminUser,
-) -> Json<nitrate_transcode::vaapi::HardwareInfo> {
+) -> Json<truckbed_transcode::vaapi::HardwareInfo> {
     Json(state.hardware.clone())
 }

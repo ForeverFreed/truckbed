@@ -2,9 +2,9 @@
 //!
 //! The URL is the admin's choice, so the manifest asks for any host (`*`).
 
-use nitrate_plugin_sdk::{Event, Plugin, export_plugin, http, log, serde_json, settings};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use truckbed_plugin_sdk::{Event, Plugin, export_plugin, http, log, serde_json, settings};
 
 #[derive(Deserialize)]
 struct Settings {
@@ -35,7 +35,7 @@ impl Plugin for Webhook {
         match name {
             "test" => {
                 let s: Settings = settings()?;
-                send(&s, "test", "Nitrate can reach this webhook.", &json!({}))?;
+                send(&s, "test", "TruckBed can reach this webhook.", &json!({}))?;
                 log::info("test message sent");
                 Ok(())
             }

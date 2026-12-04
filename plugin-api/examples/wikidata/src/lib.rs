@@ -5,12 +5,12 @@
 //! entity's statements: ids, original title, release date, running time, genres, studios or
 //! network, poster and logo. Movies and shows only; Wikidata has little on episodes.
 
-use nitrate_plugin_sdk::{
+use serde::Deserialize;
+use serde_json::Value;
+use truckbed_plugin_sdk::{
     Image, ImageKind, ItemMetadata, LookupQuery, MediaKind, Plugin, export_plugin, http,
     serde_json, settings,
 };
-use serde::Deserialize;
-use serde_json::Value;
 
 #[derive(Deserialize)]
 struct Settings {

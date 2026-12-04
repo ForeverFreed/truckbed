@@ -67,7 +67,7 @@ impl StreamTokens {
         file_id: i64,
         session_id: Option<String>,
     ) -> String {
-        let token = nitrate_auth::new_token();
+        let token = truckbed_auth::new_token();
         let now = Instant::now();
         let mut grants = self.grants.lock().expect("stream tokens lock");
         grants.retain(|_, g| g.expires > now);

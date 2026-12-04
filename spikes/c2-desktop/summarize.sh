@@ -9,7 +9,7 @@ grep -o 'RESULT {.*' "$1" | sed 's/^RESULT //' | jq -r '
     ("rate=" + ((.rate // 0) | tostring)),
     ("drop=" + ((.dropped // "-") | tostring) + "/" + ((.decoded // "-") | tostring)),
     ("cpu=" + ((.res.cpuPct // "-") | tostring) + "% pss=" + ((.res.pssMb // "-") | tostring) + "MB gpuBusy=" + ((.res.gpuBusy // "-") | tostring)),
-    ("webproc=" + ((.res.byProcess.WebKitWebProces // {}) | tostring) + " shell=" + ((.res.byProcess["nitrate-c2-shel"] // {}) | tostring)),
+    ("webproc=" + ((.res.byProcess.WebKitWebProces // {}) | tostring) + " shell=" + ((.res.byProcess["truckbed-c2-shel"] // {}) | tostring)),
     ("seek=" + ((.seek // {}) | tostring) + " back=" + ((.seekBack // {}) | tostring)),
     ("audioOut=" + ((.audioOut // []) | tostring)),
     ("extra=" + ((.extra // {}) | tostring)),

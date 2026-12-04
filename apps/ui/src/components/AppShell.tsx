@@ -46,7 +46,7 @@ const inSettings = (path: string) => path.startsWith("/settings") || path.starts
  * (remembered). `md`: sidebar collapsed to icons by default. Below `md`: a bottom tab bar.
  * Top bar: breadcrumb, search, active sessions (admins), profile. Nothing else.
  */
-const SIDEBAR_KEY = "nitrate.sidebar";
+const SIDEBAR_KEY = "truckbed.sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
   // Loaded once for the session: library views, cards and the details page all read them.
@@ -92,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 function Brand({ collapsed }: { collapsed?: boolean }) {
   const { t } = useTranslation();
   return (
-    // Named by its visible text ("Nitrate"), so voice control matches what's on screen;
+    // Named by its visible text ("TruckBed"), so voice control matches what's on screen;
     // icon-only when collapsed, then the label carries the same name.
     <Link to="/" className={s.brand} aria-label={collapsed ? t("app.name") : undefined}>
       <img src="/favicon.svg" alt="" className={s.logo} />

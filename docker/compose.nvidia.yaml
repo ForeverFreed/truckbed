@@ -1,7 +1,7 @@
 # NVIDIA override. Needs the NVIDIA Container Toolkit on the host.
 #   docker compose -f docker/compose.yaml -f docker/compose.nvidia.yaml up -d
 services:
-  nitrate:
+  truckbed:
     environment:
       NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility"
     deploy:

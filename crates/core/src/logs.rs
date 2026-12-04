@@ -22,7 +22,7 @@ pub struct LogLine {
     /// Unix milliseconds.
     pub at: i64,
     pub level: LogLevel,
-    /// The part of the server that wrote it, e.g. `nitrate_transcode::session`.
+    /// The part of the server that wrote it, e.g. `truckbed_transcode::session`.
     pub target: String,
     /// The message, followed by its fields as `key=value`.
     pub message: String,

@@ -1,7 +1,7 @@
 //! Test plugin for the plugin host's tests (`crates/plugin-host/tests`). Each task exercises
 //! one host function or one way of misbehaving.
 
-use nitrate_plugin_sdk::{
+use truckbed_plugin_sdk::{
     Event, Image, ImageKind, ItemMetadata, LookupQuery, Plugin, export_plugin, http, log,
     serde_json, settings_json, storage,
 };

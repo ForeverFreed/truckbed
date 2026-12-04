@@ -21,4 +21,4 @@
 #-renamesourcefileattribute SourceFile
 
 # C1 spike: Capacitor finds plugin methods reflectively.
--keep class dev.nitrate.shell.** { *; }
+-keep class dev.truckbed.shell.** { *; }

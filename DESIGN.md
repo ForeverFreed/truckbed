@@ -1,6 +1,6 @@
-# DESIGN.md — Nitrate UI Source of Truth
+# DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.19.
+> **Status:** Living document. Version 0.20.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -8,7 +8,7 @@
 
 | Area | Decision |
 |---|---|
-| Project name | Nitrate |
+| Project name | TruckBed |
 | Frontend stack | React 19 + Vite + TypeScript (strict), built as a static SPA served by the Rust server. Styling with **CSS Modules** + CSS custom properties. |
 | Component base | **Radix Primitives** (headless, unstyled) for menus, dialogs, popovers, tooltips, selects, tabs, toggles, sliders. All styling comes from this document. |
 | Core libraries | React Router (routing, URL state), TanStack Query (data fetching, caching, stale-while-revalidate), TanStack Virtual (long lists/grids), react-i18next (strings) |
@@ -408,7 +408,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - **View modes:** Grid / List per library, remembered. List view exposes sortable technical columns.
 - **Copyable everything:** IDs, paths, stream info, and log lines click-to-copy with brief "Copied" feedback.
 - **Logs & activity (admin):** live tail, level filter, search, pause, download. Mono, virtualized.
-  - Logs: the level filter ("Everything", "Debug and above" … "Errors only") and text search live in the URL. New lines follow only while you're at the bottom; scrolling up stays put. **Pause** keeps collecting and says "Paused. N new lines waiting" until **Resume**. **Download** saves the lines shown as `nitrate.log`. Click a line to copy it. At most ~5,000 lines are kept. Error lines are bold with a `--danger` edge (as text, `--danger` is under 4.5:1 on our surfaces).
+  - Logs: the level filter ("Everything", "Debug and above" … "Errors only") and text search live in the URL. New lines follow only while you're at the bottom; scrolling up stays put. **Pause** keeps collecting and says "Paused. N new lines waiting" until **Resume**. **Download** saves the lines shown as `truckbed.log`. Click a line to copy it. At most ~5,000 lines are kept. Error lines are bold with a `--danger` edge (as text, `--danger` is under 4.5:1 on our surfaces).
   - Activity: the running scan with a determinate bar and its phase in plain words, the queue, **Scan all**; a table of what's playing (title "Show · S1 · E4 · Title", user, how: Direct / Repackaged / Converting (GPU or CPU), quality, converter speed flagged "Slow" when it can't keep up, progress) with **Stop** behind a confirmation naming the user and title.
 - **Shortcuts MUST NOT fire** while typing in an input, and single-letter shortcuts must be disable-able (accessibility).
 - **Palette details:** the palette is a combobox over one list grouped as Recent, Titles, Go to, Actions, Settings (at most 6 per group while searching). Enter or click chooses; choosing replaces the palette's history entry, so Back returns to where it was opened. Actions that interrupt others (restart) open their page's confirmation instead of running. `/` focuses the page's own search field (library filter, settings search) and otherwise opens Search. The `?` sheet is also a button in My settings > Display.
@@ -427,7 +427,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - Changes that require restart/rescan say so before saving, and offer to do it.
 - **Layout:** the sub-nav (area name, search field, page list) sits left of the page from `md` up; the area's bare URL opens its first page. On phones the area's URL *is* the page list (with search), and each page starts with a "‹ Area name" link back to it.
 - **Server pages** are generated from the settings schema: one page per `x-category` (General, Libraries, Users, Transcoding, Networking, Logs, plus Activity and About; a category the UI doesn't know gets its own page). A page that also manages things (libraries, users, the transcoding hardware, the live log) shows them first and its settings below.
-- **Field anatomy:** label (the schema title), one-line description, then a quiet line: "Default: X", "Applies after a restart", "Learn more" (new tab) and "Reset to default" when the value differs. A setting fixed by an environment variable is read-only and says "Set by NITRATE__…". Secrets are password fields that never show the saved value ("A value is saved; it isn't shown.").
+- **Field anatomy:** label (the schema title), one-line description, then a quiet line: "Default: X", "Applies after a restart", "Learn more" (new tab) and "Reset to default" when the value differs. A setting fixed by an environment variable is read-only and says "Set by TRUCKBED__…". Secrets are password fields that never show the saved value ("A value is saved; it isn't shown.").
 - **Advanced** options of a page sit in one collapsed section at the bottom, its open state remembered per page and user; a search hit inside it opens it.
 - **Search** covers every page of the area (titles, descriptions, keys, environment names) and lives in the URL (`?q=`). Results are grouped by page; picking one opens the page with the field scrolled into view, focused and outlined for a few seconds. No match: "No settings match "x"". Unsaved edits survive a search.
 - **Metadata refresh:** settings marked `x-rescan` (metadata language, TMDB, artwork downloads) add "Existing titles change after a metadata refresh" to their quiet line. Once one is saved (and libraries exist), every Server page shows an info notice: "Titles already in your libraries keep their old details until their metadata is refreshed." with **Refresh all metadata**. While a restart is still pending the notice only says to refresh after it (a refresh before the restart would use the old settings). The server remembers the suggestion until every library's metadata is refreshed.
@@ -533,7 +533,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 
 ## 16. Performance budgets
 
-**Report-only for now (owner, 2026-12-02):** until the app is more finished, `check-budget.mjs` prints the size classes below without failing the build (`over` instead of `FAIL`; `NITRATE_ENFORCE_BUDGETS=1` enforces them). Don't cut features or opt out of React Compiler to fit them; they'll be revisited before a release. The Chromium 85 CSS guards in the same script still fail the build, and the runtime targets further down (LCP, INP, CLS, local re-renders) still apply.
+**Report-only for now (owner, 2026-12-02):** until the app is more finished, `check-budget.mjs` prints the size classes below without failing the build (`over` instead of `FAIL`; `TRUCKBED_ENFORCE_BUDGETS=1` enforces them). Don't cut features or opt out of React Compiler to fit them; they'll be revisited before a release. The Chromium 85 CSS guards in the same script still fail the build, and the runtime targets further down (LCP, INP, CLS, local re-renders) still apply.
 
 - Initial JS (gzipped) for the shell: ≤ 200 KB hard ceiling; the CI budget (`apps/ui/scripts/check-budget.mjs`) is stricter and is what's enforced. Route-level code splitting. The HLS engine is lazy and budgeted separately, and so are admin-only screens (the Server area, the problems indicator): everyday clients and TVs never download them, so they mustn't hide growth in what everyone loads.
 - The power-user layer (§10: palette, shortcut sheet, More filters, bulk bar, smart-view dialog) loads only when opened and has its own on-demand budget, for the same reason.
@@ -591,15 +591,15 @@ Agents: when building or reviewing a view, walk this list.
 
 - **Stack:** React 19 + Vite, TypeScript strict mode, function components and hooks only (no class components). Static SPA build (`vite build`) served by the Rust server; no Node at runtime.
 - **Styling:** one `Component.module.css` next to each component, using tokens only. **MUST NOT:** Tailwind or other utility-CSS, CSS-in-JS (styled-components, Emotion), or inline `style={{}}` except for truly dynamic values (e.g. progress width, artwork aspect).
-- **Data:** all server calls go through TanStack Query hooks in `apps/ui/src/api/`, which wrap the generated client `@nitrate/api-client`. No `fetch` inside components. This gives the cached, stale-while-revalidate behavior Section 9 requires.
+- **Data:** all server calls go through TanStack Query hooks in `apps/ui/src/api/`, which wrap the generated client `@truckbed/api-client`. No `fetch` inside components. This gives the cached, stale-while-revalidate behavior Section 9 requires.
 - **Routing:** React Router. Filters, sort, tabs and open panels live in the URL (search params), per Section 5.2.
 - **Structure:**
   - `apps/ui/src/styles/tokens.css` — all tokens (Section 4)
   - `apps/ui/src/styles/base.css` — resets, font-face, focus ring, reduced-motion rules
   - `apps/ui/src/components/` — shared components (Section 6), Radix wrappers included
-  - `apps/ui/src/api/` — TanStack Query hooks over `@nitrate/api-client`
+  - `apps/ui/src/api/` — TanStack Query hooks over `@truckbed/api-client`
   - `apps/ui/src/player/` — the `Player` interface and the browser's engine (video element + hls.js); the player screen and its controls use only the interface, never an engine or the element's playback API
-  - `apps/ui/src/platform/` — everything device-specific (TV detection, remote Back keys, full screen, media keys, playback capabilities) and the bridge a native shell injects (`window.nitrateShell`, versioned)
+  - `apps/ui/src/platform/` — everything device-specific (TV detection, remote Back keys, full screen, media keys, playback capabilities) and the bridge a native shell injects (`window.truckbedShell`, versioned)
   - `apps/ui/src/i18n/` — locale files (Section 15)
   - `apps/ui/src/routes/` — pages only; no one-off styled components here
 - **State:** server state in TanStack Query, URL state in the router, small UI state in component state or context. No global state library unless this document is updated first.
@@ -683,3 +683,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-02 | v0.17: §5.1 adds Switch server (account menu and the phone Profile page, only inside a shell that offers it); §4.9.1 adds the `--safe-*` safe-area tokens and where edges use them; §8 describes the transparent player surface for native engines and native subtitle drawing | Shell bridge v1 additions ([decision](docs/decisions.md#player-and-platform-interfaces)): native shells need these without overriding the UI's CSS |
 | 2026-12-03 | v0.18: §8 quality menu: resolutions only (no bitrates), the same labels with or without renditions, fixed steps only below the source's height, and a picked resolution stays picked until Auto | The two menu forms labelled the same choice differently ("720p · 4 Mbps" vs "Up to 720p"), offered sizes above the source, and Auto under a lowered quality silently stayed capped |
 | 2026-12-03 | v0.19: §8 Auto names the original picture "Source" when there's nothing to switch to, and moves once to a stream it can switch down from when that keeps stalling; a single rendition no longer counts as an adaptive stream in the menu | Owner decision: quality switching like YouTube's, also on direct play ([decision](docs/decisions.md#quality-switching-works-like-youtubes)) |
+| 2026-12-03 | v0.20: the project name is TruckBed (locked decisions, wordmark, file names the UI offers, the `window.truckbedShell` bridge) | Owner decision after a trademark search ([decision](docs/decisions.md#project-name)) |

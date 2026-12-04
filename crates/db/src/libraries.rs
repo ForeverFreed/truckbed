@@ -1,7 +1,7 @@
 //! `libraries` and `library_paths`.
 
-use nitrate_core::model::LibraryKind;
 use sqlx::FromRow;
+use truckbed_core::model::LibraryKind;
 
 use crate::{Db, Result, now_ms, parse_enum};
 

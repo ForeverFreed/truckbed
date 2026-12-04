@@ -4,10 +4,10 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use nitrate_auth::mail::{OutgoingEmail, check_email};
-use nitrate_db::accounts::{self, Invite, NewInvite};
-use nitrate_db::now_ms;
 use serde::{Deserialize, Serialize};
+use truckbed_auth::mail::{OutgoingEmail, check_email};
+use truckbed_db::accounts::{self, Invite, NewInvite};
+use truckbed_db::now_ms;
 use utoipa::ToSchema;
 
 use crate::error::{ApiError, ApiResult};
@@ -99,7 +99,7 @@ pub struct InviteCreated {
 
 /// Every invite, newest first.
 #[utoipa::path(get, path = "/invites", tag = "users",
-    responses((status = 200, body = [InviteDto]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [InviteDto]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_invites(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -117,7 +117,7 @@ pub async fn list_invites(
 #[utoipa::path(post, path = "/invites", tag = "users", request_body = CreateInviteRequest,
     responses(
         (status = 201, body = InviteCreated),
-        (status = 400, body = nitrate_core::ApiErrorBody),
+        (status = 400, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_invite(
     State(state): State<AppState>,
@@ -145,11 +145,11 @@ pub async fn create_invite(
         Some(e) => Some(check_email(e).map_err(ApiError::bad_request)?),
         None => None,
     };
-    let token = nitrate_auth::new_token();
+    let token = truckbed_auth::new_token();
     let id = accounts::create_invite(
         &state.db,
         &NewInvite {
-            token_hash: &nitrate_auth::hash_token(&token),
+            token_hash: &truckbed_auth::hash_token(&token),
             created_by: admin.user.id,
             email: email.as_deref(),
             note,
@@ -212,7 +212,7 @@ pub async fn create_invite(
 /// Revokes an invite: its link stops working. Accounts made with it stay.
 #[utoipa::path(delete, path = "/invites/{id}", tag = "users",
     params(("id" = i64, Path, description = "Invite id")),
-    responses((status = 204, description = "Revoked"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Revoked"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn delete_invite(
     State(state): State<AppState>,
     _admin: AdminUser,

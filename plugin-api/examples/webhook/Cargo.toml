@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-plugin-webhook"
-description = "Example Nitrate plugin: posts server events to a webhook"
+name = "truckbed-plugin-webhook"
+description = "Example TruckBed plugin: posts server events to a webhook"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-nitrate-plugin-sdk.workspace = true
+truckbed-plugin-sdk.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

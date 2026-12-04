@@ -21,11 +21,11 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use nitrate_db::sessions::{self, NewSession, Session};
-use nitrate_db::users::{self, User};
-use nitrate_db::{Db, DbError, now_ms};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
+use truckbed_db::sessions::{self, NewSession, Session};
+use truckbed_db::users::{self, User};
+use truckbed_db::{Db, DbError, now_ms};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -279,8 +279,8 @@ mod tests {
             "characters, not bytes"
         );
     }
-    use nitrate_core::model::Role;
-    use nitrate_db::users::NewUser;
+    use truckbed_core::model::Role;
+    use truckbed_db::users::NewUser;
 
     #[tokio::test]
     async fn password_round_trip() {

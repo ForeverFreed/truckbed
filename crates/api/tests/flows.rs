@@ -7,13 +7,13 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
-use nitrate_api::{AppState, AppStateInner, AuthConfig};
-use nitrate_auth::LoginLimiter;
-use nitrate_db::{Db, sqlx};
-use nitrate_events::EventBus;
-use nitrate_library::{LibraryManager, NoMetadata, ScanOptions};
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use truckbed_api::{AppState, AppStateInner, AuthConfig};
+use truckbed_auth::LoginLimiter;
+use truckbed_db::{Db, sqlx};
+use truckbed_events::EventBus;
+use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
 
 const SETUP_TOKEN: &str = "test-setup-token";
 
@@ -34,7 +34,7 @@ async fn harness_with(ffprobe: &str) -> Harness {
 
 async fn harness_full(
     ffprobe: &str,
-    settings: Option<nitrate_api::state::SettingsAdmin>,
+    settings: Option<truckbed_api::state::SettingsAdmin>,
 ) -> Harness {
     let db = Db::in_memory().await.unwrap();
     let bus = EventBus::default();
@@ -64,12 +64,12 @@ async fn harness_full(
         setup_token_file: None,
         image_cache: cache.path().to_path_buf(),
         subtitle_cache: cache.path().join("subtitles"),
-        transcoder: nitrate_transcode::TranscodeManager::start(
-            nitrate_transcode::TranscodeConfig {
+        transcoder: truckbed_transcode::TranscodeManager::start(
+            truckbed_transcode::TranscodeConfig {
                 work_dir: cache.path().join("transcodes"),
                 ..Default::default()
             },
-            Arc::new(nitrate_transcode::Software {
+            Arc::new(truckbed_transcode::Software {
                 preset: "ultrafast".into(),
             }),
         )
@@ -85,7 +85,7 @@ async fn harness_full(
         stream_tokens: Default::default(),
     }));
     Harness {
-        app: nitrate_api::router(state.clone()),
+        app: truckbed_api::router(state.clone()),
         state,
         media: tempfile::tempdir().unwrap(),
         _cache: cache,
@@ -275,8 +275,8 @@ async fn series_next_episode_and_user_track_preferences() {
 
 #[tokio::test]
 async fn chapter_and_commentary_metadata_reaches_playback_and_item_detail() {
-    use nitrate_core::model::StreamKind;
-    use nitrate_db::items::{self, Chapter, MediaStream, ProbeResult};
+    use truckbed_core::model::StreamKind;
+    use truckbed_db::items::{self, Chapter, MediaStream, ProbeResult};
     let h = harness().await;
     let admin = h.admin().await;
     let db = h.state.db.pool();
@@ -576,7 +576,7 @@ async fn libraries_browse_stream_and_watch_state() {
 async fn cookie_auth_rejects_cross_origin_writes() {
     let h = harness().await;
     let admin = h.admin().await;
-    let cookie = format!("nitrate_session={admin}");
+    let cookie = format!("truckbed_session={admin}");
     let foreign = h
         .send(
             Method::POST,
@@ -617,25 +617,25 @@ async fn images_are_resized_and_cached() {
     image::RgbImage::from_pixel(1000, 1500, image::Rgb([109, 40, 217]))
         .save(movie_dir.join("poster.png"))
         .unwrap();
-    let lib = nitrate_db::libraries::create(
+    let lib = truckbed_db::libraries::create(
         &h.state.db,
         "Movies",
-        nitrate_core::model::LibraryKind::Movies,
+        truckbed_core::model::LibraryKind::Movies,
         &[h.media.path().to_string_lossy().into_owned()],
     )
     .await
     .unwrap();
     h.state.library.scan(lib, false).await.unwrap();
     let item =
-        nitrate_db::items::list_by_kind(&h.state.db, lib, nitrate_core::model::ItemKind::Movie)
+        truckbed_db::items::list_by_kind(&h.state.db, lib, truckbed_core::model::ItemKind::Movie)
             .await
             .unwrap()[0]
             .id;
     // NoMetadata is used here, so register the local poster directly.
-    nitrate_db::items::set_image(
+    truckbed_db::items::set_image(
         &h.state.db,
         item,
-        nitrate_core::model::ImageKind::Poster,
+        truckbed_core::model::ImageKind::Poster,
         &movie_dir.join("poster.png").to_string_lossy(),
         "local",
     )
@@ -650,10 +650,10 @@ async fn images_are_resized_and_cached() {
         summary["images"][0].get("color").is_none(),
         "no colour until computed"
     );
-    nitrate_db::items::set_image_color(
+    truckbed_db::items::set_image_color(
         &h.state.db,
         item,
-        nitrate_core::model::ImageKind::Poster,
+        truckbed_core::model::ImageKind::Poster,
         "#6d28d9",
     )
     .await
@@ -663,10 +663,10 @@ async fn images_are_resized_and_cached() {
         .await
         .json();
     assert_eq!(summary["images"][0]["color"], "#6d28d9");
-    nitrate_db::items::set_image_color(
+    truckbed_db::items::set_image_color(
         &h.state.db,
         item,
-        nitrate_core::model::ImageKind::Poster,
+        truckbed_core::model::ImageKind::Poster,
         "",
     )
     .await
@@ -709,12 +709,12 @@ async fn images_are_resized_and_cached() {
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
 }
 
-/// Real ffprobe/ffmpeg on `dev/nitrate gen-media` output, which `NITRATE_SAMPLE_MEDIA` points at.
+/// Real ffprobe/ffmpeg on `dev/truckbed gen-media` output, which `TRUCKBED_SAMPLE_MEDIA` points at.
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn hls_playback_end_to_end() {
-    let media = std::env::var("NITRATE_SAMPLE_MEDIA")
-        .expect("NITRATE_SAMPLE_MEDIA points at the sample media (dev/nitrate gen-media)");
+    let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
+        .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
     let h = harness_with("ffprobe").await;
     let admin = h.admin().await;
     let movies = std::path::Path::new(&media).join("movies");
@@ -728,13 +728,13 @@ async fn hls_playback_end_to_end() {
     let lib = created.json()["id"].as_i64().unwrap();
     h.state.library.scan(lib, false).await.unwrap();
     // The background worker would do this after a scan.
-    let prober = nitrate_library::Prober::new("ffprobe");
+    let prober = truckbed_library::Prober::new("ffprobe");
     for item in
-        nitrate_db::items::list_by_kind(&h.state.db, lib, nitrate_core::model::ItemKind::Movie)
+        truckbed_db::items::list_by_kind(&h.state.db, lib, truckbed_core::model::ItemKind::Movie)
             .await
             .unwrap()
     {
-        for f in nitrate_db::items::files_for_item(&h.state.db, item.id)
+        for f in truckbed_db::items::files_for_item(&h.state.db, item.id)
             .await
             .unwrap()
         {
@@ -742,7 +742,7 @@ async fn hls_playback_end_to_end() {
                 .keyframes(std::path::Path::new(&f.path), Duration::from_secs(60))
                 .await
                 .unwrap();
-            nitrate_db::items::set_keyframes(&h.state.db, f.id, &kf)
+            truckbed_db::items::set_keyframes(&h.state.db, f.id, &kf)
                 .await
                 .unwrap();
         }
@@ -813,8 +813,8 @@ async fn hls_playback_end_to_end() {
     let seg = h.get(&format!("{base}1.m4s"), Some(&admin)).await;
     assert_eq!(seg.status, StatusCode::OK);
     assert_eq!(seg.headers[header::CONTENT_TYPE], "video/mp4");
-    let tracks = nitrate_transcode::mp4::parse_init(&init.body);
-    let start = nitrate_transcode::mp4::segment_start_ms(&tracks, &seg.body).unwrap();
+    let tracks = truckbed_transcode::mp4::parse_init(&init.body);
+    let start = truckbed_transcode::mp4::segment_start_ms(&tracks, &seg.body).unwrap();
     assert!(
         (10_300..10_700).contains(&start),
         "segment 1 starts at the second keyframe: {start}"
@@ -1213,7 +1213,7 @@ impl Default for Demo {
     }
 }
 
-impl nitrate_settings::SettingsSection for Demo {
+impl truckbed_settings::SettingsSection for Demo {
     const KEY: &'static str = "demo";
     const TITLE: &'static str = "Demo";
 
@@ -1228,13 +1228,13 @@ impl nitrate_settings::SettingsSection for Demo {
 #[tokio::test]
 async fn settings_are_viewed_validated_and_saved() {
     let dir = tempfile::tempdir().unwrap();
-    let config_file = dir.path().join("nitrate.toml");
-    let mut registry = nitrate_settings::SettingsRegistry::new();
+    let config_file = dir.path().join("truckbed.toml");
+    let mut registry = truckbed_settings::SettingsRegistry::new();
     registry.register::<Demo>();
     let running = registry.load(None).unwrap().settings.to_json();
     let h = harness_full(
         "/nonexistent/ffprobe",
-        Some(nitrate_api::state::SettingsAdmin {
+        Some(truckbed_api::state::SettingsAdmin {
             registry: Arc::new(registry),
             config_file: config_file.clone(),
             running,
@@ -1540,10 +1540,10 @@ async fn preferences_round_trip_and_are_per_user() {
 async fn library_filters_similar_and_bad_params() {
     let h = harness().await;
     let admin = h.admin().await;
-    let lib = nitrate_db::libraries::create(
+    let lib = truckbed_db::libraries::create(
         &h.state.db,
         "Movies",
-        nitrate_core::model::LibraryKind::Movies,
+        truckbed_core::model::LibraryKind::Movies,
         &[h.media.path().to_string_lossy().into_owned()],
     )
     .await
@@ -1555,7 +1555,7 @@ async fn library_filters_similar_and_bad_params() {
     }
     h.state.library.scan(lib, false).await.unwrap();
     let movies =
-        nitrate_db::items::list_by_kind(&h.state.db, lib, nitrate_core::model::ItemKind::Movie)
+        truckbed_db::items::list_by_kind(&h.state.db, lib, truckbed_core::model::ItemKind::Movie)
             .await
             .unwrap();
     for m in &movies {
@@ -1564,10 +1564,10 @@ async fn library_filters_similar_and_bad_params() {
         } else {
             vec!["Horror", "Science Fiction"]
         };
-        nitrate_db::items::set_metadata(
+        truckbed_db::items::set_metadata(
             &h.state.db,
             m.id,
-            &nitrate_db::items::ItemMetadata {
+            &truckbed_db::items::ItemMetadata {
                 genres: Some(genres.into_iter().map(Into::into).collect()),
                 ..Default::default()
             },
@@ -1764,7 +1764,7 @@ async fn library_filters_similar_and_bad_params() {
 
 #[tokio::test]
 async fn devices_logs_problems_bulk_and_live_events() {
-    use nitrate_events::logs::LogLevel;
+    use truckbed_events::logs::LogLevel;
     let h = harness().await;
     let admin = h.admin().await;
     h.post(
@@ -1871,15 +1871,15 @@ async fn devices_logs_problems_bulk_and_live_events() {
     };
     assert!(next().await.starts_with("event: ready"));
     let admin_id = 1;
-    h.state.bus.publish(nitrate_events::Event::ItemPlayed {
+    h.state.bus.publish(truckbed_events::Event::ItemPlayed {
         user_id: admin_id,
         item_id: 5,
         played: true,
     });
     h.state
         .bus
-        .publish(nitrate_events::Event::UserCreated { user_id: 9 });
-    h.state.bus.publish(nitrate_events::Event::ItemPlayed {
+        .publish(truckbed_events::Event::UserCreated { user_id: 9 });
+    h.state.bus.publish(truckbed_events::Event::ItemPlayed {
         user_id: sam,
         item_id: 6,
         played: true,
@@ -1898,7 +1898,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
         .unwrap();
     h.state
         .bus
-        .publish(nitrate_events::Event::UserUpdated { user_id: sam });
+        .publish(truckbed_events::Event::UserUpdated { user_id: sam });
     let end = tokio::time::timeout(Duration::from_secs(5), body.frame())
         .await
         .expect("the stream ends in time");
@@ -1911,11 +1911,11 @@ async fn devices_logs_problems_bulk_and_live_events() {
     // Logs: filtered by level and text; admins only.
     h.state
         .logs
-        .push(1, LogLevel::Info, "nitrate_api".into(), "hello".into());
+        .push(1, LogLevel::Info, "truckbed_api".into(), "hello".into());
     h.state.logs.push(
         2,
         LogLevel::Warn,
-        "nitrate_transcode".into(),
+        "truckbed_transcode".into(),
         "slow encoder".into(),
     );
     let warn = h
@@ -1959,7 +1959,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
     assert_eq!(r.status, StatusCode::CREATED);
     drop(gone);
     h.state.logs.push(
-        nitrate_db::now_ms(),
+        truckbed_db::now_ms(),
         LogLevel::Error,
         "x".into(),
         "boom".into(),
@@ -1983,13 +1983,13 @@ async fn devices_logs_problems_bulk_and_live_events() {
     // Files the last scan couldn't handle: a warning until a clean scan. (Wait for the scan
     // that creating the library queued, so it doesn't overwrite the count.)
     for _ in 0..100 {
-        let lib = nitrate_db::libraries::get(&h.state.db, library).await;
+        let lib = truckbed_db::libraries::get(&h.state.db, library).await;
         if lib.unwrap().unwrap().last_scan_at.is_some() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    nitrate_db::libraries::set_scanned(&h.state.db, library, 2)
+    truckbed_db::libraries::set_scanned(&h.state.db, library, 2)
         .await
         .unwrap();
     let problems = h.get("/api/v1/system/problems", Some(&admin)).await.json();
@@ -2003,7 +2003,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
     assert_eq!(failures["params"]["count"], "2");
     assert_eq!(failures["params"]["library"], "Films");
     assert_eq!(failures["params"]["libraryId"], library.to_string());
-    nitrate_db::libraries::set_scanned(&h.state.db, library, 0)
+    truckbed_db::libraries::set_scanned(&h.state.db, library, 0)
         .await
         .unwrap();
     let problems = h.get("/api/v1/system/problems", Some(&admin)).await.json();
@@ -2187,7 +2187,7 @@ async fn own_profile_name_and_picture() {
 async fn the_contract_says_which_routes_need_a_sign_in() {
     let h = harness().await;
     h.admin().await;
-    let doc = serde_json::to_value(nitrate_api::openapi()).unwrap();
+    let doc = serde_json::to_value(truckbed_api::openapi()).unwrap();
     let mut open = Vec::new();
     for (path, operations) in doc["paths"].as_object().unwrap() {
         for (method, operation) in operations.as_object().unwrap() {

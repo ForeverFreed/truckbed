@@ -4,11 +4,11 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nitrate_core::model::StreamKind;
-use nitrate_db::items::{Chapter, MediaStream, ProbeResult};
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+use truckbed_core::model::StreamKind;
+use truckbed_db::items::{Chapter, MediaStream, ProbeResult};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProbeError {
@@ -444,9 +444,9 @@ mod tests {
     }
 
     /// Runs real ffmpeg and ffprobe on a file it generates. Ignored by default, like the other
-    /// real-tool tests; `dev/nitrate check` runs it.
+    /// real-tool tests; `dev/truckbed check` runs it.
     #[tokio::test]
-    #[ignore = "needs ffmpeg and ffprobe (dev/nitrate check runs it)"]
+    #[ignore = "needs ffmpeg and ffprobe (dev/truckbed check runs it)"]
     async fn real_ffprobe_reads_chapters_and_commentary_flags() {
         let dir = tempfile::tempdir().unwrap();
         let meta = dir.path().join("meta.txt");
@@ -520,14 +520,14 @@ mod tests {
         );
     }
 
-    /// Runs real ffprobe against `dev/nitrate gen-media` output, which `NITRATE_SAMPLE_MEDIA`
-    /// points at. `dev/nitrate check` runs it; on its own:
-    /// `dev/nitrate sh -c 'NITRATE_SAMPLE_MEDIA=/state/media cargo test -p nitrate-library -- --ignored'`.
+    /// Runs real ffprobe against `dev/truckbed gen-media` output, which `TRUCKBED_SAMPLE_MEDIA`
+    /// points at. `dev/truckbed check` runs it; on its own:
+    /// `dev/truckbed sh -c 'TRUCKBED_SAMPLE_MEDIA=/state/media cargo test -p truckbed-library -- --ignored'`.
     #[tokio::test]
-    #[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+    #[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
     async fn real_ffprobe_on_sample_media() {
-        let root = std::env::var("NITRATE_SAMPLE_MEDIA")
-            .expect("NITRATE_SAMPLE_MEDIA points at the sample media (dev/nitrate gen-media)");
+        let root = std::env::var("TRUCKBED_SAMPLE_MEDIA")
+            .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
         let root = std::path::PathBuf::from(root);
         let prober = Prober::new("ffprobe");
 

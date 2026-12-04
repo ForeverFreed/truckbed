@@ -11,16 +11,16 @@ use axum::http::{Method, Request, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use http_body_util::BodyExt;
-use nitrate_api::accounts::{AccountPolicy, Accounts, MfaRequirement};
-use nitrate_api::{AppState, AppStateInner, AuthConfig};
-use nitrate_auth::LoginLimiter;
-use nitrate_auth::mail::{Mailer, OutgoingEmail, SmtpConfig, SmtpSecurity};
-use nitrate_db::Db;
-use nitrate_events::EventBus;
-use nitrate_library::{LibraryManager, NoMetadata, ScanOptions};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
+use truckbed_api::accounts::{AccountPolicy, Accounts, MfaRequirement};
+use truckbed_api::{AppState, AppStateInner, AuthConfig};
+use truckbed_auth::LoginLimiter;
+use truckbed_auth::mail::{Mailer, OutgoingEmail, SmtpConfig, SmtpSecurity};
+use truckbed_db::Db;
+use truckbed_events::EventBus;
+use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
 
 const SETUP_TOKEN: &str = "test-setup-token";
 const ORIGIN: &str = "https://media.example.com";
@@ -46,7 +46,7 @@ fn smtp() -> SmtpConfig {
         security: SmtpSecurity::StartTls,
         username: None,
         password: None,
-        from: "Nitrate <nitrate@example.com>".into(),
+        from: "TruckBed <truckbed@example.com>".into(),
     }
 }
 
@@ -89,12 +89,12 @@ async fn harness() -> Harness {
         setup_token_file: None,
         image_cache: cache.path().to_path_buf(),
         subtitle_cache: cache.path().join("subtitles"),
-        transcoder: nitrate_transcode::TranscodeManager::start(
-            nitrate_transcode::TranscodeConfig {
+        transcoder: truckbed_transcode::TranscodeManager::start(
+            truckbed_transcode::TranscodeConfig {
                 work_dir: cache.path().join("transcodes"),
                 ..Default::default()
             },
-            Arc::new(nitrate_transcode::Software {
+            Arc::new(truckbed_transcode::Software {
                 preset: "ultrafast".into(),
             }),
         )
@@ -110,7 +110,7 @@ async fn harness() -> Harness {
         stream_tokens: Default::default(),
     }));
     Harness {
-        app: nitrate_api::router(state.clone()),
+        app: truckbed_api::router(state.clone()),
         state,
         outbox,
         _cache: cache,
@@ -534,7 +534,7 @@ async fn password_reset_by_email() {
 }
 
 async fn secret_of(h: &Harness, user_id: i64) -> Vec<u8> {
-    nitrate_db::accounts::totp(&h.state.db, user_id)
+    truckbed_db::accounts::totp(&h.state.db, user_id)
         .await
         .unwrap()
         .unwrap()
@@ -572,10 +572,10 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
     assert!(setup.body["qrSvg"].as_str().unwrap().starts_with("<svg"));
     let secret = secret_of(&h, sam_id).await;
     assert_eq!(
-        nitrate_auth::mfa::base32(&secret),
+        truckbed_auth::mfa::base32(&secret),
         setup.body["secret"].as_str().unwrap()
     );
-    let now = nitrate_auth::mfa::unix_secs();
+    let now = truckbed_auth::mfa::unix_secs();
     let bad = h
         .post(
             "/api/v1/me/totp/confirm",
@@ -585,7 +585,7 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
         .await;
     // (A one-in-a-million chance that 000000 is the real code; the next line would then fail.)
     assert_eq!(bad.body["code"], "invalid_code");
-    let code = nitrate_auth::mfa::totp_code(&secret, now);
+    let code = truckbed_auth::mfa::totp_code(&secret, now);
     let confirmed = h
         .post("/api/v1/me/totp/confirm", Some(&sam), json!({"code": code}))
         .await;
@@ -617,7 +617,7 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
         )
         .await;
     assert_eq!(replay.body["code"], "invalid_code", "a code works once");
-    let next = nitrate_auth::mfa::totp_code(&secret, now + 30);
+    let next = truckbed_auth::mfa::totp_code(&secret, now + 30);
     let signed_in = h
         .post(
             "/api/v1/auth/login/mfa",
@@ -704,7 +704,7 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
         json!({"password": "user-password"}),
     )
     .await;
-    let code = nitrate_auth::mfa::totp_code(&secret_of(&h, riley_id).await, now);
+    let code = truckbed_auth::mfa::totp_code(&secret_of(&h, riley_id).await, now);
     h.post(
         "/api/v1/me/totp/confirm",
         Some(&riley),
@@ -763,7 +763,7 @@ async fn quick_connect_signs_a_tv_in() {
         .post(
             "/api/v1/auth/quick-connect",
             None,
-            json!({"deviceName": "Living room TV", "client": "nitrate-tv"}),
+            json!({"deviceName": "Living room TV", "client": "truckbed-tv"}),
         )
         .await;
     assert_eq!(start.status, StatusCode::OK, "{:?}", start.body);
@@ -823,7 +823,7 @@ async fn quick_connect_signs_a_tv_in() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|d| d["deviceName"] == "Living room TV" && d["client"] == "nitrate-tv"),
+            .any(|d| d["deviceName"] == "Living room TV" && d["client"] == "truckbed-tv"),
         "{:?}",
         devices.body
     );

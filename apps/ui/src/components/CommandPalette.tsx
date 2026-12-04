@@ -1,4 +1,4 @@
-import type { ItemSummary } from "@nitrate/api-client";
+import type { ItemSummary } from "@truckbed/api-client";
 import {
   Activity,
   Film,
@@ -64,7 +64,7 @@ type Command = {
 
 type Remembered = { id: string; label: string; hint?: string; to?: string; kind?: ItemSummary["kind"] };
 
-const RECENT_KEY = "nitrate.palette.recent";
+const RECENT_KEY = "truckbed.palette.recent";
 const RECENT_MAX = 5;
 /** Matches per group while searching, so one group can't push the others off the list. */
 const GROUP_MAX = 6;

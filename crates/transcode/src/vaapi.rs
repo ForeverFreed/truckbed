@@ -17,7 +17,7 @@ use utoipa::ToSchema;
 
 use crate::command::{EncodeTarget, Overlay, SOFTWARE_TONEMAP, VideoEncoder, burn_graph};
 
-/// What a VAAPI device supports, as far as Nitrate cares.
+/// What a VAAPI device supports, as far as TruckBed cares.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VaapiCaps {

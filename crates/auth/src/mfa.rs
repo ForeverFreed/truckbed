@@ -178,11 +178,11 @@ mod tests {
             base32(b"12345678901234567890"),
             "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
         );
-        let uri = totp_uri(b"12345678901234567890", "My Nitrate", "sam@home");
+        let uri = totp_uri(b"12345678901234567890", "My TruckBed", "sam@home");
         assert_eq!(
             uri,
-            "otpauth://totp/My%20Nitrate:sam%40home?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\
-             &issuer=My%20Nitrate&algorithm=SHA1&digits=6&period=30"
+            "otpauth://totp/My%20TruckBed:sam%40home?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\
+             &issuer=My%20TruckBed&algorithm=SHA1&digits=6&period=30"
         );
         assert_eq!(new_totp_secret().len(), TOTP_SECRET_LEN);
         let svg = qr_svg(&uri).unwrap();

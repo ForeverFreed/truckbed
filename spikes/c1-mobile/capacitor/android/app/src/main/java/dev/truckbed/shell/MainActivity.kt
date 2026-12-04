@@ -1,4 +1,4 @@
-package dev.nitrate.shell
+package dev.truckbed.shell
 
 import android.content.res.Configuration
 import android.net.Uri
@@ -11,9 +11,9 @@ import com.getcapacitor.CapConfig
 @UnstableApi
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        registerPlugin(NitrateCapPlugin::class.java)
+        registerPlugin(TruckBedCapPlugin::class.java)
         // A remembered server becomes server.url, so Capacitor injects its bridge for that origin.
-        getSharedPreferences("nitrate", 0).getString("server", null)?.let { url ->
+        getSharedPreferences("truckbed", 0).getString("server", null)?.let { url ->
             config = CapConfig.Builder(this)
                 .setServerUrl(url)
                 .setAllowNavigation(arrayOf(Uri.parse(url).host!!))
@@ -28,11 +28,11 @@ class MainActivity : BridgeActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        NitrateMedia.onUserLeaveHint(this)
+        TruckBedMedia.onUserLeaveHint(this)
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        NitrateMedia.onPipChanged(isInPictureInPictureMode)
+        TruckBedMedia.onPipChanged(isInPictureInPictureMode)
     }
 }

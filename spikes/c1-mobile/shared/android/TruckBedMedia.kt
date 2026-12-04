@@ -1,4 +1,4 @@
-package dev.nitrate.shell
+package dev.truckbed.shell
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -46,13 +46,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * C1 spike: the native half of `window.nitrateShell` (shared by the Tauri and Capacitor shells).
+ * C1 spike: the native half of `window.truckbedShell` (shared by the Tauri and Capacitor shells).
  * One ExoPlayer for the app (the MediaSessionService wraps the same instance), a PlayerView
  * behind the WebView, state/events back to the page through evaluateJavascript.
  */
 @UnstableApi
-object NitrateMedia {
-    const val TAG = "NitrateShell"
+object TruckBedMedia {
+    const val TAG = "TruckBedShell"
     private val main = Handler(Looper.getMainLooper())
     var player: ExoPlayer? = null
         private set
@@ -118,7 +118,7 @@ object NitrateMedia {
     fun ensurePlayer(ctx: Context): ExoPlayer {
         player?.let { return it }
         val app = ctx.applicationContext
-        val f = DefaultHttpDataSource.Factory().setUserAgent("NitrateShell/0 (c1-spike)").setAllowCrossProtocolRedirects(true)
+        val f = DefaultHttpDataSource.Factory().setUserAgent("TruckBedShell/0 (c1-spike)").setAllowCrossProtocolRedirects(true)
         http = f
         val p = ExoPlayer.Builder(app)
             .setMediaSourceFactory(DefaultMediaSourceFactory(app).setDataSourceFactory(f))
@@ -140,7 +140,7 @@ object NitrateMedia {
         val caps = capabilities(act)
         Log.i(TAG, "capabilities $caps")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(wv, "window.__nitrateCaps=$caps;", setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(wv, "window.__truckbedCaps=$caps;", setOf("*"))
         } else Log.w(TAG, "DOCUMENT_START_SCRIPT unsupported: capabilities not injected")
         // A PlayerView behind the WebView, in a FrameLayout that takes the WebView's place.
         main.post {
@@ -190,7 +190,7 @@ object NitrateMedia {
                 hasVideo = a.optBoolean("hasVideo", true)
                 val subs = a.optJSONArray("subtitles") ?: JSONArray()
                 val item = MediaItem.Builder().setUri(url)
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(a.optString("title", "Nitrate")).setArtist("Nitrate").build())
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(a.optString("title", "TruckBed")).setArtist("TruckBed").build())
                     .setSubtitleConfigurations((0 until subs.length()).map {
                         val s = subs.getJSONObject(it)
                         MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.getString("url")))
@@ -288,7 +288,7 @@ object NitrateMedia {
     private fun emit(vararg events: String) {
         val wv = webView ?: return
         val msg = JSONObject().put("state", state()).put("events", JSONArray(events.toList()))
-        wv.evaluateJavascript("window.__nitrateNative&&window.__nitrateNative.emit($msg)", null)
+        wv.evaluateJavascript("window.__truckbedNative&&window.__truckbedNative.emit($msg)", null)
     }
 
     private val ticker = Runnable { tick() }

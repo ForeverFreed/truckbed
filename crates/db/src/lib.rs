@@ -1,4 +1,4 @@
-//! The Nitrate database.
+//! The TruckBed database.
 //!
 //! SQLite (WAL) only for v1; docs/architecture.md, "Server stack". All SQL lives in this crate,
 //! behind repository functions grouped by table, so another backend would change this crate
@@ -138,7 +138,7 @@ fn to_json_list(values: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use nitrate_core::model::{LibraryKind, Role};
+    use truckbed_core::model::{LibraryKind, Role};
 
     pub async fn db() -> Db {
         Db::in_memory().await.unwrap()
@@ -175,9 +175,9 @@ mod tests {
 
     #[tokio::test]
     async fn migrations_apply_on_disk_and_reopen() {
-        let dir = std::env::temp_dir().join(format!("nitrate-db-test-{}", now_ms()));
+        let dir = std::env::temp_dir().join(format!("truckbed-db-test-{}", now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("nitrate.db");
+        let path = dir.join("truckbed.db");
         let db = Db::open(&path).await.unwrap();
         db.close().await;
         // Reopening runs the migrator again; it must be a no-op.

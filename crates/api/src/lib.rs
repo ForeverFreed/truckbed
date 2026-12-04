@@ -1,4 +1,4 @@
-//! The Nitrate HTTP API.
+//! The TruckBed HTTP API.
 //!
 //! Routes are declared with `utoipa` annotations, and the OpenAPI document is built from
 //! the same router, so the spec can't drift from the code. `openapi.json` at the repo root
@@ -13,7 +13,7 @@
 use axum::extract::State;
 use axum::routing::any;
 use axum::{Json, Router};
-use nitrate_core::{ApiErrorBody, Health, HealthStatus, ServerInfo};
+use truckbed_core::{ApiErrorBody, Health, HealthStatus, ServerInfo};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
@@ -38,8 +38,8 @@ use routes::{
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Nitrate API",
-        description = "HTTP API of the Nitrate media server. Generated from the server code.",
+        title = "TruckBed API",
+        description = "HTTP API of the TruckBed media server. Generated from the server code.",
         license(name = "GPL-3.0-or-later", identifier = "GPL-3.0-or-later"),
     ),
     tags(
@@ -55,9 +55,9 @@ use routes::{
     // Types only referenced from parameters must be listed, or their $refs dangle.
     components(schemas(
         ApiErrorBody,
-        nitrate_core::events::Event,
-        nitrate_core::model::ImageKind,
-        nitrate_core::logs::LogLevel,
+        truckbed_core::events::Event,
+        truckbed_core::model::ImageKind,
+        truckbed_core::logs::LogLevel,
         dto::LibraryActivity,
         dto::SortField,
         dto::SortOrder,
@@ -198,7 +198,7 @@ fn api_router() -> OpenApiRouter<AppState> {
             OpenApiRouter::new()
                 .routes(routes!(plugins::install_plugin))
                 .layer(axum::extract::DefaultBodyLimit::max(
-                    nitrate_plugin_host::MAX_PLUGIN_BYTES,
+                    truckbed_plugin_host::MAX_PLUGIN_BYTES,
                 )),
         );
     OpenApiRouter::with_openapi(ApiDoc::openapi())
@@ -218,7 +218,7 @@ pub fn router(state: AppState) -> Router {
 /// The OpenAPI document describing [`router`].
 pub fn openapi() -> utoipa::openapi::OpenApi {
     let (_, mut doc) = api_router().split_for_parts();
-    doc.info.version = nitrate_core::SERVER_VERSION.to_owned();
+    doc.info.version = truckbed_core::SERVER_VERSION.to_owned();
     doc
 }
 

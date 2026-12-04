@@ -1,4 +1,4 @@
-import type { SettingsView } from "@nitrate/api-client";
+import type { SettingsView } from "@truckbed/api-client";
 import type { TFunction } from "i18next";
 import { extraCategories, settingFields } from "./settingsSchema";
 

@@ -1,9 +1,9 @@
-import type { ClientCapabilities } from "@nitrate/api-client";
+import type { ClientCapabilities } from "@truckbed/api-client";
 import type { Player } from "@/player/types";
 
 /**
  * The bridge a native shell (Tauri, webOS, Tizen, Android TV, mobile) injects as
- * `window.nitrateShell` before the server-hosted UI loads (docs/decisions.md, "TV and mobile apps
+ * `window.truckbedShell` before the server-hosted UI loads (docs/decisions.md, "TV and mobile apps
  * load the UI from the server"). Every member but `version` and `name` is optional: the UI checks
  * for a member before using it and falls back to the browser's behaviour, so an older shell keeps
  * working.
@@ -100,13 +100,13 @@ export const BRIDGE_VERSION = 1;
 /** The oldest bridge this UI still drives. Stays one major behind `BRIDGE_VERSION`. */
 export const MIN_BRIDGE_VERSION = 1;
 
-/** A usable bridge from whatever is at `window.nitrateShell`, or `null` (none, malformed, or too old). */
+/** A usable bridge from whatever is at `window.truckbedShell`, or `null` (none, malformed, or too old). */
 export function resolveBridge(value: unknown): ShellBridge | null {
   if (!value || typeof value !== "object") return null;
   const b = value as Partial<ShellBridge>;
   if (typeof b.version !== "number" || typeof b.name !== "string") return null;
   if (b.version < MIN_BRIDGE_VERSION) {
-    console.warn(`nitrate: shell bridge v${b.version} is older than v${MIN_BRIDGE_VERSION}; using the browser instead`);
+    console.warn(`truckbed: shell bridge v${b.version} is older than v${MIN_BRIDGE_VERSION}; using the browser instead`);
     return null;
   }
   return b as ShellBridge;

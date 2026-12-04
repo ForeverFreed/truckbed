@@ -53,7 +53,7 @@ impl Default for TranscodeConfig {
     fn default() -> Self {
         Self {
             ffmpeg_path: "ffmpeg".into(),
-            work_dir: std::env::temp_dir().join("nitrate-transcodes"),
+            work_dir: std::env::temp_dir().join("truckbed-transcodes"),
             segment_secs: 6,
             throttle_ahead: Duration::from_secs(90),
             idle_timeout: Duration::from_secs(300),

@@ -21,7 +21,7 @@ import "@/i18n/admin";
 const PluginDetail = lazy(() => import("./PluginDetail"));
 
 /** Where `docs/plugins.md` is published, when the settings schema doesn't say (it links it from "Run plugins"). */
-const PLUGINS_DOCS = "https://github.com/ForeverFreed/nitrate/blob/main/docs/plugins.md";
+const PLUGINS_DOCS = "https://github.com/ForeverFreed/truckbed/blob/main/docs/plugins.md";
 
 /**
  * Server → Plugins (DESIGN.md §11.2): install (upload a `.wasm` or rescan the folder), the

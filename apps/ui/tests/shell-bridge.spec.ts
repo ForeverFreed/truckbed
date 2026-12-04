@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
  * `src/platform/bridge.ts` and `src/player/types.ts`): capabilities that extend the browser's,
  * stream tokens, media metadata, a native surface under the page, the picture-in-picture hint,
  * controls visibility, safe-area insets, the shell's events, Switch server and native subtitle
- * formats. A fake shell is injected the way a real one would be (`window.nitrateShell`).
+ * formats. A fake shell is injected the way a real one would be (`window.truckbedShell`).
  */
 
 /** What the fake shell is given (serialised into the page). */
@@ -117,7 +117,7 @@ function installShell(opts: Options) {
   w.__insets = opts.safeArea;
   w.__capsExtra = { maxAudioChannels: 8 };
   w.__shellEmit = (e: string) => shellListeners[e]?.forEach((fn) => fn());
-  w.nitrateShell = {
+  w.truckbedShell = {
     version: 1,
     name: "test-shell",
     createPlayer: () => fake,

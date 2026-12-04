@@ -7,12 +7,12 @@ use axum::Json;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use nitrate_auth::{LoginLimiter, check_password_policy, check_username};
-use nitrate_core::events::Event;
-use nitrate_core::model::Role;
-use nitrate_db::sessions;
-use nitrate_db::users::{self, NewUser, User, UserUpdate};
 use serde::Serialize;
+use truckbed_auth::{LoginLimiter, check_password_policy, check_username};
+use truckbed_core::events::Event;
+use truckbed_core::model::Role;
+use truckbed_db::sessions;
+use truckbed_db::users::{self, NewUser, User, UserUpdate};
 use utoipa::ToSchema;
 
 use crate::accounts::Pending;
@@ -60,7 +60,7 @@ pub(crate) fn session_cookie(state: &AppState, token: &str) -> HeaderValue {
 }
 
 fn clear_cookie() -> HeaderValue {
-    HeaderValue::from_static("nitrate_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+    HeaderValue::from_static("truckbed_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
 }
 
 fn with_cookie(body: LoginResponse, cookie: HeaderValue, status: StatusCode) -> Response {
@@ -127,7 +127,7 @@ pub(crate) async fn sign_in(
     status: StatusCode,
 ) -> ApiResult<Response> {
     let (token, _) =
-        nitrate_auth::create_session(&state.db, user.id, device, client, state.auth.session_ttl)
+        truckbed_auth::create_session(&state.db, user.id, device, client, state.auth.session_ttl)
             .await?;
     let cookie = session_cookie(state, &token);
     Ok(with_cookie(
@@ -155,8 +155,8 @@ pub async fn setup_status(State(state): State<AppState>) -> ApiResult<Json<Setup
 #[utoipa::path(post, path = "/setup", tag = "auth", security(), request_body = SetupRequest,
     responses(
         (status = 201, body = LoginResponse),
-        (status = 403, description = "Wrong setup token", body = nitrate_core::ApiErrorBody),
-        (status = 409, description = "Already set up", body = nitrate_core::ApiErrorBody),
+        (status = 403, description = "Wrong setup token", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "Already set up", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn setup(
     State(state): State<AppState>,
@@ -166,7 +166,7 @@ pub async fn setup(
     let Some(expected) = expected else {
         return Err(ApiError::conflict("server is already set up"));
     };
-    if !nitrate_auth::constant_time_eq(req.setup_token.trim(), &expected) {
+    if !truckbed_auth::constant_time_eq(req.setup_token.trim(), &expected) {
         return Err(ApiError::forbidden("wrong setup token"));
     }
     if users::count(&state.db).await? > 0 {
@@ -175,7 +175,7 @@ pub async fn setup(
     check_username(&req.username).map_err(ApiError::bad_request)?;
     check_password_policy(&req.password).map_err(ApiError::bad_request)?;
 
-    let hash = nitrate_auth::hash_password(req.password).await?;
+    let hash = truckbed_auth::hash_password(req.password).await?;
     let id = users::create(
         &state.db,
         &NewUser {
@@ -216,9 +216,9 @@ pub async fn setup(
     responses(
         (status = 200, body = LoginResponse),
         (status = 202, description = "A second step is needed", body = MfaChallenge),
-        (status = 401, description = "Wrong username or password", body = nitrate_core::ApiErrorBody),
-        (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)", body = nitrate_core::ApiErrorBody),
-        (status = 429, description = "Too many failed attempts with this name or from this address", body = nitrate_core::ApiErrorBody),
+        (status = 401, description = "Wrong username or password", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many failed attempts with this name or from this address", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn login(
     State(state): State<AppState>,
@@ -254,9 +254,9 @@ pub async fn login(
     // reveal which usernames exist or which are locked.
     let hash = match &found {
         Some((_, hash)) if !locked => hash.clone(),
-        _ => nitrate_auth::dummy_hash().await,
+        _ => truckbed_auth::dummy_hash().await,
     };
-    let valid = nitrate_auth::verify_password(req.password, hash).await && !locked;
+    let valid = truckbed_auth::verify_password(req.password, hash).await && !locked;
     let user = match found {
         Some((user, _)) if valid && !user.disabled => user,
         _ => {
@@ -339,14 +339,14 @@ pub async fn logout(State(state): State<AppState>, current: CurrentUser) -> ApiR
 
 /// The signed-in user.
 #[utoipa::path(get, path = "/auth/me", tag = "auth",
-    responses((status = 200, body = UserDto), (status = 401, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = UserDto), (status = 401, body = truckbed_core::ApiErrorBody)))]
 pub async fn me(State(state): State<AppState>, current: CurrentUser) -> Json<UserDto> {
     Json(me_dto(&state, current.user))
 }
 
 /// Changes your own password. Other sessions are signed out.
 #[utoipa::path(put, path = "/auth/password", tag = "auth", request_body = ChangePasswordRequest,
-    responses((status = 204, description = "Password changed"), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 204, description = "Password changed"), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn change_password(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -355,11 +355,11 @@ pub async fn change_password(
     let hash = users::password_hash(&state.db, current.user.id)
         .await?
         .ok_or_else(ApiError::unauthorized)?;
-    if !nitrate_auth::verify_password(req.current_password, hash).await {
+    if !truckbed_auth::verify_password(req.current_password, hash).await {
         return Err(ApiError::forbidden("current password is wrong"));
     }
     check_password_policy(&req.new_password).map_err(ApiError::bad_request)?;
-    let hash = nitrate_auth::hash_password(req.new_password).await?;
+    let hash = truckbed_auth::hash_password(req.new_password).await?;
     users::update(
         &state.db,
         current.user.id,

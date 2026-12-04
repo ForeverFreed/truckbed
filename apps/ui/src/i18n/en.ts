@@ -4,7 +4,7 @@
  */
 export const en = {
   app: {
-    name: "Nitrate",
+    name: "TruckBed",
     skipToContent: "Skip to content",
   },
   common: {
@@ -152,13 +152,13 @@ export const en = {
     invalidTitle: "This link doesn't work any more",
   },
   setup: {
-    title: "Set up Nitrate",
+    title: "Set up TruckBed",
     lead: "Create the administrator account to finish setting up this server.",
     token: "Setup token",
     tokenRequired: "Enter the setup token.",
     tokenWrong: "That setup token isn't right. Copy it again from the server log or the setup-token file.",
     tokenHelp:
-      "The setup token proves you own this server. Nitrate prints it in the server log when it starts, and saves it to the file <code>setup-token</code> in its config folder. With Docker, for example:",
+      "The setup token proves you own this server. TruckBed prints it in the server log when it starts, and saves it to the file <code>setup-token</code> in its config folder. With Docker, for example:",
     displayName: "Display name",
     submit: "Create admin account",
     alreadySetUp: "This server is already set up. Reload the page to sign in.",
@@ -773,7 +773,7 @@ export const en = {
     platform: "Platform",
     api: "API",
     backupTitle: "Back up settings",
-    backupHelp: "Export saves the settings you've changed to a nitrate-settings.toml file (without passwords and keys). Import applies one; settings it doesn't mention stay as they are.",
+    backupHelp: "Export saves the settings you've changed to a truckbed-settings.toml file (without passwords and keys). Import applies one; settings it doesn't mention stay as they are.",
     export: "Export settings",
     import: "Import settings",
     importTitle: "Apply the settings in {{file}}?",

@@ -1,4 +1,4 @@
-import type { ItemSummary } from "@nitrate/api-client";
+import type { ItemSummary } from "@truckbed/api-client";
 import { Check, Ellipsis, Play } from "lucide-react";
 import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";

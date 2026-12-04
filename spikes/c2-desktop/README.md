@@ -19,12 +19,12 @@ numbers below.
 
 ## What was built
 
-`shell/` is a minimal Tauri 2 app (`nitrate-c2-shell`):
+`shell/` is a minimal Tauri 2 app (`truckbed-c2-shell`):
 
 - **Server picker** (`picker/index.html`) or `C2_SERVER=<url>`; the window then opens the server's
   own UI. IPC is granted at runtime to that server's origin only (`app.add_capability` with
   `remote.urls = ["<origin>/*"]`), not to arbitrary remote pages.
-- **`window.nitrateShell`** injected with `initialization_script` before the UI's scripts
+- **`window.truckbedShell`** injected with `initialization_script` before the UI's scripts
   (`inject/shell.js`): `{ version: 1, name: "linux-desktop", fullscreen }` (the Tauri window goes
   full screen), plus, with `C2_PLAYER=mpv-embed|mpv-window`, `createPlayer()` → `MpvPlayer` and
   `playbackCapabilities()`. `MpvPlayer` maps every `Player` member onto libmpv through Rust
@@ -61,8 +61,8 @@ gets the Wayland socket, the PipeWire and Pulse sockets and `/dev/dri/renderD128
 spike containers), and host networking to reach the loopback-only server.
 
 ```sh
-dev/nitrate ui && dev/nitrate cargo build -p nitrate-server     # the server and UI under test
-spikes/c2-desktop/run.sh image                                   # nitrate-c2-desktop:latest
+dev/truckbed ui && dev/truckbed cargo build -p truckbed-server     # the server and UI under test
+spikes/c2-desktop/run.sh image                                   # truckbed-c2-desktop:latest
 spikes/c2-desktop/run.sh gen-media                               # dev/state/c2/media
 spikes/c2-desktop/run.sh server                                  # 127.0.0.1:8422, seeded admin, TMDB off
 spikes/c2-desktop/run.sh build --release
@@ -228,7 +228,7 @@ id, and the GLArea render path made it unnecessary.
 | Extra runtime deps vs web | — | libmpv2 (3 MB) + libplacebo (9 MB) + FFmpeg libs (~36 MB: avcodec 16.6, avfilter 14.2, avformat 3.0, …) + libass | same |
 
 Package-size estimate. A `.deb`/`.rpm`/Flatpak-on-GNOME-runtime build depends on the system's
-WebKitGTK (97 MB `.so` + JavaScriptCore 33 MB) and GStreamer, so the Nitrate package itself is
+WebKitGTK (97 MB `.so` + JavaScriptCore 33 MB) and GStreamer, so the TruckBed package itself is
 ~4 MB compressed either way; mpv adds a dependency on `libmpv2` (~50 MB installed with FFmpeg and
 libplacebo, usually already present on desktops with mpv/VLC/ffmpeg). An AppImage that bundles
 everything would be roughly 60–80 MB compressed for the web player (WebKitGTK + GStreamer plugins +

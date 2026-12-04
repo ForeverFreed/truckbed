@@ -1,7 +1,7 @@
 # C2 spike toolchain: Tauri 2 (WebKitGTK 4.1) + GStreamer (with the VA plugin) + libmpv, on top of
-# the Nitrate dev image (Rust 1.100 on Debian trixie, node, ffmpeg, Mesa VAAPI). Throwaway.
-#   docker build --network host -t nitrate-c2-desktop:latest spikes/c2-desktop
-FROM nitrate-dev:latest
+# the TruckBed dev image (Rust 1.100 on Debian trixie, node, ffmpeg, Mesa VAAPI). Throwaway.
+#   docker build --network host -t truckbed-c2-desktop:latest spikes/c2-desktop
+FROM truckbed-dev:latest
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

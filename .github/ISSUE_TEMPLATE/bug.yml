@@ -1,0 +1,43 @@
+name: Bug
+description: Something doesn't work the way it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a library
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TruckBed version
+      description: The commit you built (`git rev-parse --short HEAD`), and how you run it (from source, or your own container build).
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Where you saw it
+      description: Browser or device, with its version. For example "Firefox 140 on Linux" or "LG TV, webOS 22".
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The server log around the time it happened (Server settings → Logs → Download). Remove anything private, such as addresses, user names and file paths.
+      render: text
+  - type: textarea
+    id: media
+    attributes:
+      label: For playback problems
+      description: The file's container, video and audio codecs and resolution, and what the player's Playback information panel showed.

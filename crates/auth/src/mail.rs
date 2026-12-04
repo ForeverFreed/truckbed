@@ -227,9 +227,9 @@ mod tests {
             host: "127.0.0.1".into(),
             port,
             security: SmtpSecurity::None,
-            username: Some("nitrate".into()),
+            username: Some("truckbed".into()),
             password: Some("pw".into()),
-            from: "Nitrate <nitrate@example.com>".into(),
+            from: "TruckBed <truckbed@example.com>".into(),
         };
         config.validate().unwrap();
         Mailer::Smtp
@@ -244,7 +244,7 @@ mod tests {
             .await
             .unwrap();
         let seen = server.await.unwrap().join("\n");
-        assert!(seen.contains("MAIL FROM:<nitrate@example.com>"), "{seen}");
+        assert!(seen.contains("MAIL FROM:<truckbed@example.com>"), "{seen}");
         assert!(seen.contains("RCPT TO:<sam@example.com>"), "{seen}");
         assert!(seen.contains("AUTH PLAIN"), "credentials used: {seen}");
         assert!(seen.contains("Subject: Reset your password"), "{seen}");
@@ -277,7 +277,7 @@ mod tests {
             Err(MailError::Address(_))
         ));
         let config = SmtpConfig {
-            from: "nitrate@example.com".into(),
+            from: "truckbed@example.com".into(),
             ..config
         };
         mailer.send(Some(&config), email.clone()).await.unwrap();

@@ -1,6 +1,6 @@
 //! The example plugins (`plugin-api/examples`) against mock servers: the webhook notifier,
-//! Wikidata and TheTVDB. `NITRATE_TEST_PLUGINS` points at the built plugins; the tests are
-//! ignored by default and `dev/nitrate check` runs them.
+//! Wikidata and TheTVDB. `TRUCKBED_TEST_PLUGINS` points at the built plugins; the tests are
+//! ignored by default and `dev/truckbed check` runs them.
 //! The Wikidata fixtures are trimmed real responses (Big Buck Bunny, Q282456; CC0); the
 //! TheTVDB ones follow its v4 API documentation.
 
@@ -8,18 +8,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nitrate_core::model::{ItemKind, LibraryKind};
-use nitrate_db::{Db, items, libraries, plugins as db, users};
-use nitrate_events::{Event, EventBus};
-use nitrate_plugin_host::{ImageKind, Limits, LookupQuery, MediaKind, PluginHost, PluginState};
 use serde_json::{Map, Value, json};
+use truckbed_core::model::{ItemKind, LibraryKind};
+use truckbed_db::{Db, items, libraries, plugins as db, users};
+use truckbed_events::{Event, EventBus};
+use truckbed_plugin_host::{ImageKind, Limits, LookupQuery, MediaKind, PluginHost, PluginState};
 use wiremock::matchers::{body_json, body_partial_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn plugin(name: &str) -> Vec<u8> {
-    let dir = std::env::var_os("NITRATE_TEST_PLUGINS")
-        .expect("NITRATE_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let file = PathBuf::from(dir).join(format!("nitrate_plugin_{name}.wasm"));
+    let dir = std::env::var_os("TRUCKBED_TEST_PLUGINS")
+        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
+    let file = PathBuf::from(dir).join(format!("truckbed_plugin_{name}.wasm"));
     std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
@@ -101,7 +101,7 @@ async fn until<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn webhook_posts_chosen_events_in_the_chosen_format() {
     let server = MockServer::start().await;
     let s = setup(
@@ -134,7 +134,7 @@ async fn webhook_posts_chosen_events_in_the_chosen_format() {
             username: "ana".into(),
             display_name: "Ana".into(),
             password_hash: "x".into(),
-            role: nitrate_core::model::Role::User,
+            role: truckbed_core::model::Role::User,
             all_libraries: true,
             library_ids: vec![],
             email: None,
@@ -211,7 +211,7 @@ async fn webhook_posts_chosen_events_in_the_chosen_format() {
         .and(path("/hook"))
         .and(header("authorization", "Bearer abc"))
         .and(body_partial_json(
-            json!({ "event": "test", "text": "Nitrate can reach this webhook." }),
+            json!({ "event": "test", "text": "TruckBed can reach this webhook." }),
         ))
         .respond_with(ResponseTemplate::new(200))
         .expect(1)
@@ -271,7 +271,7 @@ async fn mock_wikidata(server: &MockServer) {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn wikidata_finds_movies_by_id_or_title() {
     let server = MockServer::start().await;
     let s = setup(
@@ -285,7 +285,7 @@ async fn wikidata_finds_movies_by_id_or_title() {
     .await;
     mock_wikidata(&server).await;
 
-    let check = |found: &[(String, nitrate_plugin_host::ItemMetadata)]| {
+    let check = |found: &[(String, truckbed_plugin_host::ItemMetadata)]| {
         assert_eq!(found.len(), 1, "{found:?}");
         let (id, m) = &found[0];
         assert_eq!(id, "wikidata");
@@ -474,7 +474,7 @@ async fn mock_tvdb(server: &MockServer, logins: u64) {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
     let server = MockServer::start().await;
     let s = setup("tvdb", json!({ "api_url": format!("{}/v4", server.uri()) })).await;
@@ -617,10 +617,10 @@ async fn tvdb_signs_in_once_and_describes_shows_seasons_and_episodes() {
     server.verify().await;
 }
 
-/// Against the real Wikidata (needs the network, so `dev/nitrate check` skips it by name):
-/// `NITRATE_TEST_PLUGINS=... cargo test -p nitrate-plugin-host --test examples -- --ignored wikidata_live`.
+/// Against the real Wikidata (needs the network, so `dev/truckbed check` skips it by name):
+/// `TRUCKBED_TEST_PLUGINS=... cargo test -p truckbed-plugin-host --test examples -- --ignored wikidata_live`.
 #[tokio::test]
-#[ignore = "uses the network, and needs NITRATE_TEST_PLUGINS"]
+#[ignore = "uses the network, and needs TRUCKBED_TEST_PLUGINS"]
 async fn wikidata_live() {
     let s = setup("wikidata", json!({})).await;
     let found = s

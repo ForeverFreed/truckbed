@@ -1,4 +1,4 @@
-import type { Role, User } from "@nitrate/api-client";
+import type { Role, User } from "@truckbed/api-client";
 import { Check, Ellipsis, Plus } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useState, type FormEvent, type ReactNode } from "react";

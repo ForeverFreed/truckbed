@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything CI checks, in one place, so `dev/nitrate check` locally == CI.
+# Everything CI checks, in one place, so `dev/truckbed check` locally == CI.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -29,29 +29,29 @@ cargo test --workspace --locked
 step "tests that need real tools (ffmpeg, ffprobe, the built plugins)"
 # These are #[ignore]d, so a plain `cargo test` shows them as ignored instead of passed. Two
 # stay out, by name: one needs a GPU (dev/hwtest runs it), one needs the network.
-NITRATE_SAMPLE_MEDIA=/state/media NITRATE_TEST_PLUGINS=/state/plugin-target/wasm32-wasip2/release \
+TRUCKBED_SAMPLE_MEDIA=/state/media TRUCKBED_TEST_PLUGINS=/state/plugin-target/wasm32-wasip2/release \
     cargo test --workspace --locked --tests -- --ignored \
     --skip vaapi_transcodes_on_the_gpu --skip wikidata_live
 
 step "codegen drift"
 dev/scripts/codegen.sh
 if ! git diff --exit-code -- openapi.json settings.schema.json packages/api-client-ts/src/schema.d.ts; then
-    echo "Generated files are stale. Run dev/nitrate codegen and commit the result." >&2
+    echo "Generated files are stale. Run dev/truckbed codegen and commit the result." >&2
     exit 1
 fi
 
 step "UI typecheck + lint + build"
 pnpm -r typecheck
-pnpm --filter @nitrate/ui lint
-pnpm --filter @nitrate/ui build
+pnpm --filter @truckbed/ui lint
+pnpm --filter @truckbed/ui build
 
 step "UI size report (budgets report-only) + Chromium 85 CSS guards"
-pnpm --filter @nitrate/ui budget
+pnpm --filter @truckbed/ui budget
 
 step "UI end-to-end (Chromium 85 smoke, Playwright axe + layout at xs/md/lg/TV)"
 dev/scripts/ui-e2e.sh
 
 step "clippy (embed-ui, needs the UI build)"
-cargo clippy -p nitrate-server --features embed-ui --locked -- -D warnings
+cargo clippy -p truckbed-server --features embed-ui --locked -- -D warnings
 
 step "all checks passed"

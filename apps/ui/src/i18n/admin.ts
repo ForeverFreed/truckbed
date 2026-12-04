@@ -216,7 +216,7 @@ export const enAdmin = {
       open: "Open plugin page",
       remove: "Remove plugin",
       removeTitle: "Remove plugin \u201c{{name}}\u201d?",
-      removeBody: "Its file, the data it stored and your approval are deleted, and it stops at once. Its settings stay in nitrate.toml until you remove them there.",
+      removeBody: "Its file, the data it stored and your approval are deleted, and it stops at once. Its settings stay in truckbed.toml until you remove them there.",
       removed: "Removed {{name}}",
       brokenTitle: "Files that couldn't be loaded",
       brokenHelp: "These files are in the plugins folder but aren't plugins this server can run. Replace or delete them, then rescan.",

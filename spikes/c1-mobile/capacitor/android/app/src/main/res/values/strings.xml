@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Nitrate C1 Capacitor</string>
-    <string name="title_activity_main">Nitrate C1 Capacitor</string>
-    <string name="package_name">dev.nitrate.c1.capacitor</string>
-    <string name="custom_url_scheme">dev.nitrate.c1.capacitor</string>
+    <string name="app_name">TruckBed C1 Capacitor</string>
+    <string name="title_activity_main">TruckBed C1 Capacitor</string>
+    <string name="package_name">dev.truckbed.c1.capacitor</string>
+    <string name="custom_url_scheme">dev.truckbed.c1.capacitor</string>
 </resources>

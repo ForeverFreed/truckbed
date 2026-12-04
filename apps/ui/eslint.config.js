@@ -1,4 +1,4 @@
-// UI lint. Runs in `dev/nitrate check`.
+// UI lint. Runs in `dev/truckbed check`.
 import js from "@eslint/js";
 import i18next from "eslint-plugin-i18next";
 import jsxA11y from "eslint-plugin-jsx-a11y";
@@ -32,8 +32,8 @@ export default tseslint.config(
       // our components decide that, raw DOM elements may not.
       "jsx-a11y/no-autofocus": ["error", { ignoreNonDOM: true }],
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
-      // Talk to the server only through @nitrate/api-client (AGENTS.md), via the hooks in src/api.
-      "no-restricted-globals": ["error", { name: "fetch", message: "Use @nitrate/api-client through src/api." }],
+      // Talk to the server only through @truckbed/api-client (AGENTS.md), via the hooks in src/api.
+      "no-restricted-globals": ["error", { name: "fetch", message: "Use @truckbed/api-client through src/api." }],
       "no-restricted-imports": [
         "error",
         {

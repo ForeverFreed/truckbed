@@ -16,11 +16,11 @@ val tauriProperties = Properties().apply {
 
 android {
     compileSdk = 37
-    namespace = "dev.nitrate.c1.tauri"
+    namespace = "dev.truckbed.c1.tauri"
     defaultConfig {
         // Spike: plain HTTP to a LAN server (10.0.2.2). Production: a network security config.
         manifestPlaceholders["usesCleartextTraffic"] = "true"
-        applicationId = "dev.nitrate.c1.tauri"
+        applicationId = "dev.truckbed.c1.tauri"
         minSdk = 24
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

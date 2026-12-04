@@ -1,4 +1,4 @@
-import type { SortOrder } from "@nitrate/api-client";
+import type { SortOrder } from "@truckbed/api-client";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, Columns3 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
@@ -52,7 +52,7 @@ const ROW_HEIGHT = 48;
 /** Column widths are per device (screens differ), so they live in localStorage. */
 function loadWidths(key: string): Record<string, number> {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(`nitrate:columns:${key}`) ?? "{}");
+    const parsed: unknown = JSON.parse(localStorage.getItem(`truckbed:columns:${key}`) ?? "{}");
     return parsed && typeof parsed === "object" ? (parsed as Record<string, number>) : {};
   } catch {
     return {};
@@ -138,7 +138,7 @@ export function DataTable<T>({
   const setWidth = (id: string, w: number) =>
     setWidths((prev) => {
       const next = { ...prev, [id]: Math.round(w) };
-      localStorage.setItem(`nitrate:columns:${storageKey}`, JSON.stringify(next));
+      localStorage.setItem(`truckbed:columns:${storageKey}`, JSON.stringify(next));
       return next;
     });
 

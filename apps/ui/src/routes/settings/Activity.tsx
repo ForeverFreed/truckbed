@@ -1,4 +1,4 @@
-import type { ActiveSession } from "@nitrate/api-client";
+import type { ActiveSession } from "@truckbed/api-client";
 import { Square } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

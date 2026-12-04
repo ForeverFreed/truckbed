@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-plugin-tvdb"
-description = "Example Nitrate plugin: TV metadata from TheTVDB, with your own API key"
+name = "truckbed-plugin-tvdb"
+description = "Example TruckBed plugin: TV metadata from TheTVDB, with your own API key"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-nitrate-plugin-sdk.workspace = true
+truckbed-plugin-sdk.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

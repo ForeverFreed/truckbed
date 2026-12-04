@@ -145,10 +145,10 @@ impl Manifest {
         if let Some(min) = &self.min_server_version {
             let needed = version_triple(min)
                 .ok_or_else(|| format!("invalid minServerVersion `{min}` (use 1.2.3)"))?;
-            if version_triple(nitrate_core::SERVER_VERSION).is_some_and(|server| server < needed) {
+            if version_triple(truckbed_core::SERVER_VERSION).is_some_and(|server| server < needed) {
                 return Err(format!(
-                    "this plugin needs Nitrate {min} or newer (this server is {})",
-                    nitrate_core::SERVER_VERSION
+                    "this plugin needs TruckBed {min} or newer (this server is {})",
+                    truckbed_core::SERVER_VERSION
                 ));
             }
         }
@@ -334,9 +334,9 @@ mod tests {
             parse(&m)
         };
         with("0.0.1").unwrap();
-        with(nitrate_core::SERVER_VERSION).unwrap();
+        with(truckbed_core::SERVER_VERSION).unwrap();
         let err = with("9999.0.0").unwrap_err();
-        assert!(err.contains("needs Nitrate 9999.0.0 or newer"), "{err}");
+        assert!(err.contains("needs TruckBed 9999.0.0 or newer"), "{err}");
         let err = with("soon").unwrap_err();
         assert!(err.contains("invalid minServerVersion"), "{err}");
     }

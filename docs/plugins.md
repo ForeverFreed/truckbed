@@ -1,6 +1,6 @@
 # Plugins
 
-Plugins add to what a Nitrate server does without changing the server: they can react to what happens on the server (a title was added, someone finished watching something), look up metadata from other sources, and run scheduled tasks. They're installed and turned on from the dashboard, with no restart.
+Plugins add to what a TruckBed server does without changing the server: they can react to what happens on the server (a title was added, someone finished watching something), look up metadata from other sources, and run scheduled tasks. They're installed and turned on from the dashboard, with no restart.
 
 A plugin is a WebAssembly component that runs in a sandbox inside the server. It can't read files, open sockets or see the environment. It can only use what its manifest asks for and an admin approved: network access to named hosts, a private key-value store, and the server events it subscribed to.
 
@@ -8,7 +8,7 @@ Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`pl
 
 ## Example plugins
 
-Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/examples); build them with `dev/nitrate dev/scripts/plugins.sh`.
+Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/examples); build them with `dev/truckbed dev/scripts/plugins.sh`.
 
 | Plugin | What it does | Asks for |
 |---|---|---|
@@ -23,7 +23,7 @@ Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/exa
 
 A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running.
 
-Removing a plugin deletes its file, its stored data and its approval. Its settings stay in `nitrate.toml` until removed there.
+Removing a plugin deletes its file, its stored data and its approval. Its settings stay in `truckbed.toml` until removed there.
 
 A plugin that crashes (a panic, running out of time or memory) is restarted on its next call. After three crashes in a row it's turned off, and the dashboard shows the last error.
 
@@ -38,16 +38,16 @@ A plugin that crashes (a panic, running out of time or memory) is restarted on i
 
 ## Settings
 
-A plugin's settings are part of the server's settings: they appear on its page under Server → Plugins, are stored in `nitrate.toml` under `[plugin.<id>]`, and can be set from the environment like every other setting:
+A plugin's settings are part of the server's settings: they appear on its page under Server → Plugins, are stored in `truckbed.toml` under `[plugin.<id>]`, and can be set from the environment like every other setting:
 
 ```toml
 [plugin.webhook]
-url = "https://example.com/hooks/nitrate"
+url = "https://example.com/hooks/truckbed"
 events = ["item_added"]
 ```
 
 ```sh
-NITRATE__PLUGIN__WEBHOOK__URL=https://example.com/hooks/nitrate
+TRUCKBED__PLUGIN__WEBHOOK__URL=https://example.com/hooks/truckbed
 ```
 
 Changing them restarts the plugin with the new values.
@@ -62,8 +62,8 @@ The plugin returns its manifest from the `manifest` export, as JSON (with the Ru
   "name": "Webhook notifier",
   "version": "1.0.0",
   "description": "Posts server events to a URL.",
-  "author": "Nitrate",
-  "homepage": "https://github.com/ForeverFreed/nitrate",
+  "author": "TruckBed",
+  "homepage": "https://github.com/ForeverFreed/truckbed",
   "minServerVersion": "0.0.1",
   "provides": ["events", "tasks"],
   "capabilities": {
@@ -88,7 +88,7 @@ The plugin returns its manifest from the `manifest` export, as JSON (with the Ru
 | `id` | `snake_case`: lowercase letters, digits and `_`, starting with a letter, at most 48 characters. Unique on a server; also the settings table name. |
 | `name`, `version` | Shown in the dashboard. `version` is free-form (no spaces). |
 | `description`, `author`, `homepage` | Optional. |
-| `minServerVersion` | Optional. The oldest Nitrate version the plugin works with, as `major.minor.patch`. An older server refuses to load the plugin and says which version it needs. |
+| `minServerVersion` | Optional. The oldest TruckBed version the plugin works with, as `major.minor.patch`. An older server refuses to load the plugin and says which version it needs. |
 | `provides` | Extension points: `events` (needs `capabilities.events`), `metadata`, `tasks` (needs `tasks`). |
 | `capabilities.network` | Host names or IP addresses it may send requests to, any port. `*` means any host (a webhook to an address the admin types in, for example). Redirects must stay within the list. |
 | `capabilities.storage` | A private key-value store. |
@@ -150,4 +150,4 @@ A plugin that provides `metadata` is asked after the server's own sources (local
 
 ## Compatibility
 
-The interface is versioned (`nitrate:plugin@1.0.0`). Within version 1 nothing is changed or removed: later 1.x versions only add interfaces and functions, and a server keeps loading plugins built for any 1.x it knows. Events are JSON with a kind name for the same reason.
+The interface is versioned (`truckbed:plugin@1.0.0`). Within version 1 nothing is changed or removed: later 1.x versions only add interfaces and functions, and a server keeps loading plugins built for any 1.x it knows. Events are JSON with a kind name for the same reason.

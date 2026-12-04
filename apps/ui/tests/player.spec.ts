@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 /**
  * The player screen talks to its engine only through the `Player` interface (docs/decisions.md,
  * "Player and Platform interfaces"). Here a fake engine, injected the way a native shell would
- * (`window.nitrateShell`, `src/platform/bridge.ts`), stands in for hls.js: if the screen works
+ * (`window.truckbedShell`, `src/platform/bridge.ts`), stands in for hls.js: if the screen works
  * against it, a Media3/AVPlayer/AVPlay bridge can be plugged in the same way.
  */
 
@@ -132,7 +132,7 @@ function installFakeShell(version: number) {
   const w = window as unknown as Record<string, unknown>;
   w.__fakePlayer = fake;
   w.__fakeLog = log;
-  w.nitrateShell = {
+  w.truckbedShell = {
     version,
     name: "test-shell",
     createPlayer(video: HTMLVideoElement) {
@@ -288,7 +288,7 @@ test("the browser's player shows text subtitles as tracks, at the chosen timing"
   await expect.poll(async () => (await showing()).showing.length).toBe(0);
 });
 
-test("Back in a player opened from outside goes to the title's page, not out of Nitrate", async ({ page }) => {
+test("Back in a player opened from outside goes to the title's page, not out of TruckBed", async ({ page }) => {
   const movie = await setUp(page, "player-outside");
   await page.addInitScript(installFakeShell, 1);
   // A page that isn't the app, then a /play link: the tab has history, the app has none.

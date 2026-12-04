@@ -1,4 +1,4 @@
-import type { Library, LibraryKind } from "@nitrate/api-client";
+import type { Library, LibraryKind } from "@truckbed/api-client";
 import { Ellipsis, Film, Plus, Tv, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

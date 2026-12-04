@@ -7,16 +7,16 @@ use std::time::Duration;
 use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use axum::http::{Method, header};
-use nitrate_auth::LoginLimiter;
-use nitrate_db::Db;
-use nitrate_db::users::User;
-use nitrate_events::EventBus;
-use nitrate_library::{LibraryManager, LibraryWatcher};
+use truckbed_auth::LoginLimiter;
+use truckbed_db::Db;
+use truckbed_db::users::User;
+use truckbed_events::EventBus;
+use truckbed_library::{LibraryManager, LibraryWatcher};
 
 use crate::error::ApiError;
 
 /// Name of the session cookie used by browsers.
-pub const SESSION_COOKIE: &str = "nitrate_session";
+pub const SESSION_COOKIE: &str = "truckbed_session";
 
 #[derive(Debug, Clone)]
 pub struct AuthConfig {
@@ -42,9 +42,9 @@ pub struct AppStateInner {
     pub image_cache: PathBuf,
     /// Text subtitles converted to WebVTT.
     pub subtitle_cache: PathBuf,
-    pub transcoder: nitrate_transcode::TranscodeManager,
+    pub transcoder: truckbed_transcode::TranscodeManager,
     /// The transcoding hardware found at startup.
-    pub hardware: nitrate_transcode::vaapi::HardwareInfo,
+    pub hardware: truckbed_transcode::vaapi::HardwareInfo,
     /// Settings management; `None` where there's no config file (tests).
     pub settings: Option<SettingsAdmin>,
     /// Server-wide cap on transcode height (`None`: source height).
@@ -52,13 +52,13 @@ pub struct AppStateInner {
     /// Restart requests from the dashboard.
     pub lifecycle: Lifecycle,
     /// The recent server log (dashboard live tail).
-    pub logs: nitrate_events::LogBuffer,
+    pub logs: truckbed_events::LogBuffer,
     /// Problems found while starting (missing ffmpeg, a GPU that doesn't work...).
     pub startup_problems: Vec<crate::dto::Problem>,
     /// Sign-up, email, two-step sign-in and quick connect (Phase 4).
     pub accounts: crate::accounts::Accounts,
     /// The plugin host; `None` when plugins are turned off (`plugins.enabled`) or in tests.
-    pub plugins: Option<Arc<nitrate_plugin_host::PluginHost>>,
+    pub plugins: Option<Arc<truckbed_plugin_host::PluginHost>>,
     /// Scoped credentials for native players' stream URLs (`?st=`).
     pub stream_tokens: crate::stream_tokens::StreamTokens,
 }
@@ -123,8 +123,8 @@ impl Lifecycle {
 
 /// What the settings endpoints need.
 pub struct SettingsAdmin {
-    pub registry: Arc<nitrate_settings::SettingsRegistry>,
-    /// `nitrate.toml`.
+    pub registry: Arc<truckbed_settings::SettingsRegistry>,
+    /// `truckbed.toml`.
     pub config_file: PathBuf,
     /// The settings the server started with.
     pub running: serde_json::Value,
@@ -137,7 +137,7 @@ pub struct SettingsAdmin {
 
 /// See [`SettingsAdmin::account_policy`].
 pub type AccountPolicyFn =
-    fn(&nitrate_settings::Settings) -> Result<crate::accounts::AccountPolicy, String>;
+    fn(&truckbed_settings::Settings) -> Result<crate::accounts::AccountPolicy, String>;
 
 /// Shared state handed to every handler. Cheap to clone.
 #[derive(Clone)]
@@ -157,7 +157,7 @@ impl AppState {
         let Some(watcher) = &self.watcher else {
             return;
         };
-        match nitrate_db::libraries::list(&self.db).await {
+        match truckbed_db::libraries::list(&self.db).await {
             Ok(libs) => {
                 let roots: Vec<(i64, Vec<String>)> =
                     libs.into_iter().map(|l| (l.id, l.paths)).collect();
@@ -175,7 +175,7 @@ impl AppState {
 
 /// The signed-in user. Accepts, in order:
 /// * `Authorization: Bearer <token>` (apps);
-/// * the `nitrate_session` cookie (browsers);
+/// * the `truckbed_session` cookie (browsers);
 /// * `?st=<stream token>` on GET/HEAD requests for one playback's own URLs only (native
 ///   players, see [`crate::stream_tokens`]);
 ///
@@ -250,7 +250,7 @@ async fn stream_user(
             "this stream token doesn't cover this URL",
         ));
     }
-    match nitrate_db::users::get(&state.db, grant.user_id).await? {
+    match truckbed_db::users::get(&state.db, grant.user_id).await? {
         Some(user) if !user.disabled && !user.awaiting_email => Ok(CurrentUser {
             user,
             // Not a sign-in session: the token only reaches the stream routes, which don't
@@ -304,7 +304,7 @@ where
         if via_cookie && !same_origin(parts) {
             return Err(ApiError::forbidden("cross-origin request rejected"));
         }
-        match nitrate_auth::authenticate(&state.db, &token, state.auth.session_ttl).await? {
+        match truckbed_auth::authenticate(&state.db, &token, state.auth.session_ttl).await? {
             Some((user, session)) => {
                 if state.accounts.policy().mfa_setup_required(&user)
                     && !allowed_before_mfa_setup(parts.uri.path())

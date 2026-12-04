@@ -44,8 +44,8 @@ pub fn missing() -> Router {
     Router::new().fallback(|| async {
         (
             StatusCode::NOT_FOUND,
-            "The Nitrate web UI is not part of this build. Build it with `dev/nitrate ui` and set \
-             NITRATE__SERVER__WEB_DIR, or build the server with `--features embed-ui`.\n",
+            "The TruckBed web UI is not part of this build. Build it with `dev/truckbed ui` and set \
+             TRUCKBED__SERVER__WEB_DIR, or build the server with `--features embed-ui`.\n",
         )
             .into_response()
     })

@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use nitrate_core::model::StreamKind;
-use nitrate_db::items::{ExternalSubtitle, MediaStream};
 use serde::Serialize;
 use tokio::process::Command;
+use truckbed_core::model::StreamKind;
+use truckbed_db::items::{ExternalSubtitle, MediaStream};
 use utoipa::ToSchema;
 
 use crate::decision::is_image_subtitle;

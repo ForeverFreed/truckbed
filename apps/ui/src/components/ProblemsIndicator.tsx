@@ -1,4 +1,4 @@
-import type { Problem } from "@nitrate/api-client";
+import type { Problem } from "@truckbed/api-client";
 import type { TFunction } from "i18next";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { useState } from "react";

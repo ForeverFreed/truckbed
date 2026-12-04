@@ -1,10 +1,10 @@
-//! Write Nitrate plugins in Rust.
+//! Write TruckBed plugins in Rust.
 //!
 //! A plugin is a `cdylib` crate built for `wasm32-wasip2`. It implements [`Plugin`] and
 //! names its type in [`export_plugin!`]:
 //!
 //! ```ignore
-//! use nitrate_plugin_sdk::{Event, Plugin, export_plugin, log};
+//! use truckbed_plugin_sdk::{Event, Plugin, export_plugin, log};
 //!
 //! struct Hello;
 //!
@@ -31,18 +31,18 @@
 #[doc(hidden)]
 pub mod bindings {
     wit_bindgen::generate!({
-        world: "nitrate-plugin",
+        world: "truckbed-plugin",
         path: "../wit",
         pub_export_macro: true,
         export_macro_name: "__export_raw",
-        default_bindings_module: "nitrate_plugin_sdk::bindings",
+        default_bindings_module: "truckbed_plugin_sdk::bindings",
     });
 }
 
-pub use bindings::exports::nitrate::plugin::metadata::{
+pub use bindings::exports::truckbed::plugin::metadata::{
     Image, ImageKind, ItemMetadata, LookupQuery, MediaKind,
 };
-use bindings::nitrate::plugin::host;
+use bindings::truckbed::plugin::host;
 pub use serde_json;
 
 /// An event from the server. `payload` is the event as JSON: its fields (`itemId`, ...)
@@ -85,9 +85,9 @@ pub trait Plugin {
 macro_rules! export_plugin {
     ($plugin:ty) => {
         #[doc(hidden)]
-        pub struct __NitratePluginExport;
+        pub struct __TruckBedPluginExport;
 
-        impl $crate::bindings::exports::nitrate::plugin::plugin::Guest for __NitratePluginExport {
+        impl $crate::bindings::exports::truckbed::plugin::plugin::Guest for __TruckBedPluginExport {
             fn manifest() -> ::std::string::String {
                 <$plugin as $crate::Plugin>::MANIFEST.into()
             }
@@ -108,7 +108,9 @@ macro_rules! export_plugin {
             }
         }
 
-        impl $crate::bindings::exports::nitrate::plugin::metadata::Guest for __NitratePluginExport {
+        impl $crate::bindings::exports::truckbed::plugin::metadata::Guest
+            for __TruckBedPluginExport
+        {
             fn lookup(
                 query: $crate::LookupQuery,
             ) -> ::std::result::Result<
@@ -119,7 +121,7 @@ macro_rules! export_plugin {
             }
         }
 
-        $crate::bindings::__export_raw!(__NitratePluginExport);
+        $crate::bindings::__export_raw!(__TruckBedPluginExport);
     };
 }
 

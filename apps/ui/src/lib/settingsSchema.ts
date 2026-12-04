@@ -1,4 +1,4 @@
-import type { SettingsView } from "@nitrate/api-client";
+import type { SettingsView } from "@truckbed/api-client";
 
 /**
  * Reading the server's settings schema (`GET /settings`, DESIGN.md §11): every registered

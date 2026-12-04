@@ -1,4 +1,4 @@
-import type { ItemSummary } from "@nitrate/api-client";
+import type { ItemSummary } from "@truckbed/api-client";
 import { Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

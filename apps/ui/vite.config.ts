@@ -8,7 +8,7 @@ import { defineConfig } from "vite";
 const TV_FLOOR = "chrome85";
 /** Lightning CSS's version encoding: major << 16. */
 const LIGHTNING_TARGETS = { chrome: 85 << 16 };
-const apiProxy = process.env.NITRATE_API_PROXY ?? "http://127.0.0.1:8420";
+const apiProxy = process.env.TRUCKBED_API_PROXY ?? "http://127.0.0.1:8420";
 
 export default defineConfig({
   plugins: [

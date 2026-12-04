@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use futures::StreamExt;
-use nitrate_core::events::Event;
-use nitrate_db::{Db, DbError, items, libraries};
-use nitrate_events::EventBus;
 use tokio::sync::Notify;
+use truckbed_core::events::Event;
+use truckbed_db::{Db, DbError, items, libraries};
+use truckbed_events::EventBus;
 
 use crate::probe::Prober;
 use crate::scan::{self, ScanReport};
@@ -410,7 +410,7 @@ impl LibraryManager {
                     .await
                     .map(|s| {
                         s.iter()
-                            .any(|s| s.kind == Some(nitrate_core::model::StreamKind::Video))
+                            .any(|s| s.kind == Some(truckbed_core::model::StreamKind::Video))
                     })
                     .unwrap_or(false);
                 let keyframes = if has_video {
@@ -444,8 +444,8 @@ impl LibraryManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nitrate_core::model::LibraryKind;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use truckbed_core::model::LibraryKind;
 
     struct CountingRefresher(AtomicU64);
 

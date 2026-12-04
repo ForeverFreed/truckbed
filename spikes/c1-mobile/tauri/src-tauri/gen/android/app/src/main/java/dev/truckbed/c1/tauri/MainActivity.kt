@@ -1,10 +1,10 @@
-package dev.nitrate.c1.tauri
+package dev.truckbed.c1.tauri
 
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 import androidx.media3.common.util.UnstableApi
-import dev.nitrate.shell.NitrateMedia
+import dev.truckbed.shell.TruckBedMedia
 
 @UnstableApi
 class MainActivity : TauriActivity() {
@@ -15,11 +15,11 @@ class MainActivity : TauriActivity() {
 
   override fun onUserLeaveHint() {
     super.onUserLeaveHint()
-    NitrateMedia.onUserLeaveHint(this)
+    TruckBedMedia.onUserLeaveHint(this)
   }
 
   override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
     super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-    NitrateMedia.onPipChanged(isInPictureInPictureMode)
+    TruckBedMedia.onPipChanged(isInPictureInPictureMode)
   }
 }

@@ -12,7 +12,7 @@ fonts from `@fontsource`. Built with `target: chrome85` and run in a real Chromi
 Run (from the repo root):
 
 ```sh
-dev/nitrate sh -c 'cd spikes/d0-stack && pnpm install --ignore-workspace && npx vite build && node smoke.cjs'
+dev/truckbed sh -c 'cd spikes/d0-stack && pnpm install --ignore-workspace && npx vite build && node smoke.cjs'
 ```
 
 `smoke.cjs` serves `dist/` and drives Chromium 85.0.4183.0 (snapshot r782797, unpacked in
@@ -87,5 +87,5 @@ declared with `unicode-range`, so they download only for titles that need them.
   select) out of the entry chunk; the shell needs only menu and tooltip.
 - Bundle the fonts from `@fontsource` through Vite (hashed, self-hosted, cacheable forever), and
   preload the 400 weight.
-- Turn `smoke.cjs` into a Chromium 85 smoke test run by `dev/nitrate check`, against the real UI.
+- Turn `smoke.cjs` into a Chromium 85 smoke test run by `dev/truckbed check`, against the real UI.
   (Done: `apps/ui/tests/chromium85.cjs`, run from `dev/scripts/ui-e2e.sh`.)

@@ -8,10 +8,10 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "dev.nitrate.c1.capacitor"
+    namespace = "dev.truckbed.c1.capacitor"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "dev.nitrate.c1.capacitor"
+        applicationId "dev.truckbed.c1.capacitor"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1
         versionName "1.0"

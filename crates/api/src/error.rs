@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use nitrate_core::ApiErrorBody;
+use truckbed_core::ApiErrorBody;
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -97,9 +97,9 @@ impl IntoResponse for ApiError {
     }
 }
 
-impl From<nitrate_transcode::SessionError> for ApiError {
-    fn from(e: nitrate_transcode::SessionError) -> Self {
-        use nitrate_transcode::SessionError as E;
+impl From<truckbed_transcode::SessionError> for ApiError {
+    fn from(e: truckbed_transcode::SessionError) -> Self {
+        use truckbed_transcode::SessionError as E;
         match e {
             E::NotFound => ApiError::not_found("playback session"),
             E::NoSuchSegment => ApiError::not_found("segment"),
@@ -116,8 +116,8 @@ impl From<nitrate_transcode::SessionError> for ApiError {
     }
 }
 
-impl From<nitrate_transcode::decision::DecisionError> for ApiError {
-    fn from(e: nitrate_transcode::decision::DecisionError) -> Self {
+impl From<truckbed_transcode::decision::DecisionError> for ApiError {
+    fn from(e: truckbed_transcode::decision::DecisionError) -> Self {
         ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "cannot_play",
@@ -126,8 +126,8 @@ impl From<nitrate_transcode::decision::DecisionError> for ApiError {
     }
 }
 
-impl From<nitrate_db::DbError> for ApiError {
-    fn from(e: nitrate_db::DbError) -> Self {
+impl From<truckbed_db::DbError> for ApiError {
+    fn from(e: truckbed_db::DbError) -> Self {
         if e.is_unique_violation() {
             return ApiError::conflict(e.to_string());
         }
@@ -135,10 +135,10 @@ impl From<nitrate_db::DbError> for ApiError {
     }
 }
 
-impl From<nitrate_auth::AuthError> for ApiError {
-    fn from(e: nitrate_auth::AuthError) -> Self {
+impl From<truckbed_auth::AuthError> for ApiError {
+    fn from(e: truckbed_auth::AuthError) -> Self {
         match e {
-            nitrate_auth::AuthError::Db(e) => e.into(),
+            truckbed_auth::AuthError::Db(e) => e.into(),
             other => ApiError::internal(other),
         }
     }

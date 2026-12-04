@@ -1,4 +1,4 @@
-import { createClient, type ApiErrorBody } from "@nitrate/api-client";
+import { createClient, type ApiErrorBody } from "@truckbed/api-client";
 import { reportReachable, reportUnreachable } from "./connection";
 
 /**

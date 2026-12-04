@@ -1,4 +1,4 @@
-import type { MediaStream } from "@nitrate/api-client";
+import type { MediaStream } from "@truckbed/api-client";
 import { i18n } from "@/i18n";
 
 /**

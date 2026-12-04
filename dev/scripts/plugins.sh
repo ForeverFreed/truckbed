@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the plugin SDK, the example plugins and the test plugin for wasm32-wasip2.
-#   dev/nitrate dev/scripts/plugins.sh          -> build (release) into /state/plugin-target
-#   dev/nitrate dev/scripts/plugins.sh check    -> rustfmt + clippy + build, as CI does
+#   dev/truckbed dev/scripts/plugins.sh          -> build (release) into /state/plugin-target
+#   dev/truckbed dev/scripts/plugins.sh check    -> rustfmt + clippy + build, as CI does
 # The built plugins are in /state/plugin-target/wasm32-wasip2/release/*.wasm.
 set -euo pipefail
 cd "$(dirname "$0")/../../plugin-api"

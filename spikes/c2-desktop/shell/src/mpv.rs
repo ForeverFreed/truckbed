@@ -111,8 +111,8 @@ impl Mpv {
         opt("osc", "no");
         opt("ao", "pipewire,pulse");
         opt("audio-channels", "auto");
-        opt("title", "Nitrate (mpv)");
-        opt("wayland-app-id", "dev.nitrate.c2spike.mpv");
+        opt("title", "TruckBed (mpv)");
+        opt("wayland-app-id", "dev.truckbed.c2spike.mpv");
         opt("cache", "yes");
         opt("sub-auto", "no");
         if let Ok(extra) = std::env::var("C2_MPV_OPTS") {

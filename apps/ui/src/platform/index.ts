@@ -31,7 +31,7 @@ const browserFullscreen: PlatformFullscreen = {
 };
 
 /** The shell's bridge, read once (shells inject it before the UI's scripts run). */
-export const shell: ShellBridge | null = resolveBridge((window as { nitrateShell?: unknown }).nitrateShell);
+export const shell: ShellBridge | null = resolveBridge((window as { truckbedShell?: unknown }).truckbedShell);
 
 export const platform = {
   /** "browser", or the shell's name. */

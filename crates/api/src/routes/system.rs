@@ -8,13 +8,13 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use futures::Stream;
-use nitrate_core::events::Event;
-use nitrate_core::logs::{LogLevel, LogLine};
-use nitrate_db::sessions;
-use nitrate_db::users::{self, User};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
+use truckbed_core::events::Event;
+use truckbed_core::logs::{LogLevel, LogLine};
+use truckbed_db::sessions;
+use truckbed_db::users::{self, User};
 use utoipa::IntoParams;
 
 use crate::dto::{LogParams, Problem, Severity};
@@ -24,7 +24,7 @@ use crate::state::{AdminUser, AppState, CurrentUser};
 
 /// Recent server log lines, oldest first (the server keeps the last few thousand in memory).
 #[utoipa::path(get, path = "/system/logs", tag = "system", params(LogParams),
-    responses((status = 200, body = [LogLine]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [LogLine]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn logs(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -40,7 +40,7 @@ pub async fn logs(
 
 /// Server-wide problems an admin can act on, worst first. Empty when all is well.
 #[utoipa::path(get, path = "/system/problems", tag = "system",
-    responses((status = 200, body = [Problem]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [Problem]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn problems(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -49,7 +49,7 @@ pub async fn problems(
 
     // A library folder that's gone (unmounted share, unplugged disk). Network file systems
     // can hang, so each check gets a short deadline.
-    for lib in nitrate_db::libraries::list(&state.db).await? {
+    for lib in truckbed_db::libraries::list(&state.db).await? {
         for path in lib.paths {
             let probe = path.clone();
             let check = tokio::task::spawn_blocking(move || std::path::Path::new(&probe).is_dir());
@@ -79,7 +79,7 @@ pub async fn problems(
 
     // Plugins that stopped, wait for approval or settings, and files that aren't plugins.
     if let Some(host) = &state.plugins {
-        use nitrate_plugin_host::PluginState;
+        use truckbed_plugin_host::PluginState;
         for plugin in host.list().await {
             let code = match plugin.state {
                 PluginState::NeedsApproval => "plugin_needs_approval",
@@ -104,7 +104,7 @@ pub async fn problems(
         }
     }
 
-    let day_ago = nitrate_db::now_ms() - 24 * 3600 * 1000;
+    let day_ago = truckbed_db::now_ms() - 24 * 3600 * 1000;
     let errors = state.logs.count_since(LogLevel::Error, day_ago);
     if errors > 0 {
         out.push(
@@ -169,7 +169,7 @@ pub struct EventParams {
 #[utoipa::path(get, path = "/events", tag = "system", params(EventParams),
     responses(
         (status = 200, description = "An event stream", content_type = "text/event-stream"),
-        (status = 401, body = nitrate_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn events(
     State(state): State<AppState>,

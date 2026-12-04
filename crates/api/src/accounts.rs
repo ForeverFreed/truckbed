@@ -8,13 +8,13 @@ use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use axum::http::HeaderMap;
-use nitrate_auth::LoginLimiter;
-use nitrate_auth::mail::{Mailer, SmtpConfig};
-use nitrate_auth::passkeys::prelude::{
+use serde::{Deserialize, Serialize};
+use truckbed_auth::LoginLimiter;
+use truckbed_auth::mail::{Mailer, SmtpConfig};
+use truckbed_auth::passkeys::prelude::{
     DiscoverableAuthentication, PasskeyAuthentication, PasskeyRegistration,
 };
-use nitrate_db::users::User;
-use serde::{Deserialize, Serialize};
+use truckbed_db::users::User;
 use utoipa::ToSchema;
 
 /// Who must use a second sign-in step.
@@ -256,7 +256,7 @@ impl PendingSteps {
         if entries.len() >= MAX_PENDING {
             return None;
         }
-        let token = nitrate_auth::new_token();
+        let token = truckbed_auth::new_token();
         entries.insert(token.clone(), (pending, now + ttl));
         Some(token)
     }

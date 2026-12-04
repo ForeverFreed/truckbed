@@ -171,7 +171,7 @@ test("forgot password: the emailed link sets a new one", async ({ browser }, inf
   const smtp = await fakeSmtp();
   try {
     await createUser(api, "reset-e2e", "reset-e2e@example.test");
-    expect((await putSettings(api, "email", { smtp_host: "127.0.0.1", smtp_port: smtp.port, smtp_security: "none", from_address: "Nitrate <nitrate@example.test>" })).ok()).toBeTruthy();
+    expect((await putSettings(api, "email", { smtp_host: "127.0.0.1", smtp_port: smtp.port, smtp_security: "none", from_address: "TruckBed <truckbed@example.test>" })).ok()).toBeTruthy();
     expect((await putSettings(api, "server", { public_url: BASE })).ok()).toBeTruthy();
     expect((await putSettings(api, "auth", { password_reset: true })).ok()).toBeTruthy();
 

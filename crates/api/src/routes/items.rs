@@ -7,12 +7,12 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use nitrate_core::events::Event;
-use nitrate_core::model::{ImageKind, ItemKind};
-use nitrate_db::items::{self, ListQuery, SortBy};
-use nitrate_db::user_data;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
+use truckbed_core::events::Event;
+use truckbed_core::model::{ImageKind, ItemKind};
+use truckbed_db::items::{self, ListQuery, SortBy};
+use truckbed_db::user_data;
 
 use crate::dto::{
     BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ExternalId, FilterGroup,
@@ -39,7 +39,7 @@ pub(crate) async fn visible_item(
 /// Top-level items (movies or series) of a library, sorted and paged.
 #[utoipa::path(get, path = "/libraries/{id}/items", tag = "items",
     params(("id" = i64, Path, description = "Library id"), ListItemsParams),
-    responses((status = 200, body = ItemPage), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = ItemPage), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_items(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -61,8 +61,8 @@ pub async fn list_items(
 /// Takes the same parameters as the items list; `limit` and `offset` are ignored.
 #[utoipa::path(get, path = "/libraries/{id}/items/ids", tag = "items",
     params(("id" = i64, Path, description = "Library id"), ListItemsParams),
-    responses((status = 200, body = ItemIds), (status = 400, body = nitrate_core::ApiErrorBody),
-        (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = ItemIds), (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_item_ids(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -82,7 +82,7 @@ async fn library_query(
     params: ListItemsParams,
 ) -> ApiResult<ListQuery> {
     if !current.user.can_access_library(library_id)
-        || nitrate_db::libraries::get(&state.db, library_id)
+        || truckbed_db::libraries::get(&state.db, library_id)
             .await?
             .is_none()
     {
@@ -149,14 +149,14 @@ fn sort_by(field: SortField) -> SortBy {
 /// The values a library's filter menus can offer (only those present in it).
 #[utoipa::path(get, path = "/libraries/{id}/filters", tag = "items",
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 200, body = LibraryFilterOptions), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = LibraryFilterOptions), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn filter_options(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(library_id): Path<i64>,
 ) -> ApiResult<Json<LibraryFilterOptions>> {
     if !current.user.can_access_library(library_id)
-        || nitrate_db::libraries::get(&state.db, library_id)
+        || truckbed_db::libraries::get(&state.db, library_id)
             .await?
             .is_none()
     {
@@ -174,7 +174,7 @@ pub async fn filter_options(
 /// Titles like this one (shared genres), for the details page's “More like this” row.
 #[utoipa::path(get, path = "/items/{id}/similar", tag = "items",
     params(("id" = i64, Path, description = "Item id"), HomeParams),
-    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn similar(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -201,7 +201,7 @@ pub async fn similar(
 /// Everything about one item, including its files and streams.
 #[utoipa::path(get, path = "/items/{id}", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = ItemDetailDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = ItemDetailDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_item(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -256,7 +256,7 @@ pub async fn get_item(
 /// Seasons of a series, or episodes of a season.
 #[utoipa::path(get, path = "/items/{id}/children", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn children(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -354,7 +354,7 @@ fn bucket(width: u32) -> u32 {
 /// immutable and cached for a year.
 #[utoipa::path(get, path = "/items/{id}/images/{kind}", tag = "items",
     params(("id" = i64, Path, description = "Item id"), ("kind" = ImageKind, Path, description = "Image kind"), ImageParams),
-    responses((status = 200, description = "The image", content_type = "image/*"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, description = "The image", content_type = "image/*"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn image(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -467,7 +467,7 @@ pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResu
     responses(
         (status = 200, description = "The file", content_type = "video/*"),
         (status = 206, description = "Partial content", content_type = "video/*"),
-        (status = 404, body = nitrate_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn stream(
     State(state): State<AppState>,
@@ -499,7 +499,7 @@ pub async fn stream(
 /// Reports the playback position (call every ~10 s and on pause/stop).
 #[utoipa::path(post, path = "/items/{id}/progress", tag = "playback", request_body = ProgressRequest,
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = UserDataDto), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = UserDataDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn progress(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -588,7 +588,7 @@ pub async fn mark_unplayed(
 /// Re-fetches metadata for an item and everything below it.
 #[utoipa::path(post, path = "/items/{id}/refresh", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 202, description = "Refresh queued"), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 202, description = "Refresh queued"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn refresh(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,
@@ -639,7 +639,7 @@ fn failure(id: i64, e: &ApiError) -> BulkFailure {
 
 /// Marks many items watched or unwatched. Carries on past items that fail and lists them.
 #[utoipa::path(post, path = "/items/bulk/played", tag = "playback", request_body = BulkPlayedRequest,
-    responses((status = 200, body = BulkResult), (status = 400, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = BulkResult), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn bulk_played(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -658,7 +658,7 @@ pub async fn bulk_played(
 
 /// Re-fetches metadata for many items (admins). Carries on past items that fail.
 #[utoipa::path(post, path = "/items/bulk/refresh", tag = "items", request_body = BulkIdsRequest,
-    responses((status = 200, body = BulkResult), (status = 400, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = BulkResult), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn bulk_refresh(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,

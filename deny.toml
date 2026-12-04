@@ -1,4 +1,4 @@
-# cargo-deny (https://embarkstudios.github.io/cargo-deny/), run by `dev/nitrate check`:
+# cargo-deny (https://embarkstudios.github.io/cargo-deny/), run by `dev/truckbed check`:
 # every crate in the server's build, and in the plugin SDK and example plugins, carries a
 # licence that can ship in a GPL-3.0-or-later binary, and comes from crates.io. Advisories
 # aren't checked there: they need the network and change without the repo changing. CI looks

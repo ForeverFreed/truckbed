@@ -1,22 +1,22 @@
-//! Runs real ffmpeg against `dev/nitrate gen-media` output, which `NITRATE_SAMPLE_MEDIA` points
-//! at. The tests are ignored by default; `dev/nitrate check` runs them.
+//! Runs real ffmpeg against `dev/truckbed gen-media` output, which `TRUCKBED_SAMPLE_MEDIA` points
+//! at. The tests are ignored by default; `dev/truckbed check` runs them.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use nitrate_core::model::StreamKind;
-use nitrate_db::items::{MediaFile, MediaStream};
-use nitrate_library::Prober;
-use nitrate_transcode::command::MEDIA_TIME_OFFSET_MS;
-use nitrate_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};
-use nitrate_transcode::mp4;
-use nitrate_transcode::vaapi::{self, Vaapi};
-use nitrate_transcode::{SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder};
+use truckbed_core::model::StreamKind;
+use truckbed_db::items::{MediaFile, MediaStream};
+use truckbed_library::Prober;
+use truckbed_transcode::command::MEDIA_TIME_OFFSET_MS;
+use truckbed_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};
+use truckbed_transcode::mp4;
+use truckbed_transcode::vaapi::{self, Vaapi};
+use truckbed_transcode::{SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder};
 
 fn sample(rel: &str) -> PathBuf {
-    let root = std::env::var("NITRATE_SAMPLE_MEDIA")
-        .expect("NITRATE_SAMPLE_MEDIA points at the sample media (dev/nitrate gen-media)");
+    let root = std::env::var("TRUCKBED_SAMPLE_MEDIA")
+        .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
     Path::new(&root).join(rel)
 }
 
@@ -152,7 +152,7 @@ fn assert_tracks_aligned(init: &Path, segment: &Path, expect_ms: i64) {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn transcode_seek_and_restart() {
     let path = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv");
     let (file, streams, keyframes) = probe(&path).await;
@@ -206,7 +206,7 @@ async fn transcode_seek_and_restart() {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn remux_files_segments_by_keyframe() {
     let path = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv");
     let (file, streams, keyframes) = probe(&path).await;
@@ -245,7 +245,7 @@ async fn remux_files_segments_by_keyframe() {
 /// ABR on top of a remux: lower renditions are re-encoded with keyframes on the source's,
 /// so every rendition's segment N covers the same time and players can switch anywhere.
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn abr_renditions_align_with_the_remux() {
     let path = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv");
     let (file, streams, keyframes) = probe(&path).await;
@@ -310,14 +310,14 @@ async fn abr_renditions_align_with_the_remux() {
 /// Switching stress: walk the whole file taking every segment from a different rendition
 /// (as an ABR player might on a flapping link). Every segment, from every encoder job, must
 /// start on the shared timeline, have all tracks aligned, and decode as a continuation of
-/// the previous one. Runs on VAAPI too when `NITRATE_VAAPI_DEVICE` is set.
+/// the previous one. Runs on VAAPI too when `TRUCKBED_VAAPI_DEVICE` is set.
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn abr_switching_every_segment_stays_on_the_timeline() {
     let path = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv");
     let (file, streams, keyframes) = probe(&path).await;
     let mut encoders: Vec<Arc<dyn VideoEncoder>> = vec![software()];
-    if let Ok(device) = std::env::var("NITRATE_VAAPI_DEVICE") {
+    if let Ok(device) = std::env::var("TRUCKBED_VAAPI_DEVICE") {
         let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
         encoders.push(Arc::new(Vaapi { device, caps }));
     }
@@ -410,7 +410,7 @@ fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
 /// Burns in PGS, embedded ASS and an external ASS file; captions must also show in jobs
 /// started mid-file (ASS times are on the source timeline, frames after a seek aren't).
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn burn_in_image_and_text_subtitles() {
     let path = sample("movies/Subtitle Test (2022)/Subtitle Test (2022).mkv");
     let external = path.with_file_name("Subtitle Test (2022).fr.ass");
@@ -461,7 +461,7 @@ async fn burn_in_image_and_text_subtitles() {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn burn_in_subtitle_offset_delays_image_and_text_captions() {
     let path = sample("movies/Subtitle Test (2022)/Subtitle Test (2022).mkv");
     let (file, streams, keyframes) = probe(&path).await;
@@ -501,10 +501,10 @@ async fn burn_in_subtitle_offset_delays_image_and_text_captions() {
     }
 }
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn subtitles_convert_to_webvtt() {
     let dir = sample("movies");
-    use nitrate_transcode::subtitles::{Target, convert};
+    use truckbed_transcode::subtitles::{Target, convert};
     let out = tempfile::tempdir().unwrap();
     let vtt = |name: &str| out.path().join(format!("{name}.vtt"));
     let t = Duration::from_secs(60);
@@ -570,7 +570,7 @@ async fn subtitles_convert_to_webvtt() {
 }
 /// A GPU encoder that fails at once (no such device): sessions continue in software.
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn failing_gpu_falls_back_to_software() {
     let path = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv");
     let (file, streams, keyframes) = probe(&path).await;
@@ -595,11 +595,12 @@ async fn failing_gpu_falls_back_to_software() {
     m.stop_all().await;
 }
 
-/// The VAAPI backend on a real GPU. Needs `NITRATE_VAAPI_DEVICE` (see `dev/hwtest`).
+/// The VAAPI backend on a real GPU. Needs `TRUCKBED_VAAPI_DEVICE` (see `dev/hwtest`).
 #[tokio::test]
-#[ignore = "needs NITRATE_VAAPI_DEVICE and NITRATE_SAMPLE_MEDIA (dev/hwtest sets them)"]
+#[ignore = "needs TRUCKBED_VAAPI_DEVICE and TRUCKBED_SAMPLE_MEDIA (dev/hwtest sets them)"]
 async fn vaapi_transcodes_on_the_gpu() {
-    let device = std::env::var("NITRATE_VAAPI_DEVICE").expect("NITRATE_VAAPI_DEVICE names the GPU");
+    let device =
+        std::env::var("TRUCKBED_VAAPI_DEVICE").expect("TRUCKBED_VAAPI_DEVICE names the GPU");
     let movies = sample("movies");
     let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
     eprintln!("{caps:#?}");
@@ -674,7 +675,7 @@ async fn vaapi_transcodes_on_the_gpu() {
             );
             // Segments start with a keyframe exactly on the boundary.
             let init_bytes = std::fs::read(&init).unwrap();
-            assert!(!nitrate_transcode::mp4::parse_init(&init_bytes).is_empty());
+            assert!(!truckbed_transcode::mp4::parse_init(&init_bytes).is_empty());
             // Jobs started anywhere write the same init segment, so they splice.
             match &first_init {
                 None => first_init = Some(init_bytes),
@@ -697,7 +698,7 @@ async fn vaapi_transcodes_on_the_gpu() {
 /// slot while it's encoded, simultaneous starts can't both get the last one, and one
 /// session never runs more than two encoders.
 #[tokio::test]
-#[ignore = "needs NITRATE_SAMPLE_MEDIA (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn transcode_slots_are_counted_and_taken_atomically() {
     let path = sample("movies/Test Pattern One (2024)/Test Pattern One (2024).mkv");
     let (file, streams, keyframes) = probe(&path).await;
@@ -735,8 +736,8 @@ async fn transcode_slots_are_counted_and_taken_atomically() {
         software(),
     )
     .unwrap();
-    fn busy<T>(r: &Result<T, nitrate_transcode::SessionError>) -> bool {
-        matches!(r, Err(nitrate_transcode::SessionError::Busy(1)))
+    fn busy<T>(r: &Result<T, truckbed_transcode::SessionError>) -> bool {
+        matches!(r, Err(truckbed_transcode::SessionError::Busy(1)))
     }
 
     // A remux is free until one of its lower qualities is encoded.

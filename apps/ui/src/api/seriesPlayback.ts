@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "@/api/client";
 import type { SeriesTrackPreferences } from "@/lib/seriesPlayback";
 
-export type NextEpisodeResponse = { episode: import("@nitrate/api-client").ItemSummary | null };
+export type NextEpisodeResponse = { episode: import("@truckbed/api-client").ItemSummary | null };
 export type TrackPreferencesResponse = { preferences: SeriesTrackPreferences | null };
 
 export const seriesPlaybackKeys = {

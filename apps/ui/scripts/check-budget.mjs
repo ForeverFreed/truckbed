@@ -1,7 +1,7 @@
 // Reports what the UI ships against the TV performance budgets, measured gzip-compressed (what
 // clients download), and fails on built CSS that Chromium 85 can't use. The size budgets are
 // REPORT-ONLY until the app is closer to finished (docs/decisions.md, "Size budgets are
-// report-only"): going over prints `over` but doesn't fail. Set NITRATE_ENFORCE_BUDGETS=1 to make
+// report-only"): going over prints `over` but doesn't fail. Set TRUCKBED_ENFORCE_BUDGETS=1 to make
 // them fail again.
 //   initial JS: the entry chunk plus everything it imports statically (what the first
 //               paint waits for; lazy routes are excluded). Read from the Vite manifest.
@@ -133,7 +133,7 @@ for (const name of readdirSync(assets)) {
 if (hlsFiles.size === 0) console.log("note no hls.js chunk found");
 const labels = { initialJs: "initial JS", totalJs: "total JS", adminJs: "admin JS", onDemandJs: "on-demand JS", accountJs: "account JS", hlsEngine: "HLS engine", css: "CSS", fonts: "fonts (latin)" };
 let failed = false;
-const enforce = process.env.NITRATE_ENFORCE_BUDGETS === "1";
+const enforce = process.env.TRUCKBED_ENFORCE_BUDGETS === "1";
 for (const [kind, bytes] of Object.entries(totals)) {
   const kb = bytes / 1024;
   const ok = kb <= BUDGET_KB[kind];

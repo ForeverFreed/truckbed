@@ -4,9 +4,9 @@ use axum::{
     Json,
     extract::{Path, State},
 };
-use nitrate_core::model::ItemKind;
-use nitrate_db::{items, series};
 use serde::{Deserialize, Serialize};
+use truckbed_core::model::ItemKind;
+use truckbed_db::{items, series};
 use utoipa::ToSchema;
 
 use super::items::visible_item;
@@ -83,7 +83,7 @@ async fn series_for(
 /// First unwatched episode of a series, or the episode following an episode, across seasons.
 #[utoipa::path(get, path = "/items/{id}/next-episode", tag = "playback",
     params(("id" = i64, Path, description = "Series or episode id")),
-    responses((status = 200, body = NextEpisodeResponse), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = NextEpisodeResponse), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn next_episode(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -104,7 +104,7 @@ pub async fn next_episode(
 /// Read this user's remembered audio and subtitle choices for a series or episode.
 #[utoipa::path(get, path = "/items/{id}/track-preferences", tag = "playback",
     params(("id" = i64, Path, description = "Series or episode id")),
-    responses((status = 200, body = TrackPreferencesResponse), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = TrackPreferencesResponse), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_track_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -121,7 +121,7 @@ pub async fn get_track_preferences(
 /// Save track identities for this user and series; null subtitle means subtitles off.
 #[utoipa::path(put, path = "/items/{id}/track-preferences", tag = "playback", request_body = SeriesTrackPreferences,
     params(("id" = i64, Path, description = "Series or episode id")),
-    responses((status = 200, body = TrackPreferencesResponse), (status = 404, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = TrackPreferencesResponse), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn put_track_preferences(
     State(state): State<AppState>,
     current: CurrentUser,

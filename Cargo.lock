@@ -2472,212 +2472,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
-name = "nitrate-api"
-version = "0.0.1"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "futures",
- "http-body-util",
- "image",
- "nitrate-auth",
- "nitrate-core",
- "nitrate-db",
- "nitrate-events",
- "nitrate-library",
- "nitrate-plugin-host",
- "nitrate-settings",
- "nitrate-transcode",
- "p256",
- "rand 0.9.5",
- "schemars 1.2.3",
- "serde",
- "serde_cbor_2",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "nitrate-auth"
-version = "0.0.1"
-dependencies = [
- "argon2 0.5.3",
- "base64 0.22.1",
- "lettre",
- "nitrate-core",
- "nitrate-db",
- "qrcodegen",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
- "totp-rs",
- "tracing",
- "webauthn-rs",
-]
-
-[[package]]
-name = "nitrate-core"
-version = "0.0.1"
-dependencies = [
- "serde",
- "serde_json",
- "utoipa",
-]
-
-[[package]]
-name = "nitrate-db"
-version = "0.0.1"
-dependencies = [
- "nitrate-core",
- "serde_json",
- "sqlx",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "unicode-normalization",
-]
-
-[[package]]
-name = "nitrate-events"
-version = "0.0.1"
-dependencies = [
- "nitrate-core",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "nitrate-library"
-version = "0.0.1"
-dependencies = [
- "async-trait",
- "futures",
- "nitrate-core",
- "nitrate-db",
- "nitrate-events",
- "notify",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "walkdir",
-]
-
-[[package]]
-name = "nitrate-metadata"
-version = "0.0.1"
-dependencies = [
- "async-trait",
- "image",
- "nitrate-core",
- "nitrate-db",
- "nitrate-events",
- "nitrate-library",
- "nitrate-plugin-host",
- "quick-xml",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "wiremock",
-]
-
-[[package]]
-name = "nitrate-plugin-host"
-version = "0.0.1"
-dependencies = [
- "nitrate-core",
- "nitrate-db",
- "nitrate-events",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "wasmtime",
- "wasmtime-wasi",
- "wiremock",
-]
-
-[[package]]
-name = "nitrate-server"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "axum",
- "clap",
- "directories",
- "mime_guess",
- "nitrate-api",
- "nitrate-auth",
- "nitrate-db",
- "nitrate-events",
- "nitrate-library",
- "nitrate-metadata",
- "nitrate-plugin-host",
- "nitrate-settings",
- "nitrate-transcode",
- "rust-embed",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tower-http",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "nitrate-settings"
-version = "0.0.1"
-dependencies = [
- "figment",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "toml_edit",
-]
-
-[[package]]
-name = "nitrate-transcode"
-version = "0.0.1"
-dependencies = [
- "nitrate-core",
- "nitrate-db",
- "nitrate-library",
- "nix",
- "rand 0.9.5",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "utoipa",
-]
-
-[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4719,6 +4513,212 @@ dependencies = [
  "tracing-core",
  "tracing-log",
  "tracing-serde",
+]
+
+[[package]]
+name = "truckbed-api"
+version = "0.0.1"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "futures",
+ "http-body-util",
+ "image",
+ "p256",
+ "rand 0.9.5",
+ "schemars 1.2.3",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "truckbed-auth",
+ "truckbed-core",
+ "truckbed-db",
+ "truckbed-events",
+ "truckbed-library",
+ "truckbed-plugin-host",
+ "truckbed-settings",
+ "truckbed-transcode",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "truckbed-auth"
+version = "0.0.1"
+dependencies = [
+ "argon2 0.5.3",
+ "base64 0.22.1",
+ "lettre",
+ "qrcodegen",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "totp-rs",
+ "tracing",
+ "truckbed-core",
+ "truckbed-db",
+ "webauthn-rs",
+]
+
+[[package]]
+name = "truckbed-core"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "utoipa",
+]
+
+[[package]]
+name = "truckbed-db"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "truckbed-core",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "truckbed-events"
+version = "0.0.1"
+dependencies = [
+ "tokio",
+ "tracing",
+ "truckbed-core",
+]
+
+[[package]]
+name = "truckbed-library"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "futures",
+ "notify",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "truckbed-core",
+ "truckbed-db",
+ "truckbed-events",
+ "walkdir",
+]
+
+[[package]]
+name = "truckbed-metadata"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "image",
+ "quick-xml",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "truckbed-core",
+ "truckbed-db",
+ "truckbed-events",
+ "truckbed-library",
+ "truckbed-plugin-host",
+ "wiremock",
+]
+
+[[package]]
+name = "truckbed-plugin-host"
+version = "0.0.1"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "truckbed-core",
+ "truckbed-db",
+ "truckbed-events",
+ "wasmtime",
+ "wasmtime-wasi",
+ "wiremock",
+]
+
+[[package]]
+name = "truckbed-server"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "directories",
+ "mime_guess",
+ "rust-embed",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "truckbed-api",
+ "truckbed-auth",
+ "truckbed-db",
+ "truckbed-events",
+ "truckbed-library",
+ "truckbed-metadata",
+ "truckbed-plugin-host",
+ "truckbed-settings",
+ "truckbed-transcode",
+]
+
+[[package]]
+name = "truckbed-settings"
+version = "0.0.1"
+dependencies = [
+ "figment",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml_edit",
+]
+
+[[package]]
+name = "truckbed-transcode"
+version = "0.0.1"
+dependencies = [
+ "nix",
+ "rand 0.9.5",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "truckbed-core",
+ "truckbed-db",
+ "truckbed-library",
+ "utoipa",
 ]
 
 [[package]]

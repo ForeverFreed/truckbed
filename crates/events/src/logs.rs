@@ -5,8 +5,8 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-pub use nitrate_core::logs::{LogLevel, LogLine};
 use tokio::sync::broadcast;
+pub use truckbed_core::logs::{LogLevel, LogLine};
 
 /// Lines kept by default (older ones are dropped).
 pub const DEFAULT_CAPACITY: usize = 5000;

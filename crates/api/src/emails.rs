@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use nitrate_auth::mail::{MailError, OutgoingEmail};
-use nitrate_db::accounts::{self, EmailPurpose};
-use nitrate_db::now_ms;
+use truckbed_auth::mail::{MailError, OutgoingEmail};
+use truckbed_db::accounts::{self, EmailPurpose};
+use truckbed_db::now_ms;
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -59,7 +59,7 @@ async fn send_link(
         EmailPurpose::ResetPassword => ("/reset-password", RESET_TTL),
         EmailPurpose::VerifyEmail => ("/verify-email", VERIFY_TTL),
     };
-    let token = nitrate_auth::new_token();
+    let token = truckbed_auth::new_token();
     let Some(link) = policy.link(&format!("{path}?token={token}")) else {
         return Ok(false);
     };
@@ -70,7 +70,7 @@ async fn send_link(
         &state.db,
         user_id,
         purpose,
-        &nitrate_auth::hash_token(&token),
+        &truckbed_auth::hash_token(&token),
         to,
         now_ms() + ms(ttl),
     )

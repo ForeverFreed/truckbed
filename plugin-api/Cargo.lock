@@ -95,50 +95,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
-name = "nitrate-plugin-probe"
-version = "1.0.0"
-dependencies = [
- "nitrate-plugin-sdk",
- "serde_json",
-]
-
-[[package]]
-name = "nitrate-plugin-sdk"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "wit-bindgen",
-]
-
-[[package]]
-name = "nitrate-plugin-tvdb"
-version = "1.0.0"
-dependencies = [
- "nitrate-plugin-sdk",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "nitrate-plugin-webhook"
-version = "1.0.0"
-dependencies = [
- "nitrate-plugin-sdk",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "nitrate-plugin-wikidata"
-version = "1.0.0"
-dependencies = [
- "nitrate-plugin-sdk",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "prettyplease"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -224,6 +180,50 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "truckbed-plugin-probe"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "truckbed-plugin-sdk",
+]
+
+[[package]]
+name = "truckbed-plugin-sdk"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "truckbed-plugin-tvdb"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "truckbed-plugin-sdk",
+]
+
+[[package]]
+name = "truckbed-plugin-webhook"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "truckbed-plugin-sdk",
+]
+
+[[package]]
+name = "truckbed-plugin-wikidata"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "truckbed-plugin-sdk",
 ]
 
 [[package]]

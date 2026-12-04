@@ -1,4 +1,4 @@
-import type { PlaybackInfo, PlaybackRequest, SessionInfo } from "@nitrate/api-client";
+import type { PlaybackInfo, PlaybackRequest, SessionInfo } from "@truckbed/api-client";
 import { api, call } from "./client";
 
 /**

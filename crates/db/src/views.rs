@@ -107,7 +107,7 @@ pub async fn delete(db: &Db, user_id: i64, id: i64) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use nitrate_core::model::{LibraryKind, Role};
+    use truckbed_core::model::{LibraryKind, Role};
 
     use super::*;
     use crate::test_support;

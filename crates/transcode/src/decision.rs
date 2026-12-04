@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
-use nitrate_core::model::StreamKind;
-use nitrate_db::items::{MediaFile, MediaStream};
 use serde::{Deserialize, Serialize};
+use truckbed_core::model::StreamKind;
+use truckbed_db::items::{MediaFile, MediaStream};
 use utoipa::ToSchema;
 
 /// What a client can decode, as reported by the client itself.

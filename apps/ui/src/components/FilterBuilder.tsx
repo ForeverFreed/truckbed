@@ -1,4 +1,4 @@
-import type { FilterField, FilterGroup, FilterOp, FilterRule, LibraryFilterOptions } from "@nitrate/api-client";
+import type { FilterField, FilterGroup, FilterOp, FilterRule, LibraryFilterOptions } from "@truckbed/api-client";
 import { Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

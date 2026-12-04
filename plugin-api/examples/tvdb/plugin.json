@@ -3,8 +3,8 @@
   "name": "TheTVDB",
   "version": "1.0.0",
   "description": "Fills in show, season and episode details from TheTVDB: titles and descriptions in your language, air dates, running times, genres, networks, age ratings and posters. Needs your own TheTVDB API key.",
-  "author": "Nitrate",
-  "homepage": "https://github.com/ForeverFreed/nitrate/tree/main/plugin-api/examples/tvdb",
+  "author": "TruckBed",
+  "homepage": "https://github.com/ForeverFreed/truckbed/tree/main/plugin-api/examples/tvdb",
   "provides": ["metadata"],
   "capabilities": {
     "network": ["api4.thetvdb.com", "artworks.thetvdb.com"],

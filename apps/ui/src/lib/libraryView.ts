@@ -1,4 +1,4 @@
-import type { FilterGroup, FilterRule, LibraryFilters, LibraryView, LibraryViewPrefs, Resolution, SavedQuery, SortField, SortOrder } from "@nitrate/api-client";
+import type { FilterGroup, FilterRule, LibraryFilters, LibraryView, LibraryViewPrefs, Resolution, SavedQuery, SortField, SortOrder } from "@truckbed/api-client";
 
 /**
  * A library's view (sort, order, filters, grid/list) as it lives in the URL (DESIGN.md §5.2:

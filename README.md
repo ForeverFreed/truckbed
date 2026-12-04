@@ -1,6 +1,6 @@
 <div align="center">
 
-# Nitrate
+# TruckBed
 
 **A self-hosted media server for movies and TV, written in Rust.**
 Adaptive streaming that converts only what's being watched, one UI for every screen from a phone to a 2022 smart TV, and every setting in one dashboard.
@@ -10,11 +10,13 @@ Adaptive streaming that converts only what's being watched, one UI for every scr
 </div>
 
 > [!WARNING]
-> **Pre-alpha.** Nitrate is under active development and isn't ready to hold your library yet: there are no releases or published images, and the database schema still changes. Build it from source to try it.
+> **Pre-alpha.** TruckBed is under active development and isn't ready to hold your library yet: there are no releases or published images, and the database schema still changes. Build it from source to try it.
 
 > [!NOTE]
 > **Built almost entirely with AI assistance.** I'll be honest. I'm a server owner who just wanted a better server than Jellyfin for my users, and none of the alternatives met all of my criteria. I have some experience in other programming languages, but I knew building something like this was going to be far beyond what I could do in any reasonable timeframe. I am doing my best to learn Rust and TypeScript along the way so I can continue to maintain it, but I will absolutely welcome any assistance as this project develops into something more.
 > — *[ForeverFreed](https://github.com/ForeverFreed)*
+>
+> In practice: the code is written mostly by AI coding agents (Claude), directed and reviewed by the maintainer. Every change has to pass `dev/truckbed check` (lints, the test suites, and browser tests on every screen size) before it is committed, and AI-written commits carry a `Co-authored-by` line. AI-assisted contributions are welcome under the rules in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Screenshots
 
@@ -76,25 +78,25 @@ Not yet: NVIDIA (NVENC) and Intel QSV conversion, packaged TV/mobile/desktop app
 There are no releases yet, so build the image yourself. Docker is all the host needs:
 
 ```sh
-git clone https://github.com/ForeverFreed/nitrate.git && cd nitrate
-docker build --network host -f docker/Dockerfile -t ghcr.io/foreverfreed/nitrate:dev .
-docker run -d --name nitrate -p 8420:8420 \
+git clone https://github.com/ForeverFreed/truckbed.git && cd truckbed
+docker build --network host -f docker/Dockerfile -t ghcr.io/foreverfreed/truckbed:dev .
+docker run -d --name truckbed -p 8420:8420 \
     -v ./config:/config \
     -v /path/to/media:/media:ro \
-    ghcr.io/foreverfreed/nitrate:dev
+    ghcr.io/foreverfreed/truckbed:dev
 ```
 
-**First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec nitrate cat /config/setup-token`). Create your admin account, then add libraries using the paths *inside the container* (e.g. `/media/movies`).
+**First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec truckbed cat /config/setup-token`). Create your admin account, then add libraries using the paths *inside the container* (e.g. `/media/movies`).
 
 **Compose:** see [`docker/compose.yaml`](docker/compose.yaml). The container drops to `PUID`/`PGID` (default 1000), keeps all its state (settings, database, images, plugins) in `/config`, writes transcodes to `/cache` (disposable; mount a tmpfs there, as the compose file does), and has a built-in `HEALTHCHECK` on `/health`.
 
 **GPU conversion (AMD/Intel):** pass the render node with `--device /dev/dri` (or the `devices:` block in the compose file); the entrypoint adds the right groups. Server → Transcoding shows what was found. NVIDIA support is planned; [`docker/compose.nvidia.yaml`](docker/compose.nvidia.yaml) already passes the GPU through for when it lands.
 
-**Metadata:** local `.nfo` files and artwork (`poster.jpg`, `fanart.jpg`, `<name>-poster.jpg`, …) always win; TMDB fills in the rest, using the key Nitrate ships with; you can set your own in the dashboard (free from themoviedb.org → Settings → API). Turn TMDB off (`metadata.tmdb_enabled`) to use local files only.
+**Metadata:** local `.nfo` files and artwork (`poster.jpg`, `fanart.jpg`, `<name>-poster.jpg`, …) always win; TMDB fills in the rest, using the key TruckBed ships with; you can set your own in the dashboard (free from themoviedb.org → Settings → API). Turn TMDB off (`metadata.tmdb_enabled`) to use local files only.
 
 ### Configuration
 
-Everything can be changed in the dashboard (Server settings). The same settings can be set in `<config dir>/nitrate.toml`, or with environment variables `NITRATE__<SECTION>__<KEY>`, which win over the file and show as read-only in the dashboard:
+Everything can be changed in the dashboard (Server settings). The same settings can be set in `<config dir>/truckbed.toml`, or with environment variables `TRUCKBED__<SECTION>__<KEY>`, which win over the file and show as read-only in the dashboard:
 
 ```toml
 [server]
@@ -112,33 +114,33 @@ language = "en-US"
 hardware_acceleration = "auto"   # auto | none | vaapi
 ```
 
-Unknown keys are errors, so typos don't fail silently. [`docs/settings.md`](docs/settings.md) explains the technical settings, [`settings.schema.json`](settings.schema.json) lists every setting with its default, and `nitrate-server settings` prints the effective values.
+Unknown keys are errors, so typos don't fail silently. [`docs/settings.md`](docs/settings.md) explains the technical settings, [`settings.schema.json`](settings.schema.json) lists every setting with its default, and `truckbed-server settings` prints the effective values.
 
 ## Development
 
 Every tool runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): Rust, Node/pnpm, ffmpeg, Chromium). Nothing is installed on the host; caches, build output and dev data live in `dev/state/`.
 
 ```sh
-dev/nitrate image       # build the dev image (once, and when dev/Dockerfile changes)
-dev/nitrate check       # everything CI runs: fmt, clippy, licences, tests, codegen drift, UI lint/build/size report/e2e
-dev/nitrate codegen     # regenerate openapi.json, settings.schema.json and the TS client
-dev/nitrate ui          # build the web UI into apps/ui/dist
-dev/nitrate server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist
-dev/nitrate ui-dev      # Vite dev server on http://127.0.0.1:5173 (with dev/nitrate server running)
-dev/nitrate ui-e2e      # Chromium 85 smoke + Playwright (axe, layout, pixels) against a throwaway server
-dev/nitrate gen-media   # synthetic sample library in dev/state/media
-dev/nitrate cargo test -p nitrate-transcode   # any other command
+dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
+dev/truckbed check       # everything CI runs: fmt, clippy, licences, tests, codegen drift, UI lint/build/size report/e2e
+dev/truckbed codegen     # regenerate openapi.json, settings.schema.json and the TS client
+dev/truckbed ui          # build the web UI into apps/ui/dist
+dev/truckbed server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist
+dev/truckbed ui-dev      # Vite dev server on http://127.0.0.1:5173 (with dev/truckbed server running)
+dev/truckbed ui-e2e      # Chromium 85 smoke + Playwright (axe, layout, pixels) against a throwaway server
+dev/truckbed gen-media   # synthetic sample library in dev/state/media
+dev/truckbed cargo test -p truckbed-transcode   # any other command
 ```
 
-`NITRATE_DEV_VAAPI=1 dev/nitrate server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests.
+`TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests.
 
-Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/nitrate check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. Nitrate is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
+Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
 ### Repository layout
 
 | Path | What |
 |---|---|
-| `crates/server` | The `nitrate-server` binary: CLI, config, UI embedding, lifecycle |
+| `crates/server` | The `truckbed-server` binary: CLI, config, UI embedding, lifecycle |
 | `crates/api` | axum routes and the OpenAPI contract (`/api/v1`) |
 | `crates/core` | Domain types shared by server and clients |
 | `crates/db` | SQLite through sqlx: migrations and queries |
@@ -152,7 +154,7 @@ Before contributing, read [`AGENTS.md`](AGENTS.md) (the working rules, for peopl
 | `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
 | `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
 | `docker/` | Release image, entrypoint, compose examples |
-| `dev/` | Sandboxed dev toolchain (`dev/nitrate`), scripts, sample-media generator, GPU tests |
+| `dev/` | Sandboxed dev toolchain (`dev/truckbed`), scripts, sample-media generator, GPU tests |
 | `docs/` | User documentation and README screenshots |
 | `spikes/` | Throwaway experiments and their verdicts |
 
@@ -181,15 +183,19 @@ The detailed status, what's next and open questions are in [`docs/roadmap.md`](d
 | [`docs/settings.md`](docs/settings.md) | Server owners: the technical settings explained |
 | [`docs/plugins.md`](docs/plugins.md) | Server owners and plugin authors: the plugin reference |
 | [`plugin-api/README.md`](plugin-api/README.md) | Plugin authors: writing a plugin with the SDK |
-| [`docs/architecture.md`](docs/architecture.md) | Contributors: how Nitrate is built and why |
+| [`docs/architecture.md`](docs/architecture.md) | Contributors: how TruckBed is built and why |
 | [`docs/decisions.md`](docs/decisions.md) | Decisions already made, and the reasons |
 | [`docs/roadmap.md`](docs/roadmap.md) | Status, what's next, open questions |
 | [`DESIGN.md`](DESIGN.md) | The UI source of truth: principles, tokens, components, input methods, accessibility |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Contributors: setting up, making a change, AI-assisted contributions |
 | [`AGENTS.md`](AGENTS.md) | Working rules for contributors and AI agents |
+| [`SUPPORT.md`](SUPPORT.md) | Where to ask questions and report bugs |
+| [`SECURITY.md`](SECURITY.md) | Reporting a security problem privately |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | How people taking part treat each other |
 | [`IDEA.md`](IDEA.md) | The original brief |
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). The bundled fonts (Atkinson Hyperlegible Next, JetBrains Mono) are under the SIL Open Font License; their licence texts ship with the UI build.
+Copyright (C) 2026 The TruckBed contributors. TruckBed is free software under the [GPL-3.0-or-later](LICENSE); the plugin interface and SDK in [`plugin-api/`](plugin-api/) are MIT OR Apache-2.0. The bundled fonts (Atkinson Hyperlegible Next, JetBrains Mono) are under the SIL Open Font License; their licence texts ship with the UI build.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.

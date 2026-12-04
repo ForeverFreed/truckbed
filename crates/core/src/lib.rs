@@ -1,4 +1,4 @@
-//! Domain types shared by the Nitrate server and its clients.
+//! Domain types shared by the TruckBed server and its clients.
 //!
 //! Everything here is plain data: no I/O, no async runtime, so it can be compiled into
 //! `client-core` (native and WASM) later without dragging server dependencies along.
@@ -10,7 +10,7 @@ pub mod events;
 pub mod logs;
 pub mod model;
 
-/// Version of the Nitrate server crate set (workspace version).
+/// Version of the TruckBed server crate set (workspace version).
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Major version of the HTTP API. Bumped only on breaking changes; routes live under

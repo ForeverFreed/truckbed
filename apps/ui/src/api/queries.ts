@@ -1,4 +1,4 @@
-import type { BulkResult, components, ItemSummary, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@nitrate/api-client";
+import type { BulkResult, components, ItemSummary, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call, callStatus } from "./client";
@@ -63,7 +63,7 @@ export function useAuthOptions() {
 }
 
 /** The client id every sign-in from this app sends (the device list shows it). */
-export const CLIENT = "nitrate-web";
+export const CLIENT = "truckbed-web";
 
 export type MfaChallenge = components["schemas"]["MfaChallenge"];
 export type LoginResult = { kind: "signedIn"; user: User } | { kind: "mfa"; challenge: MfaChallenge };
@@ -530,7 +530,7 @@ export function useSaveSettings() {
   });
 }
 
-/** Apply a `nitrate.toml` (as from the export). The whole file is validated first. */
+/** Apply a `truckbed.toml` (as from the export). The whole file is validated first. */
 export function useImportSettings() {
   const qc = useQueryClient();
   return useMutation({

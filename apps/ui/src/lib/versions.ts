@@ -1,4 +1,4 @@
-import type { MediaFile } from "@nitrate/api-client";
+import type { MediaFile } from "@truckbed/api-client";
 import { codecName, formatBytes, hdrLabel, joinMeta, resolutionLabel } from "./format";
 import { detectCapabilities } from "@/platform/capabilities";
 

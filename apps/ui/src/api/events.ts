@@ -1,4 +1,4 @@
-import type { ActiveSession, LibraryActivity, LogLine, ServerEvent } from "@nitrate/api-client";
+import type { ActiveSession, LibraryActivity, LogLine, ServerEvent } from "@truckbed/api-client";
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { setLive, streamsPaused, subscribeStreams } from "./live";

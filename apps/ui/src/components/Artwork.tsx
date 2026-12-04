@@ -1,4 +1,4 @@
-import { itemImageUrl, type ImageKind, type ImageRef, type ItemKind } from "@nitrate/api-client";
+import { itemImageUrl, type ImageKind, type ImageRef, type ItemKind } from "@truckbed/api-client";
 import { Clapperboard, Film, Tv } from "lucide-react";
 import { useState } from "react";
 import { cx } from "@/lib/cx";

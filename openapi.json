@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Nitrate API",
-    "description": "HTTP API of the Nitrate media server. Generated from the server code.",
+    "title": "TruckBed API",
+    "description": "HTTP API of the TruckBed media server. Generated from the server code.",
     "license": {
       "name": "GPL-3.0-or-later",
       "identifier": "GPL-3.0-or-later"
@@ -1890,7 +1890,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Removes a library and everything in it from Nitrate. Files on disk are untouched.",
+        "summary": "Removes a library and everything in it from TruckBed. Files on disk are untouched.",
         "operationId": "delete_library",
         "parameters": [
           {
@@ -3858,7 +3858,7 @@
         "tags": [
           "plugins"
         ],
-        "summary": "Changes a plugin's settings (stored in `nitrate.toml` under `[plugin.<id>]`). Fields set\nto `null` go back to their defaults; a secret sent as `\"********\"` keeps its value. The\nresult is checked against the plugin's schema before anything is written, and the plugin\nrestarts with it. Send the version from `GET` as `If-Match` (412 `settings_changed` if\nsomeone saved in between).",
+        "summary": "Changes a plugin's settings (stored in `truckbed.toml` under `[plugin.<id>]`). Fields set\nto `null` go back to their defaults; a secret sent as `\"********\"` keeps its value. The\nresult is checked against the plugin's schema before anything is written, and the plugin\nrestarts with it. Send the version from `GET` as `If-Match` (412 `settings_changed` if\nsomeone saved in between).",
         "operationId": "put_plugin_settings",
         "parameters": [
           {
@@ -4133,11 +4133,11 @@
         "tags": [
           "settings"
         ],
-        "summary": "The config file's settings as a `nitrate.toml`, for backups: only settings changed from\ntheir defaults. Secrets (API keys, passwords) and settings from environment variables are\nleft out.",
+        "summary": "The config file's settings as a `truckbed.toml`, for backups: only settings changed from\ntheir defaults. Secrets (API keys, passwords) and settings from environment variables are\nleft out.",
         "operationId": "export",
         "responses": {
           "200": {
-            "description": "nitrate-settings.toml",
+            "description": "truckbed-settings.toml",
             "content": {
               "application/toml": {}
             }
@@ -5605,7 +5605,7 @@
         "properties": {
           "client": {
             "type": "string",
-            "description": "The app, e.g. `nitrate-web`."
+            "description": "The app, e.g. `truckbed-web`."
           },
           "createdAt": {
             "type": "integer",
@@ -6239,7 +6239,7 @@
         "properties": {
           "toml": {
             "type": "string",
-            "description": "A `nitrate.toml` document, as from `GET /settings/export`."
+            "description": "A `truckbed.toml` document, as from `GET /settings/export`."
           }
         }
       },
@@ -6879,7 +6879,7 @@
           },
           "target": {
             "type": "string",
-            "description": "The part of the server that wrote it, e.g. `nitrate_transcode::session`."
+            "description": "The part of the server that wrote it, e.g. `truckbed_transcode::session`."
           }
         }
       },
@@ -6895,7 +6895,7 @@
               "string",
               "null"
             ],
-            "description": "Client app identifier, e.g. \"nitrate-web\"."
+            "description": "Client app identifier, e.g. \"truckbed-web\"."
           },
           "deviceName": {
             "type": [
@@ -9081,7 +9081,7 @@
       },
       "VaapiCaps": {
         "type": "object",
-        "description": "What a VAAPI device supports, as far as Nitrate cares.",
+        "description": "What a VAAPI device supports, as far as TruckBed cares.",
         "required": [
           "driver",
           "decode",
@@ -9183,7 +9183,7 @@
       "cookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "nitrate_session"
+        "name": "truckbed_session"
       }
     }
   },

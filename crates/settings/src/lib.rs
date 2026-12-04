@@ -1,9 +1,9 @@
-//! The Nitrate settings registry.
+//! The TruckBed settings registry.
 //!
-//! Every setting in Nitrate is declared exactly once, as a field on a [`SettingsSection`]
+//! Every setting in TruckBed is declared exactly once, as a field on a [`SettingsSection`]
 //! struct, and registered here. From that single declaration we get:
 //!
-//! * **layered loading**: built-in defaults < `nitrate.toml` < `NITRATE__SECTION__KEY` env vars;
+//! * **layered loading**: built-in defaults < `truckbed.toml` < `TRUCKBED__SECTION__KEY` env vars;
 //! * **validation**: unknown keys and bad values are errors that name the offending key;
 //! * **a JSON Schema** of all sections, which the dashboard renders forms from (so a new
 //!   setting appears in the UI without frontend work) and which is committed as
@@ -33,7 +33,7 @@
 //! plain-language sentence; line breaks inside a paragraph are joined.
 //!
 //! Plugin settings live in the same file, under `[plugin.<id>]`, and come from the
-//! environment the same way (`NITRATE__PLUGIN__<ID>__<KEY>`). Their schemas are only known
+//! environment the same way (`TRUCKBED__PLUGIN__<ID>__<KEY>`). Their schemas are only known
 //! at runtime, so the registry stores those tables without validating them
 //! ([`reserve`](SettingsRegistry::reserve)); the plugin host checks them.
 
@@ -48,16 +48,16 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-/// Prefix of environment variables that override settings: `NITRATE__SERVER__BIND`.
-pub const ENV_PREFIX: &str = "NITRATE__";
+/// Prefix of environment variables that override settings: `TRUCKBED__SERVER__BIND`.
+pub const ENV_PREFIX: &str = "TRUCKBED__";
 /// Separator between section and key in environment variable names.
 pub const ENV_SEPARATOR: &str = "__";
 /// Relative `x-docs` links are resolved against this.
-pub const DOCS_BASE: &str = "https://github.com/ForeverFreed/nitrate/blob/main/docs/";
+pub const DOCS_BASE: &str = "https://github.com/ForeverFreed/truckbed/blob/main/docs/";
 /// What secret values are replaced with when shown or exported.
 pub const MASK: &str = "********";
 
-/// A group of related settings, stored under `[KEY]` in `nitrate.toml`.
+/// A group of related settings, stored under `[KEY]` in `truckbed.toml`.
 ///
 /// Sections should use `#[serde(default, deny_unknown_fields)]`, so a partial section in the
 /// file is filled from defaults and typos are reported instead of silently ignored.
@@ -454,7 +454,7 @@ impl SettingsRegistry {
         })
     }
 
-    /// The config file's settings as a `nitrate.toml` document, for backups: what an admin
+    /// The config file's settings as a `truckbed.toml` document, for backups: what an admin
     /// set, not the effective values. Defaults stay out (so a later version's better defaults
     /// still apply after an import), and so do settings that come from environment variables
     /// (they belong to the deployment) and secrets (so an export is safe to share).
@@ -523,7 +523,7 @@ impl SettingsRegistry {
         Ok(doc.to_string())
     }
 
-    /// Applies an exported `nitrate.toml` (see [`export_toml`](Self::export_toml)): every
+    /// Applies an exported `truckbed.toml` (see [`export_toml`](Self::export_toml)): every
     /// value in it is saved, the rest of the config file is kept. Validated as a whole first.
     /// Settings that environment variables set here are skipped: the file would never apply
     /// them, and they may describe another machine (its listen address, its folders).
@@ -632,8 +632,8 @@ impl SettingsRegistry {
             .collect();
         json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "title": "Nitrate settings",
-            "description": "Generated from the settings registry. Do not edit; run `dev/nitrate codegen`.",
+            "title": "TruckBed settings",
+            "description": "Generated from the settings registry. Do not edit; run `dev/truckbed codegen`.",
             "type": "object",
             "additionalProperties": false,
             "properties": properties,
@@ -950,11 +950,11 @@ mod tests {
     fn file_then_env_override_in_order() {
         Jail::expect_with(|jail| {
             jail.create_file(
-                "nitrate.toml",
+                "truckbed.toml",
                 "[demo]\nport = 9000\nname = \"from-file\"\n",
             )?;
-            jail.set_env("NITRATE__DEMO__NAME", "from-env");
-            let path = jail.directory().join("nitrate.toml");
+            jail.set_env("TRUCKBED__DEMO__NAME", "from-env");
+            let path = jail.directory().join("truckbed.toml");
             let demo: Demo = registry().load(Some(&path)).unwrap().settings.get();
             assert_eq!(demo.port, 9000, "file overrides default");
             assert_eq!(demo.name, "from-env", "env overrides file");
@@ -965,8 +965,8 @@ mod tests {
     #[test]
     fn partial_section_keeps_other_defaults() {
         Jail::expect_with(|jail| {
-            jail.create_file("nitrate.toml", "[demo]\nname = \"x\"\n")?;
-            let path = jail.directory().join("nitrate.toml");
+            jail.create_file("truckbed.toml", "[demo]\nname = \"x\"\n")?;
+            let path = jail.directory().join("truckbed.toml");
             let demo: Demo = registry().load(Some(&path)).unwrap().settings.get();
             assert_eq!(demo.port, 8420);
             Ok(())
@@ -976,7 +976,7 @@ mod tests {
     #[test]
     fn unknown_field_is_an_error_naming_the_key() {
         Jail::expect_with(|jail| {
-            jail.set_env("NITRATE__DEMO__PROT", "1");
+            jail.set_env("TRUCKBED__DEMO__PROT", "1");
             let err = registry().load(None).unwrap_err().to_string();
             assert!(err.contains("prot"), "{err}");
             Ok(())
@@ -986,7 +986,7 @@ mod tests {
     #[test]
     fn validation_errors_name_the_section() {
         Jail::expect_with(|jail| {
-            jail.set_env("NITRATE__DEMO__PORT", "0");
+            jail.set_env("TRUCKBED__DEMO__PORT", "0");
             let err = registry().load(None).unwrap_err().to_string();
             assert!(
                 err.contains("[demo]") && err.contains("port must not be 0"),
@@ -999,8 +999,8 @@ mod tests {
     #[test]
     fn unknown_section_is_a_warning() {
         Jail::expect_with(|jail| {
-            jail.create_file("nitrate.toml", "[nope]\nx = 1\n")?;
-            let path = jail.directory().join("nitrate.toml");
+            jail.create_file("truckbed.toml", "[nope]\nx = 1\n")?;
+            let path = jail.directory().join("truckbed.toml");
             let loaded = registry().load(Some(&path)).unwrap();
             assert_eq!(loaded.warnings.len(), 1);
             assert!(loaded.warnings[0].contains("nope"));
@@ -1015,16 +1015,16 @@ mod tests {
         assert_eq!(port["description"], "Port to listen on.");
         assert_eq!(port["default"], 8420);
         assert_eq!(port["x-restart"], true);
-        assert_eq!(port["x-env"], "NITRATE__DEMO__PORT");
+        assert_eq!(port["x-env"], "TRUCKBED__DEMO__PORT");
         assert_eq!(schema["properties"]["demo"]["title"], "Demo");
     }
 
     #[test]
     fn save_section_validates_and_keeps_the_rest_of_the_file() {
-        // Jail: env vars set by other tests (NITRATE__DEMO__*) must not leak in.
+        // Jail: env vars set by other tests (TRUCKBED__DEMO__*) must not leak in.
         Jail::expect_with(|_| {
             let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("nitrate.toml");
+            let path = dir.path().join("truckbed.toml");
             std::fs::write(
                 &path,
                 "# my notes\n[demo]\nname = \"kept\"\n\n[other]\nx = 1\n",
@@ -1134,7 +1134,7 @@ mod tests {
     fn versions_diff_export_and_import() {
         Jail::expect_with(|jail| {
             let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("nitrate.toml");
+            let path = dir.path().join("truckbed.toml");
             let reg = both();
             let before = reg.load(Some(&path)).unwrap().settings;
             let v1 = reg.versions(&before);
@@ -1213,7 +1213,7 @@ mod tests {
             assert!(reg.import_toml(&other, "not toml [").is_err());
 
             // Settings from environment variables neither leave nor enter the file.
-            jail.set_env("NITRATE__DEMO__PORT", "7000");
+            jail.set_env("TRUCKBED__DEMO__PORT", "7000");
             let exported = reg.export_toml(&path, &|_, _| false).unwrap();
             assert!(!exported.contains("port"), "{exported}");
             let third = dir.path().join("third.toml");
@@ -1232,7 +1232,7 @@ mod tests {
     fn reserved_tables_are_stored_exported_and_imported() {
         Jail::expect_with(|jail| {
             let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("nitrate.toml");
+            let path = dir.path().join("truckbed.toml");
             let mut reg = registry();
             reg.reserve("plugin");
             let set = |v: Value| v.as_object().unwrap().clone();
@@ -1296,8 +1296,8 @@ mod tests {
                 Err(SettingsError::UnknownSection(_))
             ));
 
-            // Environment variables: NITRATE__PLUGIN__HOOK__URL.
-            jail.set_env("NITRATE__PLUGIN__HOOK__URL", "https://env");
+            // Environment variables: TRUCKBED__PLUGIN__HOOK__URL.
+            jail.set_env("TRUCKBED__PLUGIN__HOOK__URL", "https://env");
             assert_eq!(
                 reg.table(Some(&path), "plugin", "hook").unwrap()["url"],
                 "https://env"
@@ -1346,7 +1346,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nitrate.toml");
+        let path = dir.path().join("truckbed.toml");
         let reg = registry();
         let port = |n: u16| json!({ "port": n }).as_object().unwrap().clone();
 
@@ -1362,6 +1362,6 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        assert_eq!(left, ["nitrate.toml"], "no temp file stays behind");
+        assert_eq!(left, ["truckbed.toml"], "no temp file stays behind");
     }
 }

@@ -1,24 +1,24 @@
 //! The plugin host against a real plugin: `plugin-api/testing/probe`, built for
-//! `wasm32-wasip2` by `dev/scripts/plugins.sh`. `NITRATE_TEST_PLUGINS` points at the folder with
-//! the built `.wasm` files. The tests are ignored by default; `dev/nitrate check` runs them.
+//! `wasm32-wasip2` by `dev/scripts/plugins.sh`. `TRUCKBED_TEST_PLUGINS` points at the folder with
+//! the built `.wasm` files. The tests are ignored by default; `dev/truckbed check` runs them.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nitrate_db::{Db, plugins as db};
-use nitrate_events::{Event, EventBus};
-use nitrate_plugin_host::{
+use serde_json::{Map, Value, json};
+use truckbed_db::{Db, plugins as db};
+use truckbed_events::{Event, EventBus};
+use truckbed_plugin_host::{
     CallError, Capabilities, Limits, LookupQuery, MediaKind, PluginError, PluginHost, PluginState,
 };
-use serde_json::{Map, Value, json};
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn probe() -> Vec<u8> {
-    let dir = std::env::var_os("NITRATE_TEST_PLUGINS")
-        .expect("NITRATE_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let file = PathBuf::from(dir).join("nitrate_plugin_probe.wasm");
+    let dir = std::env::var_os("TRUCKBED_TEST_PLUGINS")
+        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
+    let file = PathBuf::from(dir).join("truckbed_plugin_probe.wasm");
     std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
@@ -83,7 +83,7 @@ async fn eventually<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn install_approve_enable_and_remove() {
     let bytes = probe();
     let f = fixture(Limits::default()).await;
@@ -156,7 +156,7 @@ async fn install_approve_enable_and_remove() {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn files_that_are_not_plugins_are_reported() {
     let bytes = probe();
     let f = fixture(Limits::default()).await;
@@ -191,7 +191,7 @@ async fn files_that_are_not_plugins_are_reported() {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn host_functions_follow_settings_and_capabilities() {
     let bytes = probe();
     let server = MockServer::start().await;
@@ -264,7 +264,7 @@ async fn host_functions_follow_settings_and_capabilities() {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn events_reach_subscribed_plugins_with_their_details() {
     let bytes = probe();
     let server = MockServer::start().await;
@@ -301,7 +301,7 @@ async fn events_reach_subscribed_plugins_with_their_details() {
     f.bus.publish(Event::ItemAdded {
         item_id: 42,
         library_id: 1,
-        kind: nitrate_core::model::ItemKind::Movie,
+        kind: truckbed_core::model::ItemKind::Movie,
     });
     let last = eventually(async || {
         let v = stored(&f, "last_event").await?;
@@ -315,7 +315,7 @@ async fn events_reach_subscribed_plugins_with_their_details() {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn metadata_lookups_ask_running_providers() {
     let bytes = probe();
     let f = fixture(Limits::default()).await;
@@ -353,7 +353,7 @@ async fn metadata_lookups_ask_running_providers() {
 }
 
 #[tokio::test]
-#[ignore = "needs NITRATE_TEST_PLUGINS (dev/nitrate check sets it)"]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn misbehaving_plugins_are_stopped() {
     let bytes = probe();
     let f = fixture(Limits {

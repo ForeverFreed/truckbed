@@ -9,7 +9,7 @@ import { usePageTitle } from "@/lib/pageTitle";
 import s from "./Auth.module.css";
 
 /** A shell command, not prose: the same in every language. */
-const SETUP_TOKEN_COMMAND = "docker exec nitrate cat /config/setup-token";
+const SETUP_TOKEN_COMMAND = "docker exec truckbed cat /config/setup-token";
 
 /** First run: create the admin account, proving ownership with the setup token. */
 export default function Setup({ onDone }: { onDone: () => void }) {

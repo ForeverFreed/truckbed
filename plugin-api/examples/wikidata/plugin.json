@@ -3,8 +3,8 @@
   "name": "Wikidata",
   "version": "1.0.0",
   "description": "Fills in details from Wikidata, the free knowledge base: ids on other sites, genres, studios, release dates, running times and posters. Useful without TMDB, or for titles TMDB doesn't know.",
-  "author": "Nitrate",
-  "homepage": "https://github.com/ForeverFreed/nitrate/tree/main/plugin-api/examples/wikidata",
+  "author": "TruckBed",
+  "homepage": "https://github.com/ForeverFreed/truckbed/tree/main/plugin-api/examples/wikidata",
   "provides": ["metadata"],
   "capabilities": {
     "network": [

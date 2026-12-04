@@ -1,4 +1,4 @@
-// CSS lint (DESIGN.md §4 and §18.1). Runs in `dev/nitrate check`.
+// CSS lint (DESIGN.md §4 and §18.1). Runs in `dev/truckbed check`.
 // Colours, font sizes and z-index come from tokens; layout uses logical properties; and
 // nothing Chromium 85 (2022 TVs) can't parse gets through. Lightning CSS lowers `inset`,
 // symmetric logical shorthands and nesting, so those are allowed; direction-dependent ones

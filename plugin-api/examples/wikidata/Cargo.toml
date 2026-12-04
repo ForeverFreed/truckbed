@@ -1,6 +1,6 @@
 [package]
-name = "nitrate-plugin-wikidata"
-description = "Example Nitrate plugin: metadata from Wikidata"
+name = "truckbed-plugin-wikidata"
+description = "Example TruckBed plugin: metadata from Wikidata"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-nitrate-plugin-sdk.workspace = true
+truckbed-plugin-sdk.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

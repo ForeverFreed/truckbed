@@ -1,5 +1,5 @@
-import type { ItemDetail, ItemSummary, MediaFile } from "@nitrate/api-client";
-import { itemImageUrl } from "@nitrate/api-client";
+import type { ItemDetail, ItemSummary, MediaFile } from "@truckbed/api-client";
+import { itemImageUrl } from "@truckbed/api-client";
 import { Check, ChevronDown, Ellipsis, Play } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

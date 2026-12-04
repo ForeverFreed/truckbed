@@ -4,7 +4,7 @@
 
 Throwaway spike for the mobile shell decision ([`docs/decisions.md`](../../docs/decisions.md#mobile-shell-capacitor), 2026-12-02/03). Two shells, **Tauri 2** and **Capacitor 9**,
 built the same way: a bundled server picker opens the server's own UI in the WebView, the shell
-injects `window.nitrateShell` (bridge v1, `apps/ui/src/platform/bridge.ts`) at document start, and
+injects `window.truckbedShell` (bridge v1, `apps/ui/src/platform/bridge.ts`) at document start, and
 its `createPlayer` hands the `Player` interface to one ExoPlayer (AndroidX Media3 1.8.0) drawn on a
 `PlayerView` **behind a transparent WebView**. `apps/ui` was not changed.
 
@@ -17,19 +17,19 @@ here rough; real decode, PiP feel and audio need a real phone. iOS: **untested**
 
 | Path | What |
 |---|---|
-| `Dockerfile`, `run` | Toolchain image (`nitrate-dev` + JDK 21, SDK 35/36, NDK 27, emulator, API 35 image) and the runner (server, emulator, builds, adb), all containers `nitrate-c1-*`, host uid, adb on port 5137 inside the emulator container |
+| `Dockerfile`, `run` | Toolchain image (`truckbed-dev` + JDK 21, SDK 35/36, NDK 27, emulator, API 35 image) and the runner (server, emulator, builds, adb), all containers `truckbed-c1-*`, host uid, adb on port 5137 inside the emulator container |
 | `shared/shell.js` | The bridge: `NativePlayer` (mirror of native state, events), `playbackCapabilities()`, timing marks. Same file in both shells |
-| `shared/android/NitrateMedia.kt` | Native half: ExoPlayer, PlayerView behind the WebView, cookies, levels, subtitles, events via `evaluateJavascript`, MediaCodecList capabilities, PiP, Back |
+| `shared/android/TruckBedMedia.kt` | Native half: ExoPlayer, PlayerView behind the WebView, cookies, levels, subtitles, events via `evaluateJavascript`, MediaCodecList capabilities, PiP, Back |
 | `shared/android/PlaybackService.kt` | `MediaSessionService`: notification, lock screen, foreground service (background audio) |
 | `shared/picker/index.html` | Server picker (field + Connect, remembered) |
-| `tauri/` | Tauri 2.13 app: inline `nitrate` plugin (`src-tauri/src/lib.rs`, ACL in `build.rs`, `capabilities/default.json`), Kotlin plugin + activity in `gen/android` |
-| `capacitor/` | Capacitor 9.0 app: `NitrateCapPlugin.kt` + `MainActivity.kt` in `android/app/src/main/java/dev/nitrate/shell` |
+| `tauri/` | Tauri 2.13 app: inline `truckbed` plugin (`src-tauri/src/lib.rs`, ACL in `build.rs`, `capabilities/default.json`), Kotlin plugin + activity in `gen/android` |
+| `capacitor/` | Capacitor 9.0 app: `TruckBedCapPlugin.kt` + `MainActivity.kt` in `android/app/src/main/java/dev/truckbed/shell` |
 | `shot.sh`, `signin.sh`, `coldstart.sh`, `mem.sh` | Evidence helpers (screencap, sign in with the spike's generated admin, cold start, PSS) |
 
 ## Run
 
 ```sh
-dev/nitrate ui && dev/nitrate cargo build -p nitrate-server   # the UI and server being served
+dev/truckbed ui && dev/truckbed cargo build -p truckbed-server   # the UI and server being served
 spikes/c1-mobile/run image          # once
 spikes/c1-mobile/run server         # 127.0.0.1:8421, data in dev/state/c1/server, admin in dev/state/c1/admin.env
 spikes/c1-mobile/run emulator       # headless; boot takes ~1 min
@@ -50,7 +50,7 @@ Same result for both shells unless noted; the shared Kotlin/JS is identical.
 | Capability | Tauri 2 | Capacitor 9 | Evidence |
 |---|---|---|---|
 | Picker → server UI → sign in | works | works (picker restarts the bridge with the server as `server.url`) | `tauri-01..03`, `cap-01..04` |
-| `nitrateShell` before the UI's scripts | works | works | mark `shell-injected` on `http://10.0.2.2:8421/`: `readyState: loading, scripts: 0`; info overlay "Player: media3 · tauri-android" / "media3 · capacitor-android" (`tauri-07-info`, `cap-07-hevc-hdr`) |
+| `truckbedShell` before the UI's scripts | works | works | mark `shell-injected` on `http://10.0.2.2:8421/`: `readyState: loading, scripts: 0`; info overlay "Player: media3 · tauri-android" / "media3 · capacitor-android" (`tauri-07-info`, `cap-07-hevc-hdr`) |
 | Native video behind transparent WebView, web controls on top | works | works with caveat: the empty `<video>`'s grey default poster covered it until shell.js set the element's opacity to 0 | `tauri-06-controls`, `cap-07-hevc-hdr` |
 | Direct file (cookie-authenticated `/stream`) | works (MKV H.264 → `c2.goldfish.h264.decoder`) | works (MKV AV1+Opus → `c2.android.av1-dav1d.decoder`, `c2.android.opus.decoder`) | logcat `video decoder …`; `tauri-07-info`, `cap-08-av1-direct` |
 | HLS master (transcode/remux ladder) | works: 3–4 renditions mapped to `levels`, Auto shows the playing height | works | `tauri-17-quality-hls` ("Auto (720p)", 720/480/360p), `cap-07` ("360p · 1.6 Mbps") |
@@ -58,7 +58,7 @@ Same result for both shells unless noted; the shared Kotlin/JS is identical.
 | seek / seeking / seeked, play/pause, ended, ready, stream, error | works (state 3 `seeked` after a seek-bar tap; pause from the lock screen shows Play in the web UI at the same time) | same code | logcat `state 3 seeked`, `tauri-16-paused-from-system` |
 | `playbackCapabilities()` from MediaCodecList | works: `h264,hevc,vp9,av1` / `aac,flac,mp3,opus`, `hdr:false` (emulator display has no HDR10) → server converted the HEVC10 HDR clip ("HDR isn't supported") and direct-played AV1 | same | logcat `capabilities {...}`, `cap-07`, `cap-08` |
 | Background audio (foreground MediaSessionService) | works: screen off, `PLAYING`, position 45.6 s → 53.4 s in 8.2 s; `isForeground=true types=0x2`; AudioTrack `state:started usage=USAGE_MEDIA` | works: 21.1 s → 30.2 s while asleep | `dumpsys media_session / activity services / audio` |
-| Notification + lock-screen controls | works: card "C1 Long Clip · Nitrate", pause/play from the lock screen and `KEYCODE_MEDIA_PLAY` drive the player | works | `tauri-15-lockscreen`, `cap-10-lockscreen`, `cap-11-notification` |
+| Notification + lock-screen controls | works: card "C1 Long Clip · TruckBed", pause/play from the lock screen and `KEYCODE_MEDIA_PLAY` drive the player | works | `tauri-15-lockscreen`, `cap-10-lockscreen`, `cap-11-notification` |
 | PiP on Home while playing | works (Android 12+ auto-enter; WebView hidden in PiP, video only) | works | `tauri-13-pip`, `cap-09-pip`; `screenrecord` (`cap-13-pip-back.mp4`) shows the PiP window as the app-icon placeholder while screencap shows video: check on the phone |
 | System Back | works: closes the open sheet (history entry), then leaves the player (`destroy`), on the first page goes to the background (`moveTaskToBack`) without exiting; relaunch is HOT | works | logcat `back: …`, `tauri-09`, `tauri-11` |
 | Unlisted server origin | Tauri ACL: no IPC reached native from `http://localhost:8421` (not in the capability); `10.0.2.2:8421` did. Runtime `add_capability` not tried | n/a (origin comes from the runtime `server.url`) | `tauri-21-unlisted-origin`, no `mark` in logcat |
@@ -82,12 +82,12 @@ ABIs would carry four `.so` files (about +8 MB each, estimate); per-ABI splits o
 ## Problems hit and workarounds
 
 - **Tauri ACL on remote pages.** An inline plugin's commands are rejected without an ACL manifest
-  (`InlinedPlugin` in `build.rs`, then `nitrate:default` in a capability with `remote.urls`). The
+  (`InlinedPlugin` in `build.rs`, then `truckbed:default` in a capability with `remote.urls`). The
   capability lists the server origin at build time; a real shell must add the chosen server's
   origin at runtime (`Manager::add_capability`), not tested here.
 - **Tauri init scripts on remote URLs** depend on `WebViewCompat.addDocumentStartJavaScript`
   (WebView 124 here has it). Without it wry falls back to `onPageStarted`, which isn't guaranteed to
-  run before the page's scripts. Kotlin `@Command`s are callable from JS as `plugin:nitrate|call`
+  run before the page's scripts. Kotlin `@Command`s are callable from JS as `plugin:truckbed|call`
   with no Rust wrapper.
 - **Tauri Back**: wry and Tauri's AppPlugin register their own `OnBackPressedCallback`s; ours is
   registered later (in the plugin's `load`), so it wins.
@@ -123,7 +123,7 @@ ABIs would carry four `.so` files (about +8 MB each, estimate); per-ABI splits o
 2. When the engine isn't the browser's, the UI hides the `<video>` itself (or sets a transparent
    poster) and makes the player screen's ancestors transparent; the spike does both from shell.js.
 3. `playbackCapabilities()` stays synchronous, so native must precompute it (injected
-   `window.__nitrateCaps`). Document that.
+   `window.__truckbedCaps`). Document that.
 4. Optional `ShellBridge.safeAreaInsets` (or CSS variables set by the shell) for edge-to-edge
    WebViews older than safe-area support.
 5. `setSubtitleOffset` is optional per engine (Media3 can't); or the shell re-times cues itself.

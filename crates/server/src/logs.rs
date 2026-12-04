@@ -3,11 +3,11 @@
 
 use std::fmt::Write;
 
-use nitrate_events::LogBuffer;
-use nitrate_events::logs::LogLevel;
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, Layer};
+use truckbed_events::LogBuffer;
+use truckbed_events::logs::LogLevel;
 
 pub struct BufferLayer {
     buffer: LogBuffer,
@@ -25,7 +25,7 @@ impl<S: Subscriber> Layer<S> for BufferLayer {
         let mut fields = Fields::default();
         event.record(&mut fields);
         self.buffer.push(
-            nitrate_db::now_ms(),
+            truckbed_db::now_ms(),
             level(meta.level()),
             meta.target().to_owned(),
             fields.finish(),

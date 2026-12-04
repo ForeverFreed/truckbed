@@ -3,9 +3,9 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use nitrate_settings::{SettingsRegistry, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use truckbed_settings::{SettingsRegistry, SettingsSection};
 
 /// Every settings section the server knows about. Adding a section means registering it
 /// here; it then shows up in `settings.schema.json` and (later) the dashboard.
@@ -65,7 +65,7 @@ pub struct AuthSettings {
     pub session_days: u32,
     /// HTTPS-only sign-in cookie
     ///
-    /// Turn on when Nitrate is reached over HTTPS, e.g. behind a reverse proxy. Browsers then
+    /// Turn on when TruckBed is reached over HTTPS, e.g. behind a reverse proxy. Browsers then
     /// never send the sign-in cookie over plain HTTP.
     #[schemars(extend(
         "x-restart" = true,
@@ -155,7 +155,7 @@ impl SettingsSection for AuthSettings {
 pub struct EmailSettings {
     /// Mail server
     ///
-    /// The SMTP server that sends Nitrate's email (password resets, confirmations,
+    /// The SMTP server that sends TruckBed's email (password resets, confirmations,
     /// invitations), e.g. smtp.example.com. Empty: no email.
     #[schemars(extend("x-docs" = "settings.md#email"))]
     pub smtp_host: Option<String>,
@@ -179,7 +179,7 @@ pub struct EmailSettings {
     pub smtp_password: Option<String>,
     /// Sender
     ///
-    /// Who the email comes from, e.g. Nitrate <nitrate@example.com>. Many mail servers only
+    /// Who the email comes from, e.g. TruckBed <truckbed@example.com>. Many mail servers only
     /// accept their own addresses here.
     pub from_address: Option<String>,
 }
@@ -212,7 +212,7 @@ impl Default for EmailSettings {
 
 impl EmailSettings {
     /// The mail server to use; `None` when email isn't set up.
-    pub fn smtp(&self) -> Result<Option<nitrate_auth::mail::SmtpConfig>, String> {
+    pub fn smtp(&self) -> Result<Option<truckbed_auth::mail::SmtpConfig>, String> {
         let Some(host) = self
             .smtp_host
             .as_deref()
@@ -227,13 +227,13 @@ impl EmailSettings {
             .map(str::trim)
             .filter(|f| !f.is_empty())
             .ok_or("email needs a sender address (from_address)")?;
-        let config = nitrate_auth::mail::SmtpConfig {
+        let config = truckbed_auth::mail::SmtpConfig {
             host: host.to_owned(),
             port: self.smtp_port,
             security: match self.smtp_security {
-                SmtpSecurity::Starttls => nitrate_auth::mail::SmtpSecurity::StartTls,
-                SmtpSecurity::Tls => nitrate_auth::mail::SmtpSecurity::Tls,
-                SmtpSecurity::None => nitrate_auth::mail::SmtpSecurity::None,
+                SmtpSecurity::Starttls => truckbed_auth::mail::SmtpSecurity::StartTls,
+                SmtpSecurity::Tls => truckbed_auth::mail::SmtpSecurity::Tls,
+                SmtpSecurity::None => truckbed_auth::mail::SmtpSecurity::None,
             },
             username: self.smtp_username.clone().filter(|u| !u.trim().is_empty()),
             password: self.smtp_password.clone().filter(|p| !p.is_empty()),
@@ -259,9 +259,9 @@ impl SettingsSection for EmailSettings {
 
 /// The sign-in policy from saved settings: what the API applies without a restart.
 pub fn account_policy(
-    settings: &nitrate_settings::Settings,
-) -> Result<nitrate_api::accounts::AccountPolicy, String> {
-    use nitrate_api::accounts::{AccountPolicy, IpNet, MfaRequirement};
+    settings: &truckbed_settings::Settings,
+) -> Result<truckbed_api::accounts::AccountPolicy, String> {
+    use truckbed_api::accounts::{AccountPolicy, IpNet, MfaRequirement};
     let auth: AuthSettings = settings.get();
     let email: EmailSettings = settings.get();
     let server: ServerSettings = settings.get();
@@ -354,7 +354,7 @@ pub struct MetadataSettings {
     /// Your TMDB API key
     ///
     /// Your own key from themoviedb.org (a v3 key or a v4 read-access token). Leave empty to
-    /// use the key built into Nitrate.
+    /// use the key built into TruckBed.
     #[schemars(extend(
         "x-secret" = true,
         "x-restart" = true,
@@ -454,7 +454,7 @@ pub struct ServerSettings {
     pub shutdown_grace_secs: u64,
     /// Public address
     ///
-    /// The address people use to reach Nitrate, e.g. https://media.example.com. Links in
+    /// The address people use to reach TruckBed, e.g. https://media.example.com. Links in
     /// emails (password resets, invitations) point here.
     #[schemars(extend("x-category" = "networking", "x-docs" = "settings.md#public-address"))]
     pub public_url: Option<String>,
@@ -469,15 +469,15 @@ pub struct ServerSettings {
         "x-docs" = "settings.md#trusted-proxies"
     ))]
     pub trusted_proxies: Vec<String>,
-    /// Sites that may embed Nitrate
+    /// Sites that may embed TruckBed
     ///
-    /// Web addresses (like https://dash.example.com) that may show Nitrate inside their own
+    /// Web addresses (like https://dash.example.com) that may show TruckBed inside their own
     /// pages, for dashboards that frame their apps. * allows every site. Empty: none.
     #[schemars(extend(
         "x-restart" = true,
         "x-category" = "networking",
         "x-advanced" = true,
-        "x-docs" = "settings.md#sites-that-may-embed-nitrate"
+        "x-docs" = "settings.md#sites-that-may-embed-truckbed"
     ))]
     pub frame_ancestors: Vec<String>,
 }
@@ -485,12 +485,12 @@ pub struct ServerSettings {
 impl Default for ServerSettings {
     fn default() -> Self {
         Self {
-            name: "Nitrate".into(),
+            name: "TruckBed".into(),
             bind: "0.0.0.0:8420".into(),
             web_dir: None,
             shutdown_grace_secs: 10,
             public_url: None,
-            trusted_proxies: nitrate_api::accounts::DEFAULT_TRUSTED_PROXIES
+            trusted_proxies: truckbed_api::accounts::DEFAULT_TRUSTED_PROXIES
                 .iter()
                 .map(|net| (*net).to_owned())
                 .collect(),
@@ -568,7 +568,7 @@ impl SettingsSection for ServerSettings {
         }
         self.public_url()?;
         for proxy in &self.trusted_proxies {
-            nitrate_api::accounts::IpNet::parse(proxy)?;
+            truckbed_api::accounts::IpNet::parse(proxy)?;
         }
         self.frame_ancestors()?;
         Ok(())
@@ -581,7 +581,7 @@ pub struct LoggingSettings {
     /// Log detail
     ///
     /// How much the server writes to its log: error, warn, info, debug or trace. Experts can
-    /// set it per part, e.g. info,nitrate_api=debug. RUST_LOG, when set, wins.
+    /// set it per part, e.g. info,truckbed_api=debug. RUST_LOG, when set, wins.
     #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#log-detail"))]
     pub level: String,
     /// Log format
@@ -615,12 +615,12 @@ impl SettingsSection for LoggingSettings {
     const CATEGORY: &'static str = "logs";
 }
 
-/// Where the server keeps its files. Set by CLI flags or `NITRATE_{CONFIG,DATA,CACHE}_DIR`;
+/// Where the server keeps its files. Set by CLI flags or `TRUCKBED_{CONFIG,DATA,CACHE}_DIR`;
 /// otherwise the platform defaults (XDG on Linux, `%APPDATA%` on Windows). The container
 /// image points config and data both at `/config` (one volume) and cache at `/cache`.
 #[derive(Debug, Clone)]
 pub struct Dirs {
-    /// `nitrate.toml` lives here.
+    /// `truckbed.toml` lives here.
     pub config: PathBuf,
     /// Database, metadata, images.
     pub data: PathBuf,
@@ -634,7 +634,7 @@ impl Dirs {
         data: Option<PathBuf>,
         cache: Option<PathBuf>,
     ) -> anyhow::Result<Self> {
-        let project = directories::ProjectDirs::from("", "", "nitrate");
+        let project = directories::ProjectDirs::from("", "", "truckbed");
         let fallback = |pick: fn(&directories::ProjectDirs) -> PathBuf| {
             project.as_ref().map(pick).ok_or_else(|| {
                 anyhow::anyhow!("no home directory; pass --config-dir/--data-dir/--cache-dir")
@@ -648,7 +648,7 @@ impl Dirs {
     }
 
     pub fn config_file(&self) -> PathBuf {
-        self.config.join("nitrate.toml")
+        self.config.join("truckbed.toml")
     }
 
     pub fn create_all(&self) -> std::io::Result<()> {

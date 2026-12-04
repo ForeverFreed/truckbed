@@ -11,7 +11,7 @@
 set -euo pipefail
 
 OUT="${1:-/state/media}"
-DUR="${NITRATE_DEV_MEDIA_SECONDS:-20}"
+DUR="${TRUCKBED_DEV_MEDIA_SECONDS:-20}"
 mkdir -p "$OUT"
 # libnuma inside the container prints harmless "set_mempolicy" noise from x265; drop it.
 ff() { ffmpeg -hide_banner -loglevel error -y "$@" 2> >(grep -v "set_mempolicy" >&2); }

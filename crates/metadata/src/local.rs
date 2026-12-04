@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use nitrate_core::model::ImageKind;
+use truckbed_core::model::ImageKind;
 
 pub const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 

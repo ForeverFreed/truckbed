@@ -79,7 +79,7 @@ pub struct AuditParams {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportSettingsRequest {
-    /// A `nitrate.toml` document, as from `GET /settings/export`.
+    /// A `truckbed.toml` document, as from `GET /settings/export`.
     pub toml: String,
 }
 
@@ -96,11 +96,11 @@ fn admin(state: &AppState) -> ApiResult<&SettingsAdmin> {
 async fn view(
     state: &AppState,
     s: &SettingsAdmin,
-    saved: &nitrate_settings::Settings,
+    saved: &truckbed_settings::Settings,
 ) -> ApiResult<SettingsView> {
     let values = saved.to_json();
     let metadata_refresh_suggested =
-        nitrate_db::meta::flag(&state.db, nitrate_db::meta::METADATA_REFRESH_SUGGESTED).await?;
+        truckbed_db::meta::flag(&state.db, truckbed_db::meta::METADATA_REFRESH_SUGGESTED).await?;
     Ok(SettingsView {
         schema: s.registry.json_schema(),
         restart_required: s.registry.restart_pending(&values, &s.running),
@@ -112,8 +112,8 @@ async fn view(
     })
 }
 
-fn invalid(e: nitrate_settings::SettingsError) -> ApiError {
-    use nitrate_settings::SettingsError as E;
+fn invalid(e: truckbed_settings::SettingsError) -> ApiError {
+    use truckbed_settings::SettingsError as E;
     match e {
         E::UnknownSection(_) => ApiError::not_found("settings section"),
         E::Io(e) => ApiError::internal(e),
@@ -121,7 +121,7 @@ fn invalid(e: nitrate_settings::SettingsError) -> ApiError {
     }
 }
 
-async fn load_saved(s: &SettingsAdmin) -> ApiResult<nitrate_settings::Settings> {
+async fn load_saved(s: &SettingsAdmin) -> ApiResult<truckbed_settings::Settings> {
     let registry = s.registry.clone();
     let path = s.config_file.clone();
     tokio::task::spawn_blocking(move || registry.load(Some(&path)))
@@ -132,7 +132,7 @@ async fn load_saved(s: &SettingsAdmin) -> ApiResult<nitrate_settings::Settings> 
 }
 
 /// Puts settings that apply without a restart into effect (the sign-in policy).
-fn apply_live(state: &AppState, s: &SettingsAdmin, saved: &nitrate_settings::Settings) {
+fn apply_live(state: &AppState, s: &SettingsAdmin, saved: &truckbed_settings::Settings) {
     if let Some(policy) = s.account_policy {
         match policy(saved) {
             Ok(policy) => state.accounts.set_policy(policy),
@@ -148,19 +148,24 @@ async fn audit(
     s: &SettingsAdmin,
     user: &CurrentUser,
     action: &str,
-    before: &nitrate_settings::Settings,
-    after: &nitrate_settings::Settings,
+    before: &truckbed_settings::Settings,
+    after: &truckbed_settings::Settings,
 ) -> ApiResult<()> {
     let changes = s.registry.diff(before, after);
     if changes.is_empty() {
         return Ok(());
     }
     let json = serde_json::to_string(&changes).map_err(ApiError::internal)?;
-    nitrate_db::audit::record(&state.db, user.user.id, &user.user.username, action, &json).await?;
+    truckbed_db::audit::record(&state.db, user.user.id, &user.user.username, action, &json).await?;
     if s.registry.needs_metadata_refresh(&changes)
-        && !nitrate_db::libraries::list(&state.db).await?.is_empty()
+        && !truckbed_db::libraries::list(&state.db).await?.is_empty()
     {
-        nitrate_db::meta::set(&state.db, nitrate_db::meta::METADATA_REFRESH_SUGGESTED, "1").await?;
+        truckbed_db::meta::set(
+            &state.db,
+            truckbed_db::meta::METADATA_REFRESH_SUGGESTED,
+            "1",
+        )
+        .await?;
     }
     for c in &changes {
         tracing::info!(user = %user.user.username, setting = %format!("{}.{}", c.section, c.key), "setting changed");
@@ -170,7 +175,7 @@ async fn audit(
 
 /// Every setting: schema, saved values and what's set by environment variables.
 #[utoipa::path(get, path = "/settings", tag = "settings",
-    responses((status = 200, body = SettingsView), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = SettingsView), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_settings(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -194,9 +199,9 @@ pub async fn get_settings(
     request_body(content = std::collections::HashMap<String, serde_json::Value>, description = "Fields to set"),
     responses(
         (status = 200, body = SettingsView),
-        (status = 400, description = "Invalid value", body = nitrate_core::ApiErrorBody),
-        (status = 404, body = nitrate_core::ApiErrorBody),
-        (status = 412, description = "Changed by someone else since it was loaded", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "Invalid value", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 412, description = "Changed by someone else since it was loaded", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn put_section(
     State(state): State<AppState>,
@@ -251,14 +256,14 @@ pub async fn put_section(
 
 /// Recent changes to the server settings, newest first: who changed what, and when.
 #[utoipa::path(get, path = "/settings/audit", tag = "settings", params(AuditParams),
-    responses((status = 200, body = [SettingsAuditEntry]), (status = 403, body = nitrate_core::ApiErrorBody)))]
+    responses((status = 200, body = [SettingsAuditEntry]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn audit_log(
     State(state): State<AppState>,
     _admin: AdminUser,
     Query(params): Query<AuditParams>,
 ) -> ApiResult<Json<Vec<SettingsAuditEntry>>> {
     let limit = params.limit.unwrap_or(50).clamp(1, 200);
-    let entries = nitrate_db::audit::list(&state.db, limit, params.before).await?;
+    let entries = truckbed_db::audit::list(&state.db, limit, params.before).await?;
     Ok(Json(
         entries
             .into_iter()
@@ -274,21 +279,21 @@ pub async fn audit_log(
     ))
 }
 
-/// The config file's settings as a `nitrate.toml`, for backups: only settings changed from
+/// The config file's settings as a `truckbed.toml`, for backups: only settings changed from
 /// their defaults. Secrets (API keys, passwords) and settings from environment variables are
 /// left out.
 #[utoipa::path(get, path = "/settings/export", tag = "settings",
     responses(
-        (status = 200, description = "nitrate-settings.toml", content_type = "application/toml"),
-        (status = 403, body = nitrate_core::ApiErrorBody),
+        (status = 200, description = "truckbed-settings.toml", content_type = "application/toml"),
+        (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<Response> {
     let s = admin(&state)?;
     let header_text = format!(
-        "# Nitrate settings, exported from \"{}\" ({}).\n# Only settings changed from their \
+        "# TruckBed settings, exported from \"{}\" ({}).\n# Only settings changed from their \
          defaults. Secrets and settings from environment variables are not included.\n\n",
         state.server_name,
-        nitrate_core::SERVER_VERSION
+        truckbed_core::SERVER_VERSION
     );
     let registry = s.registry.clone();
     let path = s.config_file.clone();
@@ -303,7 +308,7 @@ pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResu
             (header::CONTENT_TYPE, "application/toml; charset=utf-8"),
             (
                 header::CONTENT_DISPOSITION,
-                "attachment; filename=\"nitrate-settings.toml\"",
+                "attachment; filename=\"truckbed-settings.toml\"",
             ),
         ],
         body,
@@ -316,7 +321,7 @@ pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResu
 #[utoipa::path(post, path = "/settings/import", tag = "settings", request_body = ImportSettingsRequest,
     responses(
         (status = 200, body = SettingsView),
-        (status = 400, description = "Not a valid settings file", body = nitrate_core::ApiErrorBody),
+        (status = 400, description = "Not a valid settings file", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn import(
     State(state): State<AppState>,
@@ -346,8 +351,8 @@ pub async fn import(
 #[utoipa::path(post, path = "/system/restart", tag = "system",
     responses(
         (status = 202, description = "Restarting"),
-        (status = 403, body = nitrate_core::ApiErrorBody),
-        (status = 503, description = "This server can't restart itself", body = nitrate_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "This server can't restart itself", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn restart(
     State(state): State<AppState>,

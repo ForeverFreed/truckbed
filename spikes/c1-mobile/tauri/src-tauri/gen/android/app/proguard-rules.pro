@@ -20,4 +20,4 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 # C1 spike: the plugin is found by name over JNI; Tauri reads its @Command methods reflectively.
--keep class dev.nitrate.shell.** { *; }
+-keep class dev.truckbed.shell.** { *; }

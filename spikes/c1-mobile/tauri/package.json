@@ -1,5 +1,5 @@
 {
-  "name": "nitrate-c1-tauri",
+  "name": "truckbed-c1-tauri",
   "private": true,
   "scripts": { "tauri": "tauri" },
   "devDependencies": { "@tauri-apps/cli": "^2" }

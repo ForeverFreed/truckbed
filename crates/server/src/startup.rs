@@ -5,14 +5,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context;
-use nitrate_api::{AppState, AppStateInner, AuthConfig};
-use nitrate_auth::LoginLimiter;
-use nitrate_db::Db;
-use nitrate_events::EventBus;
-use nitrate_library::{LibraryManager, LibraryWatcher, ScanOptions};
-use nitrate_metadata::tmdb::TmdbClient;
-use nitrate_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
-use nitrate_settings::Settings;
+use truckbed_api::{AppState, AppStateInner, AuthConfig};
+use truckbed_auth::LoginLimiter;
+use truckbed_db::Db;
+use truckbed_events::EventBus;
+use truckbed_library::{LibraryManager, LibraryWatcher, ScanOptions};
+use truckbed_metadata::tmdb::TmdbClient;
+use truckbed_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
+use truckbed_settings::Settings;
 
 use crate::config::{
     AuthSettings, Dirs, LibrarySettings, MetadataSettings, PluginsSettings, ServerSettings,
@@ -29,9 +29,9 @@ pub struct Started {
 pub async fn start(
     dirs: &Dirs,
     settings: &Settings,
-    logs: nitrate_events::LogBuffer,
+    logs: truckbed_events::LogBuffer,
 ) -> anyhow::Result<Started> {
-    use nitrate_api::dto::{Problem, Severity};
+    use truckbed_api::dto::{Problem, Severity};
     let mut problems = Vec::new();
     dirs.create_all()
         .context("cannot create server directories")?;
@@ -43,12 +43,12 @@ pub async fn start(
     let plugin_settings: PluginsSettings = settings.get();
     let registry = Arc::new(crate::config::registry());
 
-    let db_path = dirs.data.join("nitrate.db");
+    let db_path = dirs.data.join("truckbed.db");
     let db = Db::open(&db_path)
         .await
         .with_context(|| format!("cannot open database {}", db_path.display()))?;
     // One-off data upgrades whose rules live in Rust (not SQL migrations).
-    let resorted = nitrate_db::items::upgrade_sort_titles(&db)
+    let resorted = truckbed_db::items::upgrade_sort_titles(&db)
         .await
         .context("cannot upgrade sort keys")?;
     if resorted > 0 {
@@ -56,7 +56,7 @@ pub async fn start(
     }
     let color_db = db.clone();
     tokio::spawn(async move {
-        match nitrate_metadata::fill_image_colors(&color_db).await {
+        match truckbed_metadata::fill_image_colors(&color_db).await {
             Ok(0) => {}
             Ok(n) => tracing::info!(images = n, "computed image placeholder colours"),
             Err(e) => tracing::warn!("computing image colours failed: {e}"),
@@ -72,7 +72,7 @@ pub async fn start(
             .filter(|d| !d.as_os_str().is_empty())
             .unwrap_or_else(|| dirs.data.join("plugins"));
         let (source_registry, config_file) = (registry.clone(), dirs.config_file());
-        let source: nitrate_plugin_host::SettingsSource = Arc::new(move |id| {
+        let source: truckbed_plugin_host::SettingsSource = Arc::new(move |id| {
             source_registry
                 .table(Some(&config_file), "plugin", id)
                 .unwrap_or_else(|e| {
@@ -80,11 +80,11 @@ pub async fn start(
                     Default::default()
                 })
         });
-        match nitrate_plugin_host::PluginHost::start(
+        match truckbed_plugin_host::PluginHost::start(
             db.clone(),
             &bus,
             dir.clone(),
-            nitrate_plugin_host::Limits::default(),
+            truckbed_plugin_host::Limits::default(),
             source,
         )
         .await
@@ -116,7 +116,7 @@ pub async fn start(
             None => {
                 tracing::warn!(
                     "no TMDB API key: only local NFO files and artwork will be used. \
-                     Set metadata.tmdb_api_key (NITRATE__METADATA__TMDB_API_KEY) to fetch metadata."
+                     Set metadata.tmdb_api_key (TRUCKBED__METADATA__TMDB_API_KEY) to fetch metadata."
                 );
                 None
             }
@@ -169,14 +169,14 @@ pub async fn start(
 
     // First run: no users yet. Only someone who can read the log or the config folder can
     // claim the server.
-    let (setup_token, setup_token_file) = if nitrate_db::users::count(&db).await? == 0 {
-        let token = nitrate_auth::new_setup_token();
+    let (setup_token, setup_token_file) = if truckbed_db::users::count(&db).await? == 0 {
+        let token = truckbed_auth::new_setup_token();
         let file = dirs.config.join("setup-token");
         if let Err(e) = write_private(&file, &token) {
             tracing::warn!(path = %file.display(), "cannot write setup token file: {e}");
         }
         tracing::warn!(
-            "\n\n    Nitrate is not set up yet. Open the web UI and enter this setup token:\n\n        {token}\n\n    (also saved in {})\n",
+            "\n\n    TruckBed is not set up yet. Open the web UI and enter this setup token:\n\n        {token}\n\n    (also saved in {})\n",
             file.display()
         );
         (Some(token), Some(file))
@@ -184,8 +184,8 @@ pub async fn start(
         (None, None)
     };
 
-    let software: Arc<dyn nitrate_transcode::VideoEncoder> =
-        Arc::new(nitrate_transcode::Software {
+    let software: Arc<dyn truckbed_transcode::VideoEncoder> =
+        Arc::new(truckbed_transcode::Software {
             preset: transcoding.software_preset.as_str().into(),
         });
     let (gpu, hardware) = pick_gpu(&transcoding).await;
@@ -193,8 +193,8 @@ pub async fn start(
         Some(gpu) => (gpu, Some(software)),
         None => (software, None),
     };
-    let transcoder = nitrate_transcode::TranscodeManager::start_with_fallback(
-        nitrate_transcode::TranscodeConfig {
+    let transcoder = truckbed_transcode::TranscodeManager::start_with_fallback(
+        truckbed_transcode::TranscodeConfig {
             ffmpeg_path: transcoding.ffmpeg_path.clone(),
             work_dir: transcoding
                 .transcode_dir
@@ -246,7 +246,7 @@ pub async fn start(
     // falls back to the defaults (no sign-up, no email) rather than refusing to start.
     let account_policy = crate::config::account_policy(settings).unwrap_or_else(|e| {
         tracing::error!("account settings can't be applied: {e}");
-        nitrate_api::accounts::AccountPolicy::default()
+        truckbed_api::accounts::AccountPolicy::default()
     });
     let state = AppState(Arc::new(AppStateInner {
         server_name: server.name.clone(),
@@ -265,7 +265,7 @@ pub async fn start(
         subtitle_cache: dirs.cache.join("subtitles"),
         transcoder,
         hardware,
-        settings: Some(nitrate_api::state::SettingsAdmin {
+        settings: Some(truckbed_api::state::SettingsAdmin {
             registry,
             config_file: dirs.config_file(),
             running: settings.to_json(),
@@ -273,12 +273,12 @@ pub async fn start(
             account_policy: Some(crate::config::account_policy),
         }),
         max_transcode_height: transcoding.max_height,
-        lifecycle: nitrate_api::Lifecycle::restartable(),
+        lifecycle: truckbed_api::Lifecycle::restartable(),
         logs,
         startup_problems: problems,
-        accounts: nitrate_api::accounts::Accounts::new(
+        accounts: truckbed_api::accounts::Accounts::new(
             account_policy,
-            nitrate_auth::mail::Mailer::Smtp,
+            truckbed_auth::mail::Mailer::Smtp,
         ),
         plugins,
         stream_tokens: Default::default(),
@@ -291,10 +291,10 @@ pub async fn start(
         let mut ticker = tokio::time::interval(Duration::from_secs(6 * 3600));
         loop {
             ticker.tick().await;
-            if let Err(e) = nitrate_db::sessions::delete_expired(&cleanup_db).await {
+            if let Err(e) = truckbed_db::sessions::delete_expired(&cleanup_db).await {
                 tracing::warn!("session cleanup failed: {e}");
             }
-            if let Err(e) = nitrate_db::accounts::delete_expired_email_tokens(&cleanup_db).await {
+            if let Err(e) = truckbed_db::accounts::delete_expired_email_tokens(&cleanup_db).await {
                 tracing::warn!("email link cleanup failed: {e}");
             }
         }
@@ -307,11 +307,11 @@ pub async fn start(
 async fn pick_gpu(
     settings: &TranscodingSettings,
 ) -> (
-    Option<Arc<dyn nitrate_transcode::VideoEncoder>>,
-    nitrate_transcode::vaapi::HardwareInfo,
+    Option<Arc<dyn truckbed_transcode::VideoEncoder>>,
+    truckbed_transcode::vaapi::HardwareInfo,
 ) {
     use crate::config::HardwareAcceleration as Hw;
-    use nitrate_transcode::vaapi::{self, HardwareInfo};
+    use truckbed_transcode::vaapi::{self, HardwareInfo};
     let mut info = HardwareInfo {
         encoder: "software".into(),
         render_nodes: vaapi::render_nodes(),
@@ -352,7 +352,7 @@ async fn pick_gpu(
             info.device = Some(device.clone());
             info.vaapi = Some(caps.clone());
             (
-                Some(Arc::new(nitrate_transcode::Vaapi { device, caps })),
+                Some(Arc::new(truckbed_transcode::Vaapi { device, caps })),
                 info,
             )
         }

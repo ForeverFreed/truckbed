@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Synthetic codec-matrix clips for the C2 spike (never real media, never committed).
-# Runs inside nitrate-dev (ffmpeg): spikes/c2-desktop/run.sh gen-media
+# Runs inside truckbed-dev (ffmpeg): spikes/c2-desktop/run.sh gen-media
 set -euo pipefail
 OUT="${1:-/state/c2/media}"
 DUR="${C2_SECONDS:-30}"
