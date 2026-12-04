@@ -1,6 +1,6 @@
 # Sandboxed TruckBed dev toolchain: Rust + Node/pnpm + ffmpeg (for the sample-media generator).
 # Nothing is installed on the host. dev/truckbed shows how this image is run.
-FROM node:24-trixie AS node
+FROM node:26-trixie AS node
 
 FROM rust:1.100-trixie
 
