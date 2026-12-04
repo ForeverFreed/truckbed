@@ -2,10 +2,12 @@ name: CI
 
 # Kept within the free Actions allowance for a private repo:
 # - pushes and PRs that only touch docs don't run CI;
-# - the Windows job runs weekly, on version tags and on demand, not on every push;
+# - the Windows job and the advisory lookup run weekly, on version tags and on demand, not on
+#   every push;
 # - the release image (amd64 + arm64, the arm64 half compiled under emulation) is built only for
 #   version tags (v*) and on demand.
 # `dev/nitrate check` runs the same Linux checks locally before every commit.
+# Actions are pinned by commit, with the version in a comment.
 on:
   push:
     branches: [main]
@@ -20,7 +22,7 @@ on:
       - "docs/**"
       - "LICENSE"
   schedule:
-    - cron: "17 6 * * 1" # Mondays 06:17 UTC: the Windows job
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC: the Windows job and the advisory lookup
   workflow_dispatch:
     inputs:
       windows:
@@ -54,7 +56,9 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       # The dev image, the build folder and the UI test browsers need about 15 GB together,
       # which is all a hosted runner promises. These preinstalled toolchains are never used.
       - name: Free disk space
@@ -64,7 +68,7 @@ jobs:
       # v2: built with CI's cargo settings (see dev/nitrate). A new prefix starts clean, so
       # artifacts built with other settings aren't restored next to the new ones.
       - name: Cache cargo and pnpm state
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             dev/state/home/.cargo/registry
@@ -83,7 +87,7 @@ jobs:
       # of the server they ran against.
       - name: Upload UI test results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-results-${{ matrix.arch }}
           path: |
@@ -100,14 +104,32 @@ jobs:
       || (github.event_name == 'workflow_dispatch' && inputs.windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.100"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --workspace --locked
       # --no-fail-fast: report every failing crate, not just the first.
       - run: cargo test --workspace --locked --no-fail-fast
+
+  # Known vulnerabilities in the locked dependencies (RustSec). Not part of `dev/nitrate check`:
+  # the answer changes without the repo changing.
+  advisories:
+    if: >-
+      github.event_name == 'schedule'
+      || startsWith(github.ref, 'refs/tags/v')
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: dev/nitrate image
+      - run: dev/nitrate cargo deny check advisories
+      - run: dev/nitrate cargo deny --manifest-path plugin-api/Cargo.toml check advisories
 
   image:
     needs: check
@@ -119,15 +141,17 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: docker/Dockerfile

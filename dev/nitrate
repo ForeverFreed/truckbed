@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run a command inside the sandboxed Nitrate dev container.
 #   dev/nitrate image               -> build the dev image
-#   dev/nitrate check               -> everything CI runs (fmt, clippy, tests, codegen drift, UI lint/build/budget/e2e)
+#   dev/nitrate check               -> everything CI runs (fmt, clippy, licences, tests, codegen drift, UI lint/build/budget/e2e)
 #   dev/nitrate ui-e2e              -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built)
 #   dev/nitrate codegen             -> regenerate openapi.json, settings.schema.json and the TS API client
 #   dev/nitrate ui                  -> build the web UI (apps/ui/dist)

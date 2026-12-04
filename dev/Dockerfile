@@ -29,6 +29,20 @@ RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4 \
 # wasm32-wasip2: plugins (plugin-api/) are WebAssembly components.
 RUN rustup component add rustfmt clippy && rustup target add wasm32-wasip2
 
+# cargo-deny checks dependency licences (deny.toml). A release binary, pinned by checksum.
+ARG CARGO_DENY=0.22.3
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) triple=x86_64-unknown-linux-musl sum=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c ;; \
+        arm64) triple=aarch64-unknown-linux-musl sum=7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d ;; \
+        *) echo "no cargo-deny build for this architecture" >&2; exit 1 ;; \
+    esac \
+    && curl -4 -sSfL -o /tmp/cargo-deny.tar.gz \
+        "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY}/cargo-deny-${CARGO_DENY}-${triple}.tar.gz" \
+    && echo "${sum}  /tmp/cargo-deny.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/cargo-deny.tar.gz -C /usr/local/cargo/bin --strip-components=1 \
+        "cargo-deny-${CARGO_DENY}-${triple}/cargo-deny" \
+    && rm /tmp/cargo-deny.tar.gz
+
 # The container runs as the host uid, so the shared caches must be world-writable.
 ENV CARGO_HOME=/state/home/.cargo \
     CARGO_TARGET_DIR=/state/target \

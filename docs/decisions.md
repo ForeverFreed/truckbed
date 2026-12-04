@@ -283,8 +283,16 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-02*
 
-- **Current state:** the Linux checks (x86_64 and aarch64, the same `dev/nitrate check` as locally) run on pushes and PRs to `main`, except docs-only changes. Windows builds and runs its tests weekly, on version tags and on demand. The release image (amd64 + arm64) is built only for `v*` tags and on demand, so nothing is published from `main`.
+- **Current state:** the Linux checks (x86_64 and aarch64, the same `dev/nitrate check` as locally) run on pushes and PRs to `main`, except docs-only changes. Windows builds and runs its tests weekly, on version tags and on demand, and so does the advisory lookup. The release image (amd64 + arm64) is built only for `v*` tags and on demand, so nothing is published from `main`.
 - **Why:** this was sized for a private repo's free Actions minutes. Running Windows on every PR and building the image more often are on the [pre-public checklist](roadmap.md#before-going-public).
+
+### Dependency licences and advisories
+
+*2026-12-03*
+
+- **Decision:** `dev/nitrate check` runs cargo-deny's licence, source and wildcard checks (`deny.toml`) on the server workspace and on `plugin-api`. A crate with a licence that isn't on the allow-list fails the check until someone reads the licence and adds it. Known vulnerabilities (RustSec) are looked up by a separate CI job: weekly, on version tags and on demand.
+- **Why:** the licence answer depends only on `Cargo.lock`, so it belongs in the check. The advisory answer changes without the repo changing and needs the network, so in the check it would fail commits that touched nothing.
+- **Current state:** every licence in the tree is GPL-3.0-or-later compatible (the list is in `deny.toml`). The npm packages shipped in the UI are MIT, ISC, 0BSD or Apache-2.0, plus the two fonts under the SIL Open Font License; nothing checks those automatically *(planned)*.
 
 ### Image name
 

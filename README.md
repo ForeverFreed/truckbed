@@ -120,7 +120,7 @@ Every tool runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): R
 
 ```sh
 dev/nitrate image       # build the dev image (once, and when dev/Dockerfile changes)
-dev/nitrate check       # everything CI runs: fmt, clippy, tests, codegen drift, UI lint/build/size report/e2e
+dev/nitrate check       # everything CI runs: fmt, clippy, licences, tests, codegen drift, UI lint/build/size report/e2e
 dev/nitrate codegen     # regenerate openapi.json, settings.schema.json and the TS client
 dev/nitrate ui          # build the web UI into apps/ui/dist
 dev/nitrate server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist

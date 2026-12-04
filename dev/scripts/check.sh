@@ -11,6 +11,10 @@ cargo fmt --all --check
 step "clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 
+step "dependency licences and sources (deny.toml)"
+cargo deny check licenses bans sources
+cargo deny --manifest-path plugin-api/Cargo.toml check licenses bans sources
+
 step "plugins (SDK, examples, test plugin for wasm32-wasip2)"
 dev/scripts/plugins.sh check
 

@@ -162,8 +162,10 @@ The pre-public checklist. IDs such as RUST-001 refer to the maintainer's audit n
 - [x] **TB-017.** Remove `updateSnapshots: "missing"` from `apps/ui/playwright.config.ts`, so a missing baseline fails CI.
 - [x] **TB-022.** Make the wait loops in `dev/scripts/ui-e2e.sh` fail on timeout.
 - [ ] **TB-030.** Run Windows, including clippy, on every PR (`.github/workflows/ci.yml`). Public repos get free runners.
-- [ ] **TB-031.** Pin actions by commit SHA in `.github/workflows/ci.yml`, and give each job the least `permissions:` it needs.
-- [ ] **TB-032.** Add Dependabot and cargo-deny with a licence allow-list, then confirm that every dependency is GPL-3-compatible.
+- [x] **TB-031 (actions pinned).** Actions in `.github/workflows/ci.yml` are pinned by commit SHA, and checkouts don't keep the token.
+- [x] **TB-032 (licences).** cargo-deny with a licence allow-list (`deny.toml`) runs in `dev/nitrate check`; every dependency is GPL-3-compatible. CI looks up advisories weekly.
+- [ ] **TB-032 (Dependabot).** Add `.github/dependabot.yml` (cargo for the workspace and `plugin-api`, npm, github-actions, docker), so the pinned actions and images get updates. Each of its PRs runs CI.
+- [ ] **Advisories.** Fix what the first lookup found: `quick-xml` 0.38 (RUSTSEC-2026-0194 and -0195; it parses NFO files in `crates/metadata`), the SQLite bundled by `sqlx` 0.8 (RUSTSEC-2026-0459), and the yanked `pin-project-lite` and `sha2` versions in `Cargo.lock`.
 - [ ] **TB-033.** Build the release image (`docker/Dockerfile`) on PRs, or at least on `main`.
 - [x] **TB-039.** Add `.env*` to `.dockerignore`.
 

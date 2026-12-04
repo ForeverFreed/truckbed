@@ -1,0 +1,45 @@
+# cargo-deny (https://embarkstudios.github.io/cargo-deny/), run by `dev/nitrate check`:
+# every crate in the server's build, and in the plugin SDK and example plugins, carries a
+# licence that can ship in a GPL-3.0-or-later binary, and comes from crates.io. Advisories
+# aren't checked there: they need the network and change without the repo changing. CI looks
+# them up weekly instead.
+
+[graph]
+all-features = true
+
+[licenses]
+# Each of these is compatible with GPL-3.0-or-later (https://www.gnu.org/licenses/license-list.html).
+# A crate with a new licence fails the check until the licence is read and added here.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "GPL-3.0-or-later",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+# plugin-api is checked against the same list and uses fewer of them.
+unused-allowed-license = "allow"
+
+[bans]
+# Two versions of one crate are common in a tree this size; the check is about licences.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

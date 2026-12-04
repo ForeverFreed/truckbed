@@ -69,7 +69,7 @@ Comments are documentation, and the repo is public.
 - **Fail, don't silently pass.** A test or script that can't do its job fails or shows as skipped; it never returns early as a pass. Gate real-tool tests with `#[ignore = "needs …"]` and run them with `--include-ignored` where the tool exists. Every wait loop ends with an explicit failure.
 - **No fixed sleeps.** Wait for something observable (`expect.poll`, `waitForFunction`, a status endpoint). To assert that something did *not* happen, first wait for a later event that does.
 - **Status before body.** Check the HTTP status before asserting on body fields, and never turn a failed JSON parse into `Null`.
-- **Pin build inputs.** Actions are pinned by commit SHA and base images by version or digest; Dependabot updates them.
+- **Pin build inputs.** Actions are pinned by commit SHA and base images by version or digest. Dependabot will update them *(planned)*.
 
 ## UI rules
 
