@@ -9,7 +9,7 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 - **Sandboxed toolchain.** Run cargo/pnpm/node/ffmpeg only through `dev/truckbed` (Docker). Don't install toolchains or packages on the host, and don't use the host's `cargo`/`node`.
 - **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. TruckBed is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/truckbed codegen`, commit both.
-- **`dev/truckbed check` must pass before every commit.** It is exactly what CI runs.
+- **`dev/truckbed check` must pass before every commit that changes code, scripts, tests or build files.** It is exactly what CI runs. A commit that only touches prose docs (`*.md`) doesn't need it.
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
