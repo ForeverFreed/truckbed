@@ -62,7 +62,12 @@ export default {
     {
       // The token file is where raw values live.
       files: ["src/styles/tokens.css"],
-      rules: { "color-no-hex": null, "function-disallowed-list": null, "declaration-property-value-disallowed-list": null },
+      // `rgb()`/`hsl()` are fine here; the Chromium 85 function bans still apply.
+      rules: {
+        "color-no-hex": null,
+        "function-disallowed-list": chromium85Bans["function-disallowed-list"],
+        "declaration-property-value-disallowed-list": null,
+      },
     },
   ],
 };
