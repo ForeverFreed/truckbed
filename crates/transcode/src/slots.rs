@@ -11,9 +11,10 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use tokio::sync::oneshot;
+// The clock the sessions measure idle time on.
+use tokio::time::Instant;
 
 use crate::session::SessionError;
 
