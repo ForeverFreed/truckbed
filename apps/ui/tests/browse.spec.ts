@@ -129,6 +129,27 @@ test("series details offers a next episode action", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Play next episode" })).toHaveAttribute("href", `/play/${next.episode.id}`);
 });
 
+test("episode overviews come with the episode list, not from a request per episode", async ({ page }) => {
+  const id = await libraryId(page, "Shows");
+  const shows = await page.request.get(`/api/v1/libraries/${id}/items`);
+  expect(shows.ok()).toBeTruthy();
+  const series = ((await shows.json()) as { items: { id: number }[] }).items[0]!.id;
+  // The synthetic episodes have no overview: give the first one of each list a text.
+  await page.route("**/api/v1/items/*/children", async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as { kind: string; overview?: string | null }[];
+    if (list[0]?.kind === "episode") list[0].overview = "An overview from the episode list.";
+    await route.fulfill({ response, json: list });
+  });
+  const details: string[] = [];
+  page.on("request", (r) => {
+    if (/\/api\/v1\/items\/\d+$/.test(new URL(r.url()).pathname)) details.push(new URL(r.url()).pathname);
+  });
+  await page.goto(`/item/${series}`);
+  await expect(page.getByText("An overview from the episode list.")).toBeVisible();
+  expect(details.filter((path) => path !== `/api/v1/items/${series}`)).toEqual([]);
+});
+
 test("details page: play, technical details remembered", async ({ page }) => {
   const id = await libraryId(page, "Movies");
   await page.goto(`/library/${id}`);

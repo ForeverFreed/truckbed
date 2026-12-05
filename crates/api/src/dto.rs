@@ -3,7 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 use truckbed_core::model::{ImageKind, ItemKind, LibraryKind, Role, StreamKind};
-use truckbed_db::items::{Chapter, ExternalSubtitle, ItemSummary, MediaFile, MediaStream};
+use truckbed_db::items::{
+    Chapter, ChildSummary, ExternalSubtitle, ItemSummary, MediaFile, MediaStream,
+};
 use truckbed_db::libraries::Library;
 use truckbed_db::users::User;
 use utoipa::{IntoParams, ToSchema};
@@ -713,6 +715,24 @@ impl MediaFileDto {
             streams: streams.into_iter().map(Into::into).collect(),
             external_subtitles: subs.into_iter().map(Into::into).collect(),
             chapters: chapters.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// A season or episode in its parent's list: the summary plus the overview shown beside it.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChildItemDto {
+    #[serde(flatten)]
+    pub summary: ItemSummaryDto,
+    pub overview: Option<String>,
+}
+
+impl From<ChildSummary> for ChildItemDto {
+    fn from(c: ChildSummary) -> Self {
+        Self {
+            summary: c.summary.into(),
+            overview: c.overview,
         }
     }
 }

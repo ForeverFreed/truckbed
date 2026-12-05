@@ -16,6 +16,7 @@ export type LibraryActivity = Schemas["LibraryActivity"];
 export type Task = Schemas["TaskDto"];
 export type TaskPhase = Schemas["TaskPhase"];
 export type ItemSummary = Schemas["ItemSummaryDto"];
+export type ChildItem = Schemas["ChildItemDto"];
 export type ItemDetail = Schemas["ItemDetailDto"];
 export type ItemKind = Schemas["ItemKind"];
 export type ItemPage = Schemas["ItemPage"];

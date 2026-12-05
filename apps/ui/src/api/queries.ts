@@ -1,4 +1,4 @@
-import type { BulkResult, components, ItemSummary, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
+import type { BulkResult, components, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call, callStatus } from "./client";
@@ -259,25 +259,6 @@ export function useChildren(id: number | undefined) {
     queryKey: keys.children(id ?? -1),
     queryFn: ({ signal }) => call(api.GET("/api/v1/items/{id}/children", { params: { path: { id: id! } }, signal })),
     enabled: id !== undefined,
-  });
-}
-
-/** Episode overviews aren't in the children list: one detail fetch per episode (one season at a time). */
-export function useEpisodeOverviews(episodes: ItemSummary[] | undefined) {
-  return useQuery({
-    queryKey: ["items", "overviews", episodes?.map((e) => e.id).join(",") ?? ""],
-    enabled: Boolean(episodes?.length),
-    placeholderData: keepPreviousData,
-    queryFn: async ({ signal }) => {
-      const all = await Promise.all(
-        (episodes ?? []).map((e) =>
-          call(api.GET("/api/v1/items/{id}", { params: { path: { id: e.id } }, signal })).catch(() => null),
-        ),
-      );
-      const map = new Map<number, string>();
-      for (const d of all) if (d?.overview) map.set(d.id, d.overview);
-      return map;
-    },
   });
 }
 
