@@ -16,7 +16,7 @@ import { Page } from "@/components/Page";
 import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton, SkeletonText } from "@/components/Skeleton";
 import { ErrorState, NotFound } from "@/components/States";
-import { Tabs } from "@/components/Tabs";
+import { TabPanel, Tabs } from "@/components/Tabs";
 import { TechDetails } from "@/components/TechDetails";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
@@ -371,23 +371,26 @@ function SeriesView({ item }: { item: ItemDetail }) {
         ) : list.length === 0 ? (
           <p className={s.note}>{t("item.noSeasons")}</p>
         ) : (
-          <>
-            <Tabs
-              label={t("item.chooseSeason")}
-              value={String(selected?.id ?? "")}
-              onValueChange={(v) => setParams({ season: v }, { replace: true, preventScrollReset: true })}
-              tabs={list.map((x) => ({
-                value: String(x.id),
-                label: (
-                  <>
-                    {x.title || episodeLabel(x.indexNumber, null)}
-                    {x.unplayedCount > 0 && <span className={s.tabCount}>{x.unplayedCount}</span>}
-                  </>
-                ),
-              }))}
-            />
-            {selected && <Episodes key={selected.id} season={selected} />}
-          </>
+          <Tabs
+            label={t("item.chooseSeason")}
+            value={String(selected?.id ?? "")}
+            onValueChange={(v) => setParams({ season: v }, { replace: true, preventScrollReset: true })}
+            tabs={list.map((x) => ({
+              value: String(x.id),
+              label: (
+                <>
+                  {x.title || episodeLabel(x.indexNumber, null)}
+                  {x.unplayedCount > 0 && <span className={s.tabCount}>{x.unplayedCount}</span>}
+                </>
+              ),
+            }))}
+          >
+            {selected && (
+              <TabPanel value={String(selected.id)}>
+                <Episodes key={selected.id} season={selected} />
+              </TabPanel>
+            )}
+          </Tabs>
         )}
       </section>
       <div className={s.rows}>

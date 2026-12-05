@@ -150,11 +150,9 @@ function ProblemItem({ problem: p, onNavigate }: { problem: Problem; onNavigate:
         size="sm"
         className={p.severity === "error" ? s.iconError : s.iconWarning}
       />
+      <span className="visually-hidden">{p.severity === "error" ? t("problems.error") : t("problems.warning")}</span>
       <div className={s.body}>
-        <p>
-          <span className="visually-hidden">{p.severity === "error" ? t("problems.error") : t("problems.warning")}</span>
-          {text}
-        </p>
+        <p>{text}</p>
         {known && (
           <Link to={fixOf(p, known)} className={s.fix} onClick={onNavigate}>
             {known === "email_links_unavailable" && fixOf(p, known) !== FIX[known] ? t("problems.fix.public_url") : t(`problems.fix.${known}`)}

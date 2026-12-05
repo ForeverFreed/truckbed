@@ -5,7 +5,7 @@ import { useLibraryMutations, useRestartServer, useSettings } from "@/api/querie
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/Dialog";
 import { FormError } from "@/components/Field";
-import { Icon } from "@/components/Icon";
+import { Notice } from "@/components/Notice";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { settle } from "@/lib/settle";
@@ -60,13 +60,9 @@ export function RestartNotice() {
   const view = useSettings().data;
   if (!view?.restartRequired) return null;
   return (
-    <div className={s.notice} role="status">
-      <p className={s.noticeText}>
-        <Icon icon={TriangleAlert} size="md" className={s.noticeIcon} />
-        <span>{view.canRestart ? t("restart.pending") : t("restart.pendingManual")}</span>
-      </p>
-      {view.canRestart && <RestartButton />}
-    </div>
+    <Notice role="status" icon={TriangleAlert} className={s.areaNotice} action={view.canRestart && <RestartButton />}>
+      {view.canRestart ? t("restart.pending") : t("restart.pendingManual")}
+    </Notice>
   );
 }
 
@@ -83,26 +79,30 @@ export function RefreshMetadataNotice() {
   if (!view?.metadataRefreshSuggested) return null;
   const waiting = view.restartRequired;
   return (
-    <div className={s.notice} role="status">
-      <p className={s.noticeText}>
-        <Icon icon={Info} size="md" className={s.noticeIconInfo} />
-        <span>{waiting ? t("refresh.afterRestart") : t("refresh.suggested")}</span>
-      </p>
-      {!waiting && (
-        <Button
-          icon={RefreshCw}
-          loading={refreshAll.isPending}
-          onClick={() =>
-            settle(
-              refreshAll.mutateAsync(),
-              () => toast({ title: t("refresh.started") }),
-              (e) => toast({ title: errorText(e), tone: "error" }),
-            )
-          }
-        >
-          {t("admin.libraries.refreshMetadata")}
-        </Button>
-      )}
-    </div>
+    <Notice
+      role="status"
+      icon={Info}
+      tone="info"
+      className={s.areaNotice}
+      action={
+        !waiting && (
+          <Button
+            icon={RefreshCw}
+            loading={refreshAll.isPending}
+            onClick={() =>
+              settle(
+                refreshAll.mutateAsync(),
+                () => toast({ title: t("refresh.started") }),
+                (e) => toast({ title: errorText(e), tone: "error" }),
+              )
+            }
+          >
+            {t("admin.libraries.refreshMetadata")}
+          </Button>
+        )
+      }
+    >
+      {waiting ? t("refresh.afterRestart") : t("refresh.suggested")}
+    </Notice>
   );
 }

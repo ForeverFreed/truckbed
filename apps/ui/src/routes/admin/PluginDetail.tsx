@@ -6,6 +6,7 @@ import { hasCode, isApiError } from "@/api/client";
 import { usePlugin, usePluginMutations, usePluginSettings, useSavePluginSettings, type Plugin, type PluginSettingsView, type PluginTask } from "@/api/plugins";
 import { Button } from "@/components/Button";
 import { CopyValue } from "@/components/CopyValue";
+import { Facts } from "@/components/Facts";
 import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
@@ -17,6 +18,7 @@ import { humanize, isNullable, isNumeric, typesOf, choicesOf, type FieldSchema, 
 import { settle } from "@/lib/settle";
 import { SchemaForm } from "@/routes/settings/SettingsForm";
 import st from "@/routes/settings/Settings.module.css";
+import shared from "@/styles/shared.module.css";
 import { CapabilityList, PluginControls, PluginProblem, providesList, StateBadge } from "./PluginParts";
 import s from "./Plugins.module.css";
 import "@/i18n/admin";
@@ -73,19 +75,19 @@ function Detail({ plugin: p }: { plugin: Plugin }) {
     <Page title={p.name} actions={<PluginControls plugin={p} onRemoved={() => void navigate("/admin/plugins", { replace: true })} />}>
       <div className={s.summary}>
         <StateBadge plugin={p} />
-        <span className={s.muted}>{t("admin.plugins.version", { version: p.version })}</span>
-        {p.author && <span className={s.muted}>{t("admin.plugins.by", { author: p.author })}</span>}
+        <span className={shared.mutedSmall}>{t("admin.plugins.version", { version: p.version })}</span>
+        {p.author && <span className={shared.mutedSmall}>{t("admin.plugins.by", { author: p.author })}</span>}
       </div>
       {(p.description || provides) && (
         <div className={s.leadBlock}>
           {p.description && <p className={s.lead}>{p.description}</p>}
-          {provides && <p className={s.muted}>{t("admin.plugins.provides", { list: provides })}</p>}
+          {provides && <p className={shared.mutedSmall}>{t("admin.plugins.provides", { list: provides })}</p>}
         </div>
       )}
       <PluginProblem plugin={p} here />
 
       <Section title={t("admin.plugins.canDo")} id="plugin-caps">
-        <p className={s.muted}>{t("admin.plugins.canDoHelp")}</p>
+        <p className={shared.mutedSmall}>{t("admin.plugins.canDoHelp")}</p>
         <CapabilityList caps={p.capabilities} granted={p.state === "needs_approval" ? p.granted : undefined} />
       </Section>
 
@@ -93,7 +95,7 @@ function Detail({ plugin: p }: { plugin: Plugin }) {
       {p.hasSettings && <PluginSettings plugin={p} />}
 
       <Section title={t("admin.plugins.about")} id="plugin-about">
-        <dl className={s.facts}>
+        <Facts className={s.aboutFacts}>
           {p.author && (
             <>
               <dt>{t("admin.plugins.author")}</dt>
@@ -120,7 +122,7 @@ function Detail({ plugin: p }: { plugin: Plugin }) {
           <dd>{formatDate(p.installedAt)}</dd>
           <dt>{t("admin.plugins.updatedAt")}</dt>
           <dd>{formatDate(p.updatedAt)}</dd>
-        </dl>
+        </Facts>
       </Section>
     </Page>
   );
@@ -153,7 +155,7 @@ function Tasks({ plugin: p }: { plugin: Plugin }) {
           <li key={task.name} className={s.task}>
             <div className={s.taskMain}>
               <span className={s.taskTitle}>{task.title}</span>
-              <span className={s.muted}>
+              <span className={shared.mutedSmall}>
                 {task.intervalMinutes ? every(task.intervalMinutes, t) : t("admin.plugins.taskManual")}
                 {" · "}
                 {task.lastRunAt ? t("admin.plugins.taskLastRun", { when: formatDate(task.lastRunAt) }) : t("admin.plugins.taskNeverRun")}
@@ -246,7 +248,7 @@ function PluginSettings({ plugin: p }: { plugin: Plugin }) {
           </div>
         )}
         {fields.length === 0 ? (
-          <p className={s.muted}>{t("admin.plugins.noSettings")}</p>
+          <p className={shared.mutedSmall}>{t("admin.plugins.noSettings")}</p>
         ) : (
           <SchemaForm
             values={{ plugin: values }}

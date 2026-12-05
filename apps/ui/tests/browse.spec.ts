@@ -183,6 +183,18 @@ test("episode overviews come with the episode list, not from a request per episo
   expect(details.filter((path) => path !== `/api/v1/items/${series}`)).toEqual([]);
 });
 
+test("a season tab controls the episode list as its tab panel", async ({ page }) => {
+  const id = await libraryId(page, "Shows");
+  const pageData = (await (await page.request.get(`/api/v1/libraries/${id}/items`)).json()) as { items: { id: number }[] };
+  await page.goto(`/item/${pageData.items[0]!.id}`);
+  const tab = page.getByRole("tab", { selected: true });
+  await expect(tab).toBeVisible();
+  const panel = page.getByRole("tabpanel");
+  await expect(panel.getByRole("listitem").first()).toBeVisible();
+  expect(await tab.getAttribute("aria-controls")).toBe(await panel.getAttribute("id"));
+  expect(await panel.getAttribute("aria-labelledby")).toBe(await tab.getAttribute("id"));
+});
+
 test("details page: play, technical details remembered", async ({ page }) => {
   const id = await libraryId(page, "Movies");
   await page.goto(`/library/${id}`);

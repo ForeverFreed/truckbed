@@ -1,10 +1,5 @@
 /* Server operations pages: activity, logs, about (DESIGN.md §6.4, §10). */
 
-.muted {
-  color: var(--text-2);
-  font: var(--text-small);
-}
-
 .truncate {
   display: block;
   overflow: hidden;
@@ -27,7 +22,7 @@
   padding: var(--space-5);
   border-radius: var(--radius-md);
   background: var(--surface-1);
-  max-inline-size: 760px;
+  max-inline-size: var(--measure-wide);
 }
 
 .panelTitle {
@@ -42,28 +37,13 @@
   gap: var(--space-2);
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-5);
-}
-
-.facts dt {
-  color: var(--text-2);
-}
-
-.facts dd {
-  font: var(--text-mono);
-  overflow-wrap: anywhere;
-}
-
 /* Credits: TMDB's logo stays small, well below the app's own name (TMDB's attribution rules). */
 .credit {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-  max-inline-size: 760px;
+  max-inline-size: var(--measure-wide);
 }
 
 .creditLogo {

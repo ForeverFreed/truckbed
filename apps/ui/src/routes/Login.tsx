@@ -7,9 +7,12 @@ import { hasCode, isApiError } from "@/api/client";
 import { signedIn, useAuthOptions, useLogin, useMfaLogin, type MfaChallenge } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { Field, Form, FormError, TextInput } from "@/components/Field";
+import { Notice } from "@/components/Notice";
+import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
 import { usePageTitle } from "@/lib/pageTitle";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import shared from "@/styles/shared.module.css";
 import s from "./Auth.module.css";
 
 /**
@@ -64,9 +67,9 @@ export function Login() {
             <FormError>{passkeyError}</FormError>
             {!tv && quickConnect}
             {options?.openSignup && (
-              <p className={s.muted}>
+              <p className={shared.muted}>
                 {t("auth.newHere")}{" "}
-                <Link to="/signup" className={s.link}>
+                <Link to="/signup" className={cx(s.link, s.inlineLink)}>
                   {t("auth.createAccount")}
                 </Link>
               </p>
@@ -125,9 +128,7 @@ function PasswordStep({ message, onChallenge }: { message: string | null; onChal
   return (
     <Form onSubmit={submit}>
       {message && !error && (
-        <p className={s.notice} role="status">
-          {message}
-        </p>
+        <Notice role="status">{message}</Notice>
       )}
       <Field label={t("auth.usernameOrEmail")}>
         {(p) => (

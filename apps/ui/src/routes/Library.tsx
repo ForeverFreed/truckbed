@@ -50,8 +50,10 @@ import {
 import { createSelection, SelectionContext, useSelectedCount, useSelecting, type Selection } from "@/lib/selection";
 import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
+import { useDraft } from "@/lib/useDraft";
 import { isWatched } from "@/lib/useWatchedToggle";
 import { PullToRefresh } from "@/components/PullToRefresh";
+import shared from "@/styles/shared.module.css";
 import grid from "./Grid.module.css";
 import s from "./Library.module.css";
 
@@ -80,7 +82,6 @@ function LibraryPage({ id }: { id: number }) {
   const updatePrefs = useUpdatePreferences();
   const [params, setParams] = useSearchParams();
   const view = parseView(params);
-  const [input, setInput] = useState(view.q);
   const remembered = prefs.data?.libraries[String(id)];
   const columns = remembered?.columns.length ? remembered.columns : DEFAULT_COLUMNS;
   const filterOptions = useFilterOptions(id).data;
@@ -170,12 +171,8 @@ function LibraryPage({ id }: { id: number }) {
     );
   const setFilters = (f: Partial<LibraryFilters>) => change({ filters: { ...view.filters, ...f } });
 
-  useEffect(() => {
-    if (input.trim() === view.q) return;
-    const timer = window.setTimeout(() => setUrl({ q: input.trim() || null }), 300);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input, view.q]);
+  // The filter box reaches the URL once typing pauses.
+  const [input, setInput] = useDraft(view.q, (q) => setUrl({ q }), { delay: 300, trim: true });
 
   if (libraries.error && !libraries.data) return <ErrorState error={libraries.error} onRetry={() => void libraries.refetch()} page />;
   if (!libraries.data || (!prefs.data && !prefs.error)) return null;
@@ -661,7 +658,7 @@ function ItemTable({
       width: 88,
       render: (r) =>
         r.unplayedCount > 0 ? (
-          <span className={s.muted}>{t("media.unwatched", { count: r.unplayedCount })}</span>
+          <span className={shared.mutedSmall}>{t("media.unwatched", { count: r.unplayedCount })}</span>
         ) : isWatched(r) ? (
           <>
             <Icon icon={Check} size="sm" />

@@ -24,6 +24,7 @@ import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { PasswordConfirmDialog } from "@/components/PasswordConfirmDialog";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Checkbox } from "@/components/Toggle";
@@ -33,6 +34,7 @@ import { useUser } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { createPasskey, PasskeyCancelled, webauthnAvailable } from "@/lib/webauthn";
 import { browserName } from "@/routes/Login";
+import shared from "@/styles/shared.module.css";
 import s from "./Security.module.css";
 import "@/i18n/account";
 
@@ -108,7 +110,7 @@ export function AuthenticatorSection({ forced }: { forced?: boolean }) {
                 <Badge>{t("security.off")}</Badge>
               )}
             </span>
-            <span className={s.muted}>
+            <span className={shared.muted}>
               {enabled ? t("security.codesLeft", { count: status.data.recoveryCodesLeft }) : t("security.appHelp")}
             </span>
           </div>
@@ -135,7 +137,7 @@ export function AuthenticatorSection({ forced }: { forced?: boolean }) {
   return (
     <Section title={t("security.twoStep")} id="security-two-step">
       <div id="setting-two-step" className={s.stack}>
-        {!forced && <p className={s.muted}>{t("security.twoStepHelp")}</p>}
+        {!forced && <p className={shared.muted}>{t("security.twoStepHelp")}</p>}
         {body}
       </div>
       <PasswordConfirmDialog
@@ -195,7 +197,7 @@ function SetupPanel({ setup, onCancel, onConfirmed }: { setup: TotpSetup; onCanc
           <div className={s.qr}>
             <img className={s.qrImage} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(setup.qrSvg)}`} alt={t("security.qrAlt")} />
           </div>
-          <p className={s.muted}>{t("security.cantScan")}</p>
+          <p className={shared.muted}>{t("security.cantScan")}</p>
           <CopyValue value={setup.secret} />
         </li>
         <li className={s.step}>
@@ -258,7 +260,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
       <h3 id="recovery-title" className={s.panelTitle}>
         {t("security.codesTitle")}
       </h3>
-      <p className={s.muted}>{t("security.codesBody")}</p>
+      <p className={shared.muted}>{t("security.codesBody")}</p>
       <ul className={s.codes} aria-label={t("security.codesTitle")}>
         {codes.map((c) => (
           <li key={c}>{c}</li>
@@ -316,7 +318,7 @@ export function PasskeySection() {
   };
 
   let body;
-  if (!available) body = <p className={s.muted}>{window.isSecureContext ? t("security.passkeysUnsupported") : t("security.passkeysNeedHttps")}</p>;
+  if (!available) body = <p className={shared.muted}>{window.isSecureContext ? t("security.passkeysUnsupported") : t("security.passkeysNeedHttps")}</p>;
   else if (list.error && !list.data) body = <ErrorState error={list.error} onRetry={() => void list.refetch()} />;
   else if (!list.data)
     body = (
@@ -334,7 +336,7 @@ export function PasskeySection() {
                 <Icon icon={KeyRound} size="lg" className={s.statusIcon} />
                 <div className={s.statusText}>
                   <span className={s.statusName}>{k.name}</span>
-                  <span className={s.muted}>
+                  <span className={shared.muted}>
                     {joinMeta([
                       t("security.worksOn", { host: k.host }),
                       t("security.added", { when: formatDate(k.createdAt) }),
@@ -344,12 +346,10 @@ export function PasskeySection() {
                 </div>
                 <div className={s.itemActions}>
                   <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setRenaming(k)}>
-                    {t("security.rename")}
-                    <span className="visually-hidden">{t("security.forName", { name: k.name })}</span>
+                    <SpokenLabel spoken={t("security.renameNamed", { name: k.name })}>{t("security.rename")}</SpokenLabel>
                   </Button>
                   <Button size="sm" variant="danger" icon={Trash2} onClick={() => setRemoving(k)}>
-                    {t("security.remove")}
-                    <span className="visually-hidden">{t("security.forName", { name: k.name })}</span>
+                    <SpokenLabel spoken={t("security.removeNamed", { name: k.name })}>{t("security.remove")}</SpokenLabel>
                   </Button>
                 </div>
               </li>
@@ -373,7 +373,7 @@ export function PasskeySection() {
   return (
     <Section title={t("security.passkeys")} id="security-passkeys">
       <div id="setting-passkeys" className={s.stack}>
-        <p className={s.muted}>{t("security.passkeysHelp")}</p>
+        <p className={shared.muted}>{t("security.passkeysHelp")}</p>
         {body}
       </div>
       <PasswordConfirmDialog

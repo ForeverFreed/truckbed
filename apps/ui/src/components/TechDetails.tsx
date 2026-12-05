@@ -15,6 +15,7 @@ import {
 } from "@/lib/format";
 import { CopyValue } from "./CopyValue";
 import { Disclosure } from "./Disclosure";
+import { Facts } from "./Facts";
 import { FormError } from "./Field";
 import s from "./TechDetails.module.css";
 
@@ -83,7 +84,7 @@ function FileDetails({ file, multiple }: { file: MediaFile; multiple: boolean })
     <div className={s.file}>
       {multiple && <h3 className={s.fileName}>{file.fileName}</h3>}
       {file.probeError && <FormError>{t("tech.probeFailed")}</FormError>}
-      <dl className={s.facts}>
+      <Facts stack>
         <dt>{t("tech.file")}</dt>
         <dd>
           <CopyValue value={file.path ?? file.fileName} />
@@ -115,7 +116,7 @@ function FileDetails({ file, multiple }: { file: MediaFile; multiple: boolean })
                 )),
               ]}
         </dd>
-      </dl>
+      </Facts>
     </div>
   );
 }

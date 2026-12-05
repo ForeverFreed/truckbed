@@ -47,7 +47,7 @@
   justify-content: flex-end;
   gap: var(--space-3);
   min-inline-size: 0;
-  max-inline-size: 760px;
+  max-inline-size: var(--measure-wide);
 }
 
 @media (max-width: 899px) {

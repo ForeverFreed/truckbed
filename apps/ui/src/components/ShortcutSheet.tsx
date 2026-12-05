@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { paletteKey } from "@/lib/globalShortcuts";
+import { isMac, paletteKey } from "@/lib/globalShortcuts";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
 import { Dialog } from "./Dialog";
 import s from "./ShortcutSheet.module.css";
@@ -10,7 +10,7 @@ type Row = { keys: string[][]; label: string; single?: boolean };
 
 /**
  * The `?` cheat sheet (DESIGN.md §10): every keyboard shortcut, grouped by where it works.
- * When single-key shortcuts are off it says so and marks the ones that still work. A lazy
+ * When single-key shortcuts are off it says so and lists only the ones that still work. A lazy
  * chunk; also reachable from My settings → Display, so it's never only behind a key.
  */
 export default function ShortcutSheet({ onClose }: { onClose: () => void }) {
@@ -35,7 +35,16 @@ export default function ShortcutSheet({ onClose }: { onClose: () => void }) {
         { keys: [[t("shortcuts.arrows")]], label: t("shortcuts.move") },
         { keys: [["Enter"]], label: t("shortcuts.open") },
         { keys: [["W"]], label: t("shortcuts.watched"), single: true },
-        { keys: [["."], ["Shift", "F10"]], label: t("shortcuts.menu") },
+        // `.` follows the preference; Shift+F10 always works.
+        { keys: singleKeys ? [["."], ["Shift", "F10"]] : [["Shift", "F10"]], label: t("shortcuts.menu") },
+      ],
+    },
+    {
+      title: t("shortcuts.selection"),
+      rows: [
+        { keys: [["X"]], label: t("shortcuts.select"), single: true },
+        { keys: [[isMac ? "\u2318A" : "Ctrl+A"]], label: t("shortcuts.selectAll") },
+        { keys: [["Esc"]], label: t("shortcuts.clearSelection") },
       ],
     },
     {
@@ -56,7 +65,6 @@ export default function ShortcutSheet({ onClose }: { onClose: () => void }) {
       ],
     },
   ];
-  // `.` follows the preference; Shift+F10 always works.
   const shown = (r: Row) => singleKeys || !r.single;
 
   return (

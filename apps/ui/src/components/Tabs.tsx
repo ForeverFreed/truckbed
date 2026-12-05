@@ -31,10 +31,14 @@ export function Tabs({
   );
 }
 
-/** Content of the selected tab (render only the active one to avoid needless fetches). */
+/**
+ * Content of the selected tab, inside its `Tabs` (render only the active one to avoid needless
+ * fetches). The tab's `aria-controls` names it. Not a focus stop of its own: its content is,
+ * and a panel-sized stop would be a D-pad target the size of the page.
+ */
 export function TabPanel({ value, children }: { value: string; children: ReactNode }) {
   return (
-    <T.Content value={value} className={s.panel}>
+    <T.Content value={value} className={s.panel} tabIndex={undefined}>
       {children}
     </T.Content>
   );

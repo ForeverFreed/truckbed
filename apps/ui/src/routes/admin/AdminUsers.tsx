@@ -21,6 +21,7 @@ import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { useUser } from "@/lib/session";
 import { settle } from "@/lib/settle";
+import shared from "@/styles/shared.module.css";
 import { InvitesSection } from "./Invites";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
@@ -90,7 +91,7 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
                       </Badge>
                     )}
                   </div>
-                  <p className={s.muted}>
+                  <p className={shared.mutedSmall}>
                     {joinMeta([
                       `@${u.username}`,
                       u.email,
@@ -328,7 +329,7 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
             />
             {access === "some" && (
               <div className={s.checklist}>
-                {libraries.length === 0 && <p className={s.muted}>{t("admin.users.noLibraries")}</p>}
+                {libraries.length === 0 && <p className={shared.mutedSmall}>{t("admin.users.noLibraries")}</p>}
                 {libraries.map((lib) => (
                   <Checkbox
                     key={lib.id}

@@ -3,16 +3,16 @@
 .bar {
   position: fixed;
   z-index: var(--z-sticky);
-  bottom: var(--space-4);
-  left: 0;
-  right: 0;
+  bottom: calc(var(--edge-bottom) + var(--space-4));
+  left: calc(var(--overscan-x) + var(--safe-left));
+  right: calc(var(--overscan-x) + var(--safe-right));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
   /* Centred and as wide as its content, wrapping only when the screen is narrower. */
   inline-size: max-content;
-  max-inline-size: calc(100vw - var(--space-5));
+  max-inline-size: calc(100vw - var(--space-5) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right));
   margin-inline-start: auto;
   margin-inline-end: auto;
   padding: var(--space-2) var(--space-3);
@@ -24,7 +24,7 @@
 
 @media (max-width: 899px) {
   .bar {
-    bottom: calc(var(--tabbar-h) + var(--space-2));
+    bottom: calc(var(--edge-bottom) + var(--space-2));
   }
 }
 

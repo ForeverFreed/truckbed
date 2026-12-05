@@ -10,6 +10,7 @@ import { FormError } from "@/components/Field";
 import { errorText, tooManyText } from "@/lib/errors";
 import { browserName } from "@/routes/Login";
 import s from "@/routes/Auth.module.css";
+import shared from "@/styles/shared.module.css";
 import { AuthPage } from "./AuthPage";
 import "@/i18n/account";
 
@@ -128,7 +129,7 @@ export default function QuickConnect() {
         <li>{t("quickConnect.step2")}</li>
         <li>{t("quickConnect.step3")}</li>
       </ol>
-      <p className={s.muted}>{t("quickConnect.waiting")}</p>
+      <p className={shared.muted}>{t("quickConnect.waiting")}</p>
       {pollError ? <FormError>{errorText(pollError)}</FormError> : null}
       {back}
     </AuthPage>

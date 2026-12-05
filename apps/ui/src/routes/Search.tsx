@@ -1,5 +1,5 @@
 import { Search as SearchIcon, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { useSearch } from "@/api/queries";
@@ -11,6 +11,7 @@ import { Page } from "@/components/Page";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
+import { useDraft } from "@/lib/useDraft";
 import grid from "./Grid.module.css";
 import s from "./Search.module.css";
 
@@ -19,17 +20,10 @@ export default function Search() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
-  const [input, setInput] = useState(q);
+  // Typing reaches the URL once it pauses; replace, so Back leaves search instead of replaying keystrokes.
+  const [input, setInput] = useDraft(q, (next) => setParams(next ? { q: next } : {}, { replace: true }), { delay: 250, trim: true });
   const inputRef = useRef<HTMLInputElement>(null);
   const results = useSearch(q);
-
-  // Debounce typing into the URL; replace, so Back leaves search instead of replaying keystrokes.
-  useEffect(() => {
-    const next = input.trim();
-    if (next === q) return;
-    const timer = window.setTimeout(() => setParams(next ? { q: next } : {}, { replace: true }), 250);
-    return () => window.clearTimeout(timer);
-  }, [input, q, setParams]);
 
   return (
     <Page

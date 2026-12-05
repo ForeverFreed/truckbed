@@ -1,13 +1,5 @@
-.notice {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
+.welcome {
   max-inline-size: var(--measure);
-}
-
-.muted {
-  color: var(--text-2);
-  font: var(--text-small);
 }
 
 .mono {
@@ -166,12 +158,6 @@
   background: var(--surface-3);
 }
 
-.settingsSections {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  max-inline-size: 760px;
-}
 
 .panel {
   display: flex;
@@ -182,43 +168,10 @@
   background: var(--surface-1);
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-5);
-}
-
-.facts dt {
-  color: var(--text-2);
-}
-
-.facts dd {
-  font: var(--text-mono);
-  overflow-wrap: anywhere;
-}
-
 .fieldMeta {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.stickyBar {
-  position: sticky;
-  z-index: var(--z-sticky);
-  inset-block-end: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
-  background: var(--bg);
-}
-
-.stickyNote {
-  flex: 1;
-  color: var(--text-2);
-  font: var(--text-small);
 }
 
 /* The invite link, shown once after creating an invite. */

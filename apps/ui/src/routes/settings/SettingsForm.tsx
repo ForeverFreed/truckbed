@@ -11,10 +11,12 @@ import { Field, FormError, TextArea, TextInput } from "@/components/Field";
 import { Section } from "@/components/Page";
 import { Select } from "@/components/Select";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Switch } from "@/components/Toggle";
 import { i18n } from "@/i18n";
+import { cx } from "@/lib/cx";
 import { errorDetail, errorText } from "@/lib/errors";
 import { useLeaveGuard } from "@/lib/useBackToClose";
 import {
@@ -28,6 +30,7 @@ import {
   type FieldSchema,
   type SettingField,
 } from "@/lib/settingsSchema";
+import shared from "@/styles/shared.module.css";
 
 /** A list of strings (e.g. trusted proxies), edited one per line. */
 const isList = (f: FieldSchema) => typesOf(f).includes("array");
@@ -529,7 +532,7 @@ function SettingRow({
               />
             );
           return (
-            <code id={p.id} className={s.muted}>
+            <code id={p.id} className={shared.mutedSmall}>
               {JSON.stringify(value)}
             </code>
           );
@@ -539,7 +542,7 @@ function SettingRow({
   }
 
   return (
-    <div id={`setting-${f.id}`} className={s.setting}>
+    <div id={`setting-${f.id}`} className={cx(s.setting, shared.highlight)}>
       {control}
       <div className={s.meta}>
         {f.fromEnv ? (
@@ -551,14 +554,12 @@ function SettingRow({
         {f.rescan && <span>{t("settings.appliesAfterRefresh")}</span>}
         {schema["x-docs"] && (
           <a className={s.metaLink} href={schema["x-docs"]} target="_blank" rel="noreferrer">
-            {t("settings.learnMore")}
-            <span className="visually-hidden">{t("settings.learnMoreAbout", { title: f.title })}</span>
+            <SpokenLabel spoken={t("settings.learnMoreAbout", { title: f.title })}>{t("settings.learnMore")}</SpokenLabel>
           </a>
         )}
         {!disabled && !atDefault && (
           <button type="button" className={s.metaButton} onClick={() => onChange(null)}>
-            {t("settings.reset")}
-            <span className="visually-hidden">{t("settings.resetField", { title: f.title })}</span>
+            <SpokenLabel spoken={t("settings.resetField", { title: f.title })}>{t("settings.reset")}</SpokenLabel>
           </button>
         )}
       </div>

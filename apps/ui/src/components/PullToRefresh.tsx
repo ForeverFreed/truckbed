@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import { Icon } from "./Icon";
 import s from "./PullToRefresh.module.css";
 
@@ -66,7 +67,7 @@ export function PullToRefresh() {
     <div className={s.status} role="status">
       {(pull > 0 || busy) && (
         <div className={cx(s.pull, busy && s.busy, pull >= distance() && s.ready)} style={{ transform: `translateY(${shown}px)` }}>
-          <span className={s.icon} style={busy ? undefined : { transform: `rotate(${pull * 4}deg)` }}>
+          <span className={cx(s.icon, busy && shared.spin)} style={busy ? undefined : { transform: `rotate(${pull * 4}deg)` }}>
             <Icon icon={RotateCw} size="md" />
           </span>
           <span className="visually-hidden">{busy ? t("pull.refreshing") : pull >= distance() ? t("pull.release") : t("pull.pull")}</span>

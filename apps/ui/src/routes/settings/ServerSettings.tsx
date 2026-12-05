@@ -4,9 +4,11 @@ import { lazy } from "react";
 import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
 import { Badge } from "@/components/Badge";
+import { Facts } from "@/components/Facts";
 import { serverEntries } from "@/lib/settingsEntries";
 import { extraCategories } from "@/lib/settingsSchema";
 import { TestEmailButton } from "@/routes/admin/TestEmail";
+import shared from "@/styles/shared.module.css";
 import { RefreshMetadataNotice, RestartNotice } from "./Restart";
 import { ServerPage } from "./ServerPage";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
@@ -84,12 +86,12 @@ function HardwarePanel({ info }: { info: HardwareInfo }) {
       </h2>
       <p>{gpu ? t("admin.settings.usingGpu", { api: info.encoder.toUpperCase(), device: info.device ?? "" }) : t("admin.settings.usingCpu")}</p>
       {info.problem && (
-        <p className={s.muted}>
+        <p className={shared.mutedSmall}>
           <Badge tone="warning">{t("admin.settings.gpuNotUsed")}</Badge> {info.problem}
         </p>
       )}
       {info.gpu && (
-        <dl className={s.facts}>
+        <Facts mono>
           <dt>{t("admin.settings.driver")}</dt>
           <dd>{info.gpu.driver}</dd>
           <dt>{t("admin.settings.decodes")}</dt>
@@ -98,9 +100,9 @@ function HardwarePanel({ info }: { info: HardwareInfo }) {
           <dd>{info.gpu.encode.map((c) => c.toUpperCase()).join(", ")}</dd>
           <dt>{t("admin.settings.toneMapping")}</dt>
           <dd>{info.gpu.tonemap ? t("admin.settings.toneMapGpu") : t("admin.settings.toneMapCpu")}</dd>
-        </dl>
+        </Facts>
       )}
-      {!gpu && info.renderNodes.length === 0 && <p className={s.muted}>{t("admin.settings.noGpuHint")}</p>}
+      {!gpu && info.renderNodes.length === 0 && <p className={shared.mutedSmall}>{t("admin.settings.noGpuHint")}</p>}
     </section>
   );
 }

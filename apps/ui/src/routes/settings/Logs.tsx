@@ -15,6 +15,8 @@ import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/format";
+import { useDraft } from "@/lib/useDraft";
+import shared from "@/styles/shared.module.css";
 import { ServerPage } from "./ServerPage";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Ops.module.css";
@@ -44,26 +46,21 @@ export default function Logs() {
   const rawLevel = params.get("level");
   const level = LEVELS.includes(rawLevel as LogLevel) ? (rawLevel as LogLevel) : undefined;
   const text = params.get("text") ?? "";
-  const [typed, setTyped] = useState(text);
-
   // The search box updates the URL (and the server query) once typing pauses.
-  useEffect(() => {
-    if (typed === text) return;
-    const timer = window.setTimeout(
-      () =>
-        setParams(
-          (p) => {
-            const n = new URLSearchParams(p);
-            if (typed.trim()) n.set("text", typed.trim());
-            else n.delete("text");
-            return n;
-          },
-          { replace: true },
-        ),
-      300,
-    );
-    return () => window.clearTimeout(timer);
-  }, [typed, text, setParams]);
+  const [typed, setTyped] = useDraft(
+    text,
+    (next) =>
+      setParams(
+        (p) => {
+          const n = new URLSearchParams(p);
+          if (next) n.set("text", next);
+          else n.delete("text");
+          return n;
+        },
+        { replace: true },
+      ),
+    { delay: 300, trim: true },
+  );
 
   const setLevel = (v: string) =>
     setParams(
@@ -109,10 +106,7 @@ export default function Logs() {
         key={`${level ?? ""}|${text}`}
         level={level}
         text={text}
-        onClear={() => {
-          setTyped("");
-          setParams(new URLSearchParams(), { replace: true });
-        }}
+        onClear={() => setParams(new URLSearchParams(), { replace: true })}
       />
       <SettingsForm category="logs" page="logs" title={t("logs.settings")} />
     </ServerPage>
@@ -197,7 +191,7 @@ function LogView({ level, text, onClear }: { level: LogLevel | undefined; text: 
   return (
     <div className={s.logs} id="setting-log">
       <div className={s.logBar}>
-        <p className={s.muted}>
+        <p className={shared.mutedSmall}>
           {pausedAt !== null
             ? t("logs.paused", { count: waiting, formatted: formatNumber(waiting) })
             : t("logs.count", { count: shown.length, formatted: formatNumber(shown.length) })}
