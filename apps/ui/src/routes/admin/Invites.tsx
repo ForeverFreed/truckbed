@@ -18,6 +18,7 @@ import { Checkbox, RadioGroup } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import d from "@/components/Dialog.module.css";
+import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 
@@ -59,7 +60,7 @@ export function InvitesSection() {
           <SkeletonText lines={2} />
         </Delayed>
       ) : list.length === 0 ? (
-        <p className={s.muted}>{t("admin.invites.empty")}</p>
+        <p className={shared.mutedSmall}>{t("admin.invites.empty")}</p>
       ) : (
         <ul className={s.list}>
           {list.map((inv) => (
@@ -70,7 +71,7 @@ export function InvitesSection() {
                   <h3 className={s.listName}>{inv.note || inv.email || t("admin.invites.untitled")}</h3>
                   <StatusBadge invite={inv} />
                 </div>
-                <p className={s.muted}>
+                <p className={shared.mutedSmall}>
                   {joinMeta([
                     inv.note ? inv.email : null,
                     t("admin.invites.uses", { uses: inv.uses, max: inv.maxUses }),
@@ -198,7 +199,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
           </Field>
           {created.invite.email &&
             (created.emailed ? (
-              <p className={s.muted} role="status">
+              <p className={shared.mutedSmall} role="status">
                 {t("admin.invites.emailed", { email: created.invite.email })}
               </p>
             ) : (
@@ -247,7 +248,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
         />
         {access === "some" && (
           <div className={s.checklist}>
-            {libraries.length === 0 && <p className={s.muted}>{t("admin.users.noLibraries")}</p>}
+            {libraries.length === 0 && <p className={shared.mutedSmall}>{t("admin.users.noLibraries")}</p>}
             {libraries.map((lib) => (
               <Checkbox
                 key={lib.id}

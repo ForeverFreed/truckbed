@@ -8,9 +8,11 @@ import { Button } from "@/components/Button";
 import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
+import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
 import { browserName } from "@/routes/Login";
 import s from "@/routes/Auth.module.css";
+import shared from "@/styles/shared.module.css";
 import { AuthPage } from "./AuthPage";
 import "@/i18n/account";
 
@@ -79,9 +81,9 @@ export default function Signup() {
         onClosed={() => setClosed(true)}
         onBadInvite={() => setBadInvite(true)}
       />
-      <p className={s.muted}>
+      <p className={shared.muted}>
         {t("signup.haveAccount")}{" "}
-        <Link to="/" className={s.link}>
+        <Link to="/" className={cx(s.link, s.inlineLink)}>
           {t("auth.signIn")}
         </Link>
       </p>

@@ -1,0 +1,25 @@
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+}
+
+.facts dt {
+  color: var(--text-2);
+}
+
+.mono dd {
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599px) {
+  .stack {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .stack dd {
+    margin-block-end: var(--space-3);
+  }
+}

@@ -23,6 +23,7 @@ import { Button, IconButton } from "./Button";
 import s from "./PlayerControls.module.css";
 import { Delayed } from "./Skeleton";
 import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import { Slider } from "./Slider";
 
 /**
@@ -152,7 +153,7 @@ export function PlayerControls(props: {
       <div className={s.loadingStatus} role="status" aria-live="polite">
         {props.reconnecting ? (
           <div className={s.spinner}>
-            <span className={cx(s.ring, s.ringRetry)} aria-hidden="true" />
+            <span className={cx(s.ring, s.ringRetry, shared.spin)} aria-hidden="true" />
             <span className={s.loadingText}>
               <strong>{t("player.reconnectingTitle")}</strong>
               <span>{t("player.reconnectingTry", props.reconnecting)}</span>
@@ -162,7 +163,7 @@ export function PlayerControls(props: {
           s0.loading && (
             <Delayed ms={LOADING_DELAY_MS}>
               <div className={s.spinner}>
-                <span className={s.ring} aria-hidden="true" />
+                <span className={cx(s.ring, shared.spin)} aria-hidden="true" />
                 <span className={s.loadingText}>{t("player.loading")}</span>
               </div>
             </Delayed>

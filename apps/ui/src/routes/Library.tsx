@@ -52,6 +52,7 @@ import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
 import { useDraft } from "@/lib/useDraft";
 import { isWatched } from "@/lib/useWatchedToggle";
 import { PullToRefresh } from "@/components/PullToRefresh";
+import shared from "@/styles/shared.module.css";
 import grid from "./Grid.module.css";
 import s from "./Library.module.css";
 
@@ -654,7 +655,7 @@ function ItemTable({
       width: 88,
       render: (r) =>
         r.unplayedCount > 0 ? (
-          <span className={s.muted}>{t("media.unwatched", { count: r.unplayedCount })}</span>
+          <span className={shared.mutedSmall}>{t("media.unwatched", { count: r.unplayedCount })}</span>
         ) : isWatched(r) ? (
           <>
             <Icon icon={Check} size="sm" />

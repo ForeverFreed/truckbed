@@ -107,7 +107,8 @@ html[data-tv] .controls {
   border: var(--space-1) solid var(--surface-3);
   border-top-color: var(--accent);
   border-radius: var(--radius-full);
-  animation: spin 0.9s linear infinite;
+
+  --spin-period: 0.9s;
 }
 
 /* The connection is lost: the ring turns to the plain text colour and the text says so. */
@@ -130,12 +131,6 @@ html[data-tv] .controls {
   font: var(--text-small);
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @keyframes appear {
   from {
     opacity: 0;
@@ -143,9 +138,10 @@ html[data-tv] .controls {
 }
 
 /* Reduced motion: no rotation (the global rule would freeze it mid-turn); a full accent
-   ring and the "Loading" label carry the message. Placed after the base rules so it wins. */
+   ring and the "Loading" label carry the message. More specific than the ring's own rules and
+   the shared spin class, so it wins wherever those load. */
 @media (prefers-reduced-motion: reduce) {
-  .ring {
+  .spinner .ring {
     border-color: var(--accent);
     opacity: 0.8;
     animation: none;

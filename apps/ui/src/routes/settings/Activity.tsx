@@ -18,6 +18,7 @@ import { errorText } from "@/lib/errors";
 import { episodeLabel, formatClock, formatDate, joinMeta } from "@/lib/format";
 import { IndexProgress } from "@/routes/admin/IndexProgress";
 import { ScanProgress } from "@/routes/admin/ScanProgress";
+import shared from "@/styles/shared.module.css";
 import { ServerPage } from "./ServerPage";
 import s from "./Ops.module.css";
 
@@ -143,7 +144,7 @@ export default function Activity() {
         ) : busy ? (
           <ScanProgress activity={activity.data} nameOf={nameOf} />
         ) : (
-          <p className={s.muted}>{lastScan ? t("activity.idleSince", { when: formatDate(lastScan) }) : t("activity.idle")}</p>
+          <p className={shared.mutedSmall}>{lastScan ? t("activity.idleSince", { when: formatDate(lastScan) }) : t("activity.idle")}</p>
         )}
       </Section>
       {activity.data && (

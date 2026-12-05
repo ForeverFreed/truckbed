@@ -11,6 +11,7 @@ import { ConfirmDialog, Dialog } from "@/components/Dialog";
 import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Menu, MenuItem, MenuSeparator } from "@/components/Menu";
+import { Notice } from "@/components/Notice";
 import { Page } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
@@ -18,6 +19,7 @@ import { toast } from "@/components/Toast";
 import { RadioGroup } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
+import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import { FolderPicker } from "./FolderPicker";
 import { ScanProgress } from "./ScanProgress";
@@ -71,7 +73,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
         </>
       }
     >
-      {welcome && list.length === 0 && <p className={s.notice}>{t("admin.libraries.welcome")}</p>}
+      {welcome && list.length === 0 && <Notice className={s.welcome}>{t("admin.libraries.welcome")}</Notice>}
       <ScanProgress activity={activity.data} nameOf={nameOf} />
 
       {libs.error && !libs.data ? (
@@ -103,7 +105,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
                       </li>
                     ))}
                   </ul>
-                  <p className={s.muted}>
+                  <p className={shared.mutedSmall}>
                     {lib.lastScanAt ? t("admin.libraries.lastScan", { when: formatDate(lib.lastScanAt) }) : t("admin.libraries.neverScanned")}
                   </p>
                 </div>
@@ -206,7 +208,7 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
           {(p) => <TextInput {...p} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}
         </Field>
         {library ? (
-          <p className={s.muted}>{library.kind === "movies" ? t("admin.libraries.kindMoviesFixed") : t("admin.libraries.kindShowsFixed")}</p>
+          <p className={shared.mutedSmall}>{library.kind === "movies" ? t("admin.libraries.kindMoviesFixed") : t("admin.libraries.kindShowsFixed")}</p>
         ) : (
           <RadioGroup<LibraryKind>
             label={t("admin.libraries.contains")}
@@ -220,7 +222,7 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
         )}
         <fieldset className={s.paths}>
           <legend className={s.legend}>{t("admin.libraries.folders")}</legend>
-          <p className={s.muted}>{t("admin.libraries.foldersHelp")}</p>
+          <p className={shared.mutedSmall}>{t("admin.libraries.foldersHelp")}</p>
           {paths.map((p, i) => (
             <div key={i} className={s.pathRow}>
               <TextInput

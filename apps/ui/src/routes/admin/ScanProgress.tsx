@@ -1,6 +1,7 @@
 import type { LibraryActivity } from "@truckbed/api-client";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "@/lib/format";
+import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 
@@ -24,14 +25,14 @@ export function ScanProgress({ activity, nameOf }: { activity: LibraryActivity |
           <>
             <strong>{nameOf(running.libraryId)}</strong> · {phases[running.phase] ?? running.phase}
             {running.total > 0 && (
-              <span className={s.muted}> · {t("admin.libraries.progress", { done: formatNumber(running.done), total: formatNumber(running.total) })}</span>
+              <span className={shared.mutedSmall}> · {t("admin.libraries.progress", { done: formatNumber(running.done), total: formatNumber(running.total) })}</span>
             )}
           </>
         ) : (
           t("admin.libraries.waiting")
         )}
         {activity.queued.length > 0 && (
-          <span className={s.muted}>
+          <span className={shared.mutedSmall}>
             {" "}
             · {t("admin.libraries.queuedNames", { count: activity.queued.length, names: activity.queued.map(nameOf).filter(Boolean).join(", ") })}
           </span>

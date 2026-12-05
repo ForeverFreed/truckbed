@@ -49,17 +49,6 @@
   color: var(--text-1);
 }
 
-.muted {
-  color: var(--text-2);
-}
-
-/* A neutral note above the form (e.g. "That took too long. Enter your password again."). */
-.notice {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-  color: var(--text-1);
-}
 
 /* Passkey, sign in with a code, create account: below (or, on TVs, above) the form. */
 .alternatives {
@@ -88,7 +77,7 @@
 }
 
 /* Inline inside a sentence: no hit-area padding of its own (the line has one). */
-.muted .link {
+.inlineLink {
   min-block-size: 0;
 }
 

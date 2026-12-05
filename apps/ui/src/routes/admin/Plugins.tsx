@@ -12,8 +12,10 @@ import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
+import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { SettingsForm } from "@/routes/settings/SettingsForm";
+import shared from "@/styles/shared.module.css";
 import { PluginControls, PluginProblem, providesList, StateBadge } from "./PluginParts";
 import s from "./Plugins.module.css";
 import "@/i18n/admin";
@@ -185,7 +187,7 @@ function PluginRow({ plugin: p, highlight }: { plugin: Plugin; highlight: boolea
   }, [highlight]);
   const provides = providesList(p, t);
   return (
-    <li ref={row} className={s.row} data-highlight={marked ? "" : undefined}>
+    <li ref={row} className={cx(s.row, shared.highlight)} data-highlight={marked ? "" : undefined}>
       <Icon icon={Puzzle} size="lg" className={s.rowIcon} />
       <div className={s.rowMain}>
         <div className={s.rowTitle}>
@@ -198,7 +200,7 @@ function PluginRow({ plugin: p, highlight }: { plugin: Plugin; highlight: boolea
           <StateBadge plugin={p} />
         </div>
         {p.description && <p className={s.description}>{p.description}</p>}
-        {provides && <p className={s.muted}>{t("admin.plugins.provides", { list: provides })}</p>}
+        {provides && <p className={shared.mutedSmall}>{t("admin.plugins.provides", { list: provides })}</p>}
         <PluginProblem plugin={p} />
       </div>
       <PluginControls plugin={p} size="sm" showOpen />
@@ -210,7 +212,7 @@ function Broken({ files }: { files: BrokenPlugin[] }) {
   const { t } = useTranslation();
   return (
     <Section title={t("admin.plugins.brokenTitle")} id="plugins-broken">
-      <p className={s.muted}>{t("admin.plugins.brokenHelp")}</p>
+      <p className={shared.mutedSmall}>{t("admin.plugins.brokenHelp")}</p>
       <ul className={s.list}>
         {files.map((b) => (
           <li key={b.file} className={s.brokenRow}>

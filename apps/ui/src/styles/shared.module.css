@@ -1,0 +1,40 @@
+/*
+ * Patterns that several components and pages share. A component adds one of these classes
+ * next to its own (`cx(s.row, shared.highlight)`). Where a class here and a module's class
+ * set the same property, the selector here is the more specific one, so the order the
+ * stylesheets load in never decides.
+ */
+
+/* Secondary text (DESIGN.md §4.1). */
+.muted {
+  color: var(--text-2);
+}
+
+/* Secondary text at the small size: help under a heading, captions, empty lists. */
+.mutedSmall {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+/* A row a link can point at (a setting from search, a plugin just installed): it scrolls clear
+   of the top bar, and `data-highlight` marks it for a few seconds. */
+.highlight {
+  scroll-margin-block-start: calc(var(--sticky-top) + var(--space-4));
+  transition: background-color var(--dur-base) var(--ease-out);
+}
+
+.highlight[data-highlight] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--focus-ring) var(--accent);
+}
+
+/* A full turn, over and over (spinners). `--spin-period` on the element changes the pace. */
+.spin {
+  animation: spin var(--spin-period, 0.8s) linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

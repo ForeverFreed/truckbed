@@ -6,6 +6,7 @@ import { useImportSettings, useSettings, useSettingsAudit, useSystemInfo } from 
 import { Button } from "@/components/Button";
 import { DataTable, type Column } from "@/components/DataTable";
 import { ConfirmDialog } from "@/components/Dialog";
+import { Facts } from "@/components/Facts";
 import { FormError } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Section } from "@/components/Page";
@@ -19,6 +20,7 @@ import { MASK, settingFields } from "@/lib/settingsSchema";
 import "@/i18n/admin";
 // `?no-inline`: a file of its own, not a data URL inside the admin chunk.
 import tmdbLogo from "@/assets/tmdb.svg?no-inline";
+import shared from "@/styles/shared.module.css";
 import { RestartButton } from "./Restart";
 import { ServerPage } from "./ServerPage";
 import s from "./Ops.module.css";
@@ -55,22 +57,22 @@ export default function About() {
           <ErrorState error={info.error} onRetry={() => void info.refetch()} />
         ) : (
           info.data && (
-            <dl className={s.facts}>
+            <Facts mono>
               <dt>{t("about.version")}</dt>
               <dd>{info.data.version}</dd>
               <dt>{t("about.platform")}</dt>
               <dd>{`${info.data.os} · ${info.data.arch}`}</dd>
               <dt>{t("about.api")}</dt>
               <dd>{`v${info.data.apiVersion}`}</dd>
-            </dl>
+            </Facts>
           )
         )}
         <div className={s.panelActions} id="setting-restart">
-          {settings.data?.canRestart ? <RestartButton /> : settings.data && <p className={s.muted}>{t("restart.manual")}</p>}
+          {settings.data?.canRestart ? <RestartButton /> : settings.data && <p className={shared.mutedSmall}>{t("restart.manual")}</p>}
         </div>
       </section>
       <Section title={t("about.backupTitle")} id="about-backup">
-        <p className={s.muted}>{t("about.backupHelp")}</p>
+        <p className={shared.mutedSmall}>{t("about.backupHelp")}</p>
         <div className={s.panelActions}>
           <span id="setting-export">
             <Button asChild>
@@ -98,9 +100,9 @@ function Credits() {
         <a href={TMDB_URL} target="_blank" rel="noreferrer" className={s.creditLogo}>
           <img src={tmdbLogo} alt={t("admin.about.tmdbLogo")} />
         </a>
-        <p className={s.muted}>{t("admin.about.tmdbNotice")}</p>
+        <p className={shared.mutedSmall}>{t("admin.about.tmdbNotice")}</p>
       </div>
-      <p className={s.muted}>{t("admin.about.licence")}</p>
+      <p className={shared.mutedSmall}>{t("admin.about.licence")}</p>
       <ul className={s.creditLinks}>
         <li>
           <a href={SOURCE_URL} target="_blank" rel="noreferrer">

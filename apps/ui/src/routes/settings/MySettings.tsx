@@ -34,6 +34,7 @@ import { cx } from "@/lib/cx";
 import { myEntries, myPages } from "@/lib/settingsEntries";
 import { setTvLayout, useTvLayout } from "@/lib/tv";
 import { platform } from "@/platform";
+import shared from "@/styles/shared.module.css";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
 import s from "./Settings.module.css";
 
@@ -171,7 +172,7 @@ function ProfilePage() {
         <EmailEditor current={user.email ?? ""} verified={user.emailVerified} />
       </div>
       <Section title={t("me.account")}>
-        <p className={s.muted}>
+        <p className={shared.mutedSmall}>
           {t("profile.handle", { username: user.username })} · {user.role === "admin" ? t("admin.users.roleAdmin") : t("admin.users.roleUser")}
         </p>
         <div className={s.actions}>
@@ -240,7 +241,7 @@ function PictureEditor({ name, src }: { name: string; src?: string | null }) {
             </Button>
           )}
         </div>
-        <p className={s.muted}>{t("me.pictureHelp")}</p>
+        <p className={shared.mutedSmall}>{t("me.pictureHelp")}</p>
         <input
           ref={input}
           type="file"
@@ -542,7 +543,7 @@ function TvLayoutSetting() {
           { value: "off", label: t("me.tvOff") },
         ]}
       />
-      <p className={s.muted}>{t("me.tvLayoutHelp")}</p>
+      <p className={shared.mutedSmall}>{t("me.tvLayoutHelp")}</p>
     </div>
   );
 }
@@ -578,7 +579,7 @@ function DevicesPage() {
               )
             }
           >
-            <p className={s.muted} id="setting-devices">
+            <p className={shared.mutedSmall} id="setting-devices">
               {t("me.devicesHelp")}
             </p>
             <ul className={s.devices}>
@@ -590,7 +591,7 @@ function DevicesPage() {
                       {d.deviceName || t("me.unnamedDevice")}
                       {d.current && <Badge tone="accent">{t("me.thisDevice")}</Badge>}
                     </span>
-                    <span className={s.muted}>
+                    <span className={shared.mutedSmall}>
                       {d.current ? t("me.signedInSince", { when: formatDate(d.createdAt) }) : t("me.lastUsed", { when: formatDate(d.lastSeenAt) })}
                     </span>
                   </div>

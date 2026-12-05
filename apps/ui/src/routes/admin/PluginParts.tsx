@@ -14,6 +14,7 @@ import { Icon } from "@/components/Icon";
 import { Menu, MenuItem, MenuLinkItem, MenuSeparator } from "@/components/Menu";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
+import shared from "@/styles/shared.module.css";
 import s from "./Plugins.module.css";
 import "@/i18n/admin";
 
@@ -97,7 +98,7 @@ export function CapabilityList({ caps, granted }: { caps: Capabilities; granted?
       <Badge tone="info">{t("admin.plugins.new")}</Badge>
     </span>
   );
-  if (network.length === 0 && !caps.storage && events.length === 0) return <p className={s.muted}>{t("admin.plugins.approveNothing")}</p>;
+  if (network.length === 0 && !caps.storage && events.length === 0) return <p className={shared.mutedSmall}>{t("admin.plugins.approveNothing")}</p>;
   return (
     <ul className={s.caps}>
       {network.length > 0 && (

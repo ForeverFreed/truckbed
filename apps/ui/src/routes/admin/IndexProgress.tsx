@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/format";
+import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 
@@ -43,7 +44,7 @@ export function IndexProgress({ index }: { index: LibraryActivity["index"] }) {
             <div key={row.id} className={s.indexRow}>
               <p id={`index-${row.id}`}>
                 {row.label}
-                <span className={s.muted}> · {t("admin.libraries.progress", { done: formatNumber(row.done), total: formatNumber(index.files) })}</span>
+                <span className={shared.mutedSmall}> · {t("admin.libraries.progress", { done: formatNumber(row.done), total: formatNumber(index.files) })}</span>
               </p>
               <span className={s.bar} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(pct * 100)} aria-labelledby={`index-${row.id}`}>
                 <span className={s.barFill} style={{ transform: `scaleX(${pct})` }} />
@@ -51,7 +52,7 @@ export function IndexProgress({ index }: { index: LibraryActivity["index"] }) {
             </div>
           );
         })}
-      <p className={s.muted}>{t("admin.index.help")}</p>
+      <p className={shared.mutedSmall}>{t("admin.index.help")}</p>
     </div>
   );
 }

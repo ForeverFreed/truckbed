@@ -16,6 +16,7 @@ import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Switch } from "@/components/Toggle";
 import { i18n } from "@/i18n";
+import { cx } from "@/lib/cx";
 import { errorDetail, errorText } from "@/lib/errors";
 import { useLeaveGuard } from "@/lib/useBackToClose";
 import {
@@ -29,6 +30,7 @@ import {
   type FieldSchema,
   type SettingField,
 } from "@/lib/settingsSchema";
+import shared from "@/styles/shared.module.css";
 
 /** A list of strings (e.g. trusted proxies), edited one per line. */
 const isList = (f: FieldSchema) => typesOf(f).includes("array");
@@ -530,7 +532,7 @@ function SettingRow({
               />
             );
           return (
-            <code id={p.id} className={s.muted}>
+            <code id={p.id} className={shared.mutedSmall}>
               {JSON.stringify(value)}
             </code>
           );
@@ -540,7 +542,7 @@ function SettingRow({
   }
 
   return (
-    <div id={`setting-${f.id}`} className={s.setting}>
+    <div id={`setting-${f.id}`} className={cx(s.setting, shared.highlight)}>
       {control}
       <div className={s.meta}>
         {f.fromEnv ? (

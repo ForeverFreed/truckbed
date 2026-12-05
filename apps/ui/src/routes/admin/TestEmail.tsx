@@ -9,7 +9,7 @@ import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { errorText } from "@/lib/errors";
 import { useUser } from "@/lib/session";
 import d from "@/components/Dialog.module.css";
-import s from "./Admin.module.css";
+import shared from "@/styles/shared.module.css";
 import "@/i18n/admin";
 
 /**
@@ -68,7 +68,7 @@ function TestEmailDialog({ onClose }: { onClose: () => void }) {
           )}
         </Field>
         <FormError>{error}</FormError>
-        <p className={s.muted} role="status">
+        <p className={shared.mutedSmall} role="status">
           {sentTo !== null ? t("admin.email.sent", { email: sentTo }) : ""}
         </p>
         <div className={d.actions}>

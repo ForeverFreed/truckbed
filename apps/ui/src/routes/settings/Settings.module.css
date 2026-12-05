@@ -181,7 +181,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  max-inline-size: 760px;
+  max-inline-size: var(--measure-wide);
 }
 
 .result {
@@ -222,7 +222,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  max-inline-size: 760px;
+  max-inline-size: var(--measure-wide);
 }
 
 .sectionTitle {
@@ -245,13 +245,6 @@
   padding: var(--space-4);
   border-radius: var(--radius-md);
   background: var(--surface-1);
-  scroll-margin-block-start: calc(var(--sticky-top) + var(--space-4));
-  transition: background-color var(--dur-base) var(--ease-out);
-}
-
-.setting[data-highlight] {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--focus-ring) var(--accent);
 }
 
 .meta {
@@ -334,39 +327,11 @@
 }
 
 /* ---- notices ---- */
-.notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
+.areaNotice {
   margin: var(--space-5) var(--page-gutter) 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-
-.noticeText {
-  display: flex;
-  flex: 1 1 260px;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.noticeIcon {
-  flex: none;
-  color: var(--warning);
-}
-
-.noticeIconInfo {
-  flex: none;
-  color: var(--info);
 }
 
 /* ---- My settings ---- */
-.muted {
-  color: var(--text-2);
-  font: var(--text-small);
-}
 
 .actions {
   display: flex;
@@ -450,7 +415,7 @@
 }
 
 .devicesWrap {
-  max-inline-size: 760px;
+  max-inline-size: var(--measure-wide);
 }
 
 .devices {
@@ -494,7 +459,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-inline-size: 760px;
+  max-inline-size: var(--measure-wide);
   padding: var(--space-5);
   border-radius: var(--radius-md);
   background: var(--surface-1);
@@ -502,21 +467,6 @@
 
 .hardwareTitle {
   font: var(--text-h3);
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-5);
-}
-
-.facts dt {
-  color: var(--text-2);
-}
-
-.facts dd {
-  font: var(--text-mono);
-  overflow-wrap: anywhere;
 }
 
 /* Phones: the way back to the area's page list (DESIGN.md §11). */

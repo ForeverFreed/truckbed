@@ -33,16 +33,6 @@
   display: flex;
 }
 
-.busy .icon {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* No movement: the indicator just appears where it ends up, and doesn't spin. */
 @media (prefers-reduced-motion: reduce) {
   .pull {

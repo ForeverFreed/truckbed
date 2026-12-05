@@ -3,6 +3,7 @@ import { Slot } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import s from "./Button.module.css";
 import { Icon } from "./Icon";
 import { Tooltip } from "./Tooltip";
@@ -55,7 +56,7 @@ export function Button({
       {icon && <Icon icon={icon} size={size === "lg" ? "lg" : "md"} className={s.label} />}
       {children !== undefined && <span className={s.label}>{children}</span>}
       {loading && (
-        <span className={s.spinner} role="status">
+        <span className={cx(s.spinner, shared.spin)} role="status">
           <span className={s.srOnly}>{t("common.working")}</span>
         </span>
       )}

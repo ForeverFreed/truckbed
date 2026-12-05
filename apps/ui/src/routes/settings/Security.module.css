@@ -7,10 +7,6 @@
   max-inline-size: 720px;
 }
 
-.muted {
-  color: var(--text-2);
-}
-
 .status,
 .item {
   display: flex;

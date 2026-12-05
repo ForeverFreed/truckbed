@@ -9,6 +9,7 @@ import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
+import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 
@@ -103,12 +104,12 @@ export function FolderPicker({
                 </button>
               </li>
             ))}
-            {listing.data.directories.length === 0 && <li className={s.muted}>{t("admin.libraries.noSubfolders")}</li>}
+            {listing.data.directories.length === 0 && <li className={shared.mutedSmall}>{t("admin.libraries.noSubfolders")}</li>}
           </ul>
         )}
       </div>
       {current && (
-        <p className={s.muted}>
+        <p className={shared.mutedSmall}>
           {t("admin.libraries.selected")} <CopyValue value={current} />
         </p>
       )}

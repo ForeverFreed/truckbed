@@ -71,6 +71,8 @@
   --qr-ground: #fff;
   --tracking-micro: 0.04em;
   --measure: 70ch;
+  /* The widest a column of settings, panels or details gets; running text stops at --measure. */
+  --measure-wide: 760px;
 
   /* §4.4 Spacing */
   --space-0: 0;

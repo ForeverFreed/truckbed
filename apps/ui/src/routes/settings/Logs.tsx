@@ -16,6 +16,7 @@ import { toast } from "@/components/Toast";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/format";
 import { useDraft } from "@/lib/useDraft";
+import shared from "@/styles/shared.module.css";
 import { ServerPage } from "./ServerPage";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Ops.module.css";
@@ -190,7 +191,7 @@ function LogView({ level, text, onClear }: { level: LogLevel | undefined; text: 
   return (
     <div className={s.logs} id="setting-log">
       <div className={s.logBar}>
-        <p className={s.muted}>
+        <p className={shared.mutedSmall}>
           {pausedAt !== null
             ? t("logs.paused", { count: waiting, formatted: formatNumber(waiting) })
             : t("logs.count", { count: shown.length, formatted: formatNumber(shown.length) })}
