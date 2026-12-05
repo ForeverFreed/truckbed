@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TruckBed</title>
+    <link rel="stylesheet" href="shell.css" />
+  </head>
+  <body>
+    <main>
+      <h1>TruckBed</h1>
+      <p>Connect to your TruckBed server.</p>
+      <form id="form" novalidate>
+        <label for="address">Server address</label>
+        <input
+          id="address"
+          type="text"
+          inputmode="url"
+          enterkeyhint="go"
+          autocomplete="url"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="192.168.1.10:8420"
+          aria-describedby="status"
+        />
+        <button id="connect" class="button" type="submit">Connect</button>
+        <button id="back" class="button quiet" type="button" hidden></button>
+      </form>
+      <!-- Stays in the page, so screen readers announce each change of its text. -->
+      <div id="status" class="status" role="status"></div>
+    </main>
+    <script type="module" src="picker.js"></script>
+  </body>
+</html>

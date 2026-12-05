@@ -116,7 +116,8 @@ Reference: [`docs/plugins.md`](plugins.md); writing one: [`plugin-api/README.md`
 | Web | browser | yes | |
 | LG webOS / Samsung Tizen | web apps | yes | hls.js and MSE cover the basics; Dolby Vision, HDR10+ and audio passthrough would need the TV's own player ([shelved](decisions.md#native-tv-players-are-shelved)) |
 | Desktop (Windows, macOS, Linux) | Tauri 2 *(planned)* | yes, loaded from the server | Web player by default; on Linux WebKitGTK played every codec with VA-API. Windows (WebView2) untested |
-| Android / iOS | Capacitor *(planned)* with Media3 / AVPlayer | yes, loaded from the server | Validated on an Android emulator; real phones and iOS untested |
+| Android | Capacitor with Media3 (`apps/capacitor`) | yes, loaded from the server | Run on an emulator only; real phones untested |
+| iOS | Capacitor *(planned)* with AVPlayer | yes, loaded from the server | Untested |
 | Android TV / Google TV | WebView shell *(planned)* with Media3 | yes | Speed on low-end sticks is the open risk |
 | Apple tvOS | no WebView | no | Native app in its own repo *(planned)* |
 | Roku | BrightScript | no | Out of scope for now |
@@ -156,19 +157,20 @@ truckbed/
 │   └── plugin-host/           # wasmtime host: sandbox, manifests, capabilities, events, tasks
 ├── plugin-api/                # WIT interface, Rust SDK, example and test plugins (MIT OR Apache-2.0, own workspace)
 ├── apps/
-│   └── ui/                    # React UI shared by every client (layout: DESIGN.md §18)
+│   ├── ui/                    # React UI shared by every client (layout: DESIGN.md §18)
+│   └── capacitor/             # Android shell: server picker, bridge script, Media3 player (Capacitor)
 ├── packages/
 │   └── api-client-ts/         # TS client, GENERATED from openapi.json
 ├── openapi.json               # GENERATED, committed, checked in CI
 ├── settings.schema.json       # GENERATED, committed, checked in CI
 ├── docker/                    # release Dockerfile, entrypoint, compose examples (VAAPI, NVIDIA)
-├── dev/                       # sandboxed toolchain (dev/truckbed), scripts, sample media, dev/hwtest
+├── dev/                       # sandboxed toolchain (dev/truckbed), scripts, sample media, dev/hwtest, dev/android
 ├── docs/                      # architecture, decisions, roadmap, settings and plugin references, screenshots
 └── spikes/
     └── c2-desktop/            # Linux desktop playback spike (Tauri: WebKitGTK vs libmpv), kept for re-checks
 ```
 
-*(planned)*: `crates/client-core`, `apps/tauri`, `apps/capacitor`, `apps/webos`, `apps/tizen`, `apps/android-tv` and `packaging/` (systemd unit, PKGBUILD, Windows). Earlier spikes (mobile shells, the UI stack on Chromium 85) are in the git tag `archive/spikes`, not on `main`; their verdicts are in [`decisions.md`](decisions.md).
+*(planned)*: `crates/client-core`, `apps/tauri`, an iOS project in `apps/capacitor`, `apps/webos`, `apps/tizen`, `apps/android-tv` and `packaging/` (systemd unit, PKGBUILD, Windows). Earlier spikes (mobile shells, the UI stack on Chromium 85) are in the git tag `archive/spikes`, not on `main`; their verdicts are in [`decisions.md`](decisions.md).
 
 ## Tooling and CI
 
@@ -180,4 +182,5 @@ truckbed/
   - the Linux check (x86_64 and aarch64) on pushes and PRs to `main`, skipping docs-only changes;
   - Windows build and tests weekly, on `v*` tags and on demand;
   - the multi-arch release image on `v*` tags and on demand.
+- **The Android shell** has its own entry point, `dev/android`: an image with the JDK and Android SDK on top of the dev image (`dev/scripts/android.Dockerfile`), the APK build, and a headless emulator with a throwaway server for trying it. `dev/truckbed check` covers the shell's JavaScript (types against the UI's bridge, unit tests); the APK build isn't part of it or of CI *(planned)*.
 - **Hardware tests:** CI encodes in software only. `dev/hwtest vaapi` runs the GPU tests on a real render node, `dev/hwtest vaapi <ssh host>` on another machine's AMD or Intel card, and `dev/hwtest nvenc [ssh host]` on an NVIDIA card. The remote runs use a small container with the release image's ffmpeg and drivers.

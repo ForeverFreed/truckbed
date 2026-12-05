@@ -1,0 +1,19 @@
+# Build output
+.gradle/
+build/
+*.apk
+*.aab
+local.properties
+
+# Signing keys never belong in the repository.
+*.jks
+*.keystore
+
+# Written by `cap sync` on every build (apps/capacitor/build.sh)
+capacitor.settings.gradle
+app/capacitor.build.gradle
+capacitor-cordova-android-plugins
+app/src/main/assets/public
+app/src/main/assets/capacitor.config.json
+app/src/main/assets/capacitor.plugins.json
+app/src/main/res/xml/config.xml

@@ -56,7 +56,9 @@ if ! git diff --exit-code -- openapi.json settings.schema.json packages/api-clie
 fi
 
 step "UI typecheck + lint + build"
+# Every package: the UI, the API client, and the Android shell's JavaScript against the UI's bridge types.
 pnpm -r typecheck
+pnpm --filter @truckbed/capacitor test
 pnpm --filter @truckbed/ui lint
 pnpm --filter @truckbed/ui build
 

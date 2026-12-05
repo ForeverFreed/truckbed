@@ -281,7 +281,21 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** the Android and iOS shell uses Capacitor, with Media3 (Android) or AVPlayer (iOS) under a transparent WebView.
 - **Why:** both Capacitor and Tauri 2 passed everything an Android emulator could show. Capacitor won narrowly: a smaller APK (2.5 vs 10.9 MB per ABI), less memory, no Rust in the Android build, and no per-origin capability list for servers chosen at run time.
-- **Consequences:** the native code and `shell.js` are framework-neutral, so switching later is cheap. Real-phone behaviour and all of iOS are untested ([roadmap](roadmap.md#desktop-and-mobile-apps)).
+- **Consequences:** the Android app is built on it ([Android shell](#android-shell)). Real-phone behaviour and all of iOS are untested ([roadmap](roadmap.md#desktop-and-mobile-apps)).
+
+### Android shell
+
+*2026-12-04*
+
+- **What it is:** `apps/capacitor` holds the Android app: a bundled server picker, the server's UI in a WebView, and Media3 behind `Player`, drawn below the transparent page. The chosen server is the app's origin, so only its pages get the bridge, and switching servers restarts the activity.
+- **Plain http:// is allowed** to any server, because most self-hosted servers have nothing else on a home network. The picker warns, and asks again, before connecting over http:// to an address that isn't private (private and link-local ranges, 100.64.0.0/10, names without a dot, home-network suffixes).
+- **Rejected:** HTTPS only (most home servers couldn't be reached), and http:// everywhere without a warning (a password sent in the clear across the internet with nothing said).
+- **Builds are debug builds for sideloading** for now. Nothing proprietary goes in (no Google-only libraries such as the Cast SDK), so F-Droid stays possible. Which stores to publish to is decided later.
+- **The application ID is a placeholder** (`io.github.foreverfreed.truckbed.preview`, in `apps/capacitor/android/variables.gradle` and `apps/capacitor/capacitor.config.json`) until the first release ([open question](roadmap.md#open-questions)). The code's package (`truckbed.shell`) doesn't depend on it.
+- **Sign-in:** the WebView holds the session cookie; Media3 gets a stream token per playback, never the cookie.
+- **System bars:** Capacitor keeps the page clear of them. The UI doesn't draw edge to edge in the app *(planned, with `viewport-fit=cover` in the UI)*.
+- **Tooling:** `dev/android` builds the app and runs it on a headless emulator, in an image of its own on top of the dev image. `dev/truckbed check` type-checks the shell's JavaScript against the UI's bridge types and runs its tests, but doesn't build the APK.
+- **Testing:** the repository's tooling uses the emulator only. Real devices are tried by hand.
 
 ### Desktop shell: Tauri with the web player
 

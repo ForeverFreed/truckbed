@@ -1,0 +1,47 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = "truckbed.shell"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId rootProject.ext.applicationId
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "0.0.1"
+        aaptOptions {
+            // Capacitor's pattern: the default one drops web files whose names start with "_".
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    sourceSets {
+        // shell.js, which the shell injects into the server's pages.
+        main.assets.srcDirs += "../../assets"
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$rootProject.ext.androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core:$rootProject.ext.androidxCoreVersion"
+    implementation "androidx.core:core-splashscreen:$rootProject.ext.coreSplashScreenVersion"
+    implementation "androidx.webkit:webkit:$rootProject.ext.androidxWebkitVersion"
+    implementation "androidx.activity:activity:$rootProject.ext.androidxActivityVersion"
+    implementation project(':capacitor-android')
+    implementation "androidx.media3:media3-exoplayer:$rootProject.ext.media3Version"
+    implementation "androidx.media3:media3-exoplayer-hls:$rootProject.ext.media3Version"
+    implementation "androidx.media3:media3-ui:$rootProject.ext.media3Version"
+    implementation "androidx.media3:media3-session:$rootProject.ext.media3Version"
+}
+
+// Written by `cap sync`: the Java level and the Capacitor plugins from node_modules.
+apply from: 'capacitor.build.gradle'

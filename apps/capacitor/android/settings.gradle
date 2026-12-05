@@ -1,0 +1,3 @@
+include ':app'
+// Written by `cap sync` (apps/capacitor/build.sh): where the Capacitor library is in node_modules.
+apply from: 'capacitor.settings.gradle'

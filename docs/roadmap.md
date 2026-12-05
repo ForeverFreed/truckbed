@@ -17,7 +17,7 @@ When work changes the status of an area, update this file in the same commit.
 | [Web UI, TV mode and touch](#web-ui-tv-mode-and-touch) | Done |
 | [Plugins](#plugins) | v1 done |
 | [Player and platform interfaces](#player-and-platform-interfaces) | Done |
-| [Desktop and mobile apps](#desktop-and-mobile-apps) | Spikes done; apps next |
+| [Desktop and mobile apps](#desktop-and-mobile-apps) | Android shell started; desktop and iOS next |
 | [TV apps](#tv-apps) | Android TV spike next; webOS and Tizen on hold |
 | [API compatibility](#api-compatibility) | Policy decided; tooling planned |
 | [Later](#later) | Planned |
@@ -62,7 +62,7 @@ When work changes the status of an area, update this file in the same commit.
 
 **Open:**
 - The Auto fallback hasn't been tried on a real slow network.
-- Players that map media time themselves (Safari's own HLS player, Media3, mpv, AVPlay) are untested with the 10 s media time offset: when each is first built, check that playback position still starts at 0.
+- Players that map media time themselves (Safari's own HLS player, mpv, AVPlay) are untested with the 10 s media time offset: when each is first built, check that playback position still starts at 0. Media3 does, in the Android shell on an emulator.
 - Seen once each, not reproduced: a "Couldn't start playback" before the quality menu appeared, and an end-to-end run where one sample movie was missing from the library. Treat a repeat as a real bug; `dev/scripts/ui-e2e.sh` keeps the server log of a failed run in `dev/state/e2e-server-failed.log`.
 
 ### Dashboard and settings
@@ -95,7 +95,18 @@ When work changes the status of an area, update this file in the same commit.
 
 **Done:** spikes that settled the stack: [Capacitor for mobile](decisions.md#mobile-shell-capacitor), [Tauri with the web player for desktop](decisions.md#desktop-shell-tauri-with-the-web-player), both loading the UI from the server.
 
-**Next:** production shells, store work (signing, listings, review requirements, update channels).
+**Android shell** ([`apps/capacitor`](../apps/capacitor/README.md), [decision](decisions.md#android-shell)), built and run on an emulator only:
+- **Done:** the server picker (finds the server, warns before plain http:// to a public address, says when the server can't be reached), Switch server, Media3 behind `Player` for original files and adaptive streams (quality switching in place, WebVTT subtitles, stream tokens), the media notification with title and artwork, playback in the background, picture in picture, full screen, system Back, and `dev/android` to build and run it.
+- **Not yet:**
+  - A real device: nothing has run on one. Hardware decode, HDR, audio focus and Bluetooth, picture-in-picture gestures, rotation and battery use are all unchecked.
+  - Release builds: signing, the application ID, an app icon. The minified release build compiles but hasn't been run.
+  - CI doesn't build the APK, and Dependabot doesn't cover the Gradle dependencies.
+  - The http:// warning was tested through the picker's unit tests only, not on screen.
+  - Surround sound (the app reports stereo, so the server mixes down), subtitle timing for subtitles the player draws, and subtitle styling that follows My settings.
+  - Edge-to-edge drawing, translations of the picker, a tablet check.
+  - A changed HDMI or audio output isn't reported to the UI (`capabilities` event).
+
+**Next:** the Android items above, the desktop shell, store work (signing, listings, review requirements, update channels).
 
 **Open:**
 - Mobile was tested on an Android emulator only: hardware decode, HDR, real audio and picture-in-picture need a real phone.
@@ -132,6 +143,7 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
+- **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.
 - **Account JS budget class.** The budget script already reports it (40 KB: first-run setup, the signed-out pages besides sign-in, Security, the passkey helper). Decide with the other budgets before a release; budgets are [report-only](decisions.md#size-budgets-are-report-only) until then.
 
 ## Before going public
@@ -297,6 +309,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 ### Web UI screens (components, CSS, copy, accessibility)
 
 **Fix first**
+- **UI-062** (`apps/ui/src/components/PlayerControls.module.css`). On a phone 412px wide the player's control row is wider than the screen when a title has the Subtitles, Audio and Quality buttons (464px of controls in 380px, seen in the Android shell): Quality is cut off and Full screen can't be reached. Fold the row's extra buttons into one menu at that width, or let the row wrap.
 - **UI-061** (`apps/ui/src/components/States.module.css`). `OfflineBanner` (sticky) and `TopProgress` (fixed) sit at the top edge without `--safe-top` and `--overscan-y`, and the banner overlaps the sticky top bar once the page scrolls. Add the insets and decide how the banner stacks with the top bar.
 
 **Smaller**

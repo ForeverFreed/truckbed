@@ -1,0 +1,21 @@
+ext {
+    // A placeholder: the application ID is settled before the first release (docs/roadmap.md),
+    // and can't change once a build is published. ../capacitor.config.json names it too. The
+    // code's own package (the `namespace` in app/build.gradle) doesn't depend on it.
+    applicationId = 'io.github.foreverfreed.truckbed.preview'
+
+    // The SDK levels and AndroidX versions are the ones this Capacitor release is built with.
+    minSdkVersion = 26
+    compileSdkVersion = 37
+    targetSdkVersion = 37
+    androidxActivityVersion = '1.13.0'
+    androidxAppCompatVersion = '1.8.0'
+    androidxCoordinatorLayoutVersion = '1.3.0'
+    androidxCoreVersion = '1.19.1'
+    androidxFragmentVersion = '1.9.1'
+    coreSplashScreenVersion = '1.2.0'
+    androidxWebkitVersion = '1.17.1'
+    cordovaAndroidVersion = '15.1.0'
+
+    media3Version = '1.11.1'
+}

@@ -139,6 +139,8 @@ dev/truckbed cargo test -p truckbed-transcode   # any other command
 
 `TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests. `dev/hwtest vaapi <ssh host>` and `dev/hwtest nvenc [ssh host]` run them on another machine's AMD, Intel or NVIDIA card, in a container with the release image's ffmpeg and drivers.
 
+`dev/android` builds the Android shell and runs it on a headless emulator, in a container with the Android SDK ([`apps/capacitor/README.md`](apps/capacitor/README.md)).
+
 Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
 ### Repository layout
@@ -157,11 +159,12 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `crates/settings` | Typed settings registry: file/env layering, JSON Schema |
 | `crates/plugin-host` | WebAssembly plugin host (wasmtime): sandbox, manifests, capabilities, events, tasks |
 | `plugin-api/` | Plugin interface (WIT), Rust SDK, example plugins. MIT OR Apache-2.0, a Cargo workspace of its own |
-| `apps/ui` | React UI shared by every client (web and TV today; desktop and mobile shells later) |
+| `apps/ui` | React UI shared by every client (web, TV and the Android shell today; desktop and iOS shells later) |
+| `apps/capacitor` | The Android shell: server picker, native player (Media3) and the bridge to the UI. Emulator-tested only ([its README](apps/capacitor/README.md)) |
 | `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
 | `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
 | `docker/` | Release image, entrypoint, compose examples |
-| `dev/` | Sandboxed dev toolchain (`dev/truckbed`), scripts, sample-media generator, GPU tests |
+| `dev/` | Sandboxed dev toolchain (`dev/truckbed`), scripts, sample-media generator, GPU tests, the Android toolchain (`dev/android`) |
 | `docs/` | User documentation and README screenshots |
 | `spikes/c2-desktop` | The Linux desktop playback experiment, kept for WebKitGTK re-checks |
 
@@ -180,7 +183,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | WebAssembly plugins | ✅ Done |
 | Intel QSV conversion | Next, waiting on test hardware |
 | Android TV app | Next: a trial on real devices |
-| Desktop and mobile apps | Stack chosen (Tauri, Capacitor); apps planned |
+| Desktop and mobile apps | Android app started (builds from source, emulator-tested only); desktop and iOS planned |
 | webOS and Tizen apps | On hold until a TV is available to test on |
 | Later: light theme, intro/credit markers, trickplay, offline downloads, watch-together, music, books | Planned |
 
@@ -193,6 +196,7 @@ The detailed status, what's next and open questions are in [`docs/roadmap.md`](d
 | [`docs/settings.md`](docs/settings.md) | Server owners: the technical settings explained |
 | [`docs/plugins.md`](docs/plugins.md) | Server owners and plugin authors: the plugin reference |
 | [`plugin-api/README.md`](plugin-api/README.md) | Plugin authors: writing a plugin with the SDK |
+| [`apps/capacitor/README.md`](apps/capacitor/README.md) | Contributors: the Android app, building and running it |
 | [`docs/architecture.md`](docs/architecture.md) | Contributors: how TruckBed is built and why |
 | [`docs/decisions.md`](docs/decisions.md) | Decisions already made, and the reasons |
 | [`docs/roadmap.md`](docs/roadmap.md) | Status, what's next, open questions |

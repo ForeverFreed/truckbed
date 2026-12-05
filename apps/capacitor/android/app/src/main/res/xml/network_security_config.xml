@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http:// is allowed, because most self-hosted servers have nothing else on a home
+     network (docs/decisions.md, "Android shell"). The server picker warns before connecting
+     over http:// to an address outside one. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page background and the accent of the web UI (apps/ui/src/styles/tokens.css). -->
+    <color name="background">#0E0F11</color>
+    <color name="accent">#E8A23A</color>
+    <color name="icon_background">#16181B</color>
+</resources>

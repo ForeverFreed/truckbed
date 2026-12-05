@@ -1,0 +1,22 @@
+{
+  "name": "@truckbed/capacitor",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "description": "TruckBed's Android shell: a server picker and a Media3 player around the server-hosted UI",
+  "dependencies": {
+    "@capacitor/android": "9.1.0",
+    "@capacitor/core": "9.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.0",
+    "@truckbed/api-client": "workspace:*",
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test"
+  }
+}
