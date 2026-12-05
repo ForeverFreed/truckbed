@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { BRIDGE_VERSION, MIN_BRIDGE_VERSION, resolveBridge } from "../src/platform/bridge";
 import type { Player } from "../src/player/types";
 import { chapterAt, chapterTickPositions, neighborChapterStartSec } from "../src/lib/playerMedia";
+import { shouldRetry } from "../src/lib/retry";
 import { clampOffset, formatOffset, MAX_OFFSET_MS, shiftSubtitleCues } from "../src/lib/subtitleOffset";
 import { STALL_LONG_MS, STALL_WINDOW_MS, StallWatch } from "../src/player/stalls";
 
@@ -126,6 +127,14 @@ test("player shortcuts: cycles, next, digits and Shift+arrows", async () => {
   expect(player.currentTime).toBe(0);
   handlePlayerKey(key("ArrowRight", true), player, null, plain);
   expect(player.currentTime).toBe(40);
+});
+
+test("query retries: capped for every kind of failure, never for 4xx or a network failure", () => {
+  // Not an API error (a bug in a query function): retried, but not forever.
+  expect([0, 1, 2, 3].map((failures) => shouldRetry(failures, undefined))).toEqual([true, true, false, false]);
+  expect([0, 1, 2].map((failures) => shouldRetry(failures, 503))).toEqual([true, true, false]);
+  expect(shouldRetry(0, 404)).toBe(false);
+  expect(shouldRetry(0, 0)).toBe(false);
 });
 
 test("shell bridge: version window and feature detection", () => {

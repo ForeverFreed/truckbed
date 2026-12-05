@@ -1002,10 +1002,20 @@ pub async fn similar(
     Ok(qb.build_query_as().fetch_all(db.pool()).await?)
 }
 
+/// A child row: the summary plus the overview an episode list shows.
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct ChildSummary {
+    #[sqlx(flatten)]
+    pub summary: ItemSummary,
+    pub overview: Option<String>,
+}
+
 /// Direct children (seasons of a series, episodes of a season), in order.
-pub async fn children(db: &Db, parent_id: i64, user_id: i64) -> Result<Vec<ItemSummary>> {
+pub async fn children(db: &Db, parent_id: i64, user_id: i64) -> Result<Vec<ChildSummary>> {
     let mut qb = QueryBuilder::<Sqlite>::new("");
-    push_summary_select(&mut qb, user_id);
+    push_summary_select_with(&mut qb, user_id, |qb| {
+        qb.push(", i.overview");
+    });
     qb.push(" WHERE i.parent_id = ");
     qb.push_bind(parent_id);
     qb.push(" ORDER BY i.index_number IS NULL, i.index_number, i.sort_title COLLATE NOCASE, i.id");
@@ -2321,11 +2331,13 @@ mod tests {
 
         let eps = children(&db, season, user).await.unwrap();
         assert_eq!(
-            eps.iter().map(|e| e.index_number).collect::<Vec<_>>(),
+            eps.iter()
+                .map(|e| e.summary.index_number)
+                .collect::<Vec<_>>(),
             vec![Some(1), Some(2)]
         );
-        assert!(eps[1].played);
-        assert_eq!(eps[0].position_ms, 145_000);
+        assert!(eps[1].summary.played);
+        assert_eq!(eps[0].summary.position_ms, 145_000);
 
         let resume_all = resume(&db, user, None, 10).await.unwrap();
         assert_eq!(resume_all.len(), 1);

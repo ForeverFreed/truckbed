@@ -1,11 +1,11 @@
-import type { ItemDetail, ItemSummary, MediaFile } from "@truckbed/api-client";
+import type { ChildItem, ItemDetail, ItemSummary, MediaFile } from "@truckbed/api-client";
 import { itemImageUrl } from "@truckbed/api-client";
 import { Check, ChevronDown, Ellipsis, Play } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { isApiError } from "@/api/client";
-import { useChildren, useEpisodeOverviews, useItem, usePreferences, useRefreshItem, useSimilar, useUpdatePreferences } from "@/api/queries";
+import { useChildren, useItem, usePreferences, useRefreshItem, useSimilar, useUpdatePreferences } from "@/api/queries";
 import { useNextEpisode } from "@/api/seriesPlayback";
 import { Artwork } from "@/components/Artwork";
 import { Button, IconButton } from "@/components/Button";
@@ -23,6 +23,7 @@ import { errorText } from "@/lib/errors";
 import { episodeLabel, formatCalendarDate, formatClock, formatRemaining, formatRuntime, joinMeta } from "@/lib/format";
 import type { Crumb } from "@/lib/pageTitle";
 import { useIsAdmin } from "@/lib/session";
+import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
 import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { bestVersion, versionLabel } from "@/lib/versions";
@@ -137,10 +138,11 @@ function AdminActions({ item }: { item: ItemDetail }) {
       variant="secondary"
       loading={refresh.isPending}
       onClick={() =>
-        refresh.mutate(item.id, {
-          onSuccess: () => toast({ title: t("item.refreshQueued") }),
-          onError: (e) => toast({ title: errorText(e), tone: "error" }),
-        })
+        settle(
+          refresh.mutateAsync(item.id),
+          () => toast({ title: t("item.refreshQueued") }),
+          (e) => toast({ title: errorText(e), tone: "error" }),
+        )
       }
     >
       {t("item.refreshMetadata")}
@@ -257,10 +259,11 @@ function MoreMenu({ item }: { item: ItemDetail }) {
     <Menu trigger={<IconButton icon={Ellipsis} label={t("common.moreActions")} variant="secondary" size="lg" />}>
       <MenuItem
         onSelect={() =>
-          refresh.mutate(item.id, {
-            onSuccess: () => toast({ title: t("item.refreshQueued") }),
-            onError: (e) => toast({ title: errorText(e), tone: "error" }),
-          })
+          settle(
+            refresh.mutateAsync(item.id),
+            () => toast({ title: t("item.refreshQueued") }),
+            (e) => toast({ title: errorText(e), tone: "error" }),
+          )
         }
       >
         {t("item.refreshMetadata")}
@@ -397,7 +400,6 @@ function SeriesView({ item }: { item: ItemDetail }) {
 function Episodes({ season }: { season: ItemSummary }) {
   const { t } = useTranslation();
   const episodes = useChildren(season.id);
-  const overviews = useEpisodeOverviews(episodes.data);
   if (episodes.error && !episodes.data) return <ErrorState error={episodes.error} onRetry={() => void episodes.refetch()} />;
   if (!episodes.data)
     return (
@@ -424,14 +426,14 @@ function Episodes({ season }: { season: ItemSummary }) {
       )}
       <ol className={s.episodeList}>
         {list.map((ep) => (
-          <Episode key={ep.id} ep={ep} seasonNumber={season.indexNumber} overview={overviews.data?.get(ep.id)} />
+          <Episode key={ep.id} ep={ep} seasonNumber={season.indexNumber} />
         ))}
       </ol>
     </div>
   );
 }
 
-function Episode({ ep, seasonNumber, overview }: { ep: ItemSummary; seasonNumber: number | null | undefined; overview: string | undefined }) {
+function Episode({ ep, seasonNumber }: { ep: ChildItem; seasonNumber: number | null | undefined }) {
   const { t } = useTranslation();
   const toggleWatched = useWatchedToggle(ep);
   const resume = ep.userData.positionMs > 0 && !ep.userData.played;
@@ -455,7 +457,7 @@ function Episode({ ep, seasonNumber, overview }: { ep: ItemSummary; seasonNumber
         <p className={s.meta}>
           {joinMeta([label, formatRuntime(ep.runtimeMs), formatCalendarDate(ep.premiereDate), resume && ep.runtimeMs ? formatRemaining(ep.runtimeMs - ep.userData.positionMs) : ""])}
         </p>
-        {overview && <p className={s.episodeOverview}>{overview}</p>}
+        {ep.overview && <p className={s.episodeOverview}>{ep.overview}</p>}
       </div>
       <IconButton
         icon={Check}

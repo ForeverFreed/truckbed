@@ -8,6 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
 import { TooltipProvider } from "@/components/Tooltip";
+import { shouldRetry } from "@/lib/retry";
 import { useIsAdmin, UserContext } from "@/lib/session";
 import { Login } from "@/routes/Login";
 import s from "./App.module.css";
@@ -39,7 +40,7 @@ const queryClient = new QueryClient({
       // Cached data shows instantly and refreshes in the background (DESIGN.md §9).
       staleTime: 30_000,
       gcTime: 10 * 60_000,
-      retry: (count, e) => !isApiError(e) || (e.status >= 500 && count < 2),
+      retry: (failures, e) => shouldRetry(failures, isApiError(e) ? e.status : undefined),
       refetchOnWindowFocus: true,
     },
   },

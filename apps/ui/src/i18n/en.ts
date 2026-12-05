@@ -548,6 +548,9 @@ export const en = {
       create: "Invite",
       createBody: "Anyone with the link can create their own account, until it's used up or expires.",
     },
+    plugins: {
+      install: "Install plugin",
+    },
   },
   settings: {
     searchLabel: "Search {{area}}",

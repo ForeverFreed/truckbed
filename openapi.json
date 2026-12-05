@@ -1062,7 +1062,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/ItemSummaryDto"
+                    "$ref": "#/components/schemas/ChildItemDto"
                   }
                 }
               }
@@ -5243,6 +5243,25 @@
             ]
           }
         }
+      },
+      "ChildItemDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ItemSummaryDto"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "overview": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A season or episode in its parent's list: the summary plus the overview shown beside it."
       },
       "ClientCapabilities": {
         "type": "object",

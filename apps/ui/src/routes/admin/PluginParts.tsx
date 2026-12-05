@@ -14,6 +14,7 @@ import { Icon } from "@/components/Icon";
 import { Menu, MenuItem, MenuLinkItem, MenuSeparator } from "@/components/Menu";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
+import { settle } from "@/lib/settle";
 import s from "./Plugins.module.css";
 import "@/i18n/admin";
 
@@ -252,7 +253,7 @@ export function PluginControls({ plugin: p, size, showOpen, onRemoved }: { plugi
   const [approving, setApproving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const running = p.state === "enabled" || p.state === "misconfigured";
-  const turnOff = () => m.disable.mutate(p.id, { onError: (e) => toast({ title: errorText(e), tone: "error" }) });
+  const turnOff = () => settle(m.disable.mutateAsync(p.id), () => {}, (e) => toast({ title: errorText(e), tone: "error" }));
   return (
     <div className={s.controls}>
       {running ? (
@@ -289,12 +290,10 @@ export function PluginControls({ plugin: p, size, showOpen, onRemoved }: { plugi
         busy={m.remove.isPending}
         error={m.remove.error ? <FormError>{errorText(m.remove.error)}</FormError> : null}
         onConfirm={() =>
-          m.remove.mutate(p.id, {
-            onSuccess: () => {
-              setRemoving(false);
-              toast({ title: t("admin.plugins.removed", { name: p.name }) });
-              onRemoved?.();
-            },
+          settle(m.remove.mutateAsync(p.id), () => {
+            setRemoving(false);
+            toast({ title: t("admin.plugins.removed", { name: p.name }) });
+            onRemoved?.();
           })
         }
       />

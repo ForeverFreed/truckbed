@@ -15,8 +15,8 @@ use truckbed_db::items::{self, ListQuery, SortBy};
 use truckbed_db::user_data;
 
 use crate::dto::{
-    BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ExternalId, FilterGroup,
-    HomeParams, ImageParams, ItemDetailDto, ItemIds, ItemPage, ItemSummaryDto,
+    BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ChildItemDto, ExternalId,
+    FilterGroup, HomeParams, ImageParams, ItemDetailDto, ItemIds, ItemPage, ItemSummaryDto,
     LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressRequest, Resolution,
     SearchParams, SortField, SortOrder, StreamParams, UserDataDto,
 };
@@ -256,12 +256,12 @@ pub async fn get_item(
 /// Seasons of a series, or episodes of a season.
 #[utoipa::path(get, path = "/items/{id}/children", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses((status = 200, body = [ChildItemDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn children(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<i64>,
-) -> ApiResult<Json<Vec<ItemSummaryDto>>> {
+) -> ApiResult<Json<Vec<ChildItemDto>>> {
     visible_item(&state, &current, id).await?;
     Ok(Json(
         items::children(&state.db, id, current.user.id)
@@ -607,8 +607,8 @@ async fn refresh_ids(state: &AppState, admin: &CurrentUser, id: i64) -> ApiResul
         let mut frontier = vec![item.id];
         while let Some(parent) = frontier.pop() {
             for child in items::children(&state.db, parent, admin.user.id).await? {
-                ids.push(child.id);
-                frontier.push(child.id);
+                ids.push(child.summary.id);
+                frontier.push(child.summary.id);
             }
         }
     }

@@ -331,6 +331,60 @@ test("subtitle colour and edges save and show in the preview", async ({ page }, 
   await expect.poll(async () => `${(await prefs()).subtitleColor} ${(await prefs()).subtitleEdge}`).toBe("white outline");
 });
 
+test("quick preference changes are saved one after the other, and an earlier answer doesn't undo a later change", async ({ page }, info) => {
+  await signIn(page);
+  const username = `prefs-order-${info.project.name}`;
+  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD, allLibraries: true } });
+  expect(created.ok() || created.status() === 409).toBeTruthy();
+  await signIn(page, username);
+  await page.goto("/settings/subtitles");
+  const preview = page.getByText("This is how subtitles look.");
+  await expect(preview).toHaveAttribute("data-edge", "outline");
+  // Every save's body, in the order sent; the first save's answer is held until released.
+  const saves: { subtitleColor: string; subtitleEdge: string }[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/me/preferences", async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    const first = saves.length === 0;
+    saves.push(route.request().postDataJSON() as (typeof saves)[number]);
+    const response = await route.fetch();
+    if (first) await held;
+    await route.fulfill({ response });
+  });
+  await page.getByRole("radio", { name: "Yellow" }).click();
+  await expect.poll(() => saves.length).toBe(1);
+  await page.getByRole("radio", { name: "Raised" }).click();
+  await expect(preview).toHaveAttribute("data-edge", "raised");
+  // Every edge style the preview shows from here on.
+  await preview.evaluate((el) => {
+    const seen: string[] = [];
+    (window as unknown as { edgesSeen: string[] }).edgesSeen = seen;
+    new MutationObserver(() => seen.push(el.getAttribute("data-edge") ?? "")).observe(el, { attributes: true });
+  });
+  // A request made after the click: once it is answered, a second save sent at the click
+  // would have been seen.
+  expect(await page.evaluate(() => fetch("/health").then((r) => r.ok))).toBe(true);
+  expect(saves.length, "the second save waits for the first one's answer").toBe(1);
+  release();
+  await expect.poll(() => saves.length).toBe(2);
+  expect(saves[1]).toMatchObject({ subtitleColor: "yellow", subtitleEdge: "raised" });
+  const stored = async () => {
+    const res = await page.request.get("/api/v1/me/preferences");
+    expect(res.ok()).toBeTruthy();
+    const prefs = (await res.json()) as { subtitleColor: string; subtitleEdge: string };
+    return `${prefs.subtitleColor} ${prefs.subtitleEdge}`;
+  };
+  await expect.poll(stored).toBe("yellow raised");
+  // The second save is answered: the first answer (yellow, outline) never showed.
+  await page.getByRole("radio", { name: "White" }).click();
+  await expect.poll(() => saves.length).toBe(3);
+  await expect.poll(stored).toBe("white raised");
+  expect(await page.evaluate(() => (window as unknown as { edgesSeen: string[] }).edgesSeen)).not.toContain("outline");
+  await page.getByRole("radio", { name: "Outline" }).click();
+  await expect.poll(stored).toBe("white outline");
+});
+
 test("metadata settings say existing titles need a refresh", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/libraries");

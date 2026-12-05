@@ -1,4 +1,4 @@
-import type { BulkResult, components, ItemSummary, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
+import type { BulkResult, components, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call, callStatus } from "./client";
@@ -262,25 +262,6 @@ export function useChildren(id: number | undefined) {
   });
 }
 
-/** Episode overviews aren't in the children list: one detail fetch per episode (one season at a time). */
-export function useEpisodeOverviews(episodes: ItemSummary[] | undefined) {
-  return useQuery({
-    queryKey: ["items", "overviews", episodes?.map((e) => e.id).join(",") ?? ""],
-    enabled: Boolean(episodes?.length),
-    placeholderData: keepPreviousData,
-    queryFn: async ({ signal }) => {
-      const all = await Promise.all(
-        (episodes ?? []).map((e) =>
-          call(api.GET("/api/v1/items/{id}", { params: { path: { id: e.id } }, signal })).catch(() => null),
-        ),
-      );
-      const map = new Map<number, string>();
-      for (const d of all) if (d?.overview) map.set(d.id, d.overview);
-      return map;
-    },
-  });
-}
-
 export function useSearch(q: string) {
   return useQuery({
     queryKey: keys.search(q),
@@ -402,14 +383,24 @@ export function usePreferences() {
 
 /**
  * Change preferences: applied locally at once (DESIGN.md §11: user preferences auto-save),
- * then saved; the server's copy wins if the save fails.
+ * then saved; the server's copy wins if the save fails. Each save sends the whole object, so
+ * saves run one at a time in the order they were made, and only the last one's answer is
+ * applied: an earlier answer would undo the changes still waiting behind it.
  */
 export function useUpdatePreferences() {
   const qc = useQueryClient();
+  // This save is still pending while its callbacks run, so 1 means nothing waits behind it.
+  const isLatest = () => qc.isMutating({ mutationKey: keys.preferences }) <= 1;
   const save = useMutation({
+    mutationKey: keys.preferences,
+    scope: { id: "preferences" },
     mutationFn: (body: UserPreferences) => call(api.PUT("/api/v1/me/preferences", { body })),
-    onSuccess: (saved) => qc.setQueryData(keys.preferences, saved),
-    onError: () => qc.invalidateQueries({ queryKey: keys.preferences }),
+    onSuccess: (saved) => {
+      if (isLatest()) qc.setQueryData(keys.preferences, saved);
+    },
+    onError: () => {
+      if (isLatest()) return qc.invalidateQueries({ queryKey: keys.preferences });
+    },
   });
   const update = (change: (p: UserPreferences) => UserPreferences) => {
     const current = qc.getQueryData<UserPreferences>(keys.preferences);

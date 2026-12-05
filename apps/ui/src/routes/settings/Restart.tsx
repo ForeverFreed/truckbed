@@ -8,6 +8,7 @@ import { FormError } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
+import { settle } from "@/lib/settle";
 import s from "./Settings.module.css";
 
 /**
@@ -92,10 +93,11 @@ export function RefreshMetadataNotice() {
           icon={RefreshCw}
           loading={refreshAll.isPending}
           onClick={() =>
-            refreshAll.mutate(undefined, {
-              onSuccess: () => toast({ title: t("refresh.started") }),
-              onError: (e) => toast({ title: errorText(e), tone: "error" }),
-            })
+            settle(
+              refreshAll.mutateAsync(),
+              () => toast({ title: t("refresh.started") }),
+              (e) => toast({ title: errorText(e), tone: "error" }),
+            )
           }
         >
           {t("admin.libraries.refreshMetadata")}

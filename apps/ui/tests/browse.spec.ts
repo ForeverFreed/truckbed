@@ -105,6 +105,39 @@ test("W on a focused card toggles watched, with Undo", async ({ page }) => {
   await expect.poll(played).toBe(before);
 });
 
+test("the watched toast and its Undo outlive a card the change removes from the grid", async ({ page }) => {
+  const id = await libraryId(page, "Movies");
+  // After the mark, hold one of the page's refetches: the save isn't finished until every
+  // refetch is, and by then the unwatched-only grid has dropped the card.
+  let holding = false;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/libraries/*/filters", async (route) => {
+    if (holding) await held;
+    await route.fallback();
+  });
+  await page.goto(`/library/${id}?played=0&sort=year`);
+  await expect(cards(page).first()).toBeVisible();
+  const href = (await cards(page).first().getAttribute("href"))!;
+  const card = page.locator(`main a[href='${href}'][title]`);
+  const title = (await card.getAttribute("title"))!;
+  const played = async () => {
+    const res = await page.request.get(`/api/v1/items/${href.split("/").pop()}`);
+    expect(res.ok()).toBeTruthy();
+    return ((await res.json()) as { userData: { played: boolean } }).userData.played;
+  };
+  await card.focus();
+  holding = true;
+  await page.keyboard.press("w");
+  await expect(card).toHaveCount(0);
+  release();
+  await expect(page.getByText(new RegExp(`Marked .${title}. watched`)).first()).toBeVisible();
+  await expect.poll(played).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).first().click();
+  await expect.poll(played).toBe(false);
+  await expect(card).toBeVisible();
+});
+
 test("card menu opens from the keyboard", async ({ page }) => {
   const id = await libraryId(page, "Movies");
   await page.goto(`/library/${id}`);
@@ -127,6 +160,27 @@ test("series details offers a next episode action", async ({ page }) => {
   const next = (await (await page.request.get(`/api/v1/items/${series}/next-episode`)).json()) as { episode: { id: number } };
   await page.goto(`/item/${series}`);
   await expect(page.getByRole("link", { name: "Play next episode" })).toHaveAttribute("href", `/play/${next.episode.id}`);
+});
+
+test("episode overviews come with the episode list, not from a request per episode", async ({ page }) => {
+  const id = await libraryId(page, "Shows");
+  const shows = await page.request.get(`/api/v1/libraries/${id}/items`);
+  expect(shows.ok()).toBeTruthy();
+  const series = ((await shows.json()) as { items: { id: number }[] }).items[0]!.id;
+  // The synthetic episodes have no overview: give the first one of each list a text.
+  await page.route("**/api/v1/items/*/children", async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as { kind: string; overview?: string | null }[];
+    if (list[0]?.kind === "episode") list[0].overview = "An overview from the episode list.";
+    await route.fulfill({ response, json: list });
+  });
+  const details: string[] = [];
+  page.on("request", (r) => {
+    if (/\/api\/v1\/items\/\d+$/.test(new URL(r.url()).pathname)) details.push(new URL(r.url()).pathname);
+  });
+  await page.goto(`/item/${series}`);
+  await expect(page.getByText("An overview from the episode list.")).toBeVisible();
+  expect(details.filter((path) => path !== `/api/v1/items/${series}`)).toEqual([]);
 });
 
 test("details page: play, technical details remembered", async ({ page }) => {

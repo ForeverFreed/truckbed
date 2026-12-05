@@ -16,6 +16,7 @@ import { toast } from "@/components/Toast";
 import { Checkbox, RadioGroup } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
+import { settle } from "@/lib/settle";
 import d from "@/components/Dialog.module.css";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
@@ -101,11 +102,9 @@ export function InvitesSection() {
         error={revoke.error ? <FormError>{errorText(revoke.error)}</FormError> : null}
         onConfirm={() =>
           revoking &&
-          revoke.mutate(revoking.id, {
-            onSuccess: () => {
-              toast({ title: revoking.usable ? t("admin.invites.revoked") : t("admin.invites.removed") });
-              setRevoking(null);
-            },
+          settle(revoke.mutateAsync(revoking.id), () => {
+            toast({ title: revoking.usable ? t("admin.invites.revoked") : t("admin.invites.removed") });
+            setRevoking(null);
           })
         }
       />

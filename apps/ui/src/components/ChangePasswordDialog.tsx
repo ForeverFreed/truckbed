@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "@/api/client";
 import { useChangePassword } from "@/api/queries";
 import { errorText } from "@/lib/errors";
+import { settle } from "@/lib/settle";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Field, Form, FormError, TextInput } from "./Field";
@@ -37,18 +38,16 @@ export default function ChangePasswordDialog({ open, onOpenChange }: { open: boo
     if (next !== confirm) errs.confirm = t("auth.passwordsDiffer");
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    change.mutate(
-      { currentPassword: current, newPassword: next },
-      {
-        onSuccess: () => {
-          close(false);
-          toast({ title: t("profile.passwordChanged") });
-        },
-        onError: (err) =>
-          setErrors(
-            isApiError(err, 403) || isApiError(err, 401) ? { current: t("profile.currentWrong") } : { form: errorText(err) },
-          ),
+    settle(
+      change.mutateAsync({ currentPassword: current, newPassword: next }),
+      () => {
+        close(false);
+        toast({ title: t("profile.passwordChanged") });
       },
+      (err) =>
+        setErrors(
+          isApiError(err, 403) || isApiError(err, 401) ? { current: t("profile.currentWrong") } : { form: errorText(err) },
+        ),
     );
   };
 

@@ -9,6 +9,7 @@ import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta } from "@/lib/format";
 import { useIsAdmin } from "@/lib/session";
+import { settle } from "@/lib/settle";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
 import { SelectionContext, useIsSelected, useSelecting } from "@/lib/selection";
 import { isTv } from "@/lib/tv";
@@ -350,10 +351,11 @@ function CardMenu({
           <MenuSeparator />
           <MenuItem
             onSelect={() =>
-              refresh.mutate(item.id, {
-                onSuccess: () => toast({ title: t("item.refreshQueued") }),
-                onError: (e) => toast({ title: errorText(e), tone: "error" }),
-              })
+              settle(
+                refresh.mutateAsync(item.id),
+                () => toast({ title: t("item.refreshQueued") }),
+                (e) => toast({ title: errorText(e), tone: "error" }),
+              )
             }
           >
             {t("item.refreshMetadata")}

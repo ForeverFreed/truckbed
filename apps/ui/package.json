@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "budget": "node scripts/check-budget.mjs",
-    "lint": "eslint . && stylelint \"src/**/*.css\""
+    "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/check-i18n-bundles.mjs"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible-next": "^5.3.0",

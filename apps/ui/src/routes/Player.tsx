@@ -182,15 +182,7 @@ function PlayerSetup({ item, onBack }: { item: ItemDetail; onBack: () => void })
   const series = item.parents.find((p) => p.kind === "series");
   const prefs = useSeriesTrackPreferences(series?.id);
   if (series && prefs.isPending) return <div className={s.player} />;
-  const p = prefs.data?.preferences;
-  // The generated type has optional fields; the matcher wants explicit nulls.
-  const normalized: SeriesTrackPreferences | null = p
-    ? {
-        audio: p.audio ? { language: p.audio.language ?? null, title: p.audio.title ?? null, channels: p.audio.channels ?? null } : null,
-        subtitle: p.subtitle ? { ...p.subtitle, language: p.subtitle.language ?? null, title: p.subtitle.title ?? null } : null,
-      }
-    : null;
-  return <PlayerView item={item} onBack={onBack} initialPreferences={normalized} />;
+  return <PlayerView item={item} onBack={onBack} initialPreferences={prefs.data?.preferences ?? null} />;
 }
 
 /** How often the player asks the server which renditions it can't encode in time. */

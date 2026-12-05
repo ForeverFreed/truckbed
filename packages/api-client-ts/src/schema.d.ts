@@ -1842,6 +1842,10 @@ export interface components {
             startMs: number;
             title?: string | null;
         };
+        /** @description A season or episode in its parent's list: the summary plus the overview shown beside it. */
+        ChildItemDto: components["schemas"]["ItemSummaryDto"] & {
+            overview?: string | null;
+        };
         /** @description What a client can decode, as reported by the client itself. */
         ClientCapabilities: {
             /**
@@ -4099,7 +4103,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ItemSummaryDto"][];
+                    "application/json": components["schemas"]["ChildItemDto"][];
                 };
             };
             404: {

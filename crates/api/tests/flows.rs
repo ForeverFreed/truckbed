@@ -39,6 +39,16 @@ async fn series_next_episode_and_user_track_preferences() {
         sqlx::query("INSERT INTO media_files (item_id, path, size, mtime_ms, created_at, updated_at) VALUES (?, ?, 1, 0, 0, 0)")
             .bind(id).bind(path).execute(db).await.unwrap();
     }
+    sqlx::query("UPDATE items SET overview = 'It begins.' WHERE id = ?")
+        .bind(e1)
+        .execute(db)
+        .await
+        .unwrap();
+    let episodes = h
+        .get(&format!("/api/v1/items/{s1}/children"), Some(&admin))
+        .await;
+    assert_eq!(episodes.status, StatusCode::OK);
+    assert_eq!(episodes.json()[0]["overview"], "It begins.");
     let next = |id| format!("/api/v1/items/{id}/next-episode");
     assert_eq!(
         h.get(&next(series), Some(&admin)).await.json_ok()["episode"]["id"],

@@ -1,21 +1,8 @@
-export type AudioPreference = {
-  language: string | null;
-  title: string | null;
-  channels: number | null;
-};
+import type { components } from "@truckbed/api-client";
 
-export type SubtitlePreference = {
-  language: string | null;
-  title: string | null;
-  isForced: boolean;
-  isHearingImpaired: boolean;
-  burn: boolean;
-};
-
-export type SeriesTrackPreferences = {
-  audio: AudioPreference | null;
-  subtitle: SubtitlePreference | null;
-};
+export type AudioPreference = components["schemas"]["AudioPreference"];
+export type SubtitlePreference = components["schemas"]["SubtitlePreference"];
+export type SeriesTrackPreferences = components["schemas"]["SeriesTrackPreferences"];
 
 export type AudioCandidate = {
   index: number;
@@ -61,7 +48,7 @@ export function pickAudioTrack(pref: AudioPreference | null | undefined, tracks:
     let s = 0;
     if (pref.language && norm(t.language) === norm(pref.language)) s += 4;
     if (pref.title && norm(t.title) === norm(pref.title)) s += 2;
-    if (pref.channels !== null && t.channels === pref.channels) s += 1;
+    if (pref.channels != null && t.channels === pref.channels) s += 1;
     if (s > score) {
       score = s;
       best = t.index;

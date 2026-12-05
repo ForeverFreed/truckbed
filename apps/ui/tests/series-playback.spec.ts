@@ -27,6 +27,18 @@ test("audio and subtitle matching falls back cleanly across episodes", () => {
   });
 });
 
+test("a remembered audio choice without a channel count doesn't score on channels", () => {
+  const tracks = [
+    { index: 1, language: "eng", channels: 6, isDefault: true },
+    { index: 2, language: "jpn", channels: 2 },
+    { index: 3, language: "jpn" },
+  ];
+  // Language alone decides: the first Japanese stream, not the one whose missing channel
+  // count "equals" the missing one in the memory.
+  expect(pickAudioTrack({ language: "jpn" }, tracks)).toBe(2);
+  expect(pickAudioTrack({ language: "jpn", channels: null }, tracks)).toBe(2);
+});
+
 test("next-episode countdown honours the autoplay preference and stops on cancel", () => {
   expect(countdownPlan(false, true, 10)).toEqual({ show: true, autoplay: false, remainingSec: null });
   expect(countdownPlan(true, true, 10)).toEqual({ show: true, autoplay: true, remainingSec: 10 });
