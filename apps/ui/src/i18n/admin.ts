@@ -194,7 +194,6 @@ export const enAdmin = {
       toneMapCpu: "On the processor, after scaling on the graphics card",
     },
     plugins: {
-      install: "Install plugin",
       installing: "Installing…",
       chooseFile: "Choose a plugin file (.wasm)",
       rescan: "Rescan folder",
