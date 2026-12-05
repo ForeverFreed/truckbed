@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use common::{Harness, SETUP_TOKEN};
+use common::{Harness, SETUP_TOKEN, wait_for};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -1138,19 +1138,16 @@ async fn scans_are_quick_and_the_index_can_be_paused() {
         .await;
     assert_eq!(resumed.status, StatusCode::OK);
     assert_ne!(resumed.json()["index"]["state"], "paused");
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    loop {
+    let index = wait_for("the index to finish", Duration::from_secs(60), async || {
         let index = activity().await;
         if index["state"] == "done" {
-            assert_eq!(index["analysed"], files);
-            break;
+            Ok(index)
+        } else {
+            Err(index.to_string())
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the index never finished: {index}"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    })
+    .await;
+    assert_eq!(index["analysed"], files);
 }
 
 #[tokio::test]
@@ -1913,13 +1910,18 @@ async fn devices_logs_problems_bulk_and_live_events() {
 
     // Files the last scan couldn't handle: a warning until a clean scan. (Wait for the scan
     // that creating the library queued, so it doesn't overwrite the count.)
-    for _ in 0..100 {
-        let lib = truckbed_db::libraries::get(&h.state.db, library).await;
-        if lib.unwrap().unwrap().last_scan_at.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    wait_for(
+        "the new library's first scan",
+        Duration::from_secs(5),
+        async || {
+            let lib = truckbed_db::libraries::get(&h.state.db, library).await;
+            match lib.unwrap().unwrap().last_scan_at {
+                Some(_) => Ok(()),
+                None => Err("not scanned yet".into()),
+            }
+        },
+    )
+    .await;
     truckbed_db::libraries::set_scanned(&h.state.db, library, 2)
         .await
         .unwrap();

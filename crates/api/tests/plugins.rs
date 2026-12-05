@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::Harness;
+use common::{Harness, wait_for};
 use serde_json::{Value, json};
 
 fn probe() -> Vec<u8> {
@@ -282,17 +282,14 @@ async fn install_approve_configure_and_remove_a_plugin() {
         )
         .await;
     assert_eq!(r.status, StatusCode::ACCEPTED);
-    let mut echoed = None;
-    for _ in 0..200 {
-        echoed = truckbed_db::plugins::storage_get(&h.state.db, "probe", "settings")
+    let echoed = wait_for("the echo task to run", Duration::from_secs(5), async || {
+        truckbed_db::plugins::storage_get(&h.state.db, "probe", "settings")
             .await
-            .unwrap();
-        if echoed.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    let echoed: Value = serde_json::from_slice(&echoed.expect("task ran")).unwrap();
+            .unwrap()
+            .ok_or_else(|| "nothing stored yet".to_owned())
+    })
+    .await;
+    let echoed: Value = serde_json::from_slice(&echoed).unwrap();
     assert_eq!(
         echoed,
         json!({"url": "http://127.0.0.1:1/x", "token": "s3cret", "count": 4})

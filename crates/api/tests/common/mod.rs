@@ -1,12 +1,12 @@
-//! The harness the API test binaries share: the router over an in-memory database, and
-//! request helpers that keep the status with the body.
+//! The harness the API test binaries share: the router over an in-memory database, request
+//! helpers that keep the status with the body, and a polling helper for background work.
 
 // Each test binary compiles this module for itself and uses a different part of it.
 #![allow(dead_code)]
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
@@ -335,5 +335,25 @@ impl Harness {
     /// The emails sent since the last call.
     pub fn take_mail(&self) -> Vec<OutgoingEmail> {
         std::mem::take(&mut *self.outbox.lock().unwrap())
+    }
+}
+
+/// Polls `check` until it answers `Ok`, and returns that value. `Err` says what it saw
+/// instead; when `timeout` runs out, the wait fails with `what` and the last `Err`.
+pub async fn wait_for<T>(
+    what: &str,
+    timeout: Duration,
+    mut check: impl AsyncFnMut() -> Result<T, String>,
+) -> T {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match check().await {
+            Ok(value) => return value,
+            Err(seen) => assert!(
+                Instant::now() < deadline,
+                "gave up waiting {timeout:?} for {what}: {seen}"
+            ),
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
