@@ -2,7 +2,7 @@
 //! 30 s steps, one step of clock skew either way), single-use recovery codes, and the QR
 //! code that carries the authenticator setup link.
 
-use rand::Rng;
+use rand::RngExt;
 use sha2::{Digest, Sha256};
 
 /// Bytes of TOTP secret: 160 bits, as RFC 4226 recommends.
