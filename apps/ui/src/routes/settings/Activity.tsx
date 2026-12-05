@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/Dialog";
 import { FormError } from "@/components/Field";
 import { Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { SpokenLabel } from "@/components/SpokenLabel";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
@@ -115,8 +116,9 @@ export default function Activity() {
           }}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          {t("activity.stop")}
-          <span className="visually-hidden">{t("activity.stopFor", { title: titleOf(x), user: x.username ?? "" })}</span>
+          <SpokenLabel spoken={x.username ? t("activity.stopFor", { title: titleOf(x), user: x.username }) : t("activity.stopForTitle", { title: titleOf(x) })}>
+            {t("activity.stop")}
+          </SpokenLabel>
         </Button>
       ),
     },

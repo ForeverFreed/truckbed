@@ -11,6 +11,7 @@ import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field"
 import { Icon } from "@/components/Icon";
 import { Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Checkbox, RadioGroup } from "@/components/Toggle";
@@ -31,6 +32,13 @@ export function InvitesSection() {
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<Invite | null>(null);
   const list = invites.data ?? [];
+  /** The button's label, read out with the invite's note or email so each one differs. */
+  const revokeLabel = (inv: Invite) => {
+    const label = inv.usable ? t("admin.invites.revoke") : t("admin.invites.remove");
+    const name = inv.note || inv.email;
+    if (!name) return label;
+    return <SpokenLabel spoken={inv.usable ? t("admin.invites.revokeNamed", { name }) : t("admin.invites.removeNamed", { name })}>{label}</SpokenLabel>;
+  };
 
   return (
     <Section
@@ -77,8 +85,7 @@ export function InvitesSection() {
               </div>
               <div className={s.listActions}>
                 <Button size="sm" variant="danger" onClick={() => setRevoking(inv)}>
-                  {inv.usable ? t("admin.invites.revoke") : t("admin.invites.remove")}
-                  <span className="visually-hidden">{t("admin.invites.forName", { name: inv.note || inv.email || "" })}</span>
+                  {revokeLabel(inv)}
                 </Button>
               </div>
             </li>

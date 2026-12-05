@@ -22,6 +22,7 @@ import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { Avatar } from "@/components/ProfileMenu";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { RadioGroup, Switch } from "@/components/Toggle";
@@ -605,8 +606,7 @@ function DevicesPage() {
                         })
                       }
                     >
-                      {t("me.signOutDevice")}
-                      <span className="visually-hidden">{t("me.signOutDeviceName", { device: d.deviceName })}</span>
+                      <SpokenLabel spoken={t("me.signOutDeviceName", { device: d.deviceName || t("me.unnamedDevice") })}>{t("me.signOutDevice")}</SpokenLabel>
                     </Button>
                   )}
                 </li>

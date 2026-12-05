@@ -530,6 +530,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 ## 15. Internationalization
 
 - **MUST:** No hard-coded strings in components; all copy in locale files.
+- **MUST:** Every value is a whole phrase a translator can reorder, with its variables interpolated. No fragments that only read right glued onto other text, no leading or trailing spaces, no leading colon. A control whose name needs more words than fit on screen uses `SpokenLabel` with two whole phrases.
 - Layouts tolerate +40% string length (German, Finnish). Buttons and tabs grow; they never truncate their label.
 - Dates, times, numbers, file sizes via `Intl` formatting with user locale.
 - RTL supported via logical CSS properties (`margin-inline-start`, not `margin-left`). Icons with direction (back arrows, progress) mirror; media controls and timelines do **not**.

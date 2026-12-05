@@ -24,6 +24,7 @@ import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { PasswordConfirmDialog } from "@/components/PasswordConfirmDialog";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Checkbox } from "@/components/Toggle";
@@ -343,12 +344,10 @@ export function PasskeySection() {
                 </div>
                 <div className={s.itemActions}>
                   <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setRenaming(k)}>
-                    {t("security.rename")}
-                    <span className="visually-hidden">{t("security.forName", { name: k.name })}</span>
+                    <SpokenLabel spoken={t("security.renameNamed", { name: k.name })}>{t("security.rename")}</SpokenLabel>
                   </Button>
                   <Button size="sm" variant="danger" icon={Trash2} onClick={() => setRemoving(k)}>
-                    {t("security.remove")}
-                    <span className="visually-hidden">{t("security.forName", { name: k.name })}</span>
+                    <SpokenLabel spoken={t("security.removeNamed", { name: k.name })}>{t("security.remove")}</SpokenLabel>
                   </Button>
                 </div>
               </li>

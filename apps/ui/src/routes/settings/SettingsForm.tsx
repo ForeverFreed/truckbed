@@ -11,6 +11,7 @@ import { Field, FormError, TextArea, TextInput } from "@/components/Field";
 import { Section } from "@/components/Page";
 import { Select } from "@/components/Select";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
+import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Switch } from "@/components/Toggle";
@@ -551,14 +552,12 @@ function SettingRow({
         {f.rescan && <span>{t("settings.appliesAfterRefresh")}</span>}
         {schema["x-docs"] && (
           <a className={s.metaLink} href={schema["x-docs"]} target="_blank" rel="noreferrer">
-            {t("settings.learnMore")}
-            <span className="visually-hidden">{t("settings.learnMoreAbout", { title: f.title })}</span>
+            <SpokenLabel spoken={t("settings.learnMoreAbout", { title: f.title })}>{t("settings.learnMore")}</SpokenLabel>
           </a>
         )}
         {!disabled && !atDefault && (
           <button type="button" className={s.metaButton} onClick={() => onChange(null)}>
-            {t("settings.reset")}
-            <span className="visually-hidden">{t("settings.resetField", { title: f.title })}</span>
+            <SpokenLabel spoken={t("settings.resetField", { title: f.title })}>{t("settings.reset")}</SpokenLabel>
           </button>
         )}
       </div>
