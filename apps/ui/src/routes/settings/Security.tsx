@@ -30,6 +30,7 @@ import { Checkbox } from "@/components/Toggle";
 import { errorText, tooManyText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { useUser } from "@/lib/session";
+import { settle } from "@/lib/settle";
 import { createPasskey, PasskeyCancelled, webauthnAvailable } from "@/lib/webauthn";
 import { browserName } from "@/routes/Login";
 import s from "./Security.module.css";
@@ -412,11 +413,9 @@ export function PasskeySection() {
         error={m.remove.error ? <FormError>{errorText(m.remove.error)}</FormError> : null}
         onConfirm={() =>
           removing &&
-          m.remove.mutate(removing.id, {
-            onSuccess: () => {
-              toast({ title: t("security.removed", { name: removing.name }) });
-              setRemoving(null);
-            },
+          settle(m.remove.mutateAsync(removing.id), () => {
+            toast({ title: t("security.removed", { name: removing.name }) });
+            setRemoving(null);
           })
         }
       />

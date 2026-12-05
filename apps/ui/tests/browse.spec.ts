@@ -105,6 +105,39 @@ test("W on a focused card toggles watched, with Undo", async ({ page }) => {
   await expect.poll(played).toBe(before);
 });
 
+test("the watched toast and its Undo outlive a card the change removes from the grid", async ({ page }) => {
+  const id = await libraryId(page, "Movies");
+  // After the mark, hold one of the page's refetches: the save isn't finished until every
+  // refetch is, and by then the unwatched-only grid has dropped the card.
+  let holding = false;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/libraries/*/filters", async (route) => {
+    if (holding) await held;
+    await route.fallback();
+  });
+  await page.goto(`/library/${id}?played=0&sort=year`);
+  await expect(cards(page).first()).toBeVisible();
+  const href = (await cards(page).first().getAttribute("href"))!;
+  const card = page.locator(`main a[href='${href}'][title]`);
+  const title = (await card.getAttribute("title"))!;
+  const played = async () => {
+    const res = await page.request.get(`/api/v1/items/${href.split("/").pop()}`);
+    expect(res.ok()).toBeTruthy();
+    return ((await res.json()) as { userData: { played: boolean } }).userData.played;
+  };
+  await card.focus();
+  holding = true;
+  await page.keyboard.press("w");
+  await expect(card).toHaveCount(0);
+  release();
+  await expect(page.getByText(new RegExp(`Marked .${title}. watched`)).first()).toBeVisible();
+  await expect.poll(played).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).first().click();
+  await expect.poll(played).toBe(false);
+  await expect(card).toBeVisible();
+});
+
 test("card menu opens from the keyboard", async ({ page }) => {
   const id = await libraryId(page, "Movies");
   await page.goto(`/library/${id}`);

@@ -16,6 +16,7 @@ import { isApiError } from "@/api/client";
 import { errorText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { MASK, settingFields } from "@/lib/settingsSchema";
+import { settle } from "@/lib/settle";
 import "@/i18n/admin";
 // `?no-inline`: a file of its own, not a data URL inside the admin chunk.
 import tmdbLogo from "@/assets/tmdb.svg?no-inline";
@@ -163,11 +164,9 @@ function ImportButton() {
         }
         onConfirm={() =>
           file &&
-          imp.mutate(file.text, {
-            onSuccess: (view) => {
-              setFile(null);
-              toast({ title: view.restartRequired ? t("about.importedRestart") : t("about.imported") });
-            },
+          settle(imp.mutateAsync(file.text), (view) => {
+            setFile(null);
+            toast({ title: view.restartRequired ? t("about.importedRestart") : t("about.imported") });
           })
         }
       />

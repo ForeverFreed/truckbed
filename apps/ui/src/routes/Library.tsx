@@ -48,6 +48,7 @@ import {
   type LibraryViewState,
 } from "@/lib/libraryView";
 import { createSelection, SelectionContext, useSelectedCount, useSelecting, type Selection } from "@/lib/selection";
+import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
 import { isWatched } from "@/lib/useWatchedToggle";
 import { PullToRefresh } from "@/components/PullToRefresh";
@@ -150,19 +151,23 @@ function LibraryPage({ id }: { id: number }) {
       : viewMutations.create.mutateAsync({ libraryId: id, name, query }).then(done);
   };
   const deleteSmart = (v: SmartView) =>
-    viewMutations.remove.mutate(v.id, {
-      onSuccess: () => {
+    settle(
+      viewMutations.remove.mutateAsync(v.id),
+      () => {
         setUrl({ sv: null });
         toast({
           title: t("views.deleted", { name: v.name }),
           action: {
             label: t("common.undo"),
-            onClick: () => viewMutations.create.mutate({ libraryId: id, name: v.name, query: v.query }, { onSuccess: openSmart }),
+            onClick: () =>
+              settle(viewMutations.create.mutateAsync({ libraryId: id, name: v.name, query: v.query }), openSmart, (e) =>
+                toast({ title: errorText(e), tone: "error" }),
+              ),
           },
         });
       },
-      onError: (e) => toast({ title: errorText(e), tone: "error" }),
-    });
+      (e) => toast({ title: errorText(e), tone: "error" }),
+    );
   const setFilters = (f: Partial<LibraryFilters>) => change({ filters: { ...view.filters, ...f } });
 
   useEffect(() => {
@@ -199,12 +204,10 @@ function LibraryPage({ id }: { id: number }) {
                 variant="secondary"
                 loading={viewMutations.update.isPending}
                 onClick={() =>
-                  viewMutations.update.mutate(
-                    { id: smart.id, libraryId: id, name: smart.name, query: toSavedQuery(view) },
-                    {
-                      onSuccess: () => toast({ title: t("views.updated", { name: smart.name }) }),
-                      onError: (e) => toast({ title: errorText(e), tone: "error" }),
-                    },
+                  settle(
+                    viewMutations.update.mutateAsync({ id: smart.id, libraryId: id, name: smart.name, query: toSavedQuery(view) }),
+                    () => toast({ title: t("views.updated", { name: smart.name }) }),
+                    (e) => toast({ title: errorText(e), tone: "error" }),
                   )
                 }
               >

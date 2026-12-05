@@ -13,6 +13,7 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
+import { settle } from "@/lib/settle";
 import { SettingsForm } from "@/routes/settings/SettingsForm";
 import { PluginControls, PluginProblem, providesList, StateBadge } from "./PluginParts";
 import s from "./Plugins.module.css";
@@ -54,19 +55,20 @@ function PluginList() {
       return;
     }
     const before = new Set(list.map((p) => p.id));
-    m.install.mutate(file, {
-      onSuccess: (p) => {
+    settle(
+      m.install.mutateAsync(file),
+      (p) => {
         const update = before.has(p.id);
         toast({ title: update ? t("admin.plugins.updated", { name: p.name, version: p.version }) : t("admin.plugins.installed", { name: p.name, version: p.version }) });
         setHighlight(p.id);
       },
-      onError: (e) =>
+      (e) =>
         setInstallError(
           isApiError(e, 400) || isApiError(e, 503) || isApiError(e, 413)
             ? t("admin.plugins.notAPlugin", { file: file.name, reason: e.message })
             : `${t("admin.plugins.installFailed", { file: file.name })} ${errorText(e)}`,
         ),
-    });
+    );
   };
 
   const actions = !off && view && (
@@ -76,10 +78,11 @@ function PluginList() {
         icon={FolderSync}
         loading={m.rescan.isPending}
         onClick={() =>
-          m.rescan.mutate(undefined, {
-            onSuccess: (v) => toast({ title: t("admin.plugins.rescanned", { count: v.plugins.length }) }),
-            onError: (e) => toast({ title: errorText(e), tone: "error" }),
-          })
+          settle(
+            m.rescan.mutateAsync(),
+            (v) => toast({ title: t("admin.plugins.rescanned", { count: v.plugins.length }) }),
+            (e) => toast({ title: errorText(e), tone: "error" }),
+          )
         }
       >
         {t("admin.plugins.rescan")}

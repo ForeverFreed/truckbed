@@ -15,6 +15,7 @@ import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatClock, formatDate, joinMeta } from "@/lib/format";
+import { settle } from "@/lib/settle";
 import { IndexProgress } from "@/routes/admin/IndexProgress";
 import { ScanProgress } from "@/routes/admin/ScanProgress";
 import { ServerPage } from "./ServerPage";
@@ -128,7 +129,7 @@ export default function Activity() {
       actions={
         list.length > 0 && (
           <span id="setting-scan-all">
-            <Button onClick={() => lm.scanAll.mutate(undefined, { onError: (e) => toast({ title: errorText(e), tone: "error" }) })} loading={lm.scanAll.isPending}>
+            <Button onClick={() => settle(lm.scanAll.mutateAsync(), () => {}, (e) => toast({ title: errorText(e), tone: "error" }))} loading={lm.scanAll.isPending}>
               {t("admin.libraries.scanAll")}
             </Button>
           </span>
@@ -187,11 +188,9 @@ export default function Activity() {
         error={stop.error ? <FormError>{errorText(stop.error)}</FormError> : null}
         onConfirm={() =>
           stopping &&
-          stop.mutate(stopping.id, {
-            onSuccess: () => {
-              toast({ title: t("activity.stopped", { title: titleOf(stopping) }) });
-              setStopping(null);
-            },
+          settle(stop.mutateAsync(stopping.id), () => {
+            toast({ title: t("activity.stopped", { title: titleOf(stopping) }) });
+            setStopping(null);
           })
         }
       />

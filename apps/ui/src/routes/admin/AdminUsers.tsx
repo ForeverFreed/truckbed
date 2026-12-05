@@ -20,6 +20,7 @@ import { Checkbox, RadioGroup } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { useUser } from "@/lib/session";
+import { settle } from "@/lib/settle";
 import { InvitesSection } from "./Invites";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
@@ -38,12 +39,10 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
   const [resettingMfa, setResettingMfa] = useState<User | null>(null);
   const resetMfa = useResetUserMfa();
   const confirmEmail = (u: User) =>
-    m.update.mutate(
-      { id: u.id, emailVerified: true },
-      {
-        onSuccess: () => toast({ title: t("admin.users.emailConfirmed", { name: nameOf(u) }) }),
-        onError: (e) => toast({ title: errorText(e), tone: "error" }),
-      },
+    settle(
+      m.update.mutateAsync({ id: u.id, emailVerified: true }),
+      () => toast({ title: t("admin.users.emailConfirmed", { name: nameOf(u) }) }),
+      (e) => toast({ title: errorText(e), tone: "error" }),
     );
   const nameOf = (u: User | null) => u?.displayName || u?.username || "";
 
@@ -140,11 +139,9 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
         error={resetMfa.error ? <FormError>{errorText(resetMfa.error)}</FormError> : null}
         onConfirm={() =>
           resettingMfa &&
-          resetMfa.mutate(resettingMfa.id, {
-            onSuccess: () => {
-              toast({ title: t("admin.users.twoStepReset", { name: nameOf(resettingMfa) }) });
-              setResettingMfa(null);
-            },
+          settle(resetMfa.mutateAsync(resettingMfa.id), () => {
+            toast({ title: t("admin.users.twoStepReset", { name: nameOf(resettingMfa) }) });
+            setResettingMfa(null);
           })
         }
       />
@@ -163,11 +160,9 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
         error={signOutAll.error ? <FormError>{errorText(signOutAll.error)}</FormError> : null}
         onConfirm={() =>
           signingOut &&
-          signOutAll.mutate(signingOut.id, {
-            onSuccess: () => {
-              toast({ title: t("admin.users.signedOut", { name: nameOf(signingOut) }) });
-              setSigningOut(null);
-            },
+          settle(signOutAll.mutateAsync(signingOut.id), () => {
+            toast({ title: t("admin.users.signedOut", { name: nameOf(signingOut) }) });
+            setSigningOut(null);
           })
         }
       />
@@ -192,11 +187,9 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
         }
         onConfirm={() =>
           deleting &&
-          m.remove.mutate(deleting.id, {
-            onSuccess: () => {
-              toast({ title: t("admin.users.deleted", { name: deleting.displayName || deleting.username }) });
-              setDeleting(null);
-            },
+          settle(m.remove.mutateAsync(deleting.id), () => {
+            toast({ title: t("admin.users.deleted", { name: deleting.displayName || deleting.username }) });
+            setDeleting(null);
           })
         }
       />

@@ -23,6 +23,7 @@ import { errorText } from "@/lib/errors";
 import { episodeLabel, formatCalendarDate, formatClock, formatRemaining, formatRuntime, joinMeta } from "@/lib/format";
 import type { Crumb } from "@/lib/pageTitle";
 import { useIsAdmin } from "@/lib/session";
+import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
 import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { bestVersion, versionLabel } from "@/lib/versions";
@@ -137,10 +138,11 @@ function AdminActions({ item }: { item: ItemDetail }) {
       variant="secondary"
       loading={refresh.isPending}
       onClick={() =>
-        refresh.mutate(item.id, {
-          onSuccess: () => toast({ title: t("item.refreshQueued") }),
-          onError: (e) => toast({ title: errorText(e), tone: "error" }),
-        })
+        settle(
+          refresh.mutateAsync(item.id),
+          () => toast({ title: t("item.refreshQueued") }),
+          (e) => toast({ title: errorText(e), tone: "error" }),
+        )
       }
     >
       {t("item.refreshMetadata")}
@@ -257,10 +259,11 @@ function MoreMenu({ item }: { item: ItemDetail }) {
     <Menu trigger={<IconButton icon={Ellipsis} label={t("common.moreActions")} variant="secondary" size="lg" />}>
       <MenuItem
         onSelect={() =>
-          refresh.mutate(item.id, {
-            onSuccess: () => toast({ title: t("item.refreshQueued") }),
-            onError: (e) => toast({ title: errorText(e), tone: "error" }),
-          })
+          settle(
+            refresh.mutateAsync(item.id),
+            () => toast({ title: t("item.refreshQueued") }),
+            (e) => toast({ title: errorText(e), tone: "error" }),
+          )
         }
       >
         {t("item.refreshMetadata")}

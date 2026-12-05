@@ -31,6 +31,7 @@ import { openOverlay } from "@/lib/globalShortcuts";
 import { useIsAdmin, useUser } from "@/lib/session";
 import { cx } from "@/lib/cx";
 import { myEntries, myPages } from "@/lib/settingsEntries";
+import { settle } from "@/lib/settle";
 import { setTvLayout, useTvLayout } from "@/lib/tv";
 import { platform } from "@/platform";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
@@ -599,10 +600,11 @@ function DevicesPage() {
                       variant="danger"
                       loading={m.signOut.isPending && m.signOut.variables === d.id}
                       onClick={() =>
-                        m.signOut.mutate(d.id, {
-                          onSuccess: () => toast({ title: t("me.signedOutDevice", { device: d.deviceName || t("me.unnamedDevice") }) }),
-                          onError: (e) => toast({ title: errorText(e), tone: "error" }),
-                        })
+                        settle(
+                          m.signOut.mutateAsync(d.id),
+                          () => toast({ title: t("me.signedOutDevice", { device: d.deviceName || t("me.unnamedDevice") }) }),
+                          (e) => toast({ title: errorText(e), tone: "error" }),
+                        )
                       }
                     >
                       {t("me.signOutDevice")}
@@ -627,11 +629,9 @@ function DevicesPage() {
         busy={m.signOutOthers.isPending}
         error={m.signOutOthers.error ? <FormError>{errorText(m.signOutOthers.error)}</FormError> : null}
         onConfirm={() =>
-          m.signOutOthers.mutate(undefined, {
-            onSuccess: () => {
-              setConfirming(false);
-              toast({ title: t("me.signedOutOthers") });
-            },
+          settle(m.signOutOthers.mutateAsync(), () => {
+            setConfirming(false);
+            toast({ title: t("me.signedOutOthers") });
           })
         }
       />

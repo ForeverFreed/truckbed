@@ -14,6 +14,7 @@ import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { formatBytes, formatDate } from "@/lib/format";
 import { humanize, isNullable, isNumeric, typesOf, choicesOf, type FieldSchema, type SettingField } from "@/lib/settingsSchema";
+import { settle } from "@/lib/settle";
 import { SchemaForm } from "@/routes/settings/SettingsForm";
 import st from "@/routes/settings/Settings.module.css";
 import { CapabilityList, PluginControls, PluginProblem, providesList, StateBadge } from "./PluginParts";
@@ -140,12 +141,10 @@ function Tasks({ plugin: p }: { plugin: Plugin }) {
   const { t } = useTranslation();
   const { runTask } = usePluginMutations();
   const run = (task: PluginTask) =>
-    runTask.mutate(
-      { id: p.id, task: task.name },
-      {
-        onSuccess: () => toast({ title: t("admin.plugins.taskStarted", { task: task.title }) }),
-        onError: (e) => toast({ title: hasCode(e, "plugin_not_running") ? t("admin.plugins.notRunning") : errorText(e), tone: "error" }),
-      },
+    settle(
+      runTask.mutateAsync({ id: p.id, task: task.name }),
+      () => toast({ title: t("admin.plugins.taskStarted", { task: task.title }) }),
+      (e) => toast({ title: hasCode(e, "plugin_not_running") ? t("admin.plugins.notRunning") : errorText(e), tone: "error" }),
     );
   return (
     <Section title={t("admin.plugins.tasks")} id="plugin-tasks">

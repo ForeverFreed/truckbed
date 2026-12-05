@@ -18,6 +18,7 @@ import { toast } from "@/components/Toast";
 import { RadioGroup } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
+import { settle } from "@/lib/settle";
 import s from "./Admin.module.css";
 import { FolderPicker } from "./FolderPicker";
 import { ScanProgress } from "./ScanProgress";
@@ -153,11 +154,9 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
         error={m.remove.error ? <FormError>{errorText(m.remove.error)}</FormError> : null}
         onConfirm={() =>
           deleting &&
-          m.remove.mutate(deleting.id, {
-            onSuccess: () => {
-              toast({ title: t("admin.libraries.deleted", { name: deleting.name }) });
-              setDeleting(null);
-            },
+          settle(m.remove.mutateAsync(deleting.id), () => {
+            toast({ title: t("admin.libraries.deleted", { name: deleting.name }) });
+            setDeleting(null);
           })
         }
       />

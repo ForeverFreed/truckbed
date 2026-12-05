@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useSetPlayed } from "@/api/queries";
 import { toast } from "@/components/Toast";
 import { errorText } from "./errors";
+import { settle } from "./settle";
 
 type Watchable = {
   id: number;
@@ -22,18 +23,17 @@ export function isWatched(item: Watchable): boolean {
 export function useWatchedToggle(item: Watchable) {
   const { t } = useTranslation();
   const setPlayed = useSetPlayed();
+  const failed = (e: unknown) => toast({ title: errorText(e), tone: "error" });
   return () => {
     const played = !isWatched(item);
-    setPlayed.mutate(
-      { id: item.id, played },
-      {
-        onSuccess: () =>
-          toast({
-            title: played ? t("item.markedWatched", { title: item.title }) : t("item.markedUnwatched", { title: item.title }),
-            action: { label: t("common.undo"), onClick: () => setPlayed.mutate({ id: item.id, played: !played }) },
-          }),
-        onError: (e) => toast({ title: errorText(e), tone: "error" }),
-      },
+    settle(
+      setPlayed.mutateAsync({ id: item.id, played }),
+      () =>
+        toast({
+          title: played ? t("item.markedWatched", { title: item.title }) : t("item.markedUnwatched", { title: item.title }),
+          action: { label: t("common.undo"), onClick: () => settle(setPlayed.mutateAsync({ id: item.id, played: !played }), () => {}, failed) },
+        }),
+      failed,
     );
   };
 }
