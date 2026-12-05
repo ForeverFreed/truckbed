@@ -383,14 +383,24 @@ export function usePreferences() {
 
 /**
  * Change preferences: applied locally at once (DESIGN.md §11: user preferences auto-save),
- * then saved; the server's copy wins if the save fails.
+ * then saved; the server's copy wins if the save fails. Each save sends the whole object, so
+ * saves run one at a time in the order they were made, and only the last one's answer is
+ * applied: an earlier answer would undo the changes still waiting behind it.
  */
 export function useUpdatePreferences() {
   const qc = useQueryClient();
+  // This save is still pending while its callbacks run, so 1 means nothing waits behind it.
+  const isLatest = () => qc.isMutating({ mutationKey: keys.preferences }) <= 1;
   const save = useMutation({
+    mutationKey: keys.preferences,
+    scope: { id: "preferences" },
     mutationFn: (body: UserPreferences) => call(api.PUT("/api/v1/me/preferences", { body })),
-    onSuccess: (saved) => qc.setQueryData(keys.preferences, saved),
-    onError: () => qc.invalidateQueries({ queryKey: keys.preferences }),
+    onSuccess: (saved) => {
+      if (isLatest()) qc.setQueryData(keys.preferences, saved);
+    },
+    onError: () => {
+      if (isLatest()) return qc.invalidateQueries({ queryKey: keys.preferences });
+    },
   });
   const update = (change: (p: UserPreferences) => UserPreferences) => {
     const current = qc.getQueryData<UserPreferences>(keys.preferences);
