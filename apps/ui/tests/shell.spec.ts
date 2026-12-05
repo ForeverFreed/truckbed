@@ -206,19 +206,20 @@ test("layers at the bottom edge stay above the tab bar, the overscan margin and 
   await expect(toasts).toHaveCSS("bottom", `${edge + (phone ? 12 : 24)}px`);
   if (!phone) await expect(toasts).toHaveCSS("left", `${(tv ? view.width * 0.05 : 0) + 24}px`);
 
-  // The sticky save bar, on a screen shorter than the page so that it sticks.
-  const short = 400;
-  await page.setViewportSize({ width: view.width, height: short });
+  // The sticky save bar. The screen is cut off a little above where the bar would sit at the
+  // end of its form, so it has to stick, with the form's top still on screen.
   await name.fill(`${await name.inputValue()} (edited)`);
   const bar = page.getByRole("region", { name: "Unsaved changes" });
   await expect(bar).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
+  const short = Math.floor((await bar.boundingBox())!.y) - 60;
+  await page.setViewportSize({ width: view.width, height: short });
   await expect
     .poll(async () => {
       const box = await bar.boundingBox();
       return box ? Math.round(short - (box.y + box.height)) : null;
-    }, "space between the save bar and the bottom of the screen")
-    .toBe(tv ? short * 0.05 : edge);
+    }, `space between the save bar and the bottom of a ${short}px high screen`)
+    .toBe(tv ? Math.round(short * 0.05) : edge);
   await bar.getByRole("button", { name: "Discard" }).click();
   await expect(bar).toHaveCount(0);
 });
