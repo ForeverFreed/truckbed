@@ -2,42 +2,19 @@
 //! reset, two-step sign-in (authenticator codes, recovery codes, enforcement), quick
 //! connect, passkeys (with a software authenticator), and the test email.
 
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+mod common;
 
-use axum::Router;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use http_body_util::BodyExt;
+use common::Harness;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tower::ServiceExt;
-use truckbed_api::accounts::{AccountPolicy, Accounts, MfaRequirement};
-use truckbed_api::{AppState, AppStateInner, AuthConfig};
-use truckbed_auth::LoginLimiter;
-use truckbed_auth::mail::{Mailer, OutgoingEmail, SmtpConfig, SmtpSecurity};
-use truckbed_db::Db;
-use truckbed_events::EventBus;
-use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
+use truckbed_api::accounts::{AccountPolicy, MfaRequirement};
+use truckbed_auth::mail::{OutgoingEmail, SmtpConfig, SmtpSecurity};
 
-const SETUP_TOKEN: &str = "test-setup-token";
 const ORIGIN: &str = "https://media.example.com";
 const HOST: &str = "media.example.com";
-
-struct Harness {
-    app: Router,
-    state: AppState,
-    outbox: Arc<Mutex<Vec<OutgoingEmail>>>,
-    _cache: tempfile::TempDir,
-}
-
-struct Resp {
-    status: StatusCode,
-    headers: axum::http::HeaderMap,
-    body: Value,
-}
 
 fn smtp() -> SmtpConfig {
     SmtpConfig {
@@ -60,147 +37,23 @@ fn mail_policy() -> AccountPolicy {
 }
 
 async fn harness() -> Harness {
-    let db = Db::in_memory().await.unwrap();
-    let bus = EventBus::default();
-    let manager = LibraryManager::start(
-        db.clone(),
-        bus.clone(),
-        ScanOptions {
-            ffprobe_path: "/nonexistent/ffprobe".into(),
-            extract_keyframes: false,
-            ..Default::default()
-        },
-        Arc::new(NoMetadata),
-    );
-    let cache = tempfile::tempdir().unwrap();
-    let (mailer, outbox) = Mailer::memory();
-    let state = AppState(Arc::new(AppStateInner {
-        server_name: "Test".into(),
-        db,
-        bus,
-        library: manager,
-        watcher: None,
-        auth: AuthConfig {
-            session_ttl: Duration::from_secs(3600),
-            secure_cookies: false,
-        },
-        limiter: LoginLimiter::new(20, Duration::from_secs(60)),
-        setup_token: Mutex::new(Some(SETUP_TOKEN.into())),
-        setup_token_file: None,
-        image_cache: cache.path().to_path_buf(),
-        subtitle_cache: cache.path().join("subtitles"),
-        transcoder: truckbed_transcode::TranscodeManager::start(
-            truckbed_transcode::TranscodeConfig {
-                work_dir: cache.path().join("transcodes"),
-                ..Default::default()
-            },
-            Arc::new(truckbed_transcode::Software {
-                preset: "ultrafast".into(),
-            }),
-        )
-        .unwrap(),
-        max_transcode_height: None,
-        hardware: Default::default(),
-        settings: None,
-        lifecycle: Default::default(),
-        logs: Default::default(),
-        startup_problems: vec![],
-        accounts: Accounts::new(mail_policy(), mailer),
-        plugins: None,
-        stream_tokens: Default::default(),
-    }));
-    Harness {
-        app: truckbed_api::router(state.clone()),
-        state,
-        outbox,
-        _cache: cache,
-    }
+    Harness::builder()
+        .login_attempts(20)
+        .account_policy(mail_policy())
+        .build()
+        .await
 }
 
-impl Harness {
-    async fn send(
-        &self,
-        method: Method,
-        uri: &str,
-        auth: Option<&str>,
-        body: Option<Value>,
-        extra: &[(&str, &str)],
-    ) -> Resp {
-        let mut req = Request::builder().method(method).uri(uri);
-        if let Some(token) = auth {
-            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
-        }
-        for (k, v) in extra {
-            req = req.header(*k, *v);
-        }
-        let req = match body {
-            Some(b) => req
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(b.to_string()))
-                .unwrap(),
-            None => req.body(Body::empty()).unwrap(),
-        };
-        let response = self.app.clone().oneshot(req).await.unwrap();
-        let status = response.status();
-        let headers = response.headers().clone();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        Resp {
-            status,
-            headers,
-            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        }
-    }
-
-    async fn get(&self, uri: &str, auth: Option<&str>) -> Resp {
-        self.send(Method::GET, uri, auth, None, &[]).await
-    }
-
-    async fn post(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
-        self.send(Method::POST, uri, auth, Some(body), &[]).await
-    }
-
-    async fn admin(&self) -> String {
-        let r = self
-            .post(
-                "/api/v1/setup",
-                None,
-                json!({"setupToken": SETUP_TOKEN, "username": "admin", "password": "admin-password"}),
-            )
-            .await;
-        assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
-        r.body["token"].as_str().unwrap().to_owned()
-    }
-
-    async fn user(&self, admin: &str, name: &str, email: Option<&str>) -> i64 {
-        let r = self
-            .post(
-                "/api/v1/users",
-                Some(admin),
-                json!({"username": name, "password": "user-password", "email": email}),
-            )
-            .await;
-        assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
-        r.body["id"].as_i64().unwrap()
-    }
-
-    async fn login(&self, username: &str, password: &str) -> Resp {
-        self.post(
-            "/api/v1/auth/login",
-            None,
-            json!({"username": username, "password": password}),
+/// Creates a user and returns their id.
+async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> i64 {
+    let r = h
+        .post(
+            "/api/v1/users",
+            Some(admin),
+            json!({"username": name, "password": "user-password", "email": email}),
         )
-        .await
-    }
-
-    fn set_policy(&self, f: impl FnOnce(&mut AccountPolicy)) {
-        let mut policy = self.state.accounts.policy();
-        f(&mut policy);
-        self.state.accounts.set_policy(policy);
-    }
-
-    fn take_mail(&self) -> Vec<OutgoingEmail> {
-        std::mem::take(&mut *self.outbox.lock().unwrap())
-    }
+        .await;
+    r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()
 }
 
 /// The query value (`?token=`, `?invite=`) of the first link in an email.
@@ -221,9 +74,9 @@ async fn invites_open_signup_and_email_confirmation() {
 
     let options = h.get("/api/v1/auth/options", None).await;
     assert_eq!(options.status, StatusCode::OK);
-    assert_eq!(options.body["openSignup"], false);
-    assert_eq!(options.body["quickConnect"], true);
-    assert_eq!(options.body["emailLinks"], true);
+    assert_eq!(options.json()["openSignup"], false);
+    assert_eq!(options.json()["quickConnect"], true);
+    assert_eq!(options.json()["emailLinks"], true);
 
     let closed = h
         .post(
@@ -233,17 +86,17 @@ async fn invites_open_signup_and_email_confirmation() {
         )
         .await;
     assert_eq!(closed.status, StatusCode::FORBIDDEN);
-    assert_eq!(closed.body["code"], "signup_closed");
+    assert_eq!(closed.json()["code"], "signup_closed");
 
     // An emailed invite: the link in the email carries the same token.
     let lib = h
         .post(
             "/api/v1/libraries",
             Some(&admin),
-            json!({"name": "Movies", "kind": "movies", "paths": [h._cache.path()]}),
+            json!({"name": "Movies", "kind": "movies", "paths": [h.media.path()]}),
         )
         .await;
-    let lib_id = lib.body["id"].as_i64().expect("library created");
+    let lib_id = lib.json()["id"].as_i64().expect("library created");
     let created = h
         .post(
             "/api/v1/invites",
@@ -251,11 +104,11 @@ async fn invites_open_signup_and_email_confirmation() {
             json!({"email": "sam@example.com", "note": "for Sam", "allLibraries": false, "libraryIds": [lib_id]}),
         )
         .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
-    assert_eq!(created.body["emailed"], true);
-    let token = created.body["token"].as_str().unwrap().to_owned();
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text());
+    assert_eq!(created.json()["emailed"], true);
+    let token = created.json()["token"].as_str().unwrap().to_owned();
     assert_eq!(
-        created.body["link"],
+        created.json()["link"],
         format!("{ORIGIN}/signup?invite={token}")
     );
     let mail = h.take_mail();
@@ -266,9 +119,9 @@ async fn invites_open_signup_and_email_confirmation() {
 
     let info = h.get(&format!("/api/v1/auth/invites/{token}"), None).await;
     assert_eq!(info.status, StatusCode::OK);
-    assert_eq!(info.body["email"], "sam@example.com");
+    assert_eq!(info.json()["email"], "sam@example.com");
     assert_eq!(
-        h.get("/api/v1/auth/invites/bogus", None).await.body["code"],
+        h.get("/api/v1/auth/invites/bogus", None).await.json()["code"],
         "invite_invalid"
     );
 
@@ -280,13 +133,14 @@ async fn invites_open_signup_and_email_confirmation() {
                    "inviteToken": token, "displayName": "Sam"}),
         )
         .await;
-    assert_eq!(signup.status, StatusCode::CREATED, "{:?}", signup.body);
+    assert_eq!(signup.status, StatusCode::CREATED, "{}", signup.text());
     assert_eq!(
-        signup.body["user"]["emailVerified"], true,
+        signup.json()["user"]["emailVerified"],
+        true,
         "the invite proves it"
     );
-    assert_eq!(signup.body["user"]["libraryIds"], json!([lib_id]));
-    assert_eq!(signup.body["user"]["allLibraries"], false);
+    assert_eq!(signup.json()["user"]["libraryIds"], json!([lib_id]));
+    assert_eq!(signup.json()["user"]["allLibraries"], false);
     assert!(signup.headers.get(header::SET_COOKIE).is_some());
 
     let again = h
@@ -296,10 +150,10 @@ async fn invites_open_signup_and_email_confirmation() {
             json!({"username": "sam2", "password": "sam-password", "inviteToken": token}),
         )
         .await;
-    assert_eq!(again.body["code"], "invite_invalid", "used up");
+    assert_eq!(again.json()["code"], "invite_invalid", "used up");
     let invites = h.get("/api/v1/invites", Some(&admin)).await;
-    assert_eq!(invites.body[0]["uses"], 1);
-    assert_eq!(invites.body[0]["usable"], false);
+    assert_eq!(invites.json()[0]["uses"], 1);
+    assert_eq!(invites.json()[0]["usable"], false);
 
     // Open sign-up with confirmation: no sign-in until the link is opened.
     h.set_policy(|p| {
@@ -307,8 +161,8 @@ async fn invites_open_signup_and_email_confirmation() {
         p.verify_email = true;
     });
     let options = h.get("/api/v1/auth/options", None).await;
-    assert_eq!(options.body["openSignup"], true);
-    assert_eq!(options.body["verifyEmail"], true);
+    assert_eq!(options.json()["openSignup"], true);
+    assert_eq!(options.json()["verifyEmail"], true);
     let no_email = h
         .post(
             "/api/v1/auth/signup",
@@ -332,11 +186,11 @@ async fn invites_open_signup_and_email_confirmation() {
             json!({"username": "riley", "password": "riley-password", "email": "riley@example.com"}),
         )
         .await;
-    assert_eq!(pending.status, StatusCode::ACCEPTED, "{:?}", pending.body);
-    assert_eq!(pending.body["email"], "riley@example.com");
+    assert_eq!(pending.status, StatusCode::ACCEPTED, "{}", pending.text());
+    assert_eq!(pending.json()["email"], "riley@example.com");
     let blocked = h.login("riley", "riley-password").await;
     assert_eq!(blocked.status, StatusCode::FORBIDDEN);
-    assert_eq!(blocked.body["code"], "email_not_verified");
+    assert_eq!(blocked.json()["code"], "email_not_verified");
     let wrong = h.login("riley", "nope-nope-nope").await;
     assert_eq!(
         wrong.status,
@@ -347,9 +201,8 @@ async fn invites_open_signup_and_email_confirmation() {
     assert_eq!(mail.len(), 1, "the re-send waits a few minutes");
     assert!(mail[0].subject.contains("Confirm"));
     let link = link_token(&mail[0]);
-    let users = h.get("/api/v1/users", Some(&admin)).await;
+    let users = h.get("/api/v1/users", Some(&admin)).await.json_ok();
     let riley = users
-        .body
         .as_array()
         .unwrap()
         .iter()
@@ -364,9 +217,9 @@ async fn invites_open_signup_and_email_confirmation() {
     let verified = h
         .post("/api/v1/auth/verify-email", None, json!({"token": link}))
         .await;
-    assert_eq!(verified.status, StatusCode::OK, "{:?}", verified.body);
-    assert_eq!(verified.body["user"]["emailVerified"], true);
-    assert_eq!(verified.body["user"]["awaitingEmail"], false);
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.text());
+    assert_eq!(verified.json()["user"]["emailVerified"], true);
+    assert_eq!(verified.json()["user"]["awaitingEmail"], false);
     assert_eq!(
         h.login("riley", "riley-password").await.status,
         StatusCode::OK
@@ -379,10 +232,10 @@ async fn invites_open_signup_and_email_confirmation() {
     let reused = h
         .post("/api/v1/auth/verify-email", None, json!({"token": link}))
         .await;
-    assert_eq!(reused.body["code"], "link_invalid");
+    assert_eq!(reused.json()["code"], "link_invalid");
 
     // Changing your address sends a new link; the old confirmation doesn't carry over.
-    let riley_token = h.login("riley", "riley-password").await.body["token"]
+    let riley_token = h.login("riley", "riley-password").await.json()["token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -395,16 +248,16 @@ async fn invites_open_signup_and_email_confirmation() {
             &[],
         )
         .await;
-    assert_eq!(changed.status, StatusCode::OK, "{:?}", changed.body);
-    assert_eq!(changed.body["emailVerified"], false);
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.text());
+    assert_eq!(changed.json()["emailVerified"], false);
     assert_eq!(h.take_mail()[0].to, "riley@new.example.com");
 
     // Revoking an invite kills its link.
     let second = h
         .post("/api/v1/invites", Some(&admin), json!({"maxUses": 5}))
         .await;
-    assert_eq!(second.body["emailed"], false);
-    let id = second.body["invite"]["id"].as_i64().unwrap();
+    assert_eq!(second.json()["emailed"], false);
+    let id = second.json()["invite"]["id"].as_i64().unwrap();
     let gone = h
         .send(
             Method::DELETE,
@@ -415,7 +268,7 @@ async fn invites_open_signup_and_email_confirmation() {
         )
         .await;
     assert_eq!(gone.status, StatusCode::NO_CONTENT);
-    let token = second.body["token"].as_str().unwrap();
+    let token = second.json()["token"].as_str().unwrap().to_owned();
     assert_eq!(
         h.get(&format!("/api/v1/auth/invites/{token}"), None)
             .await
@@ -436,9 +289,9 @@ async fn invites_open_signup_and_email_confirmation() {
 async fn password_reset_by_email() {
     let h = harness().await;
     let admin = h.admin().await;
-    h.user(&admin, "sam", Some("sam@example.com")).await;
-    h.user(&admin, "noemail", None).await;
-    let old_session = h.login("sam", "user-password").await.body["token"]
+    user(&h, &admin, "sam", Some("sam@example.com")).await;
+    user(&h, &admin, "noemail", None).await;
+    let old_session = h.login("sam", "user-password").await.json()["token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -446,7 +299,7 @@ async fn password_reset_by_email() {
     let off = h
         .post("/api/v1/auth/password-reset", None, json!({"login": "sam"}))
         .await;
-    assert_eq!(off.body["code"], "password_reset_unavailable");
+    assert_eq!(off.json()["code"], "password_reset_unavailable");
 
     h.set_policy(|p| p.password_reset = true);
     for login in ["nobody", "noemail", "nobody@example.com"] {
@@ -493,7 +346,7 @@ async fn password_reset_by_email() {
             json!({"token": token, "newPassword": "a-brand-new-password"}),
         )
         .await;
-    assert_eq!(done.status, StatusCode::NO_CONTENT, "{:?}", done.body);
+    assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.text());
     assert_eq!(
         h.get("/api/v1/auth/me", Some(&old_session)).await.status,
         StatusCode::UNAUTHORIZED,
@@ -514,17 +367,19 @@ async fn password_reset_by_email() {
             json!({"token": token, "newPassword": "another-password"}),
         )
         .await;
-    assert_eq!(reused.body["code"], "link_invalid");
+    assert_eq!(reused.json()["code"], "link_invalid");
 
     // Without the server's public address, reset links can't be sent: the admin is told.
     h.set_policy(|p| p.public_url = None);
     assert_eq!(
-        h.get("/api/v1/auth/options", None).await.body["passwordReset"],
+        h.get("/api/v1/auth/options", None).await.json()["passwordReset"],
         false
     );
-    let problems = h.get("/api/v1/system/problems", Some(&admin)).await;
+    let problems = h
+        .get("/api/v1/system/problems", Some(&admin))
+        .await
+        .json_ok();
     let problem = problems
-        .body
         .as_array()
         .unwrap()
         .iter()
@@ -545,8 +400,8 @@ async fn secret_of(h: &Harness, user_id: i64) -> Vec<u8> {
 async fn authenticator_codes_recovery_codes_and_enforcement() {
     let h = harness().await;
     let admin = h.admin().await;
-    let sam_id = h.user(&admin, "sam", None).await;
-    let sam = h.login("sam", "user-password").await.body["token"]
+    let sam_id = user(&h, &admin, "sam", None).await;
+    let sam = h.login("sam", "user-password").await.json()["token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -554,7 +409,7 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
     let wrong = h
         .post("/api/v1/me/totp", Some(&sam), json!({"password": "nope"}))
         .await;
-    assert_eq!(wrong.body["code"], "wrong_password");
+    assert_eq!(wrong.json()["code"], "wrong_password");
     let setup = h
         .post(
             "/api/v1/me/totp",
@@ -562,18 +417,18 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
             json!({"password": "user-password"}),
         )
         .await;
-    assert_eq!(setup.status, StatusCode::OK, "{:?}", setup.body);
+    assert_eq!(setup.status, StatusCode::OK, "{}", setup.text());
     assert!(
-        setup.body["uri"]
+        setup.json()["uri"]
             .as_str()
             .unwrap()
             .starts_with("otpauth://totp/Test:sam?")
     );
-    assert!(setup.body["qrSvg"].as_str().unwrap().starts_with("<svg"));
+    assert!(setup.json()["qrSvg"].as_str().unwrap().starts_with("<svg"));
     let secret = secret_of(&h, sam_id).await;
     assert_eq!(
         truckbed_auth::mfa::base32(&secret),
-        setup.body["secret"].as_str().unwrap()
+        setup.json()["secret"].as_str().unwrap()
     );
     let now = truckbed_auth::mfa::unix_secs();
     let bad = h
@@ -584,17 +439,17 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
         )
         .await;
     // (A one-in-a-million chance that 000000 is the real code; the next line would then fail.)
-    assert_eq!(bad.body["code"], "invalid_code");
+    assert_eq!(bad.json()["code"], "invalid_code");
     let code = truckbed_auth::mfa::totp_code(&secret, now);
     let confirmed = h
         .post("/api/v1/me/totp/confirm", Some(&sam), json!({"code": code}))
         .await;
-    assert_eq!(confirmed.status, StatusCode::OK, "{:?}", confirmed.body);
-    let recovery: Vec<String> = serde_json::from_value(confirmed.body["codes"].clone()).unwrap();
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.text());
+    let recovery: Vec<String> = serde_json::from_value(confirmed.json()["codes"].clone()).unwrap();
     assert_eq!(recovery.len(), 10);
     let status = h.get("/api/v1/me/totp", Some(&sam)).await;
     assert_eq!(
-        status.body,
+        status.json_ok(),
         json!({"enabled": true, "recoveryCodesLeft": 10})
     );
 
@@ -603,12 +458,12 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
     assert_eq!(
         challenge.status,
         StatusCode::ACCEPTED,
-        "{:?}",
-        challenge.body
+        "{}",
+        challenge.text()
     );
-    assert_eq!(challenge.body["methods"], json!(["totp", "recoveryCode"]));
+    assert_eq!(challenge.json()["methods"], json!(["totp", "recoveryCode"]));
     assert!(challenge.headers.get(header::SET_COOKIE).is_none());
-    let mfa = challenge.body["mfaToken"].as_str().unwrap().to_owned();
+    let mfa = challenge.json()["mfaToken"].as_str().unwrap().to_owned();
     let replay = h
         .post(
             "/api/v1/auth/login/mfa",
@@ -616,7 +471,7 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
             json!({"mfaToken": mfa, "code": code}),
         )
         .await;
-    assert_eq!(replay.body["code"], "invalid_code", "a code works once");
+    assert_eq!(replay.json()["code"], "invalid_code", "a code works once");
     let next = truckbed_auth::mfa::totp_code(&secret, now + 30);
     let signed_in = h
         .post(
@@ -625,9 +480,9 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
             json!({"mfaToken": mfa, "code": next}),
         )
         .await;
-    assert_eq!(signed_in.status, StatusCode::OK, "{:?}", signed_in.body);
+    assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text());
     assert!(signed_in.headers.get(header::SET_COOKIE).is_some());
-    assert_eq!(signed_in.body["user"]["totpEnabled"], true);
+    assert_eq!(signed_in.json()["user"]["totpEnabled"], true);
     let used = h
         .post(
             "/api/v1/auth/login/mfa",
@@ -635,10 +490,14 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
             json!({"mfaToken": mfa, "code": next}),
         )
         .await;
-    assert_eq!(used.body["code"], "mfa_expired", "the challenge is used up");
+    assert_eq!(
+        used.json()["code"],
+        "mfa_expired",
+        "the challenge is used up"
+    );
 
     // A recovery code, once.
-    let mfa = h.login("sam", "user-password").await.body["mfaToken"]
+    let mfa = h.login("sam", "user-password").await.json()["mfaToken"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -649,8 +508,8 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
             json!({"mfaToken": mfa, "code": recovery[0].to_uppercase()}),
         )
         .await;
-    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    let mfa = h.login("sam", "user-password").await.body["mfaToken"]
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let mfa = h.login("sam", "user-password").await.json()["mfaToken"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -661,7 +520,7 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
             json!({"mfaToken": mfa, "code": recovery[0]}),
         )
         .await;
-    assert_eq!(r.body["code"], "invalid_code");
+    assert_eq!(r.json()["code"], "invalid_code");
     // Five wrong codes end the challenge (the first already counted).
     for _ in 0..4 {
         h.post(
@@ -678,18 +537,18 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
             json!({"mfaToken": mfa, "code": recovery[1]}),
         )
         .await;
-    assert_eq!(r.body["code"], "mfa_expired");
+    assert_eq!(r.json()["code"], "mfa_expired");
 
     // Required for everyone: someone without it is held at the setup.
-    let riley_id = h.user(&admin, "riley", None).await;
+    let riley_id = user(&h, &admin, "riley", None).await;
     h.set_policy(|p| p.require_mfa = MfaRequirement::Everyone);
     let riley = h.login("riley", "user-password").await;
     assert_eq!(riley.status, StatusCode::OK);
-    assert_eq!(riley.body["user"]["mfaSetupRequired"], true);
-    let riley = riley.body["token"].as_str().unwrap().to_owned();
+    assert_eq!(riley.json()["user"]["mfaSetupRequired"], true);
+    let riley = riley.json()["token"].as_str().unwrap().to_owned();
     let held = h.get("/api/v1/libraries", Some(&riley)).await;
     assert_eq!(held.status, StatusCode::FORBIDDEN);
-    assert_eq!(held.body["code"], "mfa_setup_required");
+    assert_eq!(held.json()["code"], "mfa_setup_required");
     assert_eq!(
         h.get("/api/v1/auth/me", Some(&riley)).await.status,
         StatusCode::OK
@@ -718,7 +577,7 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
     );
     // The admin has no second step either, and is held too.
     assert_eq!(
-        h.get("/api/v1/users", Some(&admin)).await.body["code"],
+        h.get("/api/v1/users", Some(&admin)).await.json()["code"],
         "mfa_setup_required"
     );
     h.set_policy(|p| p.require_mfa = MfaRequirement::Off);
@@ -753,8 +612,8 @@ async fn authenticator_codes_recovery_codes_and_enforcement() {
 async fn quick_connect_signs_a_tv_in() {
     let h = harness().await;
     let admin = h.admin().await;
-    h.user(&admin, "sam", None).await;
-    let sam = h.login("sam", "user-password").await.body["token"]
+    user(&h, &admin, "sam", None).await;
+    let sam = h.login("sam", "user-password").await.json()["token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -766,9 +625,9 @@ async fn quick_connect_signs_a_tv_in() {
             json!({"deviceName": "Living room TV", "client": "truckbed-tv"}),
         )
         .await;
-    assert_eq!(start.status, StatusCode::OK, "{:?}", start.body);
-    let code = start.body["code"].as_str().unwrap().to_owned();
-    let secret = start.body["secret"].as_str().unwrap().to_owned();
+    assert_eq!(start.status, StatusCode::OK, "{}", start.text());
+    let code = start.json()["code"].as_str().unwrap().to_owned();
+    let secret = start.json()["secret"].as_str().unwrap().to_owned();
     assert_eq!(code.len(), 6);
     let poll = h
         .post(
@@ -786,7 +645,7 @@ async fn quick_connect_signs_a_tv_in() {
             json!({"code": "AAAAAA"}),
         )
         .await;
-    assert_eq!(wrong.body["code"], "code_not_found");
+    assert_eq!(wrong.json()["code"], "code_not_found");
     let typed = format!("{}-{}", &code[..3], &code[3..]).to_lowercase();
     let approved = h
         .post(
@@ -795,8 +654,8 @@ async fn quick_connect_signs_a_tv_in() {
             json!({"code": typed}),
         )
         .await;
-    assert_eq!(approved.status, StatusCode::OK, "{:?}", approved.body);
-    assert_eq!(approved.body["deviceName"], "Living room TV");
+    assert_eq!(approved.status, StatusCode::OK, "{}", approved.text());
+    assert_eq!(approved.json()["deviceName"], "Living room TV");
     let again = h
         .post(
             "/api/v1/me/quick-connect",
@@ -813,19 +672,17 @@ async fn quick_connect_signs_a_tv_in() {
             json!({"secret": secret}),
         )
         .await;
-    assert_eq!(signed_in.status, StatusCode::OK, "{:?}", signed_in.body);
-    assert_eq!(signed_in.body["user"]["username"], "sam");
-    let tv = signed_in.body["token"].as_str().unwrap();
-    let devices = h.get("/api/v1/me/sessions", Some(tv)).await;
+    assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text());
+    assert_eq!(signed_in.json()["user"]["username"], "sam");
+    let tv = signed_in.json()["token"].as_str().unwrap().to_owned();
+    let devices = h.get("/api/v1/me/sessions", Some(&tv)).await.json_ok();
     assert!(
         devices
-            .body
             .as_array()
             .unwrap()
             .iter()
             .any(|d| d["deviceName"] == "Living room TV" && d["client"] == "truckbed-tv"),
-        "{:?}",
-        devices.body
+        "{devices}"
     );
     let gone = h
         .post(
@@ -834,11 +691,11 @@ async fn quick_connect_signs_a_tv_in() {
             json!({"secret": secret}),
         )
         .await;
-    assert_eq!(gone.body["code"], "quick_connect_expired");
+    assert_eq!(gone.json()["code"], "quick_connect_expired");
 
     h.set_policy(|p| p.quick_connect = false);
     let off = h.post("/api/v1/auth/quick-connect", None, json!({})).await;
-    assert_eq!(off.body["code"], "quick_connect_disabled");
+    assert_eq!(off.json()["code"], "quick_connect_disabled");
 }
 
 #[tokio::test]
@@ -856,7 +713,7 @@ async fn test_email_uses_the_saved_settings() {
             json!({"to": "owner@example.com"}),
         )
         .await;
-    assert_eq!(sent.status, StatusCode::NO_CONTENT, "{:?}", sent.body);
+    assert_eq!(sent.status, StatusCode::NO_CONTENT, "{}", sent.text());
     assert_eq!(h.take_mail()[0].to, "owner@example.com");
     h.set_policy(|p| p.smtp = None);
     let off = h
@@ -866,7 +723,7 @@ async fn test_email_uses_the_saved_settings() {
             json!({"to": "owner@example.com"}),
         )
         .await;
-    assert_eq!(off.body["code"], "email_not_configured");
+    assert_eq!(off.json()["code"], "email_not_configured");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -995,8 +852,8 @@ impl SoftAuthenticator {
 async fn passkeys_register_and_sign_in() {
     let h = harness().await;
     let admin = h.admin().await;
-    h.user(&admin, "sam", None).await;
-    let sam = h.login("sam", "user-password").await.body["token"]
+    user(&h, &admin, "sam", None).await;
+    let sam = h.login("sam", "user-password").await.json()["token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1022,26 +879,27 @@ async fn passkeys_register_and_sign_in() {
             &browser,
         )
         .await;
-    assert_eq!(start.status, StatusCode::OK, "{:?}", start.body);
+    assert_eq!(start.status, StatusCode::OK, "{}", start.text());
     assert_eq!(
-        start.body["options"]["publicKey"]["authenticatorSelection"]["residentKey"], "preferred",
+        start.json()["options"]["publicKey"]["authenticatorSelection"]["residentKey"],
+        "preferred",
         "discoverable where possible, for passwordless sign-in"
     );
     let mut authenticator = SoftAuthenticator::new();
-    let credential = authenticator.create(&start.body["options"]);
+    let credential = authenticator.create(&start.json()["options"]);
     let finish = h
         .send(
             Method::POST,
             "/api/v1/me/passkeys/finish",
             Some(&sam),
-            Some(json!({"ceremony": start.body["ceremony"], "name": "Phone", "credential": credential})),
+            Some(json!({"ceremony": start.json()["ceremony"], "name": "Phone", "credential": credential})),
             &browser,
         )
         .await;
-    assert_eq!(finish.status, StatusCode::CREATED, "{:?}", finish.body);
-    assert_eq!(finish.body["name"], "Phone");
-    assert_eq!(finish.body["host"], HOST);
-    let key_id = finish.body["id"].as_i64().unwrap();
+    assert_eq!(finish.status, StatusCode::CREATED, "{}", finish.text());
+    assert_eq!(finish.json()["name"], "Phone");
+    assert_eq!(finish.json()["host"], HOST);
+    let key_id = finish.json()["id"].as_i64().unwrap();
 
     // Passwordless: the browser picks the passkey; the user handle finds the account.
     let start = h
@@ -1053,67 +911,68 @@ async fn passkeys_register_and_sign_in() {
             &browser,
         )
         .await;
-    assert_eq!(start.status, StatusCode::OK, "{:?}", start.body);
+    assert_eq!(start.status, StatusCode::OK, "{}", start.text());
     assert!(
-        start.body["options"]
+        start.json()["options"]
             .get("mediation")
             .is_none_or(Value::is_null)
     );
-    let assertion = authenticator.get(&start.body["options"]);
+    let assertion = authenticator.get(&start.json()["options"]);
     let signed_in = h
         .send(
             Method::POST,
             "/api/v1/auth/passkey/finish",
             None,
-            Some(json!({"ceremony": start.body["ceremony"], "credential": assertion.clone()})),
+            Some(json!({"ceremony": start.json()["ceremony"], "credential": assertion.clone()})),
             &browser,
         )
         .await;
-    assert_eq!(signed_in.status, StatusCode::OK, "{:?}", signed_in.body);
-    assert_eq!(signed_in.body["user"]["username"], "sam");
-    assert_eq!(signed_in.body["user"]["passkeys"], 1);
+    assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text());
+    assert_eq!(signed_in.json()["user"]["username"], "sam");
+    assert_eq!(signed_in.json()["user"]["passkeys"], 1);
     let replayed = h
         .send(
             Method::POST,
             "/api/v1/auth/passkey/finish",
             None,
-            Some(json!({"ceremony": start.body["ceremony"], "credential": assertion})),
+            Some(json!({"ceremony": start.json()["ceremony"], "credential": assertion})),
             &browser,
         )
         .await;
     assert_eq!(
-        replayed.body["code"], "passkey_failed",
+        replayed.json()["code"],
+        "passkey_failed",
         "a ceremony works once"
     );
 
     // After the password, a passkey is the second step.
     let challenge = h.login("sam", "user-password").await;
     assert_eq!(challenge.status, StatusCode::ACCEPTED);
-    assert_eq!(challenge.body["methods"], json!(["passkey"]));
+    assert_eq!(challenge.json()["methods"], json!(["passkey"]));
     let start = h
         .send(
             Method::POST,
             "/api/v1/auth/passkey/start",
             None,
-            Some(json!({"mfaToken": challenge.body["mfaToken"]})),
+            Some(json!({"mfaToken": challenge.json()["mfaToken"]})),
             &browser,
         )
         .await;
-    assert_eq!(start.status, StatusCode::OK, "{:?}", start.body);
-    let assertion = authenticator.get(&start.body["options"]);
+    assert_eq!(start.status, StatusCode::OK, "{}", start.text());
+    let assertion = authenticator.get(&start.json()["options"]);
     let second = h
         .send(
             Method::POST,
             "/api/v1/auth/passkey/finish",
             None,
-            Some(json!({"ceremony": start.body["ceremony"], "credential": assertion})),
+            Some(json!({"ceremony": start.json()["ceremony"], "credential": assertion})),
             &browser,
         )
         .await;
-    assert_eq!(second.status, StatusCode::OK, "{:?}", second.body);
+    assert_eq!(second.status, StatusCode::OK, "{}", second.text());
 
     let list = h.get("/api/v1/me/passkeys", Some(&sam)).await;
-    assert!(list.body[0]["lastUsedAt"].is_i64());
+    assert!(list.json()[0]["lastUsedAt"].is_i64());
     let renamed = h
         .send(
             Method::PATCH,

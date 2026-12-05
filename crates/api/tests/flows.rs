@@ -1,187 +1,20 @@
 //! End-to-end API flows against an in-memory database and a temp library folder.
 
-use std::sync::{Arc, Mutex};
+mod common;
+
 use std::time::Duration;
 
-use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
+use common::{Harness, SETUP_TOKEN};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use truckbed_api::{AppState, AppStateInner, AuthConfig};
-use truckbed_auth::LoginLimiter;
-use truckbed_db::{Db, sqlx};
-use truckbed_events::EventBus;
-use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
-
-const SETUP_TOKEN: &str = "test-setup-token";
-
-struct Harness {
-    app: Router,
-    state: AppState,
-    media: tempfile::TempDir,
-    _cache: tempfile::TempDir,
-}
-
-async fn harness() -> Harness {
-    harness_with("/nonexistent/ffprobe").await
-}
-
-async fn harness_with(ffprobe: &str) -> Harness {
-    harness_full(ffprobe, None).await
-}
-
-async fn harness_full(
-    ffprobe: &str,
-    settings: Option<truckbed_api::state::SettingsAdmin>,
-) -> Harness {
-    let db = Db::in_memory().await.unwrap();
-    let bus = EventBus::default();
-    let manager = LibraryManager::start(
-        db.clone(),
-        bus.clone(),
-        ScanOptions {
-            ffprobe_path: ffprobe.into(),
-            extract_keyframes: false,
-            ..Default::default()
-        },
-        Arc::new(NoMetadata),
-    );
-    let cache = tempfile::tempdir().unwrap();
-    let state = AppState(Arc::new(AppStateInner {
-        server_name: "Test".into(),
-        db,
-        bus,
-        library: manager,
-        watcher: None,
-        auth: AuthConfig {
-            session_ttl: Duration::from_secs(3600),
-            secure_cookies: false,
-        },
-        limiter: LoginLimiter::new(3, Duration::from_secs(60)),
-        setup_token: Mutex::new(Some(SETUP_TOKEN.into())),
-        setup_token_file: None,
-        image_cache: cache.path().to_path_buf(),
-        subtitle_cache: cache.path().join("subtitles"),
-        transcoder: truckbed_transcode::TranscodeManager::start(
-            truckbed_transcode::TranscodeConfig {
-                work_dir: cache.path().join("transcodes"),
-                ..Default::default()
-            },
-            Arc::new(truckbed_transcode::Software {
-                preset: "ultrafast".into(),
-            }),
-        )
-        .unwrap(),
-        max_transcode_height: None,
-        hardware: Default::default(),
-        settings,
-        lifecycle: Default::default(),
-        logs: Default::default(),
-        startup_problems: vec![],
-        accounts: Default::default(),
-        plugins: None,
-        stream_tokens: Default::default(),
-    }));
-    Harness {
-        app: truckbed_api::router(state.clone()),
-        state,
-        media: tempfile::tempdir().unwrap(),
-        _cache: cache,
-    }
-}
-
-struct Resp {
-    status: StatusCode,
-    headers: axum::http::HeaderMap,
-    body: Vec<u8>,
-}
-
-impl Resp {
-    fn json(&self) -> Value {
-        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
-    }
-}
-
-impl Harness {
-    async fn send(
-        &self,
-        method: Method,
-        uri: &str,
-        auth: Option<&str>,
-        body: Option<Value>,
-        extra: &[(&str, &str)],
-    ) -> Resp {
-        let mut req = Request::builder().method(method).uri(uri);
-        if let Some(token) = auth {
-            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
-        }
-        for (k, v) in extra {
-            req = req.header(*k, *v);
-        }
-        let req = match body {
-            Some(b) => req
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(b.to_string()))
-                .unwrap(),
-            None => req.body(Body::empty()).unwrap(),
-        };
-        let response = self.app.clone().oneshot(req).await.unwrap();
-        let status = response.status();
-        let headers = response.headers().clone();
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .unwrap()
-            .to_bytes()
-            .to_vec();
-        Resp {
-            status,
-            headers,
-            body,
-        }
-    }
-
-    async fn get(&self, uri: &str, auth: Option<&str>) -> Resp {
-        self.send(Method::GET, uri, auth, None, &[]).await
-    }
-
-    async fn post(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
-        self.send(Method::POST, uri, auth, Some(body), &[]).await
-    }
-
-    async fn put(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
-        self.send(Method::PUT, uri, auth, Some(body), &[]).await
-    }
-
-    /// Runs setup and returns the admin's token.
-    async fn admin(&self) -> String {
-        let r = self
-            .post(
-                "/api/v1/setup",
-                None,
-                json!({"setupToken": SETUP_TOKEN, "username": "admin", "password": "correct horse battery"}),
-            )
-            .await;
-        assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json());
-        r.json()["token"].as_str().unwrap().to_owned()
-    }
-
-    async fn login(&self, username: &str, password: &str) -> Resp {
-        self.post(
-            "/api/v1/auth/login",
-            None,
-            json!({"username": username, "password": password}),
-        )
-        .await
-    }
-}
+use truckbed_db::sqlx;
 
 #[tokio::test]
 async fn series_next_episode_and_user_track_preferences() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let db = h.state.db.pool();
     let library: i64 = sqlx::query_scalar("INSERT INTO libraries (name, kind, created_at, updated_at) VALUES ('Shows', 'shows', 0, 0) RETURNING id")
@@ -277,7 +110,7 @@ async fn series_next_episode_and_user_track_preferences() {
 async fn chapter_and_commentary_metadata_reaches_playback_and_item_detail() {
     use truckbed_core::model::StreamKind;
     use truckbed_db::items::{self, Chapter, MediaStream, ProbeResult};
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let db = h.state.db.pool();
     let lib: i64 = sqlx::query_scalar("INSERT INTO libraries (name, kind, created_at, updated_at) VALUES ('Movies', 'movies', 0, 0) RETURNING id").fetch_one(db).await.unwrap();
@@ -342,7 +175,7 @@ async fn chapter_and_commentary_metadata_reaches_playback_and_item_detail() {
 
 #[tokio::test]
 async fn setup_then_login_and_throttling() {
-    let h = harness().await;
+    let h = Harness::new().await;
     assert_eq!(
         h.get("/api/v1/setup", None).await.json()["setupRequired"],
         true
@@ -411,7 +244,7 @@ async fn setup_then_login_and_throttling() {
 
 #[tokio::test]
 async fn libraries_browse_stream_and_watch_state() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
 
     let movie_dir = h.media.path().join("Heat (1995)");
@@ -574,7 +407,7 @@ async fn libraries_browse_stream_and_watch_state() {
 
 #[tokio::test]
 async fn cookie_auth_rejects_cross_origin_writes() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let cookie = format!("truckbed_session={admin}");
     let foreign = h
@@ -609,7 +442,7 @@ async fn cookie_auth_rejects_cross_origin_writes() {
 
 #[tokio::test]
 async fn images_are_resized_and_cached() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let movie_dir = h.media.path().join("Alien (1979)");
     std::fs::create_dir_all(&movie_dir).unwrap();
@@ -715,7 +548,7 @@ async fn images_are_resized_and_cached() {
 async fn hls_playback_end_to_end() {
     let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
         .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
-    let h = harness_with("ffprobe").await;
+    let h = Harness::builder().ffprobe("ffprobe").build().await;
     let admin = h.admin().await;
     let movies = std::path::Path::new(&media).join("movies");
     let created = h
@@ -1232,7 +1065,7 @@ impl truckbed_settings::SettingsSection for Demo {
 async fn scans_are_quick_and_the_index_can_be_paused() {
     let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
         .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
-    let h = harness_with("ffprobe").await;
+    let h = Harness::builder().ffprobe("ffprobe").build().await;
     let admin = h.admin().await;
     let activity = || async {
         let r = h.get("/api/v1/libraries/activity", Some(&admin)).await;
@@ -1321,22 +1154,10 @@ async fn scans_are_quick_and_the_index_can_be_paused() {
 
 #[tokio::test]
 async fn settings_are_viewed_validated_and_saved() {
-    let dir = tempfile::tempdir().unwrap();
-    let config_file = dir.path().join("truckbed.toml");
     let mut registry = truckbed_settings::SettingsRegistry::new();
     registry.register::<Demo>();
-    let running = registry.load(None).unwrap().settings.to_json();
-    let h = harness_full(
-        "/nonexistent/ffprobe",
-        Some(truckbed_api::state::SettingsAdmin {
-            registry: Arc::new(registry),
-            config_file: config_file.clone(),
-            running,
-            write_lock: tokio::sync::Mutex::new(()),
-            account_policy: None,
-        }),
-    )
-    .await;
+    let h = Harness::builder().settings(registry).build().await;
+    let config_file = h.config_file.clone();
     let admin = h.admin().await;
 
     let view = h.get("/api/v1/settings", Some(&admin)).await.json();
@@ -1550,7 +1371,7 @@ async fn settings_are_viewed_validated_and_saved() {
 
 #[tokio::test]
 async fn preferences_round_trip_and_are_per_user() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let defaults = h.get("/api/v1/me/preferences", Some(&admin)).await;
     assert_eq!(defaults.status, StatusCode::OK);
@@ -1632,7 +1453,7 @@ async fn preferences_round_trip_and_are_per_user() {
 
 #[tokio::test]
 async fn library_filters_similar_and_bad_params() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let lib = truckbed_db::libraries::create(
         &h.state.db,
@@ -1859,7 +1680,7 @@ async fn library_filters_similar_and_bad_params() {
 #[tokio::test]
 async fn devices_logs_problems_bulk_and_live_events() {
     use truckbed_events::logs::LogLevel;
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     h.post(
         "/api/v1/users",
@@ -2158,7 +1979,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
 
 #[tokio::test]
 async fn own_profile_name_and_picture() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     h.post(
         "/api/v1/users",
@@ -2279,7 +2100,7 @@ async fn own_profile_name_and_picture() {
 /// marks as open (`security: []`) answers without one, and every other route answers 401.
 #[tokio::test]
 async fn the_contract_says_which_routes_need_a_sign_in() {
-    let h = harness().await;
+    let h = Harness::new().await;
     h.admin().await;
     let doc = serde_json::to_value(truckbed_api::openapi()).unwrap();
     let mut open = Vec::new();
@@ -2320,7 +2141,7 @@ async fn the_contract_says_which_routes_need_a_sign_in() {
 /// they're typed with.
 #[tokio::test]
 async fn sign_in_throttling_follows_the_account() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let created = h
         .post(
