@@ -2,9 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "@/api/client";
 import type { SeriesTrackPreferences } from "@/lib/seriesPlayback";
 
-export type NextEpisodeResponse = { episode: import("@truckbed/api-client").ItemSummary | null };
-export type TrackPreferencesResponse = { preferences: SeriesTrackPreferences | null };
-
 export const seriesPlaybackKeys = {
   nextEpisode: (id: number) => ["items", "next-episode", id] as const,
   trackPreferences: (id: number) => ["items", "track-preferences", id] as const,
