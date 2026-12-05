@@ -17,6 +17,7 @@ tracing.workspace = true
 unicode-normalization = "0.1"
 
 [dev-dependencies]
+tempfile.workspace = true
 tokio.workspace = true
 
 [lints]

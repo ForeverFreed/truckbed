@@ -1645,27 +1645,51 @@ pub struct NewExternalSubtitle {
     pub is_hearing_impaired: bool,
 }
 
+impl NewExternalSubtitle {
+    fn matches(&self, stored: &ExternalSubtitle) -> bool {
+        self.path == stored.path
+            && self.codec == stored.codec
+            && self.language == stored.language
+            && self.is_forced == stored.is_forced
+            && self.is_hearing_impaired == stored.is_hearing_impaired
+    }
+}
+
 /// Replaces the set of sidecar subtitles of a file, keeping ids of ones that still exist.
+///
+/// A rescan mostly finds the set it stored, so an unchanged set returns without writing or
+/// waiting for the write lock. A changed one takes the write lock before it reads: a
+/// transaction that reads first fails with `SQLITE_BUSY` when another connection commits
+/// between its read and its first write.
 pub async fn set_external_subtitles(
     db: &Db,
     file_id: i64,
     subs: &[NewExternalSubtitle],
 ) -> Result<()> {
-    let mut tx = db.pool().begin().await?;
-    let existing: Vec<(i64, String)> =
-        sqlx::query_as("SELECT id, path FROM external_subtitles WHERE file_id = ?")
-            .bind(file_id)
-            .fetch_all(&mut *tx)
-            .await?;
-    for (id, path) in &existing {
-        if !subs.iter().any(|s| &s.path == path) {
+    let stored = external_subtitles(db, file_id).await?;
+    if stored.len() == subs.len() && subs.iter().all(|s| stored.iter().any(|e| s.matches(e))) {
+        return Ok(());
+    }
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let existing: Vec<ExternalSubtitle> = sqlx::query_as(
+        "SELECT id, file_id, path, codec, language, is_forced, is_hearing_impaired
+         FROM external_subtitles WHERE file_id = ?",
+    )
+    .bind(file_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for e in &existing {
+        if !subs.iter().any(|s| s.path == e.path) {
             sqlx::query("DELETE FROM external_subtitles WHERE id = ?")
-                .bind(id)
+                .bind(e.id)
                 .execute(&mut *tx)
                 .await?;
         }
     }
     for s in subs {
+        if existing.iter().any(|e| s.matches(e)) {
+            continue;
+        }
         sqlx::query(
             "INSERT INTO external_subtitles (file_id, path, codec, language, is_forced, is_hearing_impaired)
              VALUES (?, ?, ?, ?, ?, ?)
@@ -2327,5 +2351,93 @@ mod tests {
             chain.iter().map(|i| i.id).collect::<Vec<_>>(),
             vec![season, series]
         );
+    }
+
+    fn sidecar(path: &str, language: &str) -> NewExternalSubtitle {
+        NewExternalSubtitle {
+            path: path.into(),
+            codec: "srt".into(),
+            language: Some(language.into()),
+            is_forced: false,
+            is_hearing_impaired: false,
+        }
+    }
+
+    /// A database file with several connections, and `count` media files in it.
+    async fn files_on_disk(count: usize) -> (tempfile::TempDir, Db, Vec<i64>) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("truckbed.db")).await.unwrap();
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        let mut files = Vec::new();
+        for n in 0..count {
+            let identity = format!("movie:{n}");
+            let (item, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, &identity, "M"))
+                .await
+                .unwrap();
+            let (file, _) = upsert_file(&db, item, &format!("/m/{n}.mkv"), 100, 1)
+                .await
+                .unwrap();
+            files.push(file);
+        }
+        (dir, db, files)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn external_subtitles_survive_concurrent_writers() {
+        const ROUNDS: usize = 25;
+        let (_dir, db, files) = files_on_disk(8).await;
+        let mut writers = tokio::task::JoinSet::new();
+        for &file in &files {
+            let db = db.clone();
+            writers.spawn(async move {
+                // A new path each round, so every call writes.
+                for round in 0..ROUNDS {
+                    let subs = [sidecar(&format!("/m/{file}.{round}.srt"), "eng")];
+                    set_external_subtitles(&db, file, &subs).await.unwrap();
+                }
+            });
+        }
+        while let Some(writer) = writers.join_next().await {
+            writer.unwrap();
+        }
+        for &file in &files {
+            let stored = external_subtitles(&db, file).await.unwrap();
+            assert_eq!(stored.len(), 1);
+            assert_eq!(stored[0].path, format!("/m/{file}.{}.srt", ROUNDS - 1));
+        }
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn external_subtitles_write_only_what_changed() {
+        let (_dir, db, files) = files_on_disk(1).await;
+        let file = files[0];
+        let both = [sidecar("/m/a.en.srt", "eng"), sidecar("/m/a.de.srt", "deu")];
+        set_external_subtitles(&db, file, &both).await.unwrap();
+        let before = external_subtitles(&db, file).await.unwrap();
+        assert_eq!(before.len(), 2);
+
+        // While another connection holds the write lock, storing the same set returns.
+        let lock = db.pool().begin_with("BEGIN IMMEDIATE").await.unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            set_external_subtitles(&db, file, &both),
+        )
+        .await
+        .expect("an unchanged set waited for the write lock")
+        .unwrap();
+        lock.rollback().await.unwrap();
+        assert_eq!(external_subtitles(&db, file).await.unwrap(), before);
+
+        // A changed row keeps its id; one that is gone from the set is deleted.
+        set_external_subtitles(&db, file, &[sidecar("/m/a.en.srt", "fra")])
+            .await
+            .unwrap();
+        let after = external_subtitles(&db, file).await.unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].language.as_deref(), Some("fra"));
+        let kept = before.iter().find(|s| s.path == "/m/a.en.srt").unwrap();
+        assert_eq!(after[0].id, kept.id);
+        db.close().await;
     }
 }

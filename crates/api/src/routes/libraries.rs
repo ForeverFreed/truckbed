@@ -51,6 +51,9 @@ pub async fn get_library(
     Ok(Json(LibraryDto::new(lib, current.user.is_admin())))
 }
 
+/// Checks a library's folders and normalises them: absolute, existing, each listed once, and
+/// without trailing separators (a root such as `/` or `C:\` stays whole). Reads the disk, so
+/// handlers call it through [`checked_paths`].
 fn validate_paths(paths: &[String]) -> ApiResult<Vec<String>> {
     if paths.is_empty() {
         return Err(ApiError::bad_request("a library needs at least one folder"));
@@ -68,16 +71,25 @@ fn validate_paths(paths: &[String]) -> ApiResult<Vec<String>> {
                 "`{p}` is not a folder the server can read (inside a container, use the container path)"
             )));
         }
+        // Rebuilt from its components, a path loses trailing and doubled separators but
+        // keeps its root.
         let s = path
+            .components()
+            .collect::<PathBuf>()
             .to_string_lossy()
-            .trim_end_matches(['/', '\\'])
-            .to_owned();
-        let s = if s.is_empty() { "/".to_owned() } else { s };
+            .into_owned();
         if !clean.contains(&s) {
             clean.push(s);
         }
     }
     Ok(clean)
+}
+
+/// [`validate_paths`] on the blocking pool.
+async fn checked_paths(paths: Vec<String>) -> ApiResult<Vec<String>> {
+    tokio::task::spawn_blocking(move || validate_paths(&paths))
+        .await
+        .map_err(ApiError::internal)?
 }
 
 /// Adds a library and starts scanning it.
@@ -92,7 +104,7 @@ pub async fn create_library(
     if name.is_empty() {
         return Err(ApiError::bad_request("name must not be empty"));
     }
-    let paths = validate_paths(&req.paths)?;
+    let paths = checked_paths(req.paths).await?;
     let id = libraries::create(&state.db, name, req.kind, &paths).await?;
     state.bus.publish(Event::LibraryCreated {
         library_id: id,
@@ -117,7 +129,7 @@ pub async fn update_library(
 ) -> ApiResult<Json<LibraryDto>> {
     let name = req.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
     let paths = match &req.paths {
-        Some(paths) => Some(validate_paths(paths)?),
+        Some(paths) => Some(checked_paths(paths.clone()).await?),
         None => None,
     };
     if !libraries::update(&state.db, id, name, paths.as_deref()).await? {
@@ -325,6 +337,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_root_folder_stays_a_root() {
+        // `/` on Unix, the drive root (`C:\`) on Windows.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().ancestors().last().unwrap();
+        let p = root.to_string_lossy().into_owned();
+        let cleaned = validate_paths(std::slice::from_ref(&p)).unwrap();
+        assert_eq!(cleaned, vec![p]);
+        assert!(std::path::Path::new(&cleaned[0]).is_absolute());
+        assert_eq!(std::path::Path::new(&cleaned[0]), root);
+    }
+
+    #[test]
     fn path_validation() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().to_string_lossy().into_owned();
@@ -334,7 +358,8 @@ mod tests {
         );
         assert!(validate_paths(&[]).is_err());
         assert!(validate_paths(&["relative".into()]).is_err());
-        assert!(validate_paths(&["/does/not/exist".into()]).is_err());
+        let missing = dir.path().join("missing").to_string_lossy().into_owned();
+        assert!(validate_paths(&[missing]).is_err());
         let listing = list_dirs(Some(&dir.path().to_string_lossy())).unwrap();
         assert!(listing.directories.is_empty());
         assert!(std::path::Path::new(&listing.path).is_absolute());

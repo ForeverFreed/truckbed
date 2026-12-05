@@ -171,18 +171,157 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
+    use sqlx::migrate::Migrator;
+    use sqlx::{AssertSqlSafe, Row};
+
     use super::*;
 
     #[tokio::test]
     async fn migrations_apply_on_disk_and_reopen() {
-        let dir = std::env::temp_dir().join(format!("truckbed-db-test-{}", now_ms()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("truckbed.db");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
         let db = Db::open(&path).await.unwrap();
         db.close().await;
         // Reopening runs the migrator again; it must be a no-op.
         let db = Db::open(&path).await.unwrap();
         db.close().await;
-        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Creates the database file with only the first migration applied: the schema of the
+    /// oldest server.
+    async fn create_at_first_schema(path: &Path) -> SqlitePool {
+        let first = MIGRATOR.iter().next().unwrap().clone();
+        let migrator = Migrator {
+            migrations: Cow::Owned(vec![first]),
+            ..Migrator::DEFAULT
+        };
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        migrator.run(&pool).await.unwrap();
+        pool
+    }
+
+    #[tokio::test]
+    async fn a_database_from_the_first_schema_upgrades_with_its_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_at_first_schema(&path).await;
+        for statement in [
+            "INSERT INTO users (id, username, display_name, password_hash, role, created_at, updated_at)
+             VALUES (1, 'ada', 'Ada', 'hash', 'admin', 1, 1)",
+            "INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (1, 'Films', 'movies', 1, 1)",
+            "INSERT INTO library_paths (library_id, path) VALUES (1, '/media/films')",
+            "INSERT INTO user_library_access (user_id, library_id) VALUES (1, 1)",
+            "INSERT INTO items (id, library_id, kind, identity, title, sort_title, created_at, updated_at)
+             VALUES (1, 1, 'movie', 'movie:/media/films/Alien (1979)', 'Alien', 'alien', 1, 1)",
+            "INSERT INTO item_images (item_id, kind, path, source, updated_at)
+             VALUES (1, 'poster', '/media/films/Alien (1979)/poster.jpg', 'local', 1)",
+            "INSERT INTO media_files (id, item_id, path, size, mtime_ms, probed_at, created_at, updated_at)
+             VALUES (1, 1, '/media/films/Alien (1979)/Alien.mkv', 100, 1, 1, 1, 1)",
+            "INSERT INTO media_streams (file_id, stream_index, kind, codec) VALUES (1, 0, 'video', 'h264')",
+            "INSERT INTO external_subtitles (file_id, path, codec) VALUES (1, '/media/films/Alien (1979)/Alien.en.srt', 'srt')",
+            "INSERT INTO user_item_data (user_id, item_id, position_ms, played, updated_at) VALUES (1, 1, 5000, 1, 1)",
+        ] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let applied: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE success")
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(applied as usize, MIGRATOR.iter().count());
+
+        // The old rows read back through the current repositories, with the columns that
+        // later migrations added at their defaults.
+        let user = users::get(&db, 1).await.unwrap().unwrap();
+        assert_eq!(user.username, "ada");
+        assert_eq!(user.email, None);
+        assert!(!user.email_verified);
+        let library = libraries::get(&db, 1).await.unwrap().unwrap();
+        assert_eq!(library.paths, vec!["/media/films".to_owned()]);
+        assert_eq!(items::get(&db, 1).await.unwrap().unwrap().title, "Alien");
+        let file = items::file(&db, 1).await.unwrap().unwrap();
+        assert_eq!(file.size, 100);
+        let streams = items::streams(&db, 1).await.unwrap();
+        assert_eq!(streams.len(), 1);
+        assert!(!streams[0].is_commentary);
+        assert_eq!(items::external_subtitles(&db, 1).await.unwrap().len(), 1);
+        let (position, played): (i64, bool) = sqlx::query_as(
+            "SELECT position_ms, played FROM user_item_data WHERE user_id = 1 AND item_id = 1",
+        )
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert_eq!((position, played), (5000, true));
+        db.close().await;
+    }
+
+    /// Deleting a parent row makes SQLite look up its child rows by the foreign-key column,
+    /// which scans the whole child table unless an index starts with that column.
+    #[tokio::test]
+    async fn every_foreign_key_column_leads_an_index() {
+        let db = Db::in_memory().await.unwrap();
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+        assert!(tables.len() > 10, "the schema's tables: {tables:?}");
+        let mut unindexed = Vec::new();
+        for table in &tables {
+            // Columns that start an index, or are the rowid (`INTEGER PRIMARY KEY`).
+            let mut leading: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!(
+                "SELECT i.name FROM pragma_index_list('{table}') AS l, pragma_index_info(l.name) AS i
+                 WHERE i.seqno = 0"
+            )))
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+            let columns = sqlx::query(AssertSqlSafe(format!(
+                "SELECT name, type, pk FROM pragma_table_info('{table}')"
+            )))
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+            let key: Vec<_> = columns
+                .iter()
+                .filter(|c| c.get::<i64, _>("pk") > 0)
+                .collect();
+            if let [only] = key.as_slice()
+                && only
+                    .get::<String, _>("type")
+                    .eq_ignore_ascii_case("INTEGER")
+            {
+                leading.push(only.get("name"));
+            }
+            let foreign: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!(
+                "SELECT \"from\" FROM pragma_foreign_key_list('{table}')"
+            )))
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+            for column in foreign {
+                if !leading.contains(&column) {
+                    unindexed.push(format!("{table}.{column}"));
+                }
+            }
+        }
+        assert!(
+            unindexed.is_empty(),
+            "foreign-key columns without an index that starts with them: {unindexed:?}"
+        );
     }
 }
