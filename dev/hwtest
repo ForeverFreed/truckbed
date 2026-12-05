@@ -2,20 +2,56 @@
 # Hardware transcoding tests on a real GPU. CI can only test software encoding, so run this
 # by hand on each kind of GPU (and record the result under "Transcoding" in docs/roadmap.md).
 #
-#   dev/hwtest vaapi [/dev/dri/renderD128]   AMD/Intel via VAAPI
-#   dev/hwtest nvenc [ssh host]              NVIDIA via NVENC, on this machine or another one
+#   dev/hwtest vaapi [render node]              AMD/Intel via VAAPI, in the dev container on this machine
+#   dev/hwtest vaapi <ssh host> [render node]   the same on another machine, with the release image's drivers
+#   dev/hwtest nvenc [ssh host]                 NVIDIA via NVENC, on this machine or another one
 #
-# vaapi runs in the dev container with only the render node passed in.
+# The render node defaults to /dev/dri/renderD128. An argument that starts with / is a render
+# node; anything else is an ssh host.
 #
-# nvenc builds the tests in the dev container, then runs them in a small container that has
-# the same ffmpeg as the release image (dev/scripts/hwtest-nvidia.sh). The machine with the
-# card needs Docker and the NVIDIA Container Toolkit, nothing else: with an ssh host, the test
-# program and the sample media are copied to ~/truckbed-hwtest there and run from it.
+# On this machine, vaapi runs in the dev container with only the render node passed in.
+#
+# nvenc, and vaapi on another machine, build the tests in the dev container and run them in a
+# small container that has the same ffmpeg and drivers as the release image
+# (dev/scripts/hwtest-gpu.sh). The machine with the card needs Docker (and the NVIDIA Container
+# Toolkit for nvenc), nothing else: with an ssh host, the test program and the sample media
+# are copied to ~/truckbed-hwtest there and run from it.
 set -euo pipefail
 DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Builds the test program and runs dev/scripts/hwtest-gpu.sh with the given arguments, on the
+# ssh host named first or, with an empty host, on this machine.
+bundled() {
+    local host="$1" bundle="$DEV_DIR/state/hwtest" program remote
+    shift
+    echo '== build'
+    # The last line printed is the test program's path in the container (/state/target/...).
+    program="$("$DEV_DIR/truckbed" sh -c "
+        set -e
+        [ -f '/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv' ] || dev/scripts/gen-media.sh /state/media >&2
+        cargo test -p truckbed-transcode --test ffmpeg --no-run --message-format=json \
+            | jq -r 'select(.executable != null and .target.name == \"ffmpeg\") | .executable'
+    " | tail -n 1)"
+    [[ "$program" == /state/* ]] || { echo "the tests didn't build" >&2; exit 1; }
+    mkdir -p "$bundle"
+    cp "$DEV_DIR/state/${program#/state/}" "$bundle/ffmpeg-tests"
+    cp "$DEV_DIR/scripts/hwtest-gpu.sh" "$DEV_DIR/scripts/hwtest.Dockerfile" "$bundle/"
+    rsync -a --delete "$DEV_DIR/state/media/" "$bundle/media/"
+    if [[ -z "$host" ]]; then
+        exec sh "$bundle/hwtest-gpu.sh" "$@"
+    fi
+    echo "== copy to $host:truckbed-hwtest"
+    rsync -a --delete "$bundle/" "$host:truckbed-hwtest/"
+    # Quoted for the remote shell, which splits the command line again.
+    remote="sh truckbed-hwtest/hwtest-gpu.sh$(printf ' %q' "$@")"
+    exec ssh "$host" "$remote"
+}
+
 case "${1:-}" in
     vaapi)
+        if [[ -n "${2:-}" && "${2:-}" != /* ]]; then
+            bundled "$2" vaapi "${3:-/dev/dri/renderD128}"
+        fi
         device="${2:-/dev/dri/renderD128}"
         [[ -e "$device" ]] || { echo "no such device: $device" >&2; exit 1; }
         TRUCKBED_DEV_VAAPI=1 TRUCKBED_DEV_VAAPI_DEVICE="$device" exec "$DEV_DIR/truckbed" sh -c "
@@ -29,27 +65,7 @@ case "${1:-}" in
         "
         ;;
     nvenc)
-        host="${2:-}"
-        bundle="$DEV_DIR/state/hwtest"
-        echo '== build'
-        # The last line printed is the test program's path in the container (/state/target/...).
-        program="$("$DEV_DIR/truckbed" sh -c "
-            set -e
-            [ -f '/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv' ] || dev/scripts/gen-media.sh /state/media >&2
-            cargo test -p truckbed-transcode --test ffmpeg --no-run --message-format=json \
-                | jq -r 'select(.executable != null and .target.name == \"ffmpeg\") | .executable'
-        " | tail -n 1)"
-        [[ "$program" == /state/* ]] || { echo "the tests didn't build" >&2; exit 1; }
-        mkdir -p "$bundle"
-        cp "$DEV_DIR/state/${program#/state/}" "$bundle/ffmpeg-tests"
-        cp "$DEV_DIR/scripts/hwtest-nvidia.sh" "$DEV_DIR/scripts/hwtest.Dockerfile" "$bundle/"
-        rsync -a --delete "$DEV_DIR/state/media/" "$bundle/media/"
-        if [[ -z "$host" ]]; then
-            exec sh "$bundle/hwtest-nvidia.sh"
-        fi
-        echo "== copy to $host:truckbed-hwtest"
-        rsync -a --delete "$bundle/" "$host:truckbed-hwtest/"
-        exec ssh "$host" sh truckbed-hwtest/hwtest-nvidia.sh
+        bundled "${2:-}" nvenc
         ;;
-    *) echo "usage: dev/hwtest vaapi [render node] | nvenc [ssh host]" >&2; exit 2 ;;
+    *) echo "usage: dev/hwtest vaapi [ssh host] [render node] | nvenc [ssh host]" >&2; exit 2 ;;
 esac

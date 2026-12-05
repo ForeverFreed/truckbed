@@ -180,4 +180,4 @@ truckbed/
   - the Linux check (x86_64 and aarch64) on pushes and PRs to `main`, skipping docs-only changes;
   - Windows build and tests weekly, on `v*` tags and on demand;
   - the multi-arch release image on `v*` tags and on demand.
-- **Hardware tests:** CI encodes in software only. `dev/hwtest vaapi` runs the GPU tests on a real render node, and `dev/hwtest nvenc [ssh host]` on an NVIDIA card.
+- **Hardware tests:** CI encodes in software only. `dev/hwtest vaapi` runs the GPU tests on a real render node, `dev/hwtest vaapi <ssh host>` on another machine's AMD or Intel card, and `dev/hwtest nvenc [ssh host]` on an NVIDIA card. The remote runs use a small container with the release image's ffmpeg and drivers.

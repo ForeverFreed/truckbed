@@ -131,6 +131,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** backend order is software (libx264, the reference) → VAAPI (AMD and Intel on Linux) → NVENC → QSV as an Intel-specific optimisation. AMF and VideoToolbox are community-supported until the project has hardware for them.
 - **Consequences:** CI encodes in software only, so every hardware backend has a scripted manual test in `dev/hwtest`.
+- **VAAPI on another machine** is tested the way NVENC is: `dev/hwtest vaapi <ssh host>` builds the tests in the dev container and runs them on the machine with the card, in a container with the release image's ffmpeg and Mesa, so the result says what the image does on that card.
 - **NVENC floor:** Pascal (6th-generation NVENC): H.264 and 8/10-bit HEVC encode, no HEVC B-frames, no AV1. Ladders target H.264 or HEVC, and AV1 sources decode on the CPU. Segment alignment is tested there with a fixed GOP and forced IDR frames.
 
 ### Scans are quick; the index is separate

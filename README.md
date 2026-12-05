@@ -137,7 +137,7 @@ dev/truckbed gen-media   # synthetic sample library in dev/state/media
 dev/truckbed cargo test -p truckbed-transcode   # any other command
 ```
 
-`TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests. `dev/hwtest nvenc [ssh host]` runs them on an NVIDIA card, on this machine or one reached over ssh.
+`TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests. `dev/hwtest vaapi <ssh host>` and `dev/hwtest nvenc [ssh host]` run them on another machine's AMD, Intel or NVIDIA card, in a container with the release image's ffmpeg and drivers.
 
 Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
