@@ -1,0 +1,359 @@
+//! The harness the API test binaries share: the router over an in-memory database, request
+//! helpers that keep the status with the body, and a polling helper for background work.
+
+// Each test binary compiles this module for itself and uses a different part of it.
+#![allow(dead_code)]
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use truckbed_api::accounts::{AccountPolicy, Accounts};
+use truckbed_api::state::SettingsAdmin;
+use truckbed_api::{AppState, AppStateInner, AuthConfig};
+use truckbed_auth::LoginLimiter;
+use truckbed_auth::mail::{Mailer, OutgoingEmail};
+use truckbed_db::Db;
+use truckbed_events::EventBus;
+use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
+use truckbed_settings::SettingsRegistry;
+
+pub const SETUP_TOKEN: &str = "test-setup-token";
+pub const ADMIN_PASSWORD: &str = "correct horse battery";
+
+pub struct Harness {
+    pub app: Router,
+    pub state: AppState,
+    /// An empty folder for a test's library.
+    pub media: tempfile::TempDir,
+    /// Every email the server sent.
+    pub outbox: Arc<Mutex<Vec<OutgoingEmail>>>,
+    /// Where settings are saved, for a harness built with [`HarnessBuilder::settings`].
+    pub config_file: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+/// What differs between harnesses. The defaults: no ffprobe, three failed sign-ins a minute,
+/// the default account policy, no settings and no plugins.
+pub struct HarnessBuilder {
+    ffprobe: String,
+    login_attempts: u32,
+    account_policy: AccountPolicy,
+    settings: Option<SettingsRegistry>,
+    plugins: bool,
+}
+
+impl HarnessBuilder {
+    /// The ffprobe that scans run.
+    pub fn ffprobe(mut self, path: &str) -> Self {
+        self.ffprobe = path.into();
+        self
+    }
+
+    /// How many failed sign-ins a minute the throttle allows.
+    pub fn login_attempts(mut self, attempts: u32) -> Self {
+        self.login_attempts = attempts;
+        self
+    }
+
+    pub fn account_policy(mut self, policy: AccountPolicy) -> Self {
+        self.account_policy = policy;
+        self
+    }
+
+    /// Serves the settings API from this registry, saving to [`Harness::config_file`].
+    pub fn settings(mut self, registry: SettingsRegistry) -> Self {
+        self.settings = Some(registry);
+        self
+    }
+
+    /// Starts a plugin host. Its plugins read their settings from the registry given to
+    /// [`Self::settings`], which must have the `plugin` section reserved.
+    pub fn plugins(mut self) -> Self {
+        self.plugins = true;
+        self
+    }
+
+    pub async fn build(self) -> Harness {
+        let dir = tempfile::tempdir().unwrap();
+        let config_file = dir.path().join("truckbed.toml");
+        let db = Db::in_memory().await.unwrap();
+        let bus = EventBus::default();
+        let registry = self.settings.map(Arc::new);
+        let plugins = if self.plugins {
+            let source_registry = registry
+                .clone()
+                .expect("plugins read their settings from a registry");
+            let source_file = config_file.clone();
+            let host = truckbed_plugin_host::PluginHost::start(
+                db.clone(),
+                &bus,
+                dir.path().join("plugins"),
+                Default::default(),
+                Arc::new(move |id| {
+                    source_registry
+                        .table(Some(&source_file), "plugin", id)
+                        .unwrap()
+                }),
+            )
+            .await
+            .unwrap();
+            Some(Arc::new(host))
+        } else {
+            None
+        };
+        let library = LibraryManager::start(
+            db.clone(),
+            bus.clone(),
+            ScanOptions {
+                ffprobe_path: self.ffprobe,
+                extract_keyframes: false,
+                ..Default::default()
+            },
+            Arc::new(NoMetadata),
+        );
+        let settings = registry.map(|registry| SettingsAdmin {
+            running: registry.load(None).unwrap().settings.to_json(),
+            registry,
+            config_file: config_file.clone(),
+            write_lock: tokio::sync::Mutex::new(()),
+            account_policy: None,
+        });
+        let (mailer, outbox) = Mailer::memory();
+        let state = AppState(Arc::new(AppStateInner {
+            server_name: "Test".into(),
+            db,
+            bus,
+            library,
+            watcher: None,
+            auth: AuthConfig {
+                session_ttl: Duration::from_secs(3600),
+                secure_cookies: false,
+            },
+            limiter: LoginLimiter::new(self.login_attempts, Duration::from_secs(60)),
+            setup_token: Mutex::new(Some(SETUP_TOKEN.into())),
+            setup_token_file: None,
+            image_cache: dir.path().to_path_buf(),
+            subtitle_cache: dir.path().join("subtitles"),
+            transcoder: truckbed_transcode::TranscodeManager::start(
+                truckbed_transcode::TranscodeConfig {
+                    work_dir: dir.path().join("transcodes"),
+                    ..Default::default()
+                },
+                Arc::new(truckbed_transcode::Software {
+                    preset: "ultrafast".into(),
+                }),
+            )
+            .unwrap(),
+            max_transcode_height: None,
+            hardware: Default::default(),
+            settings,
+            lifecycle: Default::default(),
+            logs: Default::default(),
+            startup_problems: vec![],
+            accounts: Accounts::new(self.account_policy, mailer),
+            plugins,
+            stream_tokens: Default::default(),
+        }));
+        Harness {
+            app: truckbed_api::router(state.clone()),
+            state,
+            media: tempfile::tempdir().unwrap(),
+            outbox,
+            config_file,
+            _dir: dir,
+        }
+    }
+}
+
+/// A response with its body read.
+pub struct Resp {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+}
+
+impl Resp {
+    /// The body as text, for failure messages.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+
+    /// The body as JSON. Check the status first: [`Self::json_ok`] and [`Self::json_at`] do
+    /// both.
+    #[track_caller]
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or_else(|e| {
+            panic!(
+                "the body isn't JSON ({e}): status {}, body {:?}",
+                self.status,
+                self.text()
+            )
+        })
+    }
+
+    /// The JSON body of a response that must have this status.
+    #[track_caller]
+    pub fn json_at(&self, status: StatusCode) -> Value {
+        assert_eq!(self.status, status, "body {:?}", self.text());
+        self.json()
+    }
+
+    /// The JSON body of a response that must be `200 OK`.
+    #[track_caller]
+    pub fn json_ok(&self) -> Value {
+        self.json_at(StatusCode::OK)
+    }
+}
+
+impl Harness {
+    pub fn builder() -> HarnessBuilder {
+        HarnessBuilder {
+            ffprobe: "/nonexistent/ffprobe".into(),
+            login_attempts: 3,
+            account_policy: AccountPolicy::default(),
+            settings: None,
+            plugins: false,
+        }
+    }
+
+    /// The harness with every default.
+    pub async fn new() -> Self {
+        Self::builder().build().await
+    }
+
+    /// Sends a request with any body.
+    pub async fn send_body(
+        &self,
+        method: Method,
+        uri: &str,
+        auth: Option<&str>,
+        body: Body,
+        extra: &[(&str, &str)],
+    ) -> Resp {
+        let mut req = Request::builder().method(method).uri(uri);
+        if let Some(token) = auth {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        for (k, v) in extra {
+            req = req.header(*k, *v);
+        }
+        let response = self
+            .app
+            .clone()
+            .oneshot(req.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
+        Resp {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    /// Sends a request with a JSON body, or with none.
+    pub async fn send(
+        &self,
+        method: Method,
+        uri: &str,
+        auth: Option<&str>,
+        body: Option<Value>,
+        extra: &[(&str, &str)],
+    ) -> Resp {
+        match body {
+            Some(body) => {
+                let mut headers = vec![("content-type", "application/json")];
+                headers.extend_from_slice(extra);
+                self.send_body(method, uri, auth, Body::from(body.to_string()), &headers)
+                    .await
+            }
+            None => {
+                self.send_body(method, uri, auth, Body::empty(), extra)
+                    .await
+            }
+        }
+    }
+
+    pub async fn get(&self, uri: &str, auth: Option<&str>) -> Resp {
+        self.send(Method::GET, uri, auth, None, &[]).await
+    }
+
+    pub async fn post(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
+        self.send(Method::POST, uri, auth, Some(body), &[]).await
+    }
+
+    pub async fn put(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
+        self.send(Method::PUT, uri, auth, Some(body), &[]).await
+    }
+
+    /// Runs setup and returns the admin's token.
+    pub async fn admin(&self) -> String {
+        let r = self
+            .post(
+                "/api/v1/setup",
+                None,
+                json!({"setupToken": SETUP_TOKEN, "username": "admin", "password": ADMIN_PASSWORD}),
+            )
+            .await;
+        r.json_at(StatusCode::CREATED)["token"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    pub async fn login(&self, username: &str, password: &str) -> Resp {
+        self.post(
+            "/api/v1/auth/login",
+            None,
+            json!({"username": username, "password": password}),
+        )
+        .await
+    }
+
+    /// Changes the account policy in effect.
+    pub fn set_policy(&self, f: impl FnOnce(&mut AccountPolicy)) {
+        let mut policy = self.state.accounts.policy();
+        f(&mut policy);
+        self.state.accounts.set_policy(policy);
+    }
+
+    /// The emails sent since the last call.
+    pub fn take_mail(&self) -> Vec<OutgoingEmail> {
+        std::mem::take(&mut *self.outbox.lock().unwrap())
+    }
+}
+
+/// Polls `check` until it answers `Ok`, and returns that value. `Err` says what it saw
+/// instead; when `timeout` runs out, the wait fails with `what` and the last `Err`.
+pub async fn wait_for<T>(
+    what: &str,
+    timeout: Duration,
+    mut check: impl AsyncFnMut() -> Result<T, String>,
+) -> T {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match check().await {
+            Ok(value) => return value,
+            Err(seen) => assert!(
+                Instant::now() < deadline,
+                "gave up waiting {timeout:?} for {what}: {seen}"
+            ),
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}

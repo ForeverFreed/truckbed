@@ -1,187 +1,20 @@
 //! End-to-end API flows against an in-memory database and a temp library folder.
 
-use std::sync::{Arc, Mutex};
+mod common;
+
 use std::time::Duration;
 
-use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
+use common::{Harness, SETUP_TOKEN, wait_for};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use truckbed_api::{AppState, AppStateInner, AuthConfig};
-use truckbed_auth::LoginLimiter;
-use truckbed_db::{Db, sqlx};
-use truckbed_events::EventBus;
-use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
-
-const SETUP_TOKEN: &str = "test-setup-token";
-
-struct Harness {
-    app: Router,
-    state: AppState,
-    media: tempfile::TempDir,
-    _cache: tempfile::TempDir,
-}
-
-async fn harness() -> Harness {
-    harness_with("/nonexistent/ffprobe").await
-}
-
-async fn harness_with(ffprobe: &str) -> Harness {
-    harness_full(ffprobe, None).await
-}
-
-async fn harness_full(
-    ffprobe: &str,
-    settings: Option<truckbed_api::state::SettingsAdmin>,
-) -> Harness {
-    let db = Db::in_memory().await.unwrap();
-    let bus = EventBus::default();
-    let manager = LibraryManager::start(
-        db.clone(),
-        bus.clone(),
-        ScanOptions {
-            ffprobe_path: ffprobe.into(),
-            extract_keyframes: false,
-            ..Default::default()
-        },
-        Arc::new(NoMetadata),
-    );
-    let cache = tempfile::tempdir().unwrap();
-    let state = AppState(Arc::new(AppStateInner {
-        server_name: "Test".into(),
-        db,
-        bus,
-        library: manager,
-        watcher: None,
-        auth: AuthConfig {
-            session_ttl: Duration::from_secs(3600),
-            secure_cookies: false,
-        },
-        limiter: LoginLimiter::new(3, Duration::from_secs(60)),
-        setup_token: Mutex::new(Some(SETUP_TOKEN.into())),
-        setup_token_file: None,
-        image_cache: cache.path().to_path_buf(),
-        subtitle_cache: cache.path().join("subtitles"),
-        transcoder: truckbed_transcode::TranscodeManager::start(
-            truckbed_transcode::TranscodeConfig {
-                work_dir: cache.path().join("transcodes"),
-                ..Default::default()
-            },
-            Arc::new(truckbed_transcode::Software {
-                preset: "ultrafast".into(),
-            }),
-        )
-        .unwrap(),
-        max_transcode_height: None,
-        hardware: Default::default(),
-        settings,
-        lifecycle: Default::default(),
-        logs: Default::default(),
-        startup_problems: vec![],
-        accounts: Default::default(),
-        plugins: None,
-        stream_tokens: Default::default(),
-    }));
-    Harness {
-        app: truckbed_api::router(state.clone()),
-        state,
-        media: tempfile::tempdir().unwrap(),
-        _cache: cache,
-    }
-}
-
-struct Resp {
-    status: StatusCode,
-    headers: axum::http::HeaderMap,
-    body: Vec<u8>,
-}
-
-impl Resp {
-    fn json(&self) -> Value {
-        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
-    }
-}
-
-impl Harness {
-    async fn send(
-        &self,
-        method: Method,
-        uri: &str,
-        auth: Option<&str>,
-        body: Option<Value>,
-        extra: &[(&str, &str)],
-    ) -> Resp {
-        let mut req = Request::builder().method(method).uri(uri);
-        if let Some(token) = auth {
-            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
-        }
-        for (k, v) in extra {
-            req = req.header(*k, *v);
-        }
-        let req = match body {
-            Some(b) => req
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(b.to_string()))
-                .unwrap(),
-            None => req.body(Body::empty()).unwrap(),
-        };
-        let response = self.app.clone().oneshot(req).await.unwrap();
-        let status = response.status();
-        let headers = response.headers().clone();
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .unwrap()
-            .to_bytes()
-            .to_vec();
-        Resp {
-            status,
-            headers,
-            body,
-        }
-    }
-
-    async fn get(&self, uri: &str, auth: Option<&str>) -> Resp {
-        self.send(Method::GET, uri, auth, None, &[]).await
-    }
-
-    async fn post(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
-        self.send(Method::POST, uri, auth, Some(body), &[]).await
-    }
-
-    async fn put(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
-        self.send(Method::PUT, uri, auth, Some(body), &[]).await
-    }
-
-    /// Runs setup and returns the admin's token.
-    async fn admin(&self) -> String {
-        let r = self
-            .post(
-                "/api/v1/setup",
-                None,
-                json!({"setupToken": SETUP_TOKEN, "username": "admin", "password": "correct horse battery"}),
-            )
-            .await;
-        assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json());
-        r.json()["token"].as_str().unwrap().to_owned()
-    }
-
-    async fn login(&self, username: &str, password: &str) -> Resp {
-        self.post(
-            "/api/v1/auth/login",
-            None,
-            json!({"username": username, "password": password}),
-        )
-        .await
-    }
-}
+use truckbed_db::sqlx;
 
 #[tokio::test]
 async fn series_next_episode_and_user_track_preferences() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let db = h.state.db.pool();
     let library: i64 = sqlx::query_scalar("INSERT INTO libraries (name, kind, created_at, updated_at) VALUES ('Shows', 'shows', 0, 0) RETURNING id")
@@ -208,16 +41,16 @@ async fn series_next_episode_and_user_track_preferences() {
     }
     let next = |id| format!("/api/v1/items/{id}/next-episode");
     assert_eq!(
-        h.get(&next(series), Some(&admin)).await.json()["episode"]["id"],
+        h.get(&next(series), Some(&admin)).await.json_ok()["episode"]["id"],
         e1
     );
     assert_eq!(
-        h.get(&next(e1), Some(&admin)).await.json()["episode"]["id"],
+        h.get(&next(e1), Some(&admin)).await.json_ok()["episode"]["id"],
         e2,
         "crosses seasons"
     );
     assert_eq!(
-        h.get(&next(e2), Some(&admin)).await.json()["episode"],
+        h.get(&next(e2), Some(&admin)).await.json_ok()["episode"],
         Value::Null
     );
     h.send(
@@ -229,13 +62,13 @@ async fn series_next_episode_and_user_track_preferences() {
     )
     .await;
     assert_eq!(
-        h.get(&next(series), Some(&admin)).await.json()["episode"]["id"],
+        h.get(&next(series), Some(&admin)).await.json_ok()["episode"]["id"],
         e2
     );
 
     let tracks = |id| format!("/api/v1/items/{id}/track-preferences");
     assert_eq!(
-        h.get(&tracks(e1), Some(&admin)).await.json()["preferences"],
+        h.get(&tracks(e1), Some(&admin)).await.json_ok()["preferences"],
         Value::Null
     );
     let choice =
@@ -247,7 +80,7 @@ async fn series_next_episode_and_user_track_preferences() {
         StatusCode::OK
     );
     assert_eq!(
-        h.get(&tracks(e2), Some(&admin)).await.json()["preferences"],
+        h.get(&tracks(e2), Some(&admin)).await.json_ok()["preferences"],
         choice
     );
 
@@ -259,16 +92,16 @@ async fn series_next_episode_and_user_track_preferences() {
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED);
-    let other = h.login("other", "other password 1").await.json()["token"]
+    let other = h.login("other", "other password 1").await.json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(
-        h.get(&tracks(e2), Some(&other)).await.json()["preferences"],
+        h.get(&tracks(e2), Some(&other)).await.json_ok()["preferences"],
         Value::Null
     );
     assert_eq!(
-        h.get(&next(series), Some(&other)).await.json()["episode"]["id"],
+        h.get(&next(series), Some(&other)).await.json_ok()["episode"]["id"],
         e1
     );
 }
@@ -277,7 +110,7 @@ async fn series_next_episode_and_user_track_preferences() {
 async fn chapter_and_commentary_metadata_reaches_playback_and_item_detail() {
     use truckbed_core::model::StreamKind;
     use truckbed_db::items::{self, Chapter, MediaStream, ProbeResult};
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let db = h.state.db.pool();
     let lib: i64 = sqlx::query_scalar("INSERT INTO libraries (name, kind, created_at, updated_at) VALUES ('Movies', 'movies', 0, 0) RETURNING id").fetch_one(db).await.unwrap();
@@ -327,7 +160,7 @@ async fn chapter_and_commentary_metadata_reaches_playback_and_item_detail() {
     let detail = h
         .get(&format!("/api/v1/items/{item}"), Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert_eq!(detail["files"][0]["streams"][1]["isCommentary"], true);
     let expected = json!([{"startMs": 1000, "endMs": 5000, "title": "Opening"}]);
     assert_eq!(detail["files"][0]["chapters"], expected);
@@ -342,9 +175,9 @@ async fn chapter_and_commentary_metadata_reaches_playback_and_item_detail() {
 
 #[tokio::test]
 async fn setup_then_login_and_throttling() {
-    let h = harness().await;
+    let h = Harness::new().await;
     assert_eq!(
-        h.get("/api/v1/setup", None).await.json()["setupRequired"],
+        h.get("/api/v1/setup", None).await.json_ok()["setupRequired"],
         true
     );
     assert_eq!(
@@ -378,12 +211,12 @@ async fn setup_then_login_and_throttling() {
         .await;
     assert_eq!(again.status, StatusCode::CONFLICT, "setup is one-time");
     assert_eq!(
-        h.get("/api/v1/setup", None).await.json()["setupRequired"],
+        h.get("/api/v1/setup", None).await.json_ok()["setupRequired"],
         false
     );
 
     let me = h.get("/api/v1/auth/me", Some(&token)).await;
-    assert_eq!(me.json()["role"], "admin");
+    assert_eq!(me.json_ok()["role"], "admin");
 
     assert_eq!(
         h.login("ADMIN", "correct horse battery").await.status,
@@ -411,7 +244,7 @@ async fn setup_then_login_and_throttling() {
 
 #[tokio::test]
 async fn libraries_browse_stream_and_watch_state() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
 
     let movie_dir = h.media.path().join("Heat (1995)");
@@ -445,7 +278,7 @@ async fn libraries_browse_stream_and_watch_state() {
             Some(&admin),
         )
         .await
-        .json();
+        .json_ok();
     assert_eq!(page["total"], 1);
     let item = page["items"][0]["id"].as_i64().unwrap();
     assert_eq!(page["items"][0]["title"], "Heat");
@@ -454,7 +287,7 @@ async fn libraries_browse_stream_and_watch_state() {
     let detail = h
         .get(&format!("/api/v1/items/{item}"), Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert_eq!(detail["kind"], "movie");
     assert_eq!(detail["files"][0]["fileName"], "Heat (1995).mkv");
     assert!(detail["files"][0]["path"].is_string(), "admins see paths");
@@ -486,8 +319,8 @@ async fn libraries_browse_stream_and_watch_state() {
             json!({"positionMs": 600_000, "durationMs": 10_000_000}),
         )
         .await;
-    assert_eq!(progress.json()["positionMs"], 600_000);
-    let resume = h.get("/api/v1/items/resume", Some(&admin)).await.json();
+    assert_eq!(progress.json_ok()["positionMs"], 600_000);
+    let resume = h.get("/api/v1/items/resume", Some(&admin)).await.json_ok();
     assert_eq!(resume[0]["id"], item);
     let played = h
         .send(
@@ -498,17 +331,19 @@ async fn libraries_browse_stream_and_watch_state() {
             &[],
         )
         .await;
-    assert_eq!(played.json()["played"], true);
+    assert_eq!(played.json_ok()["played"], true);
     assert_eq!(
-        h.get("/api/v1/items/resume", Some(&admin)).await.json(),
+        h.get("/api/v1/items/resume", Some(&admin)).await.json_ok(),
         json!([])
     );
-    let latest = h.get("/api/v1/items/latest", Some(&admin)).await.json();
+    let latest = h.get("/api/v1/items/latest", Some(&admin)).await.json_ok();
     assert_eq!(latest[0]["userData"]["played"], true);
-    let found = h.get("/api/v1/search?q=eA", Some(&admin)).await.json();
+    let found = h.get("/api/v1/search?q=eA", Some(&admin)).await.json_ok();
     assert_eq!(found[0]["id"], item, "search is case-insensitive substring");
     assert_eq!(
-        h.get("/api/v1/search?q=100%25", Some(&admin)).await.json(),
+        h.get("/api/v1/search?q=100%25", Some(&admin))
+            .await
+            .json_ok(),
         json!([]),
         "wildcards match literally"
     );
@@ -522,12 +357,12 @@ async fn libraries_browse_stream_and_watch_state() {
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED);
-    let kid = h.login("kid", "kid password 1").await.json()["token"]
+    let kid = h.login("kid", "kid password 1").await.json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(
-        h.get("/api/v1/libraries", Some(&kid)).await.json(),
+        h.get("/api/v1/libraries", Some(&kid)).await.json_ok(),
         json!([])
     );
     assert_eq!(
@@ -541,7 +376,7 @@ async fn libraries_browse_stream_and_watch_state() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        h.get("/api/v1/search?q=heat", Some(&kid)).await.json(),
+        h.get("/api/v1/search?q=heat", Some(&kid)).await.json_ok(),
         json!([]),
         "search only covers accessible libraries"
     );
@@ -558,13 +393,13 @@ async fn libraries_browse_stream_and_watch_state() {
         )
         .await;
     assert_eq!(patched.status, StatusCode::OK);
-    let libs = h.get("/api/v1/libraries", Some(&kid)).await.json();
+    let libs = h.get("/api/v1/libraries", Some(&kid)).await.json_ok();
     assert_eq!(libs[0]["id"], lib);
     assert!(libs[0].get("paths").is_none());
     let detail = h
         .get(&format!("/api/v1/items/{item}"), Some(&kid))
         .await
-        .json();
+        .json_ok();
     assert!(detail["files"][0].get("path").is_none());
     assert_eq!(
         detail["userData"]["played"], false,
@@ -574,7 +409,7 @@ async fn libraries_browse_stream_and_watch_state() {
 
 #[tokio::test]
 async fn cookie_auth_rejects_cross_origin_writes() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let cookie = format!("truckbed_session={admin}");
     let foreign = h
@@ -609,7 +444,7 @@ async fn cookie_auth_rejects_cross_origin_writes() {
 
 #[tokio::test]
 async fn images_are_resized_and_cached() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let movie_dir = h.media.path().join("Alien (1979)");
     std::fs::create_dir_all(&movie_dir).unwrap();
@@ -644,7 +479,7 @@ async fn images_are_resized_and_cached() {
     let summary = h
         .get(&format!("/api/v1/items/{item}"), Some(&admin))
         .await
-        .json();
+        .json_ok();
     let tag = summary["images"][0]["tag"].as_i64().unwrap();
     assert!(
         summary["images"][0].get("color").is_none(),
@@ -661,7 +496,7 @@ async fn images_are_resized_and_cached() {
     let summary = h
         .get(&format!("/api/v1/items/{item}"), Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert_eq!(summary["images"][0]["color"], "#6d28d9");
     truckbed_db::items::set_image_color(
         &h.state.db,
@@ -674,7 +509,7 @@ async fn images_are_resized_and_cached() {
     let summary = h
         .get(&format!("/api/v1/items/{item}"), Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert!(
         summary["images"][0].get("color").is_none(),
         "unreadable marker isn't exposed"
@@ -715,7 +550,7 @@ async fn images_are_resized_and_cached() {
 async fn hls_playback_end_to_end() {
     let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
         .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
-    let h = harness_with("ffprobe").await;
+    let h = Harness::builder().ffprobe("ffprobe").build().await;
     let admin = h.admin().await;
     let movies = std::path::Path::new(&media).join("movies");
     let created = h
@@ -725,7 +560,7 @@ async fn hls_playback_end_to_end() {
             json!({"name": "Movies", "kind": "movies", "paths": [movies.to_string_lossy()]}),
         )
         .await;
-    let lib = created.json()["id"].as_i64().unwrap();
+    let lib = created.json_at(StatusCode::CREATED)["id"].as_i64().unwrap();
     h.state.library.scan(lib, false).await.unwrap();
     // The background worker would do this after a scan.
     let prober = truckbed_library::Prober::new("ffprobe");
@@ -753,7 +588,7 @@ async fn hls_playback_end_to_end() {
             Some(&admin),
         )
         .await
-        .json();
+        .json_ok();
     let find = |title: &str| {
         page["items"]
             .as_array()
@@ -840,7 +675,7 @@ async fn hls_playback_end_to_end() {
         json!({"username": "guest", "password": "guest password", "allLibraries": true}),
     )
     .await;
-    let guest = h.login("guest", "guest password").await.json()["token"]
+    let guest = h.login("guest", "guest password").await.json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -852,7 +687,7 @@ async fn hls_playback_end_to_end() {
         h.get("/api/v1/playback", Some(&guest)).await.status,
         StatusCode::FORBIDDEN
     );
-    let list = h.get("/api/v1/playback", Some(&admin)).await.json();
+    let list = h.get("/api/v1/playback", Some(&admin)).await.json_ok();
     assert_eq!(list[0]["id"], session.as_str());
     assert_eq!(list[0]["mode"], "remux");
 
@@ -880,7 +715,7 @@ async fn hls_playback_end_to_end() {
             json!({"capabilities": browser, "startMs": 12_500}),
         )
         .await
-        .json();
+        .json_ok();
     assert_eq!(info["mode"], "transcode", "{info:?}");
     assert_eq!(info["video"]["codec"], "h264");
     assert_eq!(info["encoder"], "software");
@@ -897,7 +732,7 @@ async fn hls_playback_end_to_end() {
             json!({"capabilities": mp4}),
         )
         .await
-        .json();
+        .json_ok();
     assert_eq!(info["mode"], "direct");
     assert!(info["url"].as_str().unwrap().contains("/stream?fileId="));
     assert!(info["sessionId"].is_null());
@@ -910,8 +745,7 @@ async fn hls_playback_end_to_end() {
             Some(&guest),
             json!({"capabilities": {"containers": ["mkv"], "videoCodecs": ["h264"], "audioCodecs": ["aac"]}, "adaptive": true}),
         )
-        .await
-        .json();
+        .await.json_ok();
     assert_eq!(adaptive["mode"], "remux", "{adaptive:?}");
     assert_eq!(adaptive["reasons"], json!(["adaptive_requested"]));
     let session = adaptive["sessionId"].as_str().unwrap().to_owned();
@@ -978,7 +812,7 @@ async fn hls_playback_end_to_end() {
             json!({"capabilities": browser}),
         )
         .await
-        .json();
+        .json_ok();
     let subs = info["subtitles"].as_array().unwrap().clone();
     let pgs = subs.iter().find(|s| s["format"] == "image").unwrap();
     assert!(pgs["url"].is_null());
@@ -1007,7 +841,7 @@ async fn hls_playback_end_to_end() {
                 json!({"capabilities": browser, "burnSubtitle": key, "subtitleOffsetMs": 1500}),
             )
             .await
-            .json();
+            .json_ok();
         assert_eq!(info["mode"], "transcode", "{info:?}");
         assert_eq!(info["burnSubtitle"], key);
         assert!(
@@ -1050,7 +884,7 @@ async fn hls_playback_end_to_end() {
             json!({"capabilities": native, "streamToken": true}),
         )
         .await
-        .json();
+        .json_ok();
     let token = info["streamToken"].as_str().unwrap().to_owned();
     let session = info["sessionId"].as_str().unwrap().to_owned();
     let subs = info["subtitles"].as_array().unwrap().clone();
@@ -1167,7 +1001,7 @@ async fn hls_playback_end_to_end() {
             json!({"capabilities": mp4, "streamToken": true}),
         )
         .await
-        .json();
+        .json_ok();
     assert_eq!(info["mode"], "direct");
     let token = info["streamToken"].as_str().unwrap();
     let file = h
@@ -1185,7 +1019,7 @@ async fn hls_playback_end_to_end() {
             json!({"capabilities": mp4}),
         )
         .await
-        .json();
+        .json_ok();
     assert!(info["streamToken"].is_null());
     h.state.transcoder.stop_all().await;
 }
@@ -1232,7 +1066,7 @@ impl truckbed_settings::SettingsSection for Demo {
 async fn scans_are_quick_and_the_index_can_be_paused() {
     let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
         .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
-    let h = harness_with("ffprobe").await;
+    let h = Harness::builder().ffprobe("ffprobe").build().await;
     let admin = h.admin().await;
     let activity = || async {
         let r = h.get("/api/v1/libraries/activity", Some(&admin)).await;
@@ -1265,7 +1099,7 @@ async fn scans_are_quick_and_the_index_can_be_paused() {
             Some(&admin),
         )
         .await
-        .json();
+        .json_ok();
     let files = page["total"].as_u64().unwrap();
     assert!(files >= 4, "{page}");
     let index = activity().await;
@@ -1304,42 +1138,27 @@ async fn scans_are_quick_and_the_index_can_be_paused() {
         .await;
     assert_eq!(resumed.status, StatusCode::OK);
     assert_ne!(resumed.json()["index"]["state"], "paused");
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    loop {
+    let index = wait_for("the index to finish", Duration::from_secs(60), async || {
         let index = activity().await;
         if index["state"] == "done" {
-            assert_eq!(index["analysed"], files);
-            break;
+            Ok(index)
+        } else {
+            Err(index.to_string())
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the index never finished: {index}"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    })
+    .await;
+    assert_eq!(index["analysed"], files);
 }
 
 #[tokio::test]
 async fn settings_are_viewed_validated_and_saved() {
-    let dir = tempfile::tempdir().unwrap();
-    let config_file = dir.path().join("truckbed.toml");
     let mut registry = truckbed_settings::SettingsRegistry::new();
     registry.register::<Demo>();
-    let running = registry.load(None).unwrap().settings.to_json();
-    let h = harness_full(
-        "/nonexistent/ffprobe",
-        Some(truckbed_api::state::SettingsAdmin {
-            registry: Arc::new(registry),
-            config_file: config_file.clone(),
-            running,
-            write_lock: tokio::sync::Mutex::new(()),
-            account_policy: None,
-        }),
-    )
-    .await;
+    let h = Harness::builder().settings(registry).build().await;
+    let config_file = h.config_file.clone();
     let admin = h.admin().await;
 
-    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json_ok();
     assert_eq!(view["values"]["demo"]["count"], 3);
     assert_eq!(
         view["schema"]["properties"]["demo"]["properties"]["count"]["description"],
@@ -1384,7 +1203,7 @@ async fn settings_are_viewed_validated_and_saved() {
     );
 
     // Versions: a save based on an old version is refused and changes nothing.
-    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json_ok();
     let version = view["versions"]["demo"].as_str().unwrap().to_owned();
     assert_eq!(view["canRestart"], false);
     let saved = h
@@ -1416,7 +1235,10 @@ async fn settings_are_viewed_validated_and_saved() {
     );
 
     // The audit log names who changed what; secrets stay masked.
-    let log = h.get("/api/v1/settings/audit", Some(&admin)).await.json();
+    let log = h
+        .get("/api/v1/settings/audit", Some(&admin))
+        .await
+        .json_ok();
     let log = log.as_array().unwrap();
     assert_eq!(log.len(), 3, "{log:?}");
     assert_eq!(log[0]["username"], "admin");
@@ -1462,7 +1284,7 @@ async fn settings_are_viewed_validated_and_saved() {
     let log = h
         .get("/api/v1/settings/audit?limit=1", Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert_eq!(log[0]["action"], "import");
     assert!(
         std::fs::read_to_string(&config_file)
@@ -1474,7 +1296,7 @@ async fn settings_are_viewed_validated_and_saved() {
     // An `x-rescan` setting: with libraries, existing titles need a metadata refresh, which
     // clears the suggestion.
     assert_eq!(imported.json()["metadataRefreshSuggested"], false);
-    let lang = put(json!({"language": "de-DE"})).await.json();
+    let lang = put(json!({"language": "de-DE"})).await.json_ok();
     assert_eq!(lang["metadataRefreshSuggested"], false, "no libraries yet");
     let folder = tempfile::tempdir().unwrap();
     h.post(
@@ -1484,21 +1306,21 @@ async fn settings_are_viewed_validated_and_saved() {
     )
     .await;
     assert_eq!(
-        put(json!({"count": 4})).await.json()["metadataRefreshSuggested"],
+        put(json!({"count": 4})).await.json_ok()["metadataRefreshSuggested"],
         false,
         "not an x-rescan setting"
     );
     assert_eq!(
-        put(json!({"language": "fr-FR"})).await.json()["metadataRefreshSuggested"],
+        put(json!({"language": "fr-FR"})).await.json_ok()["metadataRefreshSuggested"],
         true
     );
-    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json_ok();
     assert_eq!(view["metadataRefreshSuggested"], true, "remembered");
     let plain = h
         .post("/api/v1/libraries/scan", Some(&admin), json!({}))
         .await;
     assert_eq!(plain.status, StatusCode::ACCEPTED);
-    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json_ok();
     assert_eq!(
         view["metadataRefreshSuggested"], true,
         "a plain scan keeps it"
@@ -1509,7 +1331,7 @@ async fn settings_are_viewed_validated_and_saved() {
         json!({}),
     )
     .await;
-    let view = h.get("/api/v1/settings", Some(&admin)).await.json();
+    let view = h.get("/api/v1/settings", Some(&admin)).await.json_ok();
     assert_eq!(view["metadataRefreshSuggested"], false);
 
     // This harness can't restart itself.
@@ -1538,7 +1360,7 @@ async fn settings_are_viewed_validated_and_saved() {
         json!({"username": "plain", "password": "plain password", "allLibraries": true}),
     )
     .await;
-    let user = h.login("plain", "plain password").await.json()["token"]
+    let user = h.login("plain", "plain password").await.json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1550,7 +1372,7 @@ async fn settings_are_viewed_validated_and_saved() {
 
 #[tokio::test]
 async fn preferences_round_trip_and_are_per_user() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let defaults = h.get("/api/v1/me/preferences", Some(&admin)).await;
     assert_eq!(defaults.status, StatusCode::OK);
@@ -1576,7 +1398,10 @@ async fn preferences_round_trip_and_are_per_user() {
         )
         .await;
     assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
-    let got = h.get("/api/v1/me/preferences", Some(&admin)).await.json();
+    let got = h
+        .get("/api/v1/me/preferences", Some(&admin))
+        .await
+        .json_ok();
     assert_eq!(got["showTechBadges"], true);
     assert_eq!(
         (&got["subtitleColor"], &got["subtitleEdge"]),
@@ -1616,12 +1441,12 @@ async fn preferences_round_trip_and_are_per_user() {
         )
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json());
-    let kid = h.login("kid", "kid password 1").await.json()["token"]
+    let kid = h.login("kid", "kid password 1").await.json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(
-        h.get("/api/v1/me/preferences", Some(&kid)).await.json()["showTechBadges"],
+        h.get("/api/v1/me/preferences", Some(&kid)).await.json_ok()["showTechBadges"],
         false
     );
     assert_eq!(
@@ -1632,7 +1457,7 @@ async fn preferences_round_trip_and_are_per_user() {
 
 #[tokio::test]
 async fn library_filters_similar_and_bad_params() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let lib = truckbed_db::libraries::create(
         &h.state.db,
@@ -1685,7 +1510,11 @@ async fn library_filters_similar_and_bad_params() {
             Some(&admin),
         )
         .await;
-    assert_eq!(none.json()["total"], 0, "unprobed files have no resolution");
+    assert_eq!(
+        none.json_ok()["total"],
+        0,
+        "unprobed files have no resolution"
+    );
     let bad = h
         .get(
             &format!("/api/v1/libraries/{lib}/items?resolution=8k"),
@@ -1809,7 +1638,7 @@ async fn library_filters_similar_and_bad_params() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.json());
     let list = h.get("/api/v1/me/views", Some(&admin)).await;
-    assert_eq!(list.json().as_array().unwrap().len(), 1);
+    assert_eq!(list.json_ok().as_array().unwrap().len(), 1);
     assert_eq!(list.json()[0]["name"], "Scary");
     // Someone else's view is invisible to you.
     h.post(
@@ -1818,12 +1647,12 @@ async fn library_filters_similar_and_bad_params() {
         json!({"username": "sam", "password": "sam password 1", "allLibraries": true}),
     )
     .await;
-    let sam = h.login("sam", "sam password 1").await.json()["token"]
+    let sam = h.login("sam", "sam password 1").await.json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(
-        h.get("/api/v1/me/views", Some(&sam)).await.json(),
+        h.get("/api/v1/me/views", Some(&sam)).await.json_ok(),
         json!([])
     );
     assert_eq!(
@@ -1851,7 +1680,7 @@ async fn library_filters_similar_and_bad_params() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        h.get("/api/v1/me/views", Some(&admin)).await.json(),
+        h.get("/api/v1/me/views", Some(&admin)).await.json_ok(),
         json!([])
     );
 }
@@ -1859,7 +1688,7 @@ async fn library_filters_similar_and_bad_params() {
 #[tokio::test]
 async fn devices_logs_problems_bulk_and_live_events() {
     use truckbed_events::logs::LogLevel;
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     h.post(
         "/api/v1/users",
@@ -1874,17 +1703,17 @@ async fn devices_logs_problems_bulk_and_live_events() {
             json!({"username": "sam", "password": "sam password 1", "deviceName": device}),
         )
     };
-    let phone = login("Phone").await.json()["token"]
+    let phone = login("Phone").await.json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
-    let tv = login("TV").await.json()["token"]
+    let tv = login("TV").await.json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
 
     // Devices: yours, the current one marked; sign out one, then (admin) all.
-    let mine = h.get("/api/v1/me/sessions", Some(&tv)).await.json();
+    let mine = h.get("/api/v1/me/sessions", Some(&tv)).await.json_ok();
     let mine = mine.as_array().unwrap();
     assert_eq!(mine.len(), 2);
     let current: Vec<_> = mine.iter().filter(|d| d["current"] == true).collect();
@@ -1907,7 +1736,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
         h.get("/api/v1/me/sessions", Some(&phone)).await.status,
         StatusCode::UNAUTHORIZED
     );
-    let admin_sessions = h.get("/api/v1/me/sessions", Some(&admin)).await.json();
+    let admin_sessions = h.get("/api/v1/me/sessions", Some(&admin)).await.json_ok();
     let admin_session = admin_sessions[0]["id"].as_i64().unwrap();
     let r = h
         .send(
@@ -1919,7 +1748,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "someone else's session");
-    let users = h.get("/api/v1/users", Some(&admin)).await.json();
+    let users = h.get("/api/v1/users", Some(&admin)).await.json_ok();
     let sam = users
         .as_array()
         .unwrap()
@@ -1931,7 +1760,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
     let listed = h
         .get(&format!("/api/v1/users/{sam}/sessions"), Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(
         h.get(&format!("/api/v1/users/{sam}/sessions"), Some(&tv))
@@ -2015,20 +1844,20 @@ async fn devices_logs_problems_bulk_and_live_events() {
     let warn = h
         .get("/api/v1/system/logs?level=warn", Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert_eq!(warn.as_array().unwrap().len(), 1);
     assert_eq!(warn[0]["message"], "slow encoder");
     assert_eq!(warn[0]["level"], "warn");
     let found = h
         .get("/api/v1/system/logs?q=HELLO", Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert_eq!(found[0]["message"], "hello");
     let seq = found[0]["seq"].as_u64().unwrap();
     let newer = h
         .get(&format!("/api/v1/system/logs?after={seq}"), Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert!(
         newer
             .as_array()
@@ -2039,7 +1868,9 @@ async fn devices_logs_problems_bulk_and_live_events() {
 
     // Problems: a library folder that disappeared, and errors in the log.
     assert_eq!(
-        h.get("/api/v1/system/problems", Some(&admin)).await.json(),
+        h.get("/api/v1/system/problems", Some(&admin))
+            .await
+            .json_ok(),
         json!([])
     );
     let gone = tempfile::tempdir().unwrap();
@@ -2058,7 +1889,10 @@ async fn devices_logs_problems_bulk_and_live_events() {
         "x".into(),
         "boom".into(),
     );
-    let problems = h.get("/api/v1/system/problems", Some(&admin)).await.json();
+    let problems = h
+        .get("/api/v1/system/problems", Some(&admin))
+        .await
+        .json_ok();
     assert_eq!(
         problems[0]["code"], "library_folder_missing",
         "errors first: {problems}"
@@ -2076,17 +1910,25 @@ async fn devices_logs_problems_bulk_and_live_events() {
 
     // Files the last scan couldn't handle: a warning until a clean scan. (Wait for the scan
     // that creating the library queued, so it doesn't overwrite the count.)
-    for _ in 0..100 {
-        let lib = truckbed_db::libraries::get(&h.state.db, library).await;
-        if lib.unwrap().unwrap().last_scan_at.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    wait_for(
+        "the new library's first scan",
+        Duration::from_secs(5),
+        async || {
+            let lib = truckbed_db::libraries::get(&h.state.db, library).await;
+            match lib.unwrap().unwrap().last_scan_at {
+                Some(_) => Ok(()),
+                None => Err("not scanned yet".into()),
+            }
+        },
+    )
+    .await;
     truckbed_db::libraries::set_scanned(&h.state.db, library, 2)
         .await
         .unwrap();
-    let problems = h.get("/api/v1/system/problems", Some(&admin)).await.json();
+    let problems = h
+        .get("/api/v1/system/problems", Some(&admin))
+        .await
+        .json_ok();
     let failures = problems
         .as_array()
         .unwrap()
@@ -2100,7 +1942,10 @@ async fn devices_logs_problems_bulk_and_live_events() {
     truckbed_db::libraries::set_scanned(&h.state.db, library, 0)
         .await
         .unwrap();
-    let problems = h.get("/api/v1/system/problems", Some(&admin)).await.json();
+    let problems = h
+        .get("/api/v1/system/problems", Some(&admin))
+        .await
+        .json_ok();
     assert!(
         !problems.to_string().contains("scan_failures"),
         "{problems}"
@@ -2118,14 +1963,14 @@ async fn devices_logs_problems_bulk_and_live_events() {
             json!({"ids": [movie, 999_999], "played": true}),
         )
         .await
-        .json();
+        .json_ok();
     assert_eq!(result["succeeded"], json!([movie]));
     assert_eq!(result["failed"][0]["id"], 999_999);
     assert_eq!(result["failed"][0]["code"], "not_found");
     let item = h
         .get(&format!("/api/v1/items/{movie}"), Some(&admin))
         .await
-        .json();
+        .json_ok();
     assert_eq!(item["userData"]["played"], true);
     let refreshed = h
         .post(
@@ -2134,7 +1979,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
             json!({"ids": [movie]}),
         )
         .await
-        .json();
+        .json_ok();
     assert_eq!(refreshed["succeeded"], json!([movie]));
     let too_many: Vec<i64> = (0..1001).collect();
     assert_eq!(
@@ -2150,7 +1995,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
 
     // Active sessions now name the user and title (none running here).
     assert_eq!(
-        h.get("/api/v1/playback", Some(&admin)).await.json(),
+        h.get("/api/v1/playback", Some(&admin)).await.json_ok(),
         json!([])
     );
     h.state.transcoder.stop_all().await;
@@ -2158,7 +2003,7 @@ async fn devices_logs_problems_bulk_and_live_events() {
 
 #[tokio::test]
 async fn own_profile_name_and_picture() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     h.post(
         "/api/v1/users",
@@ -2173,7 +2018,7 @@ async fn own_profile_name_and_picture() {
             json!({"username": "sam", "password": "sam password 1"}),
         )
         .await
-        .json()["token"]
+        .json_ok()["token"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -2191,7 +2036,7 @@ async fn own_profile_name_and_picture() {
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json()["displayName"], "Sam Q.");
     assert_eq!(
-        h.get("/api/v1/auth/me", Some(&sam)).await.json()["displayName"],
+        h.get("/api/v1/auth/me", Some(&sam)).await.json_ok()["displayName"],
         "Sam Q."
     );
     for bad in [
@@ -2214,7 +2059,7 @@ async fn own_profile_name_and_picture() {
         .await;
     assert!(r.status.is_client_error(), "can't change anything else");
     assert_eq!(
-        h.get("/api/v1/auth/me", Some(&sam)).await.json()["role"],
+        h.get("/api/v1/auth/me", Some(&sam)).await.json_ok()["role"],
         "user"
     );
 
@@ -2279,7 +2124,7 @@ async fn own_profile_name_and_picture() {
 /// marks as open (`security: []`) answers without one, and every other route answers 401.
 #[tokio::test]
 async fn the_contract_says_which_routes_need_a_sign_in() {
-    let h = harness().await;
+    let h = Harness::new().await;
     h.admin().await;
     let doc = serde_json::to_value(truckbed_api::openapi()).unwrap();
     let mut open = Vec::new();
@@ -2320,7 +2165,7 @@ async fn the_contract_says_which_routes_need_a_sign_in() {
 /// they're typed with.
 #[tokio::test]
 async fn sign_in_throttling_follows_the_account() {
-    let h = harness().await;
+    let h = Harness::new().await;
     let admin = h.admin().await;
     let created = h
         .post(
