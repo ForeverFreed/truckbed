@@ -140,6 +140,34 @@ test("typing in a search box that updates the URL keeps focus", async ({ page })
   await expect(page).toHaveURL(/q=segm/);
 });
 
+test("a search box follows the URL when something else changes it", async ({ page }) => {
+  await signIn(page);
+  // Title search: the Search link drops the query, and the box empties with it.
+  await page.goto("/search?q=winter");
+  const titles = page.getByRole("searchbox", { name: "Search titles" });
+  await expect(titles).toHaveValue("winter");
+  await expect(page.getByRole("link", { name: /Winter Atlas/ })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).last().getByRole("link", { name: "Search", exact: true }).click();
+  await expect(titles).toHaveValue("");
+  await expect(page.getByRole("link", { name: /Winter Atlas/ })).toHaveCount(0);
+  // Typing still reaches the URL afterwards, and nothing puts the old query back.
+  await titles.fill("atlas");
+  await expect(page).toHaveURL(/\/search\?q=atlas$/);
+  await expect(titles).toHaveValue("atlas");
+
+  // A library's filter box, when the query leaves the URL without the page being left.
+  const catalog = await catalogPath(page);
+  await page.goto(`${catalog}?q=winter`);
+  const filter = page.getByRole("searchbox", { name: "Filter Catalog" });
+  await expect(filter).toHaveValue("winter");
+  await page.evaluate((to) => {
+    history.pushState(null, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, catalog);
+  await expect(page).toHaveURL(new RegExp(`${catalog}$`));
+  await expect(filter).toHaveValue("");
+});
+
 test("shelf arrows only show where the row can scroll", async ({ page }) => {
   await signIn(page);
   await page.goto("/");
