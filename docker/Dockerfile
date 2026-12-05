@@ -15,12 +15,9 @@ COPY apps/ui apps/ui
 COPY packages packages
 RUN pnpm --filter @truckbed/ui build
 
-# ---- server -------------------------------------------------------------------------------
-FROM rust:1.100-trixie AS server
+# ---- build tools --------------------------------------------------------------------------
+FROM rust:1.100-trixie AS tools
 WORKDIR /src
-# TruckBed ships with its project TMDB key; --build-arg TRUCKBED_TMDB_API_KEY=... replaces it
-# (e.g. for a fork with its own key).
-ARG TRUCKBED_TMDB_API_KEY=
 # cargo-about collects the licence texts of the server's crates (dev/scripts/notices.sh). A release
 # binary, pinned by checksum; dev/Dockerfile installs the same one.
 ARG CARGO_ABOUT=0.9.3
@@ -35,6 +32,38 @@ RUN case "$(dpkg --print-architecture)" in \
     && tar -xzf /tmp/cargo-about.tar.gz -C /usr/local/cargo/bin --strip-components=1 \
         "cargo-about-${CARGO_ABOUT}-${triple}/cargo-about" \
     && rm /tmp/cargo-about.tar.gz
+# cargo-chef builds the dependencies as a layer of their own (the dependencies stage below). A
+# release binary, pinned by checksum.
+ARG CARGO_CHEF=0.1.78
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) triple=x86_64-unknown-linux-musl sum=aca691abfbfbbe00d482e0ed2249eec3091b65e96a0ce92947fb5b254d48b16d ;; \
+        arm64) triple=aarch64-unknown-linux-musl sum=cd59b90fce5fa84c4189648fec33404ec5491791eebdb812df5e7fca8336408d ;; \
+        *) echo "no cargo-chef build for this architecture" >&2; exit 1 ;; \
+    esac \
+    && curl -4 -sSfL -o /tmp/cargo-chef.tar.xz \
+        "https://github.com/LukeMathWalker/cargo-chef/releases/download/v${CARGO_CHEF}/cargo-chef-${triple}.tar.xz" \
+    && echo "${sum}  /tmp/cargo-chef.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/cargo-chef.tar.xz -C /usr/local/cargo/bin --strip-components=1 \
+        "cargo-chef-${triple}/cargo-chef" \
+    && rm /tmp/cargo-chef.tar.xz
+
+# ---- dependency list ----------------------------------------------------------------------
+# The recipe names the workspace's dependencies and nothing else, so it only changes when a
+# Cargo.toml or Cargo.lock does.
+FROM tools AS recipe
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+RUN cargo chef prepare --recipe-path recipe.json
+
+# ---- server -------------------------------------------------------------------------------
+FROM tools AS server
+# The dependencies, compiled once per recipe: a change to TruckBed's own code or to the web UI
+# reuses this layer and only compiles the workspace's crates.
+COPY --from=recipe /src/recipe.json recipe.json
+RUN cargo chef cook --release --locked -p truckbed-server --features embed-ui --recipe-path recipe.json
+# TruckBed ships with its project TMDB key; --build-arg TRUCKBED_TMDB_API_KEY=... replaces it
+# (e.g. for a fork with its own key).
+ARG TRUCKBED_TMDB_API_KEY=
 COPY Cargo.toml Cargo.lock about.toml ./
 COPY crates crates
 # The plugin host generates its bindings from plugin-api/wit at compile time.

@@ -7,6 +7,11 @@
 #      Playwright suite (axe + screenshots at xs/md/lg/TV).
 # Runs inside the dev container (dev/truckbed ui-e2e, and from dev/scripts/check.sh). Needs the UI
 # built first. Screenshots land in /state/screens/e2e.
+#
+# Arguments go to Playwright and narrow the run to what a change touches:
+#   dev/truckbed ui-e2e tests/player.spec.ts
+#   dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots    (then review the PNGs)
+# A narrowed run skips the Chromium 85 smoke.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -80,6 +85,8 @@ mkdir -p /state/screens/e2e
 echo "==> Chromium 85 smoke"
 if [ -n "${E2E_SKIP_C85:-}" ]; then
     echo "skipped: E2E_SKIP_C85 is set"
+elif [ "$#" -gt 0 ]; then
+    echo "skipped: the run is narrowed to: $*"
 elif [ "$(uname -m)" = x86_64 ]; then
     # Chromium only published x86_64 Linux snapshots of M85.
     CHROME85="$(dev/scripts/chromium85.sh)" node apps/ui/tests/chromium85.cjs
@@ -90,7 +97,7 @@ if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
     echo "==> Playwright (axe + screenshots)"
     # Playwright's own Chromium, cached in the container's HOME (/state/home).
     pnpm --filter @truckbed/ui exec playwright install chromium >/dev/null
-    # E2E_PW_ARGS narrows the run while working on one spec, e.g. "tests/dpad.spec.ts --project tv".
+    # E2E_PW_ARGS does the same as the arguments, for callers inside the container.
     # shellcheck disable=SC2086
-    pnpm --filter @truckbed/ui exec playwright test ${E2E_PW_ARGS:-}
+    pnpm --filter @truckbed/ui exec playwright test ${E2E_PW_ARGS:-} "$@"
 fi

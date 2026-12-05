@@ -9,7 +9,9 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 - **Sandboxed toolchain.** Run cargo/pnpm/node/ffmpeg only through `dev/truckbed` (Docker). Don't install toolchains or packages on the host, and don't use the host's `cargo`/`node`.
 - **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. TruckBed is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/truckbed codegen`, commit both.
-- **`dev/truckbed check` must pass before every commit that changes code, scripts, tests or build files.** It is exactly what CI runs. A commit that only touches prose docs (`*.md`) doesn't need it.
+- **`dev/truckbed check quick` must pass before every commit that changes code, scripts, tests or build files.** A commit that only touches prose docs (`*.md`) doesn't need it.
+- **A UI change also runs the specs it touches** before the commit: `dev/truckbed ui-e2e tests/<spec>.ts`.
+- **`dev/truckbed check` (the full check) must pass before every push.** It is exactly what CI runs ([decision](docs/decisions.md#quick-check-per-commit-full-check-per-push)).
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
@@ -82,6 +84,8 @@ Comments are documentation, and the repo is public.
 - **Fail, don't silently pass.** A test or script that can't do its job fails or shows as skipped; it never returns early as a pass. Gate real-tool tests with `#[ignore = "needs …"]` and run them with `--include-ignored` where the tool exists. Every wait loop ends with an explicit failure.
 - **No fixed sleeps.** Wait for something observable (`expect.poll`, `waitForFunction`, a status endpoint). To assert that something did *not* happen, first wait for a later event that does.
 - **Status before body.** Check the HTTP status before asserting on body fields, and never turn a failed JSON parse into `Null`.
+- **Iterate narrow, finish wide.** While fixing a failing spec, rerun that spec (`dev/truckbed ui-e2e tests/<spec>.ts`), not the whole check. Run the full check once, on the final tree.
+- **Pixel baselines** are updated with a narrowed run (`dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots`), for every tier, and the PNGs are looked at before they are committed.
 - **Pin build inputs.** Actions are pinned by commit SHA and base images by version or digest. Dependabot (`.github/dependabot.yml`) updates them.
 
 ## UI rules

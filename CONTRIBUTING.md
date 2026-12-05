@@ -30,7 +30,7 @@ To run one crate's tests: `dev/truckbed cargo test -p truckbed-db`. The README's
 1. Fork the repository and create a branch from `main`.
 2. Make your change, with tests for what it fixes or adds.
 3. Update the docs that describe what you changed, in the same pull request.
-4. Run `dev/truckbed check`. It is exactly what CI runs: formatting, lints, the licence check, every test, the UI build and the browser tests. It takes about ten minutes, and it has to pass.
+4. Run `dev/truckbed check`. It is exactly what CI runs: formatting, lints, the licence check, every test, the UI build and the browser tests. It takes a few minutes once the first build is done, and it has to pass. While you work, `dev/truckbed check quick` (the same without the browser tests) and `dev/truckbed ui-e2e tests/<spec>.ts` (one browser spec) are faster.
 5. Open a pull request that says what the change does and why. Keep it to one subject; two unrelated fixes are two pull requests.
 
 ## Rules

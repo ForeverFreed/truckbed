@@ -126,6 +126,8 @@ Every tool runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): R
 ```sh
 dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
 dev/truckbed check       # everything CI runs: fmt, clippy, licences, tests, codegen drift, UI lint/build/size report/e2e
+dev/truckbed check quick # the same without the browser tests and licence notices: for each commit
+dev/truckbed ui-e2e      # the browser tests alone; Playwright arguments narrow them (tests/player.spec.ts)
 dev/truckbed codegen     # regenerate openapi.json, settings.schema.json and the TS client
 dev/truckbed ui          # build the web UI into apps/ui/dist, with the third-party licence notices
 dev/truckbed server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist

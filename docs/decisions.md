@@ -316,6 +316,12 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Why:** Windows is a supported platform and the Linux check never compiles its `cfg(windows)` code; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
 - **Updates:** Dependabot (`.github/dependabot.yml`) opens weekly pull requests for crates, npm packages, the pinned actions and the base images.
 
+### Quick check per commit, full check per push
+
+- **Decision:** a commit needs `dev/truckbed check quick` (everything except the browser tests and the licence notices) plus the browser specs the change touches. The full `dev/truckbed check` runs before a push, and CI runs it again.
+- **Why:** the browser suite is most of the full check's time whatever changed, and commits are pushed in batches, so running it per commit bought little.
+- **Consequences:** a regression only the browser tests see can sit in local commits until the push. Find it then and fix it in a new commit.
+
 ### Dependency licences and advisories
 
 *2026-12-03*

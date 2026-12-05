@@ -174,6 +174,8 @@ truckbed/
 
 - **One entry point:** `dev/truckbed` runs everything in the Docker dev image (`dev/Dockerfile`), so nothing is installed on the host: `image`, `check`, `codegen`, `ui`, `ui-e2e`, `server`, `ui-dev`, `gen-media`, or any other command.
 - **`dev/truckbed check`** is what CI runs: fmt, clippy, dependency licences, tests, codegen drift, plugin builds, UI lint, build, size report and end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines).
+- **`dev/truckbed check quick`** leaves out the end-to-end tests and the licence notices. It gates each commit; the full check gates a push.
+- **The release image** (`docker/Dockerfile`) compiles the dependencies as a layer of their own (cargo-chef), so a rebuild after a code or UI change only compiles the workspace's crates.
 - **CI** (`.github/workflows/ci.yml`):
   - the Linux check (x86_64 and aarch64) on pushes and PRs to `main`, skipping docs-only changes;
   - Windows build and tests weekly, on `v*` tags and on demand;

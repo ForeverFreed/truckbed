@@ -17,7 +17,8 @@ export default defineConfig({
   snapshotPathTemplate: "{testDir}/__screenshots__/{arg}-{projectName}{ext}",
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.002 } },
   fullyParallel: true,
-  workers: 4,
+  // Hosted CI runners have four cores; a development machine has more to give.
+  workers: process.env.CI ? 4 : 8,
   reporter: [["list"]],
   use: {
     baseURL: process.env.E2E_BASE ?? "http://127.0.0.1:8431",

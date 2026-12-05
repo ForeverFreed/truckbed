@@ -8,7 +8,7 @@ name: CI
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
 #   for version tags (v*) and on demand.
-# `dev/truckbed check` runs the same Linux checks locally before every commit.
+# `dev/truckbed check` runs the same Linux checks locally before every push.
 # Actions are pinned by commit, with the version in a comment.
 on:
   push:

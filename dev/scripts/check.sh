@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
 # Everything CI checks, in one place, so `dev/truckbed check` locally == CI.
+#   check.sh          the full check: what CI runs, and what must pass before a push
+#   check.sh quick    the same without the browser tests and the licence notices: for each commit
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+mode="${1:-full}"
+case "$mode" in
+    full | quick) ;;
+    *) echo "usage: check.sh [quick]" >&2; exit 2 ;;
+esac
+
 step() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
+skipped() { printf '\n\033[1;33m==> skipped by the quick check: %s\033[0m\n' "$*"; }
 
 step "rustfmt"
 cargo fmt --all --check
@@ -51,16 +60,28 @@ pnpm -r typecheck
 pnpm --filter @truckbed/ui lint
 pnpm --filter @truckbed/ui build
 
-step "third-party licence notices (the server's crates)"
-dev/scripts/notices.sh
+if [ "$mode" = full ]; then
+    step "third-party licence notices (the server's crates)"
+    dev/scripts/notices.sh
+else
+    skipped "third-party licence notices"
+fi
 
 step "UI size report (budgets report-only) + Chromium 85 CSS guards"
 pnpm --filter @truckbed/ui budget
 
-step "UI end-to-end (Chromium 85 smoke, Playwright axe + layout at xs/md/lg/TV)"
-dev/scripts/ui-e2e.sh
+if [ "$mode" = full ]; then
+    step "UI end-to-end (Chromium 85 smoke, Playwright axe + layout at xs/md/lg/TV)"
+    dev/scripts/ui-e2e.sh
+else
+    skipped "UI end-to-end (run the specs your change touches: dev/truckbed ui-e2e tests/<spec>.ts)"
+fi
 
 step "clippy (embed-ui, needs the UI build)"
 cargo clippy -p truckbed-server --features embed-ui --locked -- -D warnings
 
-step "all checks passed"
+if [ "$mode" = full ]; then
+    step "all checks passed"
+else
+    step "quick check passed (the full check runs before a push and in CI)"
+fi
