@@ -49,9 +49,5 @@
 }
 
 .panel {
-  padding-block-start: var(--space-5);
-}
-
-.panel:focus {
-  outline: none;
+  padding-block-start: var(--space-4);
 }

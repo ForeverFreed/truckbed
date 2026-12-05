@@ -254,6 +254,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 - **MUST:** Never import `@radix-ui/*` directly in a route or feature component. Always go through our wrapper in `@/components` so styling stays in one place.
 - **MUST NOT:** Add a second component or UI-kit library (no shadcn/ui styles, MUI, Chakra, Mantine, Ant Design, DaisyUI, Tailwind UI kits).
 - **MUST NOT:** Re-implement focus trapping, roving focus or menu keyboard logic by hand when Radix provides it.
+- **MUST:** In-page `Tabs` wrap the selected tab's content in a `TabPanel`, so each tab's `aria-controls` names a real panel. The panel is not a focus stop of its own.
 
 ### 6.1 Buttons
 | Variant | Look | Use |
