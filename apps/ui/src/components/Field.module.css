@@ -59,13 +59,10 @@
   color: var(--text-1);
 }
 
-.input:hover:not(:disabled) {
+/* The hover edge is for a field at rest. A focused field shows only the global ring
+   (base.css) and an invalid one keeps its danger border, with or without the pointer on it. */
+.input:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) {
   border-color: var(--border);
-}
-
-/* Focus keeps the global ring (base.css) and adds the accent border. */
-.input:focus {
-  border-color: var(--accent);
 }
 
 .input::placeholder {

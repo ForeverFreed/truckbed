@@ -202,6 +202,16 @@ export function PlayerControls(props: {
           </Button>
         )}
         <div className={s.volume}>
+          <div className={s.volumeSlider}>
+            <Slider
+              label={t("player.volume")}
+              valueText={`${Math.round((s0.muted ? 0 : s0.volume) * 100)}%`}
+              value={s0.muted ? 0 : s0.volume}
+              max={1}
+              step={0.05}
+              onValueChange={(v) => setVolume(props.player, v)}
+            />
+          </div>
           <IconButton
             icon={s0.muted ? VolumeX : Volume2}
             label={s0.muted ? t("player.unmute") : t("player.mute")}
@@ -209,18 +219,6 @@ export function PlayerControls(props: {
             size="lg"
             onClick={() => setMuted(props.player, !s0.muted)}
           />
-          <div className={s.volumeSlider}>
-            <div className={s.volumeTrack}>
-              <Slider
-                label={t("player.volume")}
-                valueText={`${Math.round((s0.muted ? 0 : s0.volume) * 100)}%`}
-                value={s0.muted ? 0 : s0.volume}
-                max={1}
-                step={0.05}
-                onValueChange={(v) => setVolume(props.player, v)}
-              />
-            </div>
-          </div>
         </div>
         {props.subtitlesMenu(
           <IconButton icon={Captions} label={t("player.subtitles")} variant="overlay" size="lg" pressed={props.subtitlesOn} data-subtitles="" />,

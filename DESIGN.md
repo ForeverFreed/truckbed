@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.25.
+> **Status:** Living document. Version 0.26.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -300,6 +300,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 ### 6.5 Inputs & forms
 - Label above field, always visible. No placeholder-as-label.
 - Helper text below in `--text-2`; error text replaces it in `--danger-text` with an icon.
+- A focused text field shows the focus ring (§12.3) and no border of its own, the same with or without the pointer on it. The hover border is for a field at rest; an invalid field keeps its `--danger` border in every state.
 - Validate on blur and on submit, not on every keystroke (except for format hints).
 - **MUST:** Preserve user input on any error. Never clear a form on failure.
 - **MUST:** Settings save explicitly ("Save changes" sticky bar appears when dirty) **or** auto-save with a visible "Saved" confirmation. Choose one per page type and be consistent: *user preferences auto-save; server settings use explicit save.*
@@ -373,7 +374,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - Skip intro / skip credits / next episode: a single button bottom-right, appears only when markers exist, auto-dismisses. "Next episode" countdown is cancelable and respects a per-user autoplay setting.
 - Errors during playback: keep the last frame, show a plain message in the middle of the screen ("This video can't play on this device.") with one action ("Try a lower quality"; "Retry" for connection or server errors) and a "Details" link for the technical reason.
 - **Lost connection:** nothing is shown while the buffer still plays; the player keeps trying to load quietly. Once the buffer is empty the spinner changes (plain ring, "Lost connection to the server", "Retrying, 1 of 3…") and the stream is started again where it stopped, three times. Only after the third failure does the error message appear, with "Retry".
-- **Volume:** on hover or focus the speaker icon slides left over about 200 ms and uncovers the slider to its right; the slider keeps its size while it is uncovered.
+- **Volume:** the speaker icon never moves. On hover or focus the slider fades in over about 200 ms in the space kept for it to the left of the icon, so the pointer moves straight onto it. Phones show the icon only.
 - Cast/output: the top-bar slot is empty unless the browser reports a device that can take this stream (Remote Playback API). Never show a cast button that can't work.
 - Subtitle timing (Advanced): "Earlier"/"Later" in 0.25 s steps plus Reset; the menu stays open while stepping and shows the current offset. Burned-in subtitles apply after the user stops stepping, because each change restarts the stream.
 - **MUST:** Remember position, subtitle and audio choice per series (and per user).
@@ -694,3 +695,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-04 | v0.23: §10 Activity gets the Full library index: two progress bars, a state sentence, Pause / Resume | Owner decision: a scan only finds files and fetches metadata, so a new library fills in quickly; reading the files is a separate, pausable job ([decision](docs/decisions.md#scans-are-quick-the-index-is-separate)) |
 | 2026-12-04 | v0.24: §8 the scrub bar previews a seek under the mouse (lighter fill, time bubble, larger thumb) | Owner report: hovering the bar only changed the cursor, which didn't say that or where a click would seek |
 | 2026-12-04 | v0.25: §8 a lost connection stays silent while the buffer plays, then shows three numbered retries before the error message; the message sits mid-screen; the volume slider is uncovered by the icon sliding left | Owner reports: the error appeared at once and in a bottom corner; the volume control jumped open |
+| 2026-12-04 | v0.26: §8 the volume icon stays in place and the slider fades in to its left; §6.5 a focused text field shows one ring that hovering doesn't change | Owner reports: the icon moved away from the pointer; a focused field showed two borders until hovered |

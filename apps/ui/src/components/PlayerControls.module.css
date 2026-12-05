@@ -58,29 +58,23 @@ html[data-tv] .controls {
   align-items: center;
 }
 
-/* The slider sits to the right of the icon in a window that opens from nothing: the row is
-   packed to the right, so the icon slides left and uncovers it. The slider keeps its full
-   width inside the window the whole time, so nothing in it moves or resizes. */
+/* The slider sits to the left of the icon and always takes its width, so fading it in moves
+   nothing: the icon stays put and the pointer travels left onto the slider. While hidden it
+   takes no clicks, so a tap on the empty space reveals it instead of changing the volume. */
 .volumeSlider {
-  inline-size: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition:
-    inline-size var(--dur-base) var(--ease-out),
-    opacity var(--dur-base) var(--ease-out);
-}
-
-.volumeTrack {
   box-sizing: border-box;
   inline-size: 128px;
-  padding-inline-start: var(--space-3);
-  padding-inline-end: var(--space-4);
+  padding-inline-start: var(--space-4);
+  padding-inline-end: var(--space-3);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
 }
 
 .volume:hover .volumeSlider,
 .volume:focus-within .volumeSlider {
-  inline-size: 128px;
   opacity: 1;
+  pointer-events: auto;
 }
 
 /* Loading (DESIGN.md: delayed 300 ms). Above the video, below the controls, never takes
