@@ -57,7 +57,7 @@
   padding: var(--space-4);
   border-radius: var(--radius-md);
   background: var(--surface-1);
-  scroll-margin-block-start: calc(var(--topbar-h) + var(--space-4));
+  scroll-margin-block-start: calc(var(--sticky-top) + var(--space-4));
   transition: background-color var(--dur-base) var(--ease-out);
 }
 

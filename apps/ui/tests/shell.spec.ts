@@ -159,3 +159,66 @@ test("shelf arrows only show where the row can scroll", async ({ page }) => {
   await expect(catalog.getByRole("button", { name: "Scroll back" })).toHaveCount(1);
   await expect(catalog.getByRole("button", { name: "Scroll forward" })).toHaveCount(0);
 });
+
+/** A status bar and a gesture bar, as a native shell reports them (`--shell-safe-*` on <html>). */
+const setSafeArea = (page: Page, top: number, bottom: number) =>
+  page.evaluate(
+    ([t, b]) => {
+      document.documentElement.style.setProperty("--shell-safe-top", `${t}px`);
+      document.documentElement.style.setProperty("--shell-safe-bottom", `${b}px`);
+    },
+    [top, bottom],
+  );
+
+test("a list's header sticks right below the top bar, whatever the bar keeps clear of", async ({ page }, info) => {
+  await signIn(page);
+  await page.goto(`${await catalogPath(page)}?view=list&sort=title&order=asc`);
+  const head = page.getByRole("table").getByRole("rowgroup").first();
+  await expect(head).toBeVisible();
+  // TVs have an overscan margin above the bar instead of a safe-area inset.
+  if (info.project.name !== "tv") await setSafeArea(page, 24, 0);
+  await page.evaluate(() => window.scrollTo(0, 3000));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1500);
+  const gap = async () => {
+    const bar = await page.locator("header").first().boundingBox();
+    const box = await head.boundingBox();
+    return bar && box ? Math.round(box.y - (bar.y + bar.height)) : null;
+  };
+  await expect.poll(gap, "gap between the top bar's bottom edge and the stuck table header").toBe(0);
+});
+
+test("layers at the bottom edge stay above the tab bar, the overscan margin and the gesture bar", async ({ page }, info) => {
+  await signIn(page);
+  await page.goto("/admin/general");
+  const name = page.getByLabel("Server name");
+  await expect(name).toBeVisible();
+  const tv = info.project.name === "tv";
+  const phone = isPhone(page);
+  if (!tv) await setSafeArea(page, 0, 20);
+  const view = page.viewportSize()!;
+  // What the bottom edge holds: the phone tab bar with the gesture bar under it, a TV's
+  // overscan margin, or the gesture bar alone.
+  const edge = phone ? Math.round((await page.getByRole("navigation", { name: "Main" }).last().boundingBox())!.height) : tv ? view.height * 0.05 : 20;
+  if (phone) expect(edge).toBe(64 + 20);
+
+  // The toast viewport: 12px above the tab bar on phones, 24px in from the corner elsewhere.
+  const toasts = page.getByRole("region", { name: /^Notifications/ }).locator("ol");
+  await expect(toasts).toHaveCSS("bottom", `${edge + (phone ? 12 : 24)}px`);
+  if (!phone) await expect(toasts).toHaveCSS("left", `${(tv ? view.width * 0.05 : 0) + 24}px`);
+
+  // The sticky save bar, on a screen shorter than the page so that it sticks.
+  const short = 400;
+  await page.setViewportSize({ width: view.width, height: short });
+  await name.fill(`${await name.inputValue()} (edited)`);
+  const bar = page.getByRole("region", { name: "Unsaved changes" });
+  await expect(bar).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect
+    .poll(async () => {
+      const box = await bar.boundingBox();
+      return box ? Math.round(short - (box.y + box.height)) : null;
+    }, "space between the save bar and the bottom of the screen")
+    .toBe(tv ? short * 0.05 : edge);
+  await bar.getByRole("button", { name: "Discard" }).click();
+  await expect(bar).toHaveCount(0);
+});

@@ -34,6 +34,8 @@
   flex-direction: column;
   min-block-size: 100vh;
   margin-inline-start: var(--overscan-x);
+  /* The page ends above a gesture bar (safe-area inset). */
+  padding-block-end: var(--safe-bottom);
 }
 
 html[data-tv] .column {
@@ -295,7 +297,7 @@ html[data-tv] .topbar {
 }
 
 .phone .column {
-  padding-block-end: calc(var(--tabbar-h) + var(--safe-bottom));
+  padding-block-end: var(--edge-bottom);
 }
 
 .tabList {

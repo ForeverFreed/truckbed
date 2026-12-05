@@ -203,24 +203,6 @@
   gap: var(--space-2);
 }
 
-.stickyBar {
-  position: sticky;
-  z-index: var(--z-sticky);
-  inset-block-end: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
-  background: var(--bg);
-}
-
-.stickyNote {
-  flex: 1;
-  color: var(--text-2);
-  font: var(--text-small);
-}
-
 /* The invite link, shown once after creating an invite. */
 .inviteResult {
   display: flex;

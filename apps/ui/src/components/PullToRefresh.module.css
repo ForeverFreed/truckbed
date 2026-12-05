@@ -2,7 +2,7 @@
 .status {
   position: fixed;
   z-index: var(--z-sticky);
-  inset-block-start: var(--topbar-h);
+  inset-block-start: var(--sticky-top);
   left: 0;
   right: 0;
   block-size: 0;

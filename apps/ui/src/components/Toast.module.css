@@ -1,13 +1,14 @@
-/* Bottom-left on desktop, bottom-centre above the tab bar on phones (DESIGN.md §6.8). */
+/* Bottom-left on desktop, bottom-centre above the tab bar on phones (DESIGN.md §6.8), inside
+   the overscan margin and the safe-area insets. */
 .viewport {
   position: fixed;
   z-index: var(--z-toast);
-  inset-block-end: var(--space-5);
-  left: var(--space-5);
+  inset-block-end: calc(var(--edge-bottom) + var(--space-5));
+  left: calc(var(--space-5) + var(--overscan-x) + var(--safe-left));
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  inline-size: min(400px, calc(100vw - var(--space-6)));
+  inline-size: min(400px, calc(100vw - var(--space-6) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right)));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -15,13 +16,13 @@
 
   [dir="rtl"] & {
     left: auto;
-    right: var(--space-5);
+    right: calc(var(--space-5) + var(--overscan-x) + var(--safe-right));
   }
 }
 
 @media (max-width: 899px) {
   .viewport {
-    inset-block-end: calc(var(--tabbar-h) + var(--space-3));
+    inset-block-end: calc(var(--edge-bottom) + var(--space-3));
     left: 50%;
     transform: translateX(-50%);
 

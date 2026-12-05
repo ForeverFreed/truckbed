@@ -134,6 +134,12 @@
   --sidebar-w-collapsed: 72px;
   --topbar-h: 56px;
   --tabbar-h: 64px;
+  /* Where content sticks under the top bar: the bar's height plus the overscan margin and
+     safe-area inset the bar itself sits below. */
+  --sticky-top: calc(var(--topbar-h) + var(--safe-top) + var(--overscan-y));
+  /* What a layer at the bottom screen edge stays above: the overscan margin and the safe-area
+     inset, and on phones the tab bar too (the block below). */
+  --edge-bottom: calc(var(--overscan-y) + var(--safe-bottom));
   --poster-min: 140px;
   --landscape-min: 240px;
   /* Row cards grow with the viewport up to these widths (DESIGN.md §6.3). */
@@ -157,6 +163,13 @@
   --dialog-w-wide: 720px;
   /* Pull-to-refresh (DESIGN.md §12.2): how far to pull before letting go refreshes. */
   --pull-distance: 64px;
+}
+
+/* Phones: the tab bar sits at the bottom edge and covers the safe-area inset itself. */
+@media (max-width: 899px) {
+  :root {
+    --edge-bottom: calc(var(--tabbar-h) + var(--safe-bottom));
+  }
 }
 
 @media (min-width: 900px) {

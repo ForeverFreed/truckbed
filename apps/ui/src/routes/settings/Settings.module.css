@@ -8,13 +8,13 @@
 
 .subnav {
   position: sticky;
-  inset-block-start: var(--topbar-h);
+  inset-block-start: var(--sticky-top);
   display: flex;
   flex: none;
   flex-direction: column;
   gap: var(--space-3);
   inline-size: var(--sidebar-w);
-  max-block-size: calc(100vh - var(--topbar-h));
+  max-block-size: calc(100vh - var(--sticky-top) - var(--edge-bottom));
   overflow-y: auto;
   padding-block-start: var(--space-5);
   padding-block-end: var(--space-5);
@@ -245,7 +245,7 @@
   padding: var(--space-4);
   border-radius: var(--radius-md);
   background: var(--surface-1);
-  scroll-margin-block-start: calc(var(--topbar-h) + var(--space-4));
+  scroll-margin-block-start: calc(var(--sticky-top) + var(--space-4));
   transition: background-color var(--dur-base) var(--ease-out);
 }
 
@@ -296,11 +296,11 @@
   color: var(--text-2);
 }
 
-/* Sticky save bar (DESIGN.md §6.5), above the phone tab bar. */
+/* Sticky save bar (DESIGN.md §6.5), above the bottom edge's insets and the phone tab bar. */
 .saveBar {
   position: sticky;
   z-index: var(--z-sticky);
-  inset-block-end: 0;
+  inset-block-end: var(--edge-bottom);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -310,12 +310,6 @@
   padding: var(--space-3) var(--space-4);
   border-block-start: var(--hairline) solid var(--border);
   background: var(--bg);
-}
-
-@media (max-width: 899px) {
-  .saveBar {
-    inset-block-end: var(--tabbar-h);
-  }
 }
 
 .saveText {

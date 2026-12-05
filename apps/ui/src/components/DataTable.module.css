@@ -10,7 +10,7 @@
 .header {
   position: sticky;
   z-index: var(--z-sticky);
-  top: var(--topbar-h);
+  top: var(--sticky-top);
   border-bottom: 1px solid var(--border);
   background: var(--bg);
 }

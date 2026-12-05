@@ -1,13 +1,14 @@
-/* Above the controls' bottom row, like the player's other floating panels. */
+/* Above the controls' bottom row, like the player's other floating panels, and like them
+   inside the overscan margin and the safe-area insets. */
 .prompt {
   position: absolute;
   z-index: var(--z-dropdown);
-  right: var(--page-gutter);
-  bottom: calc(var(--space-9) + var(--space-5));
+  right: calc(var(--page-gutter) + var(--overscan-x) + var(--safe-right));
+  bottom: calc(var(--space-9) + var(--space-5) + var(--overscan-y) + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  inline-size: min(360px, calc(100% - var(--page-gutter) - var(--page-gutter)));
+  inline-size: min(360px, calc(100% - 2 * var(--page-gutter) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right)));
   padding: var(--space-4) var(--space-5);
   background: var(--surface-3);
   border-radius: var(--radius-lg);
@@ -16,7 +17,7 @@
 
 [dir="rtl"] .prompt {
   right: auto;
-  left: var(--page-gutter);
+  left: calc(var(--page-gutter) + var(--overscan-x) + var(--safe-left));
 }
 
 .head {
