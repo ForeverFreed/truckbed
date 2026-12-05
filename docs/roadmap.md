@@ -133,7 +133,6 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
 - **Account JS budget class.** The budget script already reports it (40 KB: first-run setup, the signed-out pages besides sign-in, Security, the passkey helper). Decide with the other budgets before a release; budgets are [report-only](decisions.md#size-budgets-are-report-only) until then.
-- **Copyright in AI-written code.** Most of the code is written by AI coding agents under the maintainer's direction. How that affects copyright in it, and so what the GPL can enforce, hasn't been assessed (<https://www.copyright.gov/ai/>).
 
 ## Before going public
 
