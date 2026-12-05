@@ -206,7 +206,8 @@ The pre-public checklist, from a review of the whole repository in December 2026
 - [x] **DOC-019.** The `AGENTS.md` UI paragraph is one bullet per rule.
 
 **GitHub settings at publish time (not in the repo)**
-- [ ] Branch protection on `main` with required CI, private vulnerability reporting (SECURITY.md and the code of conduct send reports there), Discussions (SUPPORT.md and the issue forms link to it), and a description, topics and social preview image.
+- [x] Branch protection on `main` with required CI, private vulnerability reporting (SECURITY.md and the code of conduct send reports there), Discussions (SUPPORT.md and the issue forms link to it), and a description and topics.
+- [ ] **Maintainer:** a project logo (also the repository's social preview image), and better screenshots and media for the README.
 
 ## Known issues
 
