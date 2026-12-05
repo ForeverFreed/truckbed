@@ -7,7 +7,8 @@ declare module "i18next" {
   interface CustomTypeOptions {
     defaultNS: typeof defaultNS;
     // The account and admin strings load with their pages (see `account.ts`, `admin.ts`) but
-    // share the namespace.
+    // share the namespace, so the types accept their keys everywhere. The lint's
+    // `scripts/check-i18n-bundles.mjs` fails a module that uses one without importing its bundle.
     resources: { translation: (typeof resources)["en"]["translation"] & typeof enAccount & typeof enAdmin };
   }
 }
