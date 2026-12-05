@@ -57,7 +57,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_cbor_2 = "0.13"
 thiserror = "2"
-toml_edit = "0.22"
+toml_edit = "0.25"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time", "sync", "fs", "process"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "compression-gzip", "compression-br", "fs", "set-header"] }
