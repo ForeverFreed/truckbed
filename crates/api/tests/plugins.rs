@@ -136,7 +136,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
     let list = h
         .send(Method::GET, "/api/v1/plugins", Some(&admin), None, &[])
         .await
-        .json();
+        .json_ok();
     assert_eq!(list["enabled"], true);
     assert_eq!(list["plugins"].as_array().unwrap().len(), 1);
 
@@ -187,7 +187,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
             &[],
         )
         .await
-        .json();
+        .json_ok();
     assert_eq!(
         view["schema"]["properties"]["token"]["x-env"],
         "TRUCKBED__PLUGIN__PROBE__TOKEN"
@@ -258,7 +258,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
             &[],
         )
         .await
-        .json();
+        .json_ok();
     let changes = &audit[0]["changes"];
     assert!(
         changes
@@ -342,7 +342,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
             &[],
         )
         .await
-        .json();
+        .json_ok();
     assert_eq!(p["state"], "misconfigured");
     assert!(p["error"].as_str().unwrap().contains("at most 10"));
     let problems = h
@@ -354,7 +354,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
             &[],
         )
         .await
-        .json();
+        .json_ok();
     let problem = problems
         .as_array()
         .unwrap()
@@ -372,7 +372,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
             &[],
         )
         .await;
-    assert_eq!(r.json()["state"], "disabled");
+    assert_eq!(r.json_ok()["state"], "disabled");
     let r = h
         .send(
             Method::DELETE,
