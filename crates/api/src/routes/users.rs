@@ -274,35 +274,67 @@ pub async fn get_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> ApiResult<Json<UserPreferences>> {
-    let stored = truckbed_db::user_data::preferences(&state.db, current.user.id).await?;
-    // A document from an older version may not parse field-for-field: fall back to
-    // defaults rather than locking the user out of their settings.
-    let prefs = stored
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    Ok(Json(prefs))
+    Ok(Json(stored_preferences(&state, current.user.id).await?))
 }
 
+/// A user's saved preferences, or the defaults.
+pub(crate) async fn stored_preferences(
+    state: &AppState,
+    user_id: i64,
+) -> ApiResult<UserPreferences> {
+    let stored = truckbed_db::user_data::preferences(&state.db, user_id).await?;
+    // A document from an older version may not parse field-for-field: fall back to
+    // defaults rather than locking the user out of their settings.
+    Ok(stored
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+/// The fields of [`UserPreferences`] a request that leaves them out doesn't clear: clients
+/// from before they existed send the document back without them.
+const KEPT_WHEN_LEFT_OUT: [&str; 3] = ["audioLanguage", "subtitleLanguage", "subtitleMode"];
+
 /// Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and
-/// the role must let you choose at all (403).
+/// the role must let you choose at all (403). A language that is no language code is a 400;
+/// `audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their
+/// saved values (send `null` to clear one).
 #[utoipa::path(put, path = "/me/preferences", tag = "users", request_body = UserPreferences,
     responses((status = 200, body = UserPreferences), (status = 400, body = truckbed_core::ApiErrorBody), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn put_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
-    Json(prefs): Json<UserPreferences>,
+    Json(body): Json<serde_json::Value>,
 ) -> ApiResult<Json<UserPreferences>> {
+    let sent = |key: &str| body.as_object().is_some_and(|o| o.contains_key(key));
+    let left_out = KEPT_WHEN_LEFT_OUT.iter().any(|key| !sent(key));
+    let mut prefs: UserPreferences = serde_json::from_value(body.clone())
+        .map_err(|e| ApiError::bad_request(format!("preferences: {e}")))?;
     prefs.validate().map_err(ApiError::bad_request)?;
+    prefs.canonicalize().map_err(ApiError::bad_request)?;
+    let stored = if prefs.theme.is_some() || left_out {
+        Some(stored_preferences(&state, current.user.id).await?)
+    } else {
+        None
+    };
+    if let Some(stored) = &stored {
+        if !sent("audioLanguage") {
+            prefs.audio_language.clone_from(&stored.audio_language);
+        }
+        if !sent("subtitleLanguage") {
+            prefs
+                .subtitle_language
+                .clone_from(&stored.subtitle_language);
+        }
+        if !sent("subtitleMode") {
+            prefs.subtitle_mode = stored.subtitle_mode;
+        }
+    }
     // A theme is checked when it changes, so a client that sends the whole document back
     // can still save the rest after its role stopped allowing the theme it holds.
-    if let Some(choice) = &prefs.theme {
-        let stored = truckbed_db::user_data::preferences(&state.db, current.user.id)
-            .await?
-            .and_then(|s| serde_json::from_str::<UserPreferences>(&s).ok())
-            .and_then(|stored| stored.theme);
-        if stored.as_ref() != Some(choice) {
-            crate::routes::themes::check_own_choice(&state, &current.user, choice).await?;
-        }
+    if let Some(choice) = &prefs.theme
+        && stored.as_ref().and_then(|s| s.theme.as_ref()) != Some(choice)
+    {
+        crate::routes::themes::check_own_choice(&state, &current.user, choice).await?;
     }
     let data = serde_json::to_string(&prefs).map_err(ApiError::internal)?;
     truckbed_db::user_data::set_preferences(&state.db, current.user.id, &data).await?;
@@ -446,7 +478,7 @@ pub async fn update_me(
     let user = users::get(&state.db, current.user.id)
         .await?
         .ok_or_else(ApiError::unauthorized)?;
-    Ok(Json(super::auth::me_dto(&state, user)))
+    Ok(Json(super::auth::me_dto(&state, user).await?))
 }
 
 /// Pixel size of stored profile pictures (square). Shown at most ~96 CSS px, so 256 covers

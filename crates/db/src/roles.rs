@@ -5,7 +5,8 @@
 //! transaction, so two requests can't both pass a check that only one of them may pass.
 
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, Transaction};
-use truckbed_core::model::{BuiltinRole, LibraryAccess, Permission, Permissions};
+use truckbed_core::language::LanguageDefaults;
+use truckbed_core::model::{BuiltinRole, LibraryAccess, Permission, Permissions, SubtitleMode};
 use truckbed_core::theme::{ThemeId, ThemePolicy};
 
 use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
@@ -26,6 +27,8 @@ pub struct Role {
     pub permissions: Permissions,
     /// Whether its users choose their own theme, and from which.
     pub themes: ThemePolicy,
+    /// Default audio and subtitle languages for its accounts; each `None` for no default.
+    pub languages: LanguageDefaults,
     /// Accounts in the role.
     pub user_count: i64,
     pub created_at: i64,
@@ -101,6 +104,8 @@ pub struct NewRole {
     pub file_details: bool,
     pub permissions: Permissions,
     pub themes: ThemePolicy,
+    /// Languages are stored as given: the caller hands in canonical codes.
+    pub languages: LanguageDefaults,
 }
 
 /// Fields to change; `None` leaves a field as is.
@@ -113,6 +118,8 @@ pub struct RoleUpdate {
     pub permissions: Option<Permissions>,
     /// Replaces the whole theme policy, its list included.
     pub themes: Option<ThemePolicy>,
+    /// Replaces all three language defaults.
+    pub languages: Option<LanguageDefaults>,
 }
 
 impl RoleUpdate {
@@ -123,6 +130,7 @@ impl RoleUpdate {
             || self.file_details.is_some()
             || self.permissions.is_some()
             || self.themes.is_some()
+            || self.languages.is_some()
     }
 }
 
@@ -139,6 +147,9 @@ pub(crate) struct RoleRow {
     pub manage_plugins: bool,
     pub choose_theme: bool,
     pub all_themes: bool,
+    pub audio_language: Option<String>,
+    pub subtitle_language: Option<String>,
+    pub subtitle_mode: Option<String>,
     pub created_at: i64,
 }
 
@@ -159,11 +170,24 @@ impl RoleRow {
     pub fn full_library_access(&self) -> Result<bool> {
         Ok(full_library_access(self.builtin()?, self.permissions()))
     }
+
+    pub fn languages(&self) -> Result<LanguageDefaults> {
+        Ok(LanguageDefaults {
+            audio_language: self.audio_language.clone(),
+            subtitle_language: self.subtitle_language.clone(),
+            subtitle_mode: self
+                .subtitle_mode
+                .as_deref()
+                .map(parse_enum::<SubtitleMode>)
+                .transpose()?,
+        })
+    }
 }
 
 /// The permission columns are named after [`Permission`]'s strings (a test holds them to it).
 const COLUMNS: &str = "id, name, builtin, all_libraries, file_details, manage_users,
-    manage_libraries, manage_settings, manage_plugins, choose_theme, all_themes, created_at";
+    manage_libraries, manage_settings, manage_plugins, choose_theme, all_themes, audio_language,
+    subtitle_language, subtitle_mode, created_at";
 
 /// The role a [`RoleRef`] names, read inside the caller's transaction.
 pub(crate) async fn resolve(
@@ -234,6 +258,24 @@ pub async fn theme_policy(db: &Db, role_id: i64) -> Result<Option<ThemePolicy>> 
     }
 }
 
+/// A role's default languages; `None` when there is no such role.
+pub async fn languages(db: &Db, role_id: i64) -> Result<Option<LanguageDefaults>> {
+    let row: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT audio_language, subtitle_language, subtitle_mode FROM roles WHERE id = ?",
+    )
+    .bind(role_id)
+    .fetch_optional(db.pool())
+    .await?;
+    row.map(|(audio_language, subtitle_language, mode)| {
+        Ok(LanguageDefaults {
+            audio_language,
+            subtitle_language,
+            subtitle_mode: mode.as_deref().map(parse_enum).transpose()?,
+        })
+    })
+    .transpose()
+}
+
 async fn hydrate(db: &Db, row: RoleRow) -> Result<Role> {
     let user_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role_id = ?")
         .bind(row.id)
@@ -241,6 +283,7 @@ async fn hydrate(db: &Db, row: RoleRow) -> Result<Role> {
         .await?;
     Ok(Role {
         builtin: row.builtin()?,
+        languages: row.languages()?,
         permissions: row.permissions(),
         library_ids: library_ids(db, row.id).await?,
         themes: ThemePolicy {
@@ -380,8 +423,9 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO roles (name, all_libraries, file_details, manage_users, manage_libraries,
-             manage_settings, manage_plugins, choose_theme, all_themes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             manage_settings, manage_plugins, choose_theme, all_themes, audio_language,
+             subtitle_language, subtitle_mode, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&new.name)
     .bind(new.all_libraries)
@@ -392,6 +436,9 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     .bind(new.permissions.has(Permission::ManagePlugins))
     .bind(new.themes.choose)
     .bind(new.themes.all)
+    .bind(&new.languages.audio_language)
+    .bind(&new.languages.subtitle_language)
+    .bind(new.languages.subtitle_mode.map(SubtitleMode::as_str))
     .bind(now)
     .bind(now)
     .fetch_one(&mut *tx)
@@ -457,6 +504,18 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
     }
     if let Some(themes) = &update.themes {
         replace_themes(&mut tx, id, &themes.ids).await?;
+    }
+    if let Some(languages) = &update.languages {
+        sqlx::query(
+            "UPDATE roles SET audio_language = ?, subtitle_language = ?, subtitle_mode = ?
+             WHERE id = ?",
+        )
+        .bind(&languages.audio_language)
+        .bind(&languages.subtitle_language)
+        .bind(languages.subtitle_mode.map(SubtitleMode::as_str))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     }
     if full_library_access(existing.builtin()?, permissions) {
         // Its users see every library, so a list of their own has nothing to add.
@@ -524,6 +583,7 @@ mod tests {
             file_details: true,
             permissions,
             themes: ThemePolicy::default(),
+            languages: LanguageDefaults::default(),
         }
     }
 
@@ -576,6 +636,7 @@ mod tests {
                 file_details: false,
                 permissions: Permissions::NONE,
                 themes: ThemePolicy::default(),
+                languages: LanguageDefaults::default(),
             },
             Permissions::ALL,
         )
@@ -694,6 +755,57 @@ mod tests {
         assert!(delete(&db, id, Permissions::ALL).await.unwrap());
         assert!(get(&db, id).await.unwrap().is_none());
         assert!(!delete(&db, id, Permissions::ALL).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_role_carries_its_default_languages() {
+        let db = test_support::db().await;
+        for role in list(&db).await.unwrap() {
+            assert_eq!(role.languages, LanguageDefaults::default(), "{}", role.name);
+        }
+        let set = LanguageDefaults {
+            audio_language: Some("jpn".into()),
+            subtitle_language: Some("eng".into()),
+            subtitle_mode: Some(SubtitleMode::AudioDiffers),
+        };
+        let id = create(
+            &db,
+            &NewRole {
+                languages: set.clone(),
+                ..new_role("Anime", Permissions::NONE)
+            },
+            Permissions::ALL,
+        )
+        .await
+        .unwrap();
+        assert_eq!(get(&db, id).await.unwrap().unwrap().languages, set);
+        assert_eq!(languages(&db, id).await.unwrap(), Some(set.clone()));
+        assert_eq!(languages(&db, id + 100).await.unwrap(), None);
+
+        // A change to something else leaves them; a change to them replaces all three.
+        let rename = RoleUpdate {
+            name: Some("Films".into()),
+            ..RoleUpdate::default()
+        };
+        assert!(update(&db, id, &rename, Permissions::ALL).await.unwrap());
+        assert_eq!(get(&db, id).await.unwrap().unwrap().languages, set);
+        let some = LanguageDefaults {
+            subtitle_mode: Some(SubtitleMode::Off),
+            ..LanguageDefaults::default()
+        };
+        let change = RoleUpdate {
+            languages: Some(some.clone()),
+            ..RoleUpdate::default()
+        };
+        assert!(update(&db, id, &change, Permissions::ALL).await.unwrap());
+        assert_eq!(get(&db, id).await.unwrap().unwrap().languages, some);
+
+        // The built-in Admin role takes only a new name.
+        let admin = builtin(&db, BuiltinRole::Admin).await.unwrap().id;
+        let e = update(&db, admin, &change, Permissions::ALL)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(e), Refusal::AdminRoleFixed);
     }
 
     #[tokio::test]

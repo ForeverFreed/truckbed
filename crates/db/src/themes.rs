@@ -279,6 +279,7 @@ mod tests {
                     all: false,
                     ids: vec![ThemeId::Custom(first), BuiltinTheme::Light.into()],
                 },
+                languages: Default::default(),
             },
             Permissions::ALL,
         )

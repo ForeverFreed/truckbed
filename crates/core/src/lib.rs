@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 pub mod events;
+pub mod language;
 pub mod logs;
 pub mod model;
 pub mod theme;

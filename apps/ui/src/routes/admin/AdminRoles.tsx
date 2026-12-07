@@ -224,6 +224,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       chooseTheme,
       allThemes: themeAccess === "all",
       themeIds,
+      languages: role?.languages ?? { audioLanguage: null, subtitleLanguage: null, subtitleMode: null },
     };
     const failed = (err: unknown) =>
       setErrors(

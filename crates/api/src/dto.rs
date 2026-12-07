@@ -2,6 +2,8 @@
 //! rows never leave the server directly.
 
 use serde::{Deserialize, Serialize};
+use truckbed_core::language::LanguageDefaults;
+use truckbed_core::model::SubtitleMode;
 use truckbed_core::model::{
     BuiltinRole, BuiltinTheme, ColorScheme, ImageKind, ItemKind, LibraryAccess, LibraryKind,
     Permission, Role, StreamKind,
@@ -64,6 +66,14 @@ pub struct UserDto {
     /// The server requires a second sign-in step this user hasn't set up yet; until then
     /// only setting one up works. Only reported for the signed-in user.
     pub mfa_setup_required: bool,
+    /// The default audio and subtitle languages that apply to the signed-in user: each of
+    /// their own (`PUT /me/preferences`), else their role's, else `null`. A choice the player
+    /// remembered for a series wins over these. Only reported for the signed-in user; `null`
+    /// for anyone else.
+    pub language_defaults: Option<LanguageDefaults>,
+    /// The role's default languages alone, for a settings page that offers "use my role's".
+    /// Only reported for the signed-in user; `null` for anyone else.
+    pub role_language_defaults: Option<LanguageDefaults>,
 }
 
 impl From<User> for UserDto {
@@ -92,6 +102,8 @@ impl From<User> for UserDto {
             totp_enabled: u.totp_enabled,
             passkeys: u.passkeys,
             mfa_setup_required: false,
+            language_defaults: None,
+            role_language_defaults: None,
         }
     }
 }
@@ -125,6 +137,9 @@ pub struct RoleDto {
     /// The themes they may pick, when `allThemes` is `false`.
     #[schema(value_type = Vec<String>)]
     pub theme_ids: Vec<ThemeId>,
+    /// Default audio and subtitle languages for the role's accounts; an account's own
+    /// setting wins over each.
+    pub languages: LanguageDefaults,
     /// Accounts in the role. A role with accounts (or invites) can't be deleted.
     pub user_count: i64,
 }
@@ -142,6 +157,7 @@ impl From<truckbed_db::roles::Role> for RoleDto {
             choose_theme: r.themes.choose,
             all_themes: r.themes.all,
             theme_ids: r.themes.ids,
+            languages: r.languages,
             user_count: r.user_count,
         }
     }
@@ -176,6 +192,10 @@ pub struct CreateRoleRequest {
     #[serde(default)]
     #[schema(value_type = Vec<String>)]
     pub theme_ids: Vec<ThemeId>,
+    /// Default audio and subtitle languages for its accounts. Default: none. A language is
+    /// any form of an ISO 639 code (`de`, `ger`, `deu`, `de-AT`) and is stored as ISO 639-2/B.
+    #[serde(default)]
+    pub languages: LanguageDefaults,
 }
 
 /// Changes to a role; fields left out stay as they are. A field sent with the value it
@@ -195,6 +215,8 @@ pub struct UpdateRoleRequest {
     /// Replaces the role's theme list.
     #[schema(value_type = Option<Vec<String>>)]
     pub theme_ids: Option<Vec<ThemeId>>,
+    /// Replaces all three default languages; a field sent as `null` (or left out) clears it.
+    pub languages: Option<LanguageDefaults>,
 }
 
 // ---- themes -------------------------------------------------------------------------------
@@ -1145,7 +1167,8 @@ pub struct StreamParams {
 // ---- preferences --------------------------------------------------------------------------
 
 /// Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
-/// to every device. Missing fields take their defaults; unknown fields are dropped.
+/// to every device. Missing fields take their defaults, except the three language fields,
+/// which keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UserPreferences {
@@ -1166,6 +1189,13 @@ pub struct UserPreferences {
     /// Your own theme; `null` for the server's. Only a role that lets its accounts choose
     /// takes one, and only themes the role allows. `GET /appearance` says what you wear.
     pub theme: Option<ThemeChoice>,
+    /// The audio language to pick at playback start, as an ISO 639 code (any form: `de`,
+    /// `ger`, `deu`; stored as ISO 639-2/B). `null` for your role's.
+    pub audio_language: Option<String>,
+    /// The subtitle language to pick, in the same form. `null` for your role's.
+    pub subtitle_language: Option<String>,
+    /// When subtitles show. `null` for your role's.
+    pub subtitle_mode: Option<SubtitleMode>,
     /// Open/closed state of disclosure panels, by panel id (e.g. `techDetails`).
     #[schema(value_type = std::collections::BTreeMap<String, bool>)]
     pub disclosure: std::collections::BTreeMap<String, bool>,
@@ -1186,6 +1216,9 @@ impl Default for UserPreferences {
             subtitle_edge: SubtitleEdge::Outline,
             keyboard_shortcuts: true,
             theme: None,
+            audio_language: None,
+            subtitle_language: None,
+            subtitle_mode: None,
             disclosure: Default::default(),
             libraries: Default::default(),
         }
@@ -1193,6 +1226,23 @@ impl Default for UserPreferences {
 }
 
 impl UserPreferences {
+    /// The three language defaults, as they are stored here.
+    pub fn languages(&self) -> LanguageDefaults {
+        LanguageDefaults {
+            audio_language: self.audio_language.clone(),
+            subtitle_language: self.subtitle_language.clone(),
+            subtitle_mode: self.subtitle_mode,
+        }
+    }
+
+    /// Puts each language in its stored form; a message for a value that is no language code.
+    pub fn canonicalize(&mut self) -> Result<(), String> {
+        let languages = self.languages().canonical()?;
+        self.audio_language = languages.audio_language;
+        self.subtitle_language = languages.subtitle_language;
+        Ok(())
+    }
+
     /// Bounds that keep one user's document small.
     pub fn validate(&self) -> Result<(), String> {
         if self.disclosure.len() > 200 || self.disclosure.keys().any(|k| k.len() > 64) {
