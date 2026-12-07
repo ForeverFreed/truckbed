@@ -1,4 +1,5 @@
 import {
+  ChevronLeft,
   ChevronRight,
   Film,
   House,
@@ -18,7 +19,8 @@ import { useLibraries, usePlaybackSessions, usePreferences, useViews } from "@/a
 import { savedQueryParams } from "@/lib/libraryView";
 import { cx } from "@/lib/cx";
 import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalShortcuts";
-import { useCurrentPage } from "@/lib/pageTitle";
+import { hasPreviousEntry, isPreviousEntry } from "@/lib/historyTrail";
+import { useCurrentPage, usePageParent, type PageParent } from "@/lib/pageTitle";
 import { useIsAdmin } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { IconButton } from "./Button";
@@ -44,7 +46,8 @@ const inSettings = (path: string) => path.startsWith("/settings") || path.starts
 /**
  * The app shell (DESIGN.md §5.1). `lg`+: persistent sidebar, collapsible to icons
  * (remembered). `md`: sidebar collapsed to icons by default. Below `md`: a bottom tab bar.
- * Top bar: breadcrumb, search, active sessions (admins), profile. Nothing else.
+ * Top bar: breadcrumb (on phones a back link to the page above), search, active sessions
+ * (admins), profile. Nothing else.
  */
 const SIDEBAR_KEY = "truckbed.sidebar";
 
@@ -191,16 +194,46 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
   );
 }
 
+/**
+ * Phones: the top bar's way to the page above (DESIGN.md §5.1). When that page is the history
+ * entry right behind, it goes back to it, so the page returns where it was left.
+ */
+function BackLink({ parent }: { parent: PageParent }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  // A page with no fixed place above it: back to where the viewer came from, or Home when
+  // this page is where the visit started.
+  const history = parent === "history";
+  const to = history ? "/" : parent.to;
+  return (
+    <Link
+      to={to}
+      className={s.back}
+      aria-label={history ? undefined : t("nav.backTo", { page: parent.label })}
+      onClick={(e) => {
+        if (history ? !hasPreviousEntry() : !isPreviousEntry(to)) return;
+        e.preventDefault();
+        void navigate(-1);
+      }}
+    >
+      <Icon icon={ChevronLeft} size="lg" className={s.backIcon} />
+      <span className={s.backLabel}>{history ? t("common.back") : parent.label}</span>
+    </Link>
+  );
+}
+
 function TopBar({ phone }: { phone: boolean }) {
   const { t } = useTranslation();
   const { crumbs } = useCurrentPage();
+  const parent = usePageParent();
   const admin = useIsAdmin();
   const navigate = useNavigate();
+  const back = phone && parent;
   return (
     <header className={s.topbar}>
-      {phone && <Brand collapsed />}
+      {back ? <BackLink parent={back} /> : phone && <Brand collapsed />}
       <nav className={s.crumbs} aria-label={t("nav.breadcrumb")}>
-        {crumbs.length > 0 && (
+        {crumbs.length > 0 && !back && (
           <ol className={s.crumbList}>
             {crumbs.map((c) => (
               <li key={c.to} className={s.crumb}>

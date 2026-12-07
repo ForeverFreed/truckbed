@@ -51,6 +51,7 @@ import { createSelection, SelectionContext, useSelectedCount, useSelecting, type
 import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
 import { useDraft } from "@/lib/useDraft";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { isWatched } from "@/lib/useWatchedToggle";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import shared from "@/styles/shared.module.css";
@@ -92,6 +93,8 @@ function LibraryPage({ id }: { id: number }) {
   const svId = Number(params.get("sv")) || null;
   const smart = views.data?.find((v) => v.id === svId && v.libraryId === id) ?? null;
   const [naming, setNaming] = useState<"create" | "rename" | "copy" | null>(null);
+  // Phones reach a library from the Libraries tab; the top bar leads back there.
+  const phone = !useMediaQuery("(min-width: 900px)");
 
   // Restore the remembered view when the URL doesn't specify one (once per library).
   const restored = useRef<number | null>(null);
@@ -191,7 +194,7 @@ function LibraryPage({ id }: { id: number }) {
   return (
     <Page
       title={smart ? smart.name : library.name}
-      crumbs={smart ? [{ to: `/library/${id}`, label: library.name }] : undefined}
+      crumbs={[...(phone ? [{ to: "/libraries", label: t("nav.libraries") }] : []), ...(smart ? [{ to: `/library/${id}`, label: library.name }] : [])]}
       actions={
         smart ? (
           <>

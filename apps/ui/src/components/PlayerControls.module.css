@@ -35,6 +35,17 @@ html[data-tv] .controls {
   gap: var(--space-1);
 }
 
+.group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Only phones break the row (below). */
+.break {
+  display: none;
+}
+
 .time {
   margin-inline-start: var(--space-3);
   font-variant-numeric: tabular-nums;
@@ -148,9 +159,33 @@ html[data-tv] .controls {
   }
 }
 
+/* Phones: the buttons don't fit one row, so there are two. The first has play, the skips and
+   Next; the second the time and the options (sound, subtitles, audio, quality, full screen). */
 @media (max-width: 599px) {
-  .time .total,
   .volumeSlider {
     display: none;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .break {
+    display: block;
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .time,
+  .options {
+    order: 2;
+  }
+
+  .time {
+    flex: 1;
+  }
+
+  .next {
+    margin-inline-end: 0;
   }
 }

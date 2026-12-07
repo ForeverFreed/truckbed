@@ -16,6 +16,7 @@ import { errorText } from "@/lib/errors";
 import { formatBytes, formatDate } from "@/lib/format";
 import { humanize, isNullable, isNumeric, typesOf, choicesOf, type FieldSchema, type SettingField } from "@/lib/settingsSchema";
 import { settle } from "@/lib/settle";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { SchemaForm } from "@/routes/settings/SettingsForm";
 import st from "@/routes/settings/Settings.module.css";
 import shared from "@/styles/shared.module.css";
@@ -31,7 +32,9 @@ import "@/i18n/admin";
 export default function PluginDetail({ id }: { id: string }) {
   const { t } = useTranslation();
   const plugin = usePlugin(id);
-  const back = (
+  // Phones have the same link in the top bar (the settings area sets it).
+  const phone = !useMediaQuery("(min-width: 900px)");
+  const back = phone ? null : (
     <Link to="/admin/plugins" className={`${st.backLink} ${s.back}`}>
       <Icon icon={ChevronLeft} size="sm" className={st.backIcon} />
       {t("admin.plugins.backToList")}

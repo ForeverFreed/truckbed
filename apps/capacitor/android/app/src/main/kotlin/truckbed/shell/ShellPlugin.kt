@@ -1,7 +1,6 @@
 package truckbed.shell
 
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.net.Uri
 import android.util.Log
@@ -9,9 +8,6 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.getcapacitor.BridgeWebViewClient
@@ -69,9 +65,25 @@ class ShellPlugin : Plugin() {
         }
         bridge.addWebViewListener(object : WebViewListener() {
             // A page that loads anew (a reload, the error page) has no player screen open.
-            override fun onPageStarted(webView: WebView) = PlayerHost.stop()
+            override fun onPageStarted(webView: WebView) {
+                PlayerHost.stop()
+                screen.setFullscreen(false, landscape = false)
+            }
         })
+        // `ShellBridge.safeArea`, in CSS pixels. Kept for a page that isn't listening yet.
+        val density = context.resources.displayMetrics.density
+        screen.onPageInsets = { insets ->
+            val edges = JSObject()
+                .put("top", insets.top / density)
+                .put("right", insets.right / density)
+                .put("bottom", insets.bottom / density)
+                .put("left", insets.left / density)
+            notifyListeners("safeArea", edges, true)
+        }
     }
+
+    private val screen: Screen
+        get() = (activity as MainActivity).screen
 
     /** A call from the page's `Player`: `{ method, args }`. */
     @PluginMethod
@@ -89,25 +101,11 @@ class ShellPlugin : Plugin() {
         call.resolve()
     }
 
-    /**
-     * `ShellBridge.fullscreen`: the system bars hide (a swipe from an edge shows them for a
-     * moment), and a video wider than tall turns the screen sideways.
-     */
+    /** `ShellBridge.fullscreen`: see [Screen.setFullscreen]. A video wider than tall turns the screen sideways. */
     @PluginMethod
     fun setFullscreen(call: PluginCall) {
         val on = call.getBoolean("on", false) == true
-        activity.runOnUiThread {
-            val window = activity.window
-            val bars = WindowCompat.getInsetsController(window, window.decorView)
-            if (on) {
-                bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                bars.hide(WindowInsetsCompat.Type.systemBars())
-                if (PlayerHost.landscapeVideo) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            } else {
-                bars.show(WindowInsetsCompat.Type.systemBars())
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-        }
+        activity.runOnUiThread { screen.setFullscreen(on, PlayerHost.landscapeVideo) }
         call.resolve()
     }
 

@@ -26,7 +26,7 @@ import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
 import { platform } from "@/platform";
 import { detectCapabilities, screenHeight } from "@/platform/capabilities";
-import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel, type PlayerMetadata, type PlayerSubtitle } from "@/player";
+import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel, type PlayerMetadata, type PlayerStats, type PlayerSubtitle } from "@/player";
 import { StallWatch } from "@/player/stalls";
 import s from "./Player.module.css";
 
@@ -247,7 +247,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   /** How fast the server converts the rendition that's playing, once it has measured it. */
   const encoderSpeed = session?.renditions.find((r) => r.height === levelHeight)?.speed;
   const [showPlaybackInfo, setShowPlaybackInfo] = useState(false);
-  const [stats, setStats] = useState({ buffered: 0, dropped: 0, decoded: 0 });
+  const [stats, setStats] = useState<PlayerStats & { buffered: number }>({ buffered: 0, dropped: 0, decoded: 0 });
   const sessionRef = useRef<string | null>(null);
   /** The height cap the current session was started with (a quality pick), if any. */
   const sessionCap = useRef<{ id: string | null; maxHeight: number | null }>({ id: null, maxHeight: null });
@@ -1050,6 +1050,16 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
               <dd>{joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), videoStream && `${videoStream.width}×${videoStream.height}`, file.size ? formatBytes(file.size) : null])}</dd>
               <dt>{t("player.infoPlayer")}</dt>
               <dd>{joinMeta([stream.engine, platform.name !== "browser" && platform.name])}</dd>
+              {stats.videoDecoder && (
+                <>
+                  <dt>{t("player.infoDecoder")}</dt>
+                  <dd>
+                    {stats.videoDecoder.hardware === undefined
+                      ? stats.videoDecoder.name
+                      : t(stats.videoDecoder.hardware ? "player.infoDecoderHardware" : "player.infoDecoderSoftware", { name: stats.videoDecoder.name })}
+                  </dd>
+                </>
+              )}
               <dt>{t("player.infoPlaying")}</dt>
               <dd>{joinMeta([levelHeight ? `${levelHeight}p` : null, levels.find((l) => l.height === levelHeight) && formatBitrate(levels.find((l) => l.height === levelHeight)!.bitrate), info.encoder])}</dd>
               <dt>{t("player.infoBuffer")}</dt>

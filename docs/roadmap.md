@@ -95,15 +95,16 @@ When work changes the status of an area, update this file in the same commit.
 
 **Done:** spikes that settled the stack: [Capacitor for mobile](decisions.md#mobile-shell-capacitor), [Tauri with the web player for desktop](decisions.md#desktop-shell-tauri-with-the-web-player), both loading the UI from the server.
 
-**Android shell** ([`apps/capacitor`](../apps/capacitor/README.md), [decision](decisions.md#android-shell)), built and run on an emulator only:
-- **Done:** the server picker (finds the server, warns before plain http:// to a public address, says when the server can't be reached), Switch server, Media3 behind `Player` for original files and adaptive streams (quality switching in place, WebVTT subtitles, stream tokens), the media notification with title and artwork, playback in the background, picture in picture, full screen, system Back, and `dev/android` to build and run it.
+**Android shell** ([`apps/capacitor`](../apps/capacitor/README.md), [decision](decisions.md#android-shell)), built and run on an emulator, with a first look on one phone:
+- **Done:** the server picker (finds the server, warns before plain http:// to a public address, says when the server can't be reached), Switch server, Media3 behind `Player` for original files and adaptive streams (quality switching in place, WebVTT subtitles, stream tokens), the media notification with title and artwork, playback in the background, picture in picture, full screen (the bars hide, the picture fills the screen under the camera cutout, the controls keep clear of it), system Back, the video decoder's name in Playback info, and `dev/android` to build and run it.
 - **Not yet:**
-  - A real device: nothing has run on one. Hardware decode, HDR, audio focus and Bluetooth, picture-in-picture gestures, rotation and battery use are all unchecked.
+  - A real device: one phone has had a first look (navigation, the player's controls, full screen), nothing more. Hardware decode, HDR, audio focus and Bluetooth, picture-in-picture gestures, rotation and battery use are all unchecked.
   - Release builds: signing, the application ID, an app icon. The minified release build compiles but hasn't been run.
   - CI doesn't build the APK, and Dependabot doesn't cover the Gradle dependencies.
   - The http:// warning was tested through the picker's unit tests only, not on screen.
   - Surround sound (the app reports stereo, so the server mixes down), subtitle timing for subtitles the player draws, and subtitle styling that follows My settings.
-  - Edge-to-edge drawing, translations of the picker, a tablet check.
+  - Edge-to-edge drawing outside full screen, translations of the picker, a tablet check.
+  - Full screen: zooming a picture narrower than the screen to fill it, and entering full screen by turning the phone sideways.
   - A changed HDMI or audio output isn't reported to the UI (`capabilities` event).
 
 **Next:** the Android items above, the desktop shell, store work (signing, listings, review requirements, update channels).
@@ -309,7 +310,6 @@ Problems found by a review of the whole repository in December 2026 and still pr
 ### Web UI screens (components, CSS, copy, accessibility)
 
 **Fix first**
-- **UI-062** (`apps/ui/src/components/PlayerControls.module.css`). On a phone 412px wide the player's control row is wider than the screen when a title has the Subtitles, Audio and Quality buttons (464px of controls in 380px, seen in the Android shell): Quality is cut off and Full screen can't be reached. Fold the row's extra buttons into one menu at that width, or let the row wrap.
 - **UI-061** (`apps/ui/src/components/States.module.css`). `OfflineBanner` (sticky) and `TopProgress` (fixed) sit at the top edge without `--safe-top` and `--overscan-y`, and the banner overlaps the sticky top bar once the page scrolls. Add the insets and decide how the banner stacks with the top bar.
 
 **Smaller**
@@ -365,6 +365,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 ### Tests, build and CI
 
 **Smaller**
+- **TB-042** (`apps/ui/tests/pixels.spec.ts`). "pixels: player chrome, paused" masks the `<video>`, which fills the player, so every tier's `player-paused` baseline is one flat mask colour and the test can't fail on a change to the controls. Mask nothing behind the controls (a paused, blank picture is the same every run) or compare the top bar and the controls as element screenshots.
 - **TB-006** (`crates/plugin-host/tests/examples.rs`). The same polling helper exists as `until` in `examples.rs` and `eventually` in `host.rs`, with inline copies in `crates/api/tests`; the `TRUCKBED_TEST_PLUGINS` loader is also written three times (`plugin`, `probe` twice). Keep one of each per test crate in a shared module.
 - **TB-007** (`crates/plugin-host/tests/host.rs`). Two tests assert that nothing happened after a fixed 200 ms sleep: "nothing is delivered while disabled" in `host.rs` and the no-third-webhook check in `examples.rs`. Publish a later event the plugin does handle, wait for it, then assert the ignored one left no trace.
 - **TB-008** (`crates/transcode/tests/ffmpeg.rs`). In `vaapi_transcodes_on_the_gpu` the comment "Segments start with a keyframe exactly on the boundary" sits above a line that only checks the init segment parses to a non-empty track list. Assert the keyframe property or reword the comment.

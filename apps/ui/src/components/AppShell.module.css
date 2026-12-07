@@ -209,6 +209,35 @@ html[data-tv] .topbar {
   box-shadow: 0 calc(var(--overscan-y) * -1) 0 var(--bg);
 }
 
+/* Phones: the way to the page above, where the logo sits on the first pages (DESIGN.md §5.1). */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  min-block-size: var(--hit-min);
+  margin-inline-start: calc(var(--space-2) * -1);
+  padding-inline-end: var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.backIcon {
+  flex: none;
+}
+
+[dir="rtl"] .backIcon {
+  transform: scaleX(-1);
+}
+
+.backLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .crumbs {
   flex: 1;
   min-inline-size: 0;

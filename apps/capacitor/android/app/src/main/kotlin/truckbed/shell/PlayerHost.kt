@@ -5,6 +5,7 @@ import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Color
+import android.media.MediaCodecList
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -93,6 +94,9 @@ object PlayerHost {
     private var error: JSObject? = null
     private var videoSize: Rational? = null
     private var pipEligible = false
+
+    /** The decoder drawing the picture: its name, and whether it's the device's video hardware (null: unknown). */
+    private var videoDecoder: Pair<String, Boolean?>? = null
 
     /** The video playing is wider than tall (full screen then turns the device sideways). */
     val landscapeVideo: Boolean
@@ -364,6 +368,9 @@ object PlayerHost {
         val list = JSArray()
         levels.forEach { list.put(JSObject().put("height", it.format.height).put("bitrate", it.format.bitrate)) }
         val duration = p.duration
+        val decoder = videoDecoder?.let { (name, hardware) ->
+            JSObject().put("name", name).apply { if (hardware != null) put("hardware", hardware) }
+        }
         return JSObject()
             .put("currentTime", p.currentPosition / 1000.0)
             .put("duration", if (duration == C.TIME_UNSET) 0.0 else duration / 1000.0)
@@ -375,7 +382,7 @@ object PlayerHost {
             .put("level", level)
             .put("playingLevel", playingLevel)
             .put("error", error ?: JSObject.NULL)
-            .put("stats", JSObject().put("dropped", dropped).put("decoded", shown + dropped))
+            .put("stats", JSObject().put("dropped", dropped).put("decoded", shown + dropped).put("videoDecoder", decoder ?: JSObject.NULL))
     }
 
     /** Sends the state to the page, with the `Player` events that just happened. */
@@ -450,7 +457,22 @@ object PlayerHost {
         }
     }
 
+    /** Whether the decoder called [name] runs on the device's video hardware; null where Android doesn't say. */
+    private fun isHardwareDecoder(name: String): Boolean? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        return MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.firstOrNull { it.name == name }?.isHardwareAccelerated
+    }
+
     private val analytics = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+            videoDecoder = decoderName to isHardwareDecoder(decoderName)
+            debug { "video decoder $videoDecoder" }
+        }
+
+        override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+            if (videoDecoder?.first == decoderName) videoDecoder = null
+        }
+
         override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, reuse: DecoderReuseEvaluation?) {
             // A playlist states each rendition's peak bitrate, its segments their own: match by height.
             playingLevel = levels.indexOfFirst { it.format.height == format.height }

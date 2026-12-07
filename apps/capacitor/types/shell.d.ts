@@ -2,16 +2,18 @@
 // bridge contract comes from the UI's own source, so a change there that the shell doesn't follow
 // fails the check.
 import type { ClientCapabilities } from "@truckbed/api-client";
-import type { ShellBridge as Bridge } from "../../ui/src/platform/bridge";
+import type { SafeAreaInsets as Insets, ShellBridge as Bridge } from "../../ui/src/platform/bridge";
 import type * as P from "../../ui/src/player/types";
 
 declare global {
   type ShellBridge = Bridge;
+  type SafeAreaInsets = Insets;
   type Player = P.Player;
   type PlayerEvent = P.PlayerEvent;
   type PlayerSource = P.PlayerSource;
   type PlayerLevel = P.PlayerLevel;
   type PlayerError = P.PlayerError;
+  type PlayerStats = P.PlayerStats;
 
   /** What PlayerHost.kt sends with every `player` event. */
   type NativePlayerMessage = {
@@ -28,7 +30,7 @@ declare global {
       level: number;
       playingLevel: number;
       error: PlayerError | null;
-      stats: { dropped: number; decoded: number };
+      stats: PlayerStats;
     };
     events: PlayerEvent[];
   };
@@ -53,6 +55,8 @@ declare global {
     pipHint(args: Record<string, unknown>): Promise<void>;
     changeServer(args: Record<string, unknown>): Promise<void>;
     addListener(event: "player", fn: (msg: NativePlayerMessage) => void): Promise<unknown>;
+    /** Screen.kt's insets for the page, in CSS pixels. */
+    addListener(event: "safeArea", fn: (edges: SafeAreaInsets) => void): Promise<unknown>;
   };
 
   interface Window {

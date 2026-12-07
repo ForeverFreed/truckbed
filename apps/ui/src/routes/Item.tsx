@@ -21,10 +21,11 @@ import { TechDetails } from "@/components/TechDetails";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatCalendarDate, formatClock, formatRemaining, formatRuntime, joinMeta } from "@/lib/format";
-import type { Crumb } from "@/lib/pageTitle";
+import { usePageBack, type Crumb } from "@/lib/pageTitle";
 import { useIsAdmin } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { bestVersion, versionLabel } from "@/lib/versions";
 import s from "./Item.module.css";
@@ -49,6 +50,12 @@ export default function Item({ id }: { id: number }) {
     if (series) return <Navigate to={`/item/${series.id}?season=${data.id}`} replace />;
   }
   return data.kind === "series" || data.kind === "season" ? <SeriesView item={data} /> : <MediaView item={data} />;
+}
+
+/** Phones: a title with nothing above it (a movie, a series) gets the top bar's Back. */
+function usePhoneBack(wanted: boolean) {
+  const phone = !useMediaQuery("(min-width: 900px)");
+  usePageBack(wanted && phone ? "history" : null);
 }
 
 function crumbsOf(item: ItemDetail): Crumb[] {
@@ -279,8 +286,10 @@ function MediaView({ item }: { item: ItemDetail }) {
   const season = item.parents.find((p) => p.kind === "season");
   const resumeMs = item.userData.played ? 0 : item.userData.positionMs;
   const playable = item.files.length > 0;
+  const crumbs = crumbsOf(item);
+  usePhoneBack(crumbs.length === 0);
   return (
-    <Page title={item.title} hideTitle wide crumbs={crumbsOf(item)}>
+    <Page title={item.title} hideTitle wide crumbs={crumbs}>
       <Hero item={item}>
         {item.kind === "episode" && <p className={s.kicker}>{episodeLabel(season?.indexNumber, item.indexNumber, item.indexNumberEnd)}</p>}
         <Title item={item} />
@@ -332,6 +341,7 @@ function SeriesView({ item }: { item: ItemDetail }) {
   const list = seasons.data ?? [];
   const wanted = Number(params.get("season"));
   const selected = list.find((x) => x.id === wanted) ?? list.find((x) => x.unplayedCount > 0) ?? list[0];
+  usePhoneBack(true);
 
   return (
     <Page title={item.title} hideTitle wide>

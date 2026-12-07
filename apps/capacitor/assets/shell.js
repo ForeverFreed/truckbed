@@ -67,6 +67,7 @@
     playingLevel = -1;
     /** @type {PlayerError | null} */
     error = null;
+    /** @type {PlayerStats} */
     #stats = { dropped: 0, decoded: 0 };
     /** @type {Partial<Record<PlayerEvent, Set<() => void>>>} */
     #listeners = {};
@@ -233,6 +234,26 @@
     fullscreenListeners.forEach((fn) => fn());
   }
 
+  /**
+   * What the page keeps clear of at each edge (`ShellBridge.safeArea`). Zero outside full
+   * screen, where the shell pads the page itself; in full screen the page reaches the screen's
+   * edges and native code sends the camera cutout's insets.
+   * @type {SafeAreaInsets}
+   */
+  let insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  /** @type {Set<() => void>} */
+  const safeAreaListeners = new Set();
+  let insetsSubscribed = false;
+  function subscribeInsets() {
+    const p = plugin();
+    if (insetsSubscribed || !p) return;
+    insetsSubscribed = true;
+    void p.addListener("safeArea", (edges) => {
+      insets = edges;
+      safeAreaListeners.forEach((fn) => fn());
+    });
+  }
+
   /** @type {ShellBridge} */
   const bridge = {
     version: 1,
@@ -244,7 +265,15 @@
     streamToken: true,
     changeServer: () => send("changeServer"),
     pipHint: (eligible) => send("pipHint", { eligible }),
-    // The WebView has no element full screen: the shell hides the system bars instead.
+    safeArea: () => insets,
+    on(event, fn) {
+      if (event !== "safeArea") return () => {};
+      subscribeInsets();
+      safeAreaListeners.add(fn);
+      return () => void safeAreaListeners.delete(fn);
+    },
+    // The WebView has no element full screen: the shell hides the system bars and lets the
+    // video fill the screen instead.
     fullscreen: {
       active: () => fullscreen,
       toggle: () => setFullscreen(!fullscreen),

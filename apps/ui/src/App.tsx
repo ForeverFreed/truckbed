@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate, useParams } from "react-router";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { isApiError, setMfaSetupRequiredHandler, setUnauthorizedHandler } from "@/api/client";
 import { keys, signedOut, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
 import { TooltipProvider } from "@/components/Tooltip";
+import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
 import { useIsAdmin, UserContext } from "@/lib/session";
 import { Login } from "@/routes/Login";
@@ -52,6 +53,7 @@ export function App() {
       <TooltipProvider>
         <BrowserRouter>
           <TopProgress />
+          <HistoryTrail />
           <Boot />
         </BrowserRouter>
         <Suspense fallback={null}>
@@ -60,6 +62,13 @@ export function App() {
       </TooltipProvider>
     </QueryClientProvider>
   );
+}
+
+/** Notes which page each history entry shows (`@/lib/historyTrail`), the player's included. */
+function HistoryTrail() {
+  const { pathname, search } = useLocation();
+  useEffect(() => recordEntry(pathname + search), [pathname, search]);
+  return null;
 }
 
 /** Setup → sign in → app. */

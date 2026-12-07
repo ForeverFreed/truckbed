@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { ChevronLeft, ChevronRight, Search as SearchIcon, X } from "lucide-react";
+import { ChevronRight, Search as SearchIcon, X } from "lucide-react";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useParams, useSearchParams } from "react-router";
@@ -11,25 +11,27 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, NotFound } from "@/components/States";
 import type { SearchEntry } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
-import { usePageTitle } from "@/lib/pageTitle";
+import { usePageBack, usePageTitle, type Crumb } from "@/lib/pageTitle";
 import { useDraft } from "@/lib/useDraft";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./Settings.module.css";
 
 /**
  * A settings area (DESIGN.md §11): "My settings" or "Server". Left sub-nav with one page per
- * category and a search field on top; on phones the area's index is that list, and each page
- * starts with a link back to it. Search lives in the URL (`?q=`) and covers every
- * page of the area; picking a result opens its page with `?field=` and focuses that field.
+ * category and a search field on top; on phones the area's index is that list, and the top
+ * bar's back link leads from each page to it (and from a page's subpage to that page). Search
+ * lives in the URL (`?q=`) and covers every page of the area; picking a result opens its page
+ * with `?field=` and focuses that field.
  */
 
-/** `subpages`: the page also answers `base/id/:sub` (a plugin's page) and gives those their own back link. */
+/** `subpages`: the page also answers `base/id/:sub` (a plugin's page). */
 export type AreaPage = { id: string; label: string; icon: LucideIcon; content: ReactNode; subpages?: boolean };
 export type { SearchEntry };
 
 export function SettingsArea({
   title,
   backLabel,
+  parent,
   base,
   pages,
   entries,
@@ -40,6 +42,8 @@ export function SettingsArea({
   title: string;
   /** The phone back link's text, when the short area name ("Server") would be unclear. */
   backLabel?: string;
+  /** Phones: the page the area's list is reached from, for an area that isn't a tab itself. */
+  parent?: Crumb;
   /** "/settings" or "/admin". */
   base: string;
   pages: AreaPage[];
@@ -59,6 +63,9 @@ export function SettingsArea({
   const phone = !useMediaQuery("(min-width: 900px)");
   const current = pages.find((p) => p.id === page && (!sub || p.subpages));
   useHighlight(q ? null : field, page);
+  // Phones have no sub-nav: the top bar leads one step up (subpage, page, the area's list).
+  const up = !page ? parent : sub ? { to: `${base}/${page}`, label: current?.label ?? title } : { to: base, label: backLabel ?? title };
+  usePageBack(phone ? (up ?? null) : null);
 
   if (!page && !phone && pages[0]) return <Navigate to={`${base}/${pages[0].id}${q ? `?q=${encodeURIComponent(q)}` : ""}`} replace />;
 
@@ -100,12 +107,6 @@ export function SettingsArea({
         </aside>
       )}
       <div className={s.content}>
-        {phone && !sub && (
-          <Link to={base} className={s.backLink}>
-            <Icon icon={ChevronLeft} size="sm" className={s.backIcon} />
-            {backLabel ?? title}
-          </Link>
-        )}
         {results}
         {/* Kept mounted (hidden) while searching, so unsaved edits survive a search. */}
         <div hidden={Boolean(results)}>

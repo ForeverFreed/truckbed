@@ -13,6 +13,9 @@ import org.json.JSONObject
  * server"). [ShellPlugin] gives the page its native bridge.
  */
 class MainActivity : BridgeActivity() {
+    /** The window's insets and full screen. */
+    val screen = Screen(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(ShellPlugin::class.java)
         // With a server, Capacitor treats that server as the app's own origin; without one it
@@ -24,10 +27,12 @@ class MainActivity : BridgeActivity() {
             .setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
             // Capacitor's own log has a line for every player event, several a second.
             .setLoggingEnabled(false)
-            // The UI is dark in any system theme, so the system bars' icons are always the light ones.
-            .setPluginsConfiguration(JSONObject().put("SystemBars", JSONObject().put("style", "DARK")))
+            // The UI is dark in any system theme, so the system bars' icons are always the light
+            // ones. The window's insets are [Screen]'s, not Capacitor's.
+            .setPluginsConfiguration(JSONObject().put("SystemBars", JSONObject().put("style", "DARK").put("insetsHandling", "disable")))
             .create()
         super.onCreate(savedInstanceState)
+        screen.install()
 
         // Back walks the page's history (the UI's overlays and its player are history entries);
         // on the first page it puts the app in the background instead of closing it.
@@ -37,6 +42,11 @@ class MainActivity : BridgeActivity() {
                 if (web != null && web.canGoBack()) web.goBack() else moveTaskToBack(true)
             }
         })
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) screen.onWindowFocus()
     }
 
     override fun onUserLeaveHint() {

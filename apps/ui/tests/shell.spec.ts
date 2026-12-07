@@ -77,6 +77,64 @@ test("Back restores the library scroll position", async ({ page }) => {
   expect(await page.evaluate(() => window.scrollY)).toBeLessThan(before + 50);
 });
 
+test("phones: the top bar leads back from a library, a title and the settings pages", async ({ page }) => {
+  test.skip(!isPhone(page), "the top bar's back link: phones");
+  await signIn(page);
+  const library = await catalogPath(page);
+  const topBar = page.getByRole("banner");
+
+  // The tabs' own pages have the logo there instead.
+  await page.goto("/libraries");
+  await expect(topBar.getByRole("link", { name: "TruckBed" })).toBeVisible();
+  await expect(topBar.getByRole("link", { name: /^Back/ })).toHaveCount(0);
+
+  // Libraries → a library → a title, and back up; the library returns where it was left.
+  await page.locator(`main a[href='${library}']`).click();
+  await expect(page).toHaveURL(new RegExp(`${library}$`));
+  await expect(topBar.getByRole("link", { name: "Back to Libraries" })).toBeVisible();
+  await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 1600));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  const before = await page.evaluate(() => window.scrollY);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        if (!location.pathname.startsWith("/library/")) return true;
+        const card = [...document.querySelectorAll<HTMLAnchorElement>("main a[href^='/item/']")].find((a) => {
+          const r = a.getBoundingClientRect();
+          return r.top > 100 && r.bottom < window.innerHeight;
+        });
+        card?.click();
+        return Boolean(card);
+      }),
+    )
+    .toBe(true);
+  await expect(page).toHaveURL(/\/item\//);
+  await topBar.getByRole("link", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${library}$`));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 50);
+  await topBar.getByRole("link", { name: "Back to Libraries" }).click();
+  await expect(page).toHaveURL(/\/libraries$/);
+
+  // Profile → Server settings → a page, and back up one step at a time.
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "My settings" })).toBeVisible();
+  await expect(topBar.getByRole("link", { name: /^Back/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Server settings" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(topBar.getByRole("link", { name: "Back to My settings" })).toBeVisible();
+  await page.getByRole("link", { name: "Networking" }).click();
+  await expect(page).toHaveURL(/\/admin\/networking$/);
+  await topBar.getByRole("link", { name: "Back to Server settings" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await topBar.getByRole("link", { name: "Back to My settings" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.getByRole("link", { name: "Display" }).click();
+  await expect(page).toHaveURL(/\/settings\/display$/);
+  await topBar.getByRole("link", { name: "Back to My settings" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+});
+
 test("a deep library page loads its items (virtualized paging)", async ({ page }) => {
   await signIn(page);
   await page.goto(await catalogPath(page));

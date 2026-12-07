@@ -82,8 +82,12 @@ export interface Player {
    * screen starts the source again straight away.
    */
   retry?(): void;
-  /** Frames decoded and dropped so far, for the playback info overlay. */
-  stats(): { dropped: number; decoded: number };
+  /**
+   * Frames decoded and dropped so far, for the playback info overlay. `videoDecoder`: the
+   * decoder drawing the picture, where the engine knows it (a native player's codec name, and
+   * whether it runs on the device's video hardware).
+   */
+  stats(): PlayerStats;
   /** Sending the stream to another screen, where the engine can (the browser's Remote Playback for plain files). */
   readonly cast?: PlayerCast;
   /** Subscribe; returns the unsubscribe. */
@@ -141,6 +145,8 @@ export type PlayerMetadata = {
 };
 
 export type PlayerLevel = { height: number; bitrate: number };
+
+export type PlayerStats = { dropped: number; decoded: number; videoDecoder?: { name: string; hardware?: boolean } | null };
 
 export type PlayerError = {
   kind: "network" | "unsupported";

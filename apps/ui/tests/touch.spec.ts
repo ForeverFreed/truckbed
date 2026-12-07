@@ -126,6 +126,31 @@ const smallTargets = (page: Page) =>
     return out;
   });
 
+test("every player control is on screen at a phone's width", async ({ page }) => {
+  await signIn(page);
+  // The title with the most buttons in the row: subtitles, audio and quality.
+  const found = (await (await page.request.get("/api/v1/search?q=Subtitle%20Test&limit=5")).json()) as { id: number; title: string }[];
+  const movie = found.find((i) => i.title === "Subtitle Test");
+  expect(movie, "sample movie (dev/scripts/gen-media.sh)").toBeTruthy();
+  // From the details page, so leaving the player has somewhere in the app to go back to.
+  await page.goto(`/item/${movie!.id}`);
+  await page.getByRole("link", { name: "Play", exact: true }).click();
+  await expect(page).toHaveURL(/\/play\/\d+/);
+  for (const name of ["Subtitles", "Audio", "Quality", "Full screen"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  const outside = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-nav-manual] button")]
+      .map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent ?? "", r: b.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 0 && (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight))
+      .map(({ name, r }) => `${name} ${Math.round(r.left)}–${Math.round(r.right)} of ${innerWidth}`),
+  );
+  expect(outside).toEqual([]);
+  // Leave in the app, so the playback session ends now.
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/item\/\d+$/, { timeout: 500 });
+  }).toPass();
+});
+
 const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
   { name: "home", path: "/", ready: (p) => expect(p.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible() },
   { name: "library", path: "/library/1", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },

@@ -112,7 +112,7 @@ function installFakeShell(version: number) {
       log.subtitles.push(key);
     },
     setSubtitleOffset() {},
-    stats: () => ({ dropped: 1, decoded: 240 }),
+    stats: () => ({ dropped: 1, decoded: 240, videoDecoder: { name: "fake.avc.decoder", hardware: true } }),
     on(event: string, fn: Fn) {
       (listeners[event] ??= new Set()).add(fn);
       return () => void listeners[event]!.delete(fn);
@@ -190,6 +190,7 @@ test("a shell's player drives the player screen", async ({ page }) => {
   await page.getByRole("button", { name: "Playback information" }).click();
   const overlay = page.getByRole("complementary", { name: "Playback information" });
   await expect(overlay).toContainText("fake · test-shell");
+  await expect(overlay).toContainText("fake.avc.decoder (hardware)");
   await expect(overlay).toContainText("1 dropped of 240 decoded");
   await expect(overlay).toContainText("12 seconds");
   await page.getByRole("button", { name: "Playback information" }).click();

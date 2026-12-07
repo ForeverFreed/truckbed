@@ -55,7 +55,7 @@ export default function ServerSettings() {
   ];
   const entries = serverEntries(t, settings.data);
   return (
-    <SettingsArea title={t("nav.server")} backLabel={t("nav.serverSettings")} base="/admin" pages={pages} entries={entries} loading={settings.isLoading} notice={
+    <SettingsArea title={t("nav.server")} backLabel={t("nav.serverSettings")} parent={{ to: "/settings", label: t("nav.mySettings") }} base="/admin" pages={pages} entries={entries} loading={settings.isLoading} notice={
         <>
           <RestartNotice />
           <RefreshMetadataNotice />

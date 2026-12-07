@@ -469,7 +469,7 @@
   font: var(--text-h3);
 }
 
-/* Phones: the way back to the area's page list (DESIGN.md §11). */
+/* The way back from a page's subpage (a plugin's page) to that page (DESIGN.md §11.2). */
 .backLink {
   display: inline-flex;
   align-items: center;
