@@ -358,6 +358,27 @@
           "type": "integer",
           "x-category": "playback",
           "x-env": "TRUCKBED__PLAYBACK__HISTORY_MIN_SECONDS"
+        },
+        "paused_timeout_minutes": {
+          "default": 0,
+          "description": "Minutes a playback may stay paused before the server ends it. The viewer is told why and can carry on. 0: no limit.",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "End playback paused for longer than",
+          "type": "integer",
+          "x-category": "playback",
+          "x-env": "TRUCKBED__PLAYBACK__PAUSED_TIMEOUT_MINUTES"
+        },
+        "shutdown_message": {
+          "default": null,
+          "description": "Shown to everyone watching when the server stops or restarts, up to 500 characters. Empty: a standard sentence saying the server is stopping or restarting.",
+          "title": "Message when the server stops",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-category": "playback",
+          "x-env": "TRUCKBED__PLAYBACK__SHUTDOWN_MESSAGE"
         }
       },
       "title": "Playback",

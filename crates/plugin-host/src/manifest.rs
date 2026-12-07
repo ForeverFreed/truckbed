@@ -36,6 +36,7 @@ pub const EVENT_KINDS: &[&str] = &[
     "playback_resumed",
     "playback_stopped",
     "watch_history_cleared",
+    "playback_message",
 ];
 
 /// What a plugin can provide.

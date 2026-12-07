@@ -1141,6 +1141,66 @@ pub struct ProgressDto {
     /// The session ended because someone else stopped it. The player says so instead of
     /// carrying on by itself; the viewer can start it again.
     pub session_stopped: bool,
+    /// Why the session ended, when the player should say so rather than carry on by
+    /// itself: `stopped` by someone else (`sessionStopped`), or `paused_timeout` (it was
+    /// paused for longer than the server allows). The viewer can start it again.
+    pub stop_reason: Option<StopReason>,
+    /// The message the stop came with, if any.
+    pub stop_message: Option<PlayerMessage>,
+    /// Messages for the viewer that arrived since the last report, oldest first. Each is
+    /// sent once.
+    pub messages: Vec<PlayerMessage>,
+}
+
+/// Why the server ended a playback its player still names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StopReason {
+    /// Someone who manages users stopped it.
+    Stopped,
+    /// It was paused for longer than `playback.paused_timeout_minutes`.
+    PausedTimeout,
+}
+
+/// A message to a playback's viewer from someone who manages users.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMessage {
+    /// Unique while the server runs.
+    pub id: i64,
+    pub text: String,
+    /// When it was sent, unix ms.
+    pub sent_at: i64,
+    /// The sender's display name.
+    pub sender_name: String,
+}
+
+/// The longest message to a player, in characters.
+pub const MESSAGE_MAX_CHARS: usize = 500;
+
+/// A message to send to a player.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MessageRequest {
+    /// 1 to 500 characters, once spaces at either end are trimmed.
+    pub text: String,
+}
+
+/// How many playbacks a message to everyone watching reached.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageSent {
+    pub sent: u32,
+}
+
+/// Stopping a playback, optionally with a message to its viewer.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StopRequest {
+    /// Shown to the viewer with the "stopped" notice: 1 to 500 characters, once spaces at
+    /// either end are trimmed. Empty or missing: none.
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

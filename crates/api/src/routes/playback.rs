@@ -9,6 +9,7 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use truckbed_core::events::Event;
 use truckbed_core::model::{Permission, StreamKind};
 use truckbed_db::items;
 use truckbed_transcode::decision::{
@@ -19,7 +20,9 @@ use truckbed_transcode::{SessionInfo, SessionSpec};
 use utoipa::ToSchema;
 
 use super::items::{serve_file, visible_item};
-use crate::dto::ChapterDto;
+use crate::dto::{
+    ChapterDto, MESSAGE_MAX_CHARS, MessageRequest, MessageSent, StopReason, StopRequest,
+};
 use crate::error::{ApiError, ApiResult};
 use crate::playbacks::{NewPlayback, Playback, Playbacks, finish};
 use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
@@ -552,12 +555,124 @@ pub async fn stop_playback(
     let playback = own_playback(&state, &current, &session)?;
     if let Some(ended) = state.playbacks.end(&playback.id) {
         if ended.user_id != current.user.id {
-            state.playbacks.mark_stopped(&ended.id, ended.user_id);
+            state
+                .playbacks
+                .mark_stopped(&ended, StopReason::Stopped, None);
         }
         finish(&state, ended);
     }
     state.transcoder.stop(&playback.id).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A message's text, trimmed: 400 unless it is 1 to [`MESSAGE_MAX_CHARS`] characters.
+fn message_text(text: &str) -> ApiResult<String> {
+    let text = text.trim();
+    let chars = text.chars().count();
+    if chars == 0 || chars > MESSAGE_MAX_CHARS {
+        return Err(ApiError::bad_request(format!(
+            "a message must be 1 to {MESSAGE_MAX_CHARS} characters"
+        )));
+    }
+    Ok(text.to_owned())
+}
+
+/// Stops anyone's playback session, optionally with a message its viewer sees with the
+/// "stopped" notice. Needs the `manage_users` permission. Like `DELETE /playback/{session}`,
+/// an HLS session's encoders stop and a direct-play URL stops answering; the player learns
+/// so from its next progress report (`stopReason: stopped`, `stopMessage`).
+#[utoipa::path(post, path = "/playback/{session}/stop", tag = "playback", request_body = StopRequest,
+    params(("session" = String, Path, description = "Playback session id")),
+    responses(
+        (status = 204, description = "Ended"),
+        (status = 400, description = "The message is empty after trimming or too long", body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
+pub async fn stop_with_message(
+    State(state): State<AppState>,
+    ManageUsers(current): ManageUsers,
+    Path(session): Path<String>,
+    Json(req): Json<StopRequest>,
+) -> ApiResult<StatusCode> {
+    let message = match req.message.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(text) => Some(
+            state
+                .playbacks
+                .new_message(message_text(text)?, current.user.display_name.clone()),
+        ),
+    };
+    let ended = state
+        .playbacks
+        .end(&session)
+        .ok_or_else(|| ApiError::not_found("playback session"))?;
+    state
+        .playbacks
+        .mark_stopped(&ended, StopReason::Stopped, message);
+    finish(&state, ended);
+    state.transcoder.stop(&session).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sends a message to a playback's viewer. The player shows it over the picture and keeps
+/// playing; it arrives with the player's next progress report (`messages`), and the viewer's
+/// live feed gets `playback_message` so the player reports at once. A playback keeps the
+/// newest few messages until then. Needs the `manage_users` permission.
+#[utoipa::path(post, path = "/playback/{session}/message", tag = "playback", request_body = MessageRequest,
+    params(("session" = String, Path, description = "Playback session id")),
+    responses(
+        (status = 204, description = "Sent"),
+        (status = 400, description = "The text is empty after trimming or too long", body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
+pub async fn send_message(
+    State(state): State<AppState>,
+    ManageUsers(current): ManageUsers,
+    Path(session): Path<String>,
+    Json(req): Json<MessageRequest>,
+) -> ApiResult<StatusCode> {
+    let message = state
+        .playbacks
+        .new_message(message_text(&req.text)?, current.user.display_name);
+    let user_id = state
+        .playbacks
+        .queue_message(&session, message)
+        .ok_or_else(|| ApiError::not_found("playback session"))?;
+    state.bus.publish(Event::PlaybackMessage {
+        session_id: session,
+        user_id,
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sends a message to everyone watching: every playback in progress, as
+/// `POST /playback/{session}/message` does for one. Answers how many playbacks got it.
+/// Needs the `manage_users` permission.
+#[utoipa::path(post, path = "/playback/messages", tag = "playback", request_body = MessageRequest,
+    responses(
+        (status = 200, body = MessageSent),
+        (status = 400, description = "The text is empty after trimming or too long", body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
+pub async fn message_everyone(
+    State(state): State<AppState>,
+    ManageUsers(current): ManageUsers,
+    Json(req): Json<MessageRequest>,
+) -> ApiResult<Json<MessageSent>> {
+    let message = state
+        .playbacks
+        .new_message(message_text(&req.text)?, current.user.display_name);
+    let reached = state.playbacks.queue_message_all(&message);
+    let sent = reached.len() as u32;
+    for (session_id, user_id) in reached {
+        state.bus.publish(Event::PlaybackMessage {
+            session_id,
+            user_id,
+        });
+    }
+    Ok(Json(MessageSent { sent }))
 }
 
 /// A subtitle track (keys from `subtitles` in the playback info): a text track as WebVTT

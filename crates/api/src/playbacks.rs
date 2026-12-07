@@ -4,8 +4,12 @@
 //! transcoder's session; a direct-play file has no stream of its own to end, so its session
 //! lives here only. A playback ends when the player says so (`DELETE /playback/{session}`),
 //! when an admin stops it, when its HLS session is gone, or, for direct play, after
-//! [`DIRECT_IDLE`] without a progress report or a request for the file. Playbacks live in
+//! [`DIRECT_IDLE`] without a progress report or a request for the file, or after it has
+//! been paused for longer than [`PlaybackPolicy::paused_timeout_minutes`]. Playbacks live in
 //! memory, like HLS sessions, so a restart ends them.
+//!
+//! Someone who manages users can send a playback's viewer a message. It waits with the
+//! playback (a change of stream keeps it) until the player's next progress report takes it.
 //!
 //! Starting, pausing, resuming and ending are published as events
 //! (`playback_started`, `playback_paused`, `playback_resumed`, `playback_stopped`).
@@ -25,6 +29,8 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{mpsc, oneshot};
 use truckbed_core::events::Event;
+
+use crate::dto::{PlayerMessage, StopReason};
 use truckbed_core::model::{PlayMode, PlaybackState};
 use truckbed_db::history::{self, Progress};
 
@@ -40,6 +46,9 @@ const HANDOVER: Duration = Duration::from_secs(60);
 /// report can be told so.
 const STOPPED_MEMORY: Duration = Duration::from_secs(3600);
 
+/// How many messages a playback keeps for its viewer; a newer one pushes the oldest out.
+pub const MAX_QUEUED: usize = 5;
+
 /// How often the server looks for playbacks that ended by themselves.
 pub const REAP_EVERY: Duration = Duration::from_secs(5);
 
@@ -51,16 +60,23 @@ pub const MAX_GAP: Duration = Duration::from_secs(15);
 pub const SAVE_EVERY: Duration = Duration::from_secs(60);
 
 /// The playback settings the API applies (`[playback]`), without a restart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaybackPolicy {
     /// Playing time a playback needs to get a watch history entry; 0: every playback.
     pub history_min_seconds: u32,
+    /// Minutes a playback may stay paused before it ends; 0: no limit.
+    pub paused_timeout_minutes: u32,
+    /// What players are told when the server stops or restarts; `None`: their own standard
+    /// sentence.
+    pub shutdown_message: Option<String>,
 }
 
 impl Default for PlaybackPolicy {
     fn default() -> Self {
         Self {
             history_min_seconds: 60,
+            paused_timeout_minutes: 0,
+            shutdown_message: None,
         }
     }
 }
@@ -87,6 +103,10 @@ pub struct Playback {
     pub position_ms: Option<i64>,
     last_seen: Instant,
     handover_until: Option<Instant>,
+    /// Since when it has been paused; `None` while it isn't. Carried over a change of stream.
+    paused_since: Option<Instant>,
+    /// Messages for the viewer that the player hasn't taken yet, oldest first.
+    messages: Vec<PlayerMessage>,
     record: Record,
 }
 
@@ -248,14 +268,38 @@ enum Write {
     Flush(oneshot::Sender<()>),
 }
 
+/// A playback that ended for a reason its viewer is told: someone stopped it, or it was
+/// paused for too long.
+#[derive(Debug, Clone)]
+struct Stopped {
+    user_id: i64,
+    at: Instant,
+    reason: StopReason,
+    /// The message the stop came with.
+    message: Option<PlayerMessage>,
+    /// Messages the player hadn't taken when the playback ended.
+    pending: Vec<PlayerMessage>,
+}
+
+/// Why a playback the player still names isn't live, when it didn't just go quiet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopInfo {
+    pub reason: StopReason,
+    /// The message the stop came with, if any.
+    pub message: Option<PlayerMessage>,
+}
+
 /// The live playbacks.
 #[derive(Debug)]
 pub struct Playbacks {
     live: Mutex<HashMap<String, Playback>>,
-    /// Playbacks someone other than their viewer stopped: the viewer and when.
-    stopped: Mutex<HashMap<String, (i64, Instant)>>,
+    /// Playbacks that ended for a reason their viewer is told, by id.
+    stopped: Mutex<HashMap<String, Stopped>>,
     history_min_seconds: AtomicU32,
+    paused_timeout_minutes: AtomicU32,
+    shutdown_message: Mutex<Option<String>>,
     next_key: AtomicU64,
+    next_message: AtomicU64,
     /// Added to the clock (ms): see [`Self::skip_ahead`].
     skipped_ms: AtomicU64,
     writes: mpsc::UnboundedSender<Write>,
@@ -270,7 +314,10 @@ impl Default for Playbacks {
             live: Mutex::default(),
             stopped: Mutex::default(),
             history_min_seconds: AtomicU32::new(PlaybackPolicy::default().history_min_seconds),
+            paused_timeout_minutes: AtomicU32::new(0),
+            shutdown_message: Mutex::default(),
             next_key: AtomicU64::new(1),
+            next_message: AtomicU64::new(1),
             skipped_ms: AtomicU64::new(0),
             writes,
             writer: Mutex::new(Some(writer)),
@@ -281,6 +328,10 @@ impl Default for Playbacks {
 impl Playbacks {
     fn live(&self) -> std::sync::MutexGuard<'_, HashMap<String, Playback>> {
         self.live.lock().expect("playbacks lock")
+    }
+
+    fn stopped(&self) -> std::sync::MutexGuard<'_, HashMap<String, Stopped>> {
+        self.stopped.lock().expect("stopped playbacks lock")
     }
 
     /// The clock playing time and quiet playbacks are measured with.
@@ -298,6 +349,8 @@ impl Playbacks {
     pub fn policy(&self) -> PlaybackPolicy {
         PlaybackPolicy {
             history_min_seconds: self.history_min_seconds.load(Ordering::Relaxed),
+            paused_timeout_minutes: self.paused_timeout_minutes.load(Ordering::Relaxed),
+            shutdown_message: self.shutdown_message(),
         }
     }
 
@@ -305,6 +358,17 @@ impl Playbacks {
     pub fn set_policy(&self, policy: PlaybackPolicy) {
         self.history_min_seconds
             .store(policy.history_min_seconds, Ordering::Relaxed);
+        self.paused_timeout_minutes
+            .store(policy.paused_timeout_minutes, Ordering::Relaxed);
+        *self.shutdown_message.lock().expect("shutdown message lock") = policy.shutdown_message;
+    }
+
+    /// What players are told when the server stops or restarts (`playback.shutdown_message`).
+    pub fn shutdown_message(&self) -> Option<String> {
+        self.shutdown_message
+            .lock()
+            .expect("shutdown message lock")
+            .clone()
     }
 
     fn history_min(&self) -> Duration {
@@ -347,11 +411,15 @@ impl Playbacks {
             Some(p) if p.user_id == new.user_id => live.remove(id),
             _ => None,
         });
-        let (carried, ended) = match old {
+        let (mut carried, ended) = match old {
             Some(old) if old.item_id == new.item_id => (Some(old), None),
             other => (None, other),
         };
         let fresh = carried.is_none();
+        let (paused_since, messages) = match &mut carried {
+            Some(old) => (old.paused_since, std::mem::take(&mut old.messages)),
+            None => (None, Vec::new()),
+        };
         let record = match &carried {
             Some(old) => {
                 let mut record = old.record.clone();
@@ -395,6 +463,8 @@ impl Playbacks {
             address: new.address,
             last_seen: now,
             handover_until: None,
+            paused_since,
+            messages,
             record,
         };
         let started = fresh.then(|| playback.started());
@@ -437,6 +507,10 @@ impl Playbacks {
                 _ => {}
             }
             p.state = state;
+            p.paused_since = match state {
+                PlaybackState::Paused => p.paused_since.or(Some(now)),
+                _ => None,
+            };
             let (session_id, user_id, item_id, position_ms) =
                 (p.id.clone(), p.user_id, p.item_id, p.position_ms);
             match (was_paused, is_paused) {
@@ -530,22 +604,106 @@ impl Playbacks {
         }
     }
 
-    /// Remembers that someone else stopped `user_id`'s playback `id`.
-    pub fn mark_stopped(&self, id: &str, user_id: i64) {
-        let now = self.now();
-        self.stopped
-            .lock()
-            .expect("stopped playbacks lock")
-            .insert(id.to_owned(), (user_id, now));
+    /// Remembers why an ended playback ended, with the message the stop came with, so its
+    /// player's next report can be told; messages it hadn't taken yet wait for that report.
+    pub fn mark_stopped(
+        &self,
+        playback: &Playback,
+        reason: StopReason,
+        message: Option<PlayerMessage>,
+    ) {
+        let stopped = Stopped {
+            user_id: playback.user_id,
+            at: self.now(),
+            reason,
+            message,
+            pending: playback.messages.clone(),
+        };
+        self.stopped().insert(playback.id.clone(), stopped);
     }
 
-    /// Whether `user_id`'s ended playback `id` was stopped by someone else.
-    pub fn was_stopped(&self, id: &str, user_id: i64) -> bool {
-        self.stopped
-            .lock()
-            .expect("stopped playbacks lock")
+    /// Why `user_id`'s ended playback `id` ended, if it didn't just go quiet: someone else
+    /// stopped it, or it was paused for too long.
+    pub fn stop_info(&self, id: &str, user_id: i64) -> Option<StopInfo> {
+        self.stopped()
             .get(id)
-            .is_some_and(|(user, _)| *user == user_id)
+            .filter(|s| s.user_id == user_id)
+            .map(|s| StopInfo {
+                reason: s.reason,
+                message: s.message.clone(),
+            })
+    }
+
+    /// A message from `sender_name`, with a new id, sent now.
+    pub fn new_message(&self, text: String, sender_name: String) -> PlayerMessage {
+        PlayerMessage {
+            id: self.next_message.fetch_add(1, Ordering::Relaxed) as i64,
+            text,
+            sent_at: now_ms(),
+            sender_name,
+        }
+    }
+
+    /// Queues `message` for the viewer of playback `id`. Returns the viewer, or `None` if the
+    /// playback isn't live.
+    pub fn queue_message(&self, id: &str, message: PlayerMessage) -> Option<i64> {
+        let mut live = self.live();
+        let p = live.get_mut(id)?;
+        push_message(&mut p.messages, message);
+        Some(p.user_id)
+    }
+
+    /// Queues `message` for the viewer of every live playback, in one step. Returns each
+    /// playback that got it, as `(session, viewer)`.
+    pub fn queue_message_all(&self, message: &PlayerMessage) -> Vec<(String, i64)> {
+        let mut live = self.live();
+        live.values_mut()
+            .map(|p| {
+                push_message(&mut p.messages, message.clone());
+                (p.id.clone(), p.user_id)
+            })
+            .collect()
+    }
+
+    /// Takes the messages waiting for `user_id`'s playback `id`, oldest first: from the live
+    /// playback, or from one that ended for a reason the player is told.
+    pub fn take_messages(&self, id: &str, user_id: i64) -> Vec<PlayerMessage> {
+        if let Some(p) = self.live().get_mut(id).filter(|p| p.user_id == user_id) {
+            return std::mem::take(&mut p.messages);
+        }
+        self.stopped()
+            .get_mut(id)
+            .filter(|s| s.user_id == user_id)
+            .map(|s| std::mem::take(&mut s.pending))
+            .unwrap_or_default()
+    }
+
+    /// Takes the playbacks paused for longer than [`PlaybackPolicy::paused_timeout_minutes`]
+    /// out of the live list, and remembers why they ended. None without a limit. Pass each
+    /// to [`finish`] and stop its HLS session.
+    pub fn reap_paused(&self) -> Vec<Playback> {
+        let minutes = self.paused_timeout_minutes.load(Ordering::Relaxed);
+        if minutes == 0 {
+            return Vec::new();
+        }
+        let limit = Duration::from_secs(u64::from(minutes) * 60);
+        let now = self.now();
+        let ended: Vec<Playback> = {
+            let mut live = self.live();
+            let ids: Vec<String> = live
+                .values()
+                .filter(|p| {
+                    p.paused_since
+                        .is_some_and(|since| now.saturating_duration_since(since) > limit)
+                })
+                .map(|p| p.id.clone())
+                .collect();
+            ids.iter().filter_map(|id| live.remove(id)).collect()
+        };
+        for playback in &ended {
+            self.mark_stopped(playback, StopReason::PausedTimeout, None);
+        }
+        ended
     }
 
     /// Takes the playbacks that ended by themselves out of the live list: direct play that
@@ -553,10 +711,8 @@ impl Playbacks {
     /// Pass each to [`finish`].
     pub fn reap(&self, direct_idle: Duration, hls_alive: impl Fn(&str) -> bool) -> Vec<Playback> {
         let now = self.now();
-        self.stopped
-            .lock()
-            .expect("stopped playbacks lock")
-            .retain(|_, (_, at)| now.saturating_duration_since(*at) < STOPPED_MEMORY);
+        self.stopped()
+            .retain(|_, s| now.saturating_duration_since(s.at) < STOPPED_MEMORY);
         let mut live = self.live();
         let ended: Vec<String> = live
             .values()
@@ -581,7 +737,7 @@ impl Playbacks {
 }
 
 /// Ends a playback taken out of the live list ([`Playbacks::end`], [`Playbacks::reap`],
-/// [`Playbacks::end_all`], or replaced in [`Playbacks::start`]): finishes its watch history
+/// [`Playbacks::reap_paused`], [`Playbacks::end_all`], or replaced in [`Playbacks::start`]): finishes its watch history
 /// entry and publishes `playback_stopped`. Every way a playback ends goes through here.
 pub fn finish(state: &crate::AppState, playback: Playback) {
     let stopped = playback.stopped();
@@ -598,14 +754,22 @@ pub async fn finish_all(state: &crate::AppState) {
     state.playbacks.flush().await;
 }
 
+/// Adds a message to a playback's queue, pushing the oldest out past [`MAX_QUEUED`].
+fn push_message(queue: &mut Vec<PlayerMessage>, message: PlayerMessage) {
+    queue.push(message);
+    if queue.len() > MAX_QUEUED {
+        queue.drain(..queue.len() - MAX_QUEUED);
+    }
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Watches for playbacks that ended by themselves and ends them ([`finish`]), for as long
-/// as the state lives.
+/// Watches for playbacks that ended by themselves and ends them ([`reap`]), for as long as
+/// the state lives.
 pub fn spawn_reaper(state: &crate::AppState) {
     let weak = std::sync::Arc::downgrade(&state.0);
     tokio::spawn(async move {
@@ -613,16 +777,29 @@ pub fn spawn_reaper(state: &crate::AppState) {
         loop {
             tick.tick().await;
             let Some(state) = weak.upgrade() else { break };
-            let state = crate::AppState(state);
-            let ended = state
-                .playbacks
-                .reap(DIRECT_IDLE, |id| state.transcoder.get(id).is_some());
-            for playback in ended {
-                tracing::info!(session = %playback.id, mode = ?playback.mode, "playback ended by itself");
-                finish(&state, playback);
-            }
+            reap(&crate::AppState(state)).await;
         }
     });
+}
+
+/// Ends ([`finish`]) the playbacks that ended by themselves: direct play gone quiet, HLS
+/// sessions that are gone, and playbacks paused for too long, whose HLS sessions stop too.
+/// One round of [`spawn_reaper`].
+pub async fn reap(state: &crate::AppState) {
+    let ended = state
+        .playbacks
+        .reap(DIRECT_IDLE, |id| state.transcoder.get(id).is_some());
+    for playback in ended {
+        tracing::info!(session = %playback.id, mode = ?playback.mode, "playback ended by itself");
+        finish(state, playback);
+    }
+    for playback in state.playbacks.reap_paused() {
+        tracing::info!(session = %playback.id, "playback paused for too long, ended");
+        let id = playback.id.clone();
+        finish(state, playback);
+        // An HLS session's encoders stop and its files go; a direct-play one has none.
+        state.transcoder.stop(&id).await;
+    }
 }
 
 /// Starts the task that writes watch history entries, one write at a time in the order
@@ -792,10 +969,134 @@ mod tests {
         assert_eq!(all.get("a").unwrap().position_ms, Some(2_000));
         assert!(all.report("nope", 1, None, 0).is_none());
         // Only the viewer of a playback someone else stopped is told so.
-        all.mark_stopped("gone", 1);
-        assert!(all.was_stopped("gone", 1));
-        assert!(!all.was_stopped("gone", 2) && !all.was_stopped("a", 1));
+        all.start(new("gone", 8, PlayMode::Direct), None);
+        let gone = all.end("gone").unwrap();
+        all.mark_stopped(&gone, StopReason::Stopped, None);
+        assert_eq!(
+            all.stop_info("gone", 1).map(|s| s.reason),
+            Some(StopReason::Stopped)
+        );
+        assert!(all.stop_info("gone", 2).is_none() && all.stop_info("a", 1).is_none());
         assert!(all.report("a", 2, None, 0).is_none());
+    }
+
+    fn message(all: &Playbacks, text: &str) -> PlayerMessage {
+        all.new_message(text.into(), "Admin".into())
+    }
+
+    fn texts(messages: &[PlayerMessage]) -> Vec<&str> {
+        messages.iter().map(|m| m.text.as_str()).collect()
+    }
+
+    #[test]
+    fn messages_wait_for_the_viewers_next_report_and_keep_the_newest() {
+        let all = Playbacks::default();
+        all.start(new("a", 7, PlayMode::Direct), None);
+        let mut other = new("b", 8, PlayMode::Direct);
+        other.user_id = 2;
+        all.start(other, None);
+        assert_eq!(all.queue_message("a", message(&all, "one")), Some(1));
+        assert_eq!(all.queue_message("nope", message(&all, "lost")), None);
+        // Only the viewer takes them, once, in order.
+        assert!(all.take_messages("a", 2).is_empty());
+        let taken = all.take_messages("a", 1);
+        assert_eq!(texts(&taken), ["one"]);
+        assert_eq!(taken[0].sender_name, "Admin");
+        assert!(all.take_messages("a", 1).is_empty());
+
+        // A burst keeps the newest few; ids rise.
+        for n in 0..MAX_QUEUED + 2 {
+            all.queue_message("a", message(&all, &format!("m{n}")));
+        }
+        let taken = all.take_messages("a", 1);
+        assert_eq!(taken.len(), MAX_QUEUED);
+        assert_eq!(taken[0].text, "m2");
+        assert!(taken.windows(2).all(|w| w[0].id < w[1].id));
+
+        // To everyone: every playback in one step.
+        let mut reached = all.queue_message_all(&message(&all, "all"));
+        reached.sort();
+        assert_eq!(reached, [("a".to_owned(), 1), ("b".to_owned(), 2)]);
+        assert_eq!(texts(&all.take_messages("b", 2)), ["all"]);
+    }
+
+    #[test]
+    fn a_message_survives_a_change_of_stream_and_a_stop() {
+        let all = Playbacks::default();
+        all.start(new("a", 7, PlayMode::Direct), None);
+        all.queue_message("a", message(&all, "hello"));
+        assert!(all.begin_handover("a", 1));
+        all.start(new("b", 7, PlayMode::Transcode), Some("a"));
+        assert!(all.take_messages("a", 1).is_empty());
+        assert_eq!(texts(&all.take_messages("b", 1)), ["hello"]);
+
+        // A message the player hadn't taken arrives with the stop's own.
+        all.queue_message("b", message(&all, "first"));
+        let ended = all.end("b").unwrap();
+        all.mark_stopped(&ended, StopReason::Stopped, Some(message(&all, "bye")));
+        let info = all.stop_info("b", 1).unwrap();
+        assert_eq!(
+            (info.reason, info.message.map(|m| m.text)),
+            (StopReason::Stopped, Some("bye".into()))
+        );
+        assert_eq!(texts(&all.take_messages("b", 1)), ["first"]);
+        assert!(all.take_messages("b", 1).is_empty());
+        // The stop itself is told again until the server forgets it.
+        assert!(all.stop_info("b", 1).is_some());
+        all.skip_ahead(STOPPED_MEMORY + Duration::from_secs(1));
+        all.reap(DIRECT_IDLE, |_| true);
+        assert!(all.stop_info("b", 1).is_none());
+    }
+
+    #[test]
+    fn a_playback_paused_too_long_ends_and_says_why() {
+        let all = Playbacks::default();
+        let minutes = |m| {
+            all.set_policy(PlaybackPolicy {
+                paused_timeout_minutes: m,
+                ..PlaybackPolicy::default()
+            })
+        };
+        let report = |id, state| all.report(id, 1, Some(state), 0).unwrap();
+        all.start(new("a", 7, PlayMode::Direct), None);
+        report("a", PlaybackState::Playing);
+        report("a", PlaybackState::Paused);
+        // No limit by default.
+        all.skip_ahead(Duration::from_secs(3600));
+        report("a", PlaybackState::Paused);
+        assert!(all.reap_paused().is_empty());
+
+        // Paused time counts from the first paused report, not the latest.
+        minutes(10);
+        let ended = all.reap_paused();
+        assert_eq!(ended.len(), 1);
+        assert_eq!(
+            all.stop_info("a", 1).map(|s| (s.reason, s.message)),
+            Some((StopReason::PausedTimeout, None))
+        );
+
+        // Playing again starts the count over; a change of stream keeps it.
+        all.start(new("b", 7, PlayMode::Direct), None);
+        report("b", PlaybackState::Paused);
+        all.skip_ahead(Duration::from_secs(9 * 60));
+        report("b", PlaybackState::Playing);
+        report("b", PlaybackState::Paused);
+        all.skip_ahead(Duration::from_secs(9 * 60));
+        assert!(all.reap_paused().is_empty(), "paused 9 minutes");
+        all.start(new("c", 7, PlayMode::Transcode), Some("b"));
+        all.skip_ahead(Duration::from_secs(2 * 60));
+        let ended = all.reap_paused();
+        assert_eq!(
+            ended.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["c"]
+        );
+
+        // Buffering isn't paused.
+        all.start(new("d", 7, PlayMode::Direct), None);
+        report("d", PlaybackState::Paused);
+        report("d", PlaybackState::Buffering);
+        all.skip_ahead(Duration::from_secs(3600));
+        assert!(all.reap_paused().is_empty());
     }
 
     #[test]
@@ -882,6 +1183,7 @@ mod tests {
         let all = Playbacks::default();
         all.set_policy(PlaybackPolicy {
             history_min_seconds: 20,
+            ..PlaybackPolicy::default()
         });
         all.start(new("short", 8, PlayMode::Direct), None);
         all.start(new("a", 7, PlayMode::Direct), None);
@@ -919,6 +1221,7 @@ mod tests {
         assert!(writes(&all).is_empty());
         all.set_policy(PlaybackPolicy {
             history_min_seconds: 0,
+            ..PlaybackPolicy::default()
         });
         all.start(new("zero", 9, PlayMode::Direct), None);
         all.finalise(all.end("zero").unwrap());

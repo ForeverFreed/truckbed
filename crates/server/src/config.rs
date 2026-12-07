@@ -34,13 +34,25 @@ pub struct PlaybackSettings {
     /// Seconds a playback must actually play before it goes into the watch history and the
     /// statistics. 0: every playback does.
     pub history_min_seconds: u32,
+    /// End playback paused for longer than
+    ///
+    /// Minutes a playback may stay paused before the server ends it. The viewer is told why
+    /// and can carry on. 0: no limit.
+    pub paused_timeout_minutes: u32,
+    /// Message when the server stops
+    ///
+    /// Shown to everyone watching when the server stops or restarts, up to 500 characters.
+    /// Empty: a standard sentence saying the server is stopping or restarting.
+    pub shutdown_message: Option<String>,
 }
 
 impl Default for PlaybackSettings {
     fn default() -> Self {
+        let policy = truckbed_api::playbacks::PlaybackPolicy::default();
         Self {
-            history_min_seconds: truckbed_api::playbacks::PlaybackPolicy::default()
-                .history_min_seconds,
+            history_min_seconds: policy.history_min_seconds,
+            paused_timeout_minutes: policy.paused_timeout_minutes,
+            shutdown_message: policy.shutdown_message,
         }
     }
 }
@@ -49,6 +61,16 @@ impl SettingsSection for PlaybackSettings {
     const KEY: &'static str = "playback";
     const TITLE: &'static str = "Playback";
     const CATEGORY: &'static str = "playback";
+
+    fn validate(&self) -> Result<(), String> {
+        let max = truckbed_api::dto::MESSAGE_MAX_CHARS;
+        if let Some(text) = &self.shutdown_message
+            && text.trim().chars().count() > max
+        {
+            return Err(format!("shutdown_message must be at most {max} characters"));
+        }
+        Ok(())
+    }
 }
 
 /// The playback settings from saved settings: what the API applies without a restart.
@@ -58,6 +80,41 @@ pub fn playback_policy(
     let playback: PlaybackSettings = settings.get();
     truckbed_api::playbacks::PlaybackPolicy {
         history_min_seconds: playback.history_min_seconds,
+        paused_timeout_minutes: playback.paused_timeout_minutes,
+        // Trimmed; nothing left is no message.
+        shutdown_message: playback
+            .shutdown_message
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty()),
+    }
+}
+
+#[cfg(test)]
+mod playback_tests {
+    use super::*;
+
+    #[test]
+    fn the_shutdown_message_is_trimmed_and_bounded() {
+        let with = |text: &str| PlaybackSettings {
+            shutdown_message: Some(text.into()),
+            ..Default::default()
+        };
+        let long = "é".repeat(500);
+        assert!(with(&format!(" {long} ")).validate().is_ok());
+        assert!(with(&format!("{long}é")).validate().is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let load = |toml: &str| {
+            std::fs::write(&file, toml).unwrap();
+            playback_policy(&registry().load(Some(&file)).unwrap().settings)
+        };
+        let policy =
+            load("[playback]\npaused_timeout_minutes = 15\nshutdown_message = \"  Back soon  \"\n");
+        assert_eq!(policy.paused_timeout_minutes, 15);
+        assert_eq!(policy.shutdown_message.as_deref(), Some("Back soon"));
+        let policy = load("[playback]\nshutdown_message = \"   \"\n");
+        assert_eq!(policy.shutdown_message, None);
     }
 }
 

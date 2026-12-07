@@ -5,33 +5,10 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{ADMIN_PASSWORD, Harness, next_frame, open_events, read_until};
+use common::{ADMIN_PASSWORD, Harness, PASSWORD, next_frame, open_events, read_until, role, user};
 use serde_json::{Value, json};
 use truckbed_api::accounts::MfaRequirement;
 use truckbed_core::model::Permission;
-
-const PASSWORD: &str = "a good password 1";
-
-/// Creates a role and returns its id.
-async fn role(h: &Harness, admin: &str, body: Value) -> i64 {
-    let r = h.post("/api/v1/roles", Some(admin), body).await;
-    r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()
-}
-
-/// Creates an account (`extra` adds request fields), signs it in, and returns its id and token.
-async fn user(h: &Harness, admin: &str, name: &str, extra: Value) -> (i64, String) {
-    let mut body = json!({"username": name, "password": PASSWORD});
-    for (key, value) in extra.as_object().unwrap() {
-        body[key] = value.clone();
-    }
-    let created = h.post("/api/v1/users", Some(admin), body).await;
-    let id = created.json_at(StatusCode::CREATED)["id"].as_i64().unwrap();
-    let token = h.login(name, PASSWORD).await.json_ok()["token"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    (id, token)
-}
 
 async fn library(h: &Harness, admin: &str, name: &str) -> i64 {
     let r = h
@@ -393,6 +370,17 @@ const GUARDED: &[(&str, &str, Permission)] = &[
     ("POST", "/api/v1/invites", Permission::ManageUsers),
     ("DELETE", "/api/v1/invites/{id}", Permission::ManageUsers),
     ("GET", "/api/v1/playback", Permission::ManageUsers),
+    ("POST", "/api/v1/playback/messages", Permission::ManageUsers),
+    (
+        "POST",
+        "/api/v1/playback/{session}/message",
+        Permission::ManageUsers,
+    ),
+    (
+        "POST",
+        "/api/v1/playback/{session}/stop",
+        Permission::ManageUsers,
+    ),
     ("POST", "/api/v1/libraries", Permission::ManageLibraries),
     (
         "PATCH",
