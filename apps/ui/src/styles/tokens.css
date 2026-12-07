@@ -138,9 +138,11 @@
   --sidebar-w-collapsed: 72px;
   --topbar-h: 56px;
   --tabbar-h: 64px;
+  /* The offline banner's height while it shows (`data-offline` on <html>, below); 0 otherwise. */
+  --banner-h: 0px;
   /* Where content sticks under the top bar: the bar's height plus the overscan margin and
-     safe-area inset the bar itself sits below. */
-  --sticky-top: calc(var(--topbar-h) + var(--safe-top) + var(--overscan-y));
+     safe-area inset the bar itself sits below, and the offline banner stuck under the bar. */
+  --sticky-top: calc(var(--topbar-h) + var(--safe-top) + var(--overscan-y) + var(--banner-h));
   /* What a layer at the bottom screen edge stays above: the overscan margin and the safe-area
      inset, and on phones the tab bar too (the block below). */
   --edge-bottom: calc(var(--overscan-y) + var(--safe-bottom));
@@ -173,6 +175,12 @@
    page leaves no room for one. */
 html[data-shell-tabbar] {
   --tabbar-h: 0px;
+}
+
+/* The offline banner is showing (`OfflineBanner`): it sticks right under the top bar, and
+   whatever sticks under the bar moves down by its height. */
+html[data-offline] {
+  --banner-h: var(--control-sm);
 }
 
 /* Phones: the tab bar sits at the bottom edge and covers the safe-area inset itself. */

@@ -81,8 +81,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       {!phone && <Sidebar collapsed={collapsed} onToggle={toggle} />}
       <div className={s.column}>
-        <OfflineBanner />
         <TopBar phone={phone} />
+        <OfflineBanner />
         <main id="main" className={s.main} tabIndex={-1}>
           {children}
         </main>

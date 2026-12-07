@@ -99,15 +99,24 @@ export function PermissionDenied() {
   );
 }
 
-/** Persistent slim banner while the server can't be reached; recovers silently (§9). */
+/**
+ * Persistent slim banner while the server can't be reached; recovers silently (§9). It sticks
+ * right under the top bar; `data-offline` on <html> moves whatever else sticks there down by
+ * the banner's height (`--banner-h`, tokens.css).
+ */
 export function OfflineBanner() {
   const { t } = useTranslation();
   const reachable = useServerReachable();
+  useEffect(() => {
+    if (reachable) return;
+    document.documentElement.setAttribute("data-offline", "");
+    return () => document.documentElement.removeAttribute("data-offline");
+  }, [reachable]);
   if (reachable) return null;
   return (
     <div className={s.offline} role="status">
       <Icon icon={CloudOff} size="sm" />
-      {t("states.offline")}
+      <span className={s.offlineText}>{t("states.offline")}</span>
     </div>
   );
 }

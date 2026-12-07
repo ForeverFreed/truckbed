@@ -295,6 +295,47 @@ test("a list's header sticks right below the top bar, whatever the bar keeps cle
   await expect.poll(gap, "gap between the top bar's bottom edge and the stuck table header").toBe(0);
 });
 
+test("offline: the banner sticks under the top bar, with the list's header under it", async ({ page }, info) => {
+  await signIn(page);
+  await page.goto(`${await catalogPath(page)}?view=list&sort=title&order=asc`);
+  const head = page.getByRole("table").getByRole("rowgroup").first();
+  await expect(head).toBeVisible();
+  if (info.project.name !== "tv") await setSafeArea(page, 24, 0);
+  // The server stops answering: the health probe would otherwise bring the page back online.
+  await page.route("**/health", (route) => route.abort("connectionrefused"));
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  const banner = page.getByRole("status").filter({ hasText: "Can't reach the server" });
+  await expect(banner).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 3000));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1500);
+  const edges = async () => {
+    const bar = await page.locator("header").first().boundingBox();
+    const mid = await banner.boundingBox();
+    const box = await head.boundingBox();
+    if (!bar || !mid || !box) return null;
+    return { bannerBelowBar: Math.round(mid.y - (bar.y + bar.height)), headerBelowBanner: Math.round(box.y - (mid.y + mid.height)), bannerHeight: Math.round(mid.height) > 0 };
+  };
+  await expect.poll(edges, "gaps between the top bar, the offline banner and the stuck table header").toEqual({ bannerBelowBar: 0, headerBelowBanner: 0, bannerHeight: true });
+});
+
+test("the top progress line keeps clear of the status bar and the overscan margin", async ({ page }, info) => {
+  await signIn(page);
+  await page.goto("/");
+  await expect(page.locator("#main")).toBeVisible();
+  const tv = info.project.name === "tv";
+  if (!tv) await setSafeArea(page, 24, 0);
+  const view = page.viewportSize()!;
+  const line = () =>
+    page.evaluate(() => {
+      const el = Array.from(document.querySelectorAll<HTMLElement>("#root > [aria-hidden='true'], body > [aria-hidden='true']")).find((e) => getComputedStyle(e).position === "fixed");
+      if (!el) return null;
+      const css = getComputedStyle(el);
+      return { top: parseFloat(css.top), left: parseFloat(css.left), right: parseFloat(css.right) };
+    });
+  const x = tv ? view.width * 0.05 : 0;
+  await expect.poll(line, "the top progress line's offsets").toEqual({ top: tv ? view.height * 0.05 : 24, left: x, right: x });
+});
+
 test("layers at the bottom edge stay above the tab bar, the overscan margin and the gesture bar", async ({ page }, info) => {
   await signIn(page);
   await page.goto("/admin/general");
