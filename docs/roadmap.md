@@ -312,6 +312,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 ### Web UI screens (components, CSS, copy, accessibility)
 
 **Fix first**
+- **UI-063** (`apps/ui/src/lib/pressFeedback.ts`). Owner report from a phone: the touch ripple feels odd on the settings pages' buttons and rows. Not yet looked into: reproduce it on the settings lists first (the ripple's shape on full-width rows, its 80 ms wait, and whether it shows after the page has already changed are the places to start).
 - **UI-061** (`apps/ui/src/components/States.module.css`). `OfflineBanner` (sticky) and `TopProgress` (fixed) sit at the top edge without `--safe-top` and `--overscan-y`, and the banner overlaps the sticky top bar once the page scrolls. Add the insets and decide how the banner stacks with the top bar.
 
 **Smaller**
