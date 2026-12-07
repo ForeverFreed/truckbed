@@ -1,4 +1,4 @@
-import type { BulkResult, components, CreateUserRequest, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
+import type { Appearance, BulkResult, components, CreateUserRequest, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call, callStatus } from "./client";
@@ -38,6 +38,8 @@ export const keys = {
   devices: ["devices"] as const,
   directories: (path: string) => ["system", "directories", path] as const,
   views: ["views"] as const,
+  appearance: ["appearance"] as const,
+  themes: ["themes"] as const,
 };
 
 // ---- session ---------------------------------------------------------------------------
@@ -52,6 +54,18 @@ export function useMe(enabled: boolean) {
     queryFn: ({ signal }) => call(api.GET("/api/v1/auth/me", { signal })),
     enabled,
     retry: false,
+  });
+}
+
+/**
+ * The theme this client wears (`lib/theme.ts`): the signed-in user's own, or the server's.
+ * Asked for signed out too, so the sign-in pages wear the server's theme.
+ */
+export function useAppearance() {
+  return useQuery({
+    queryKey: keys.appearance,
+    queryFn: ({ signal }) => call(api.GET("/api/v1/appearance", { signal })),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -113,10 +127,12 @@ export function useSetup() {
 /**
  * Drop everything cached for the current user. `me` is kept as a query and updated in
  * place: `Boot` observes it, and an observer keeps watching a removed query (it would never
- * see the new user, or would keep showing the old one).
+ * see the new user, or would keep showing the old one). The theme is kept the same way and
+ * asked for again: who is signed in decides whose theme it is.
  */
 export function clearUserData(qc: QueryClient) {
-  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "setup" && q.queryKey[0] !== keys.me[0] });
+  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "setup" && q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.appearance[0] });
+  void qc.invalidateQueries({ queryKey: keys.appearance });
 }
 
 /** Signed out (or the session ended): forget the user, and `Boot` shows sign-in. */
@@ -399,6 +415,10 @@ export function useUpdatePreferences() {
     mutationFn: (body: UserPreferences) => call(api.PUT("/api/v1/me/preferences", { body })),
     onSuccess: (saved) => {
       if (isLatest()) qc.setQueryData(keys.preferences, saved);
+      // A new theme of one's own: ask the server what to wear now.
+      const worn = qc.getQueryData<Appearance>(keys.appearance);
+      const own = worn?.source === "user" ? worn.choice : null;
+      if (JSON.stringify(own) !== JSON.stringify(saved.theme ?? null)) return qc.invalidateQueries({ queryKey: keys.appearance });
     },
     onError: () => {
       if (isLatest()) return qc.invalidateQueries({ queryKey: keys.preferences });

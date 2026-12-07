@@ -1,0 +1,112 @@
+{
+  "contrast": [
+    {
+      "least": 4.5,
+      "text": "text1",
+      "on": [
+        "bg",
+        "surface1",
+        "surface2",
+        "surface3"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "text2",
+      "on": [
+        "bg",
+        "surface1",
+        "surface2",
+        "surface3"
+      ]
+    },
+    {
+      "least": 3,
+      "text": "text3",
+      "on": [
+        "bg",
+        "surface1",
+        "surface2"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "accent",
+      "on": [
+        "bg",
+        "surface1",
+        "surface2"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "onAccent",
+      "on": [
+        "accent",
+        "accentHover"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "dangerText",
+      "on": [
+        "bg",
+        "surface1",
+        "surface2",
+        "surface3"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "success",
+      "on": [
+        "bg",
+        "surface1"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "warning",
+      "on": [
+        "bg",
+        "surface1"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "danger",
+      "on": [
+        "bg",
+        "surface1"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "info",
+      "on": [
+        "bg",
+        "surface1"
+      ]
+    }
+  ],
+  "onBackdrop": [
+    {
+      "least": 4.5,
+      "text": "text1"
+    },
+    {
+      "least": 4.5,
+      "text": "text2"
+    }
+  ],
+  "readable": {
+    "least": 3,
+    "text": "text1",
+    "on": [
+      "bg",
+      "surface1",
+      "surface2",
+      "surface3"
+    ]
+  }
+}

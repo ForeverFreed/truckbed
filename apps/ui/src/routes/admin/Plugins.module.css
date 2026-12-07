@@ -1,16 +1,5 @@
 /* Server → Plugins and a plugin's page (DESIGN.md §11.2). */
 
-.loading {
-  padding: var(--space-5) var(--page-gutter);
-}
-
-/* A plugin's page: the way back to the list, above the page header (phones have it in the top bar). */
-.back {
-  margin-block-start: var(--space-3);
-  margin-block-end: calc(var(--space-5) * -1);
-  margin-inline-start: var(--page-gutter);
-}
-
 .installError {
   max-inline-size: var(--measure);
   padding: var(--space-3) var(--space-4);

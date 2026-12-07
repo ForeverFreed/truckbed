@@ -122,9 +122,18 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
           if (ev.type === "user_updated" && ev.userId === userId) later(keys.me);
           if (users) later(keys.users);
           break;
+        case "appearance_changed":
+          later(keys.appearance);
+          later(keys.themes);
+          break;
         case "role_created":
         case "role_updated":
         case "role_deleted":
+          // The user's own role may allow other themes now.
+          if (ev.type === "role_updated") {
+            later(keys.appearance);
+            later(keys.themes);
+          }
           // A role's name and what it gives show on its accounts and invites too.
           if (!users) break;
           later(keys.roles);

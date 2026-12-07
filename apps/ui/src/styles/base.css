@@ -3,6 +3,7 @@
  * global styles; everything else is a CSS Module next to its component.
  */
 @import "./tokens.css";
+@import "./themes.css";
 @import "./fonts.css";
 
 *,

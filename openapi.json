@@ -4935,7 +4935,7 @@
             }
           },
           "409": {
-            "description": "The name is taken, or the server has as many custom themes as it keeps",
+            "description": "The name is taken (`conflict`), or the server has as many custom themes as it keeps (`theme_limit`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5786,6 +5786,22 @@
         "enum": [
           "admin",
           "default"
+        ]
+      },
+      "BuiltinTheme": {
+        "type": "string",
+        "description": "The themes every server has. Their colours are part of the web UI.",
+        "enum": [
+          "dark",
+          "light",
+          "graphite",
+          "midnight",
+          "paper",
+          "fjord",
+          "forest",
+          "aurora",
+          "ember",
+          "starfield"
         ]
       },
       "BulkFailure": {

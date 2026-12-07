@@ -1058,6 +1058,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           setRoot(el);
         }}
         className={cx(s.player, idle && s.idle, underPage && s.underPage)}
+        // Over video: dark whatever the theme (styles/themes.css).
+        data-on-media=""
         // Its keys are its own (see `dpad`); the app's remote navigation stays out.
         data-nav-manual=""
         tabIndex={-1}

@@ -1,0 +1,310 @@
+/* Server → Appearance and the theme configurator (DESIGN.md §4.2). */
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-inline-size: var(--measure-wide);
+}
+
+.themes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.theme {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.themeSwatch {
+  flex: none;
+  inline-size: var(--theme-card-min);
+}
+
+.themeMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.themeName {
+  overflow: hidden;
+  font: var(--text-h3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.themeActions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+/* ---- The configurator: the fields, and next to them a picture of the app in the colours. ---- */
+
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (min-width: 1200px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  /* The picture stays in view while the fields scroll. */
+  .previewColumn {
+    position: sticky;
+    top: calc(var(--sticky-top) + var(--space-4));
+  }
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+
+.colorGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.colorGroupTitle {
+  margin-block-end: var(--space-3);
+  font: var(--text-h3);
+}
+
+.colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--theme-card-min), 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+
+.colorRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The browser's colour picker, shown as a square of the colour. */
+.well {
+  flex: none;
+  inline-size: var(--control-md);
+  block-size: var(--control-md);
+  padding: 0;
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.well::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.well::-webkit-color-swatch {
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.well::-moz-color-swatch {
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.hex {
+  min-inline-size: 0;
+}
+
+.previewColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.previewTitle {
+  font: var(--text-h3);
+}
+
+.issues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.issue {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.issueIcon {
+  flex: none;
+  color: var(--warning);
+}
+
+.editorActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The picture: it wears the colours being edited (`themeProps`), so every token below is the
+   draft's, whatever the page wears. */
+.preview {
+  display: flex;
+  overflow: hidden;
+  min-block-size: calc(var(--space-9) * 3);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text-1);
+}
+
+.pvSide {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  inline-size: 30%;
+  padding: var(--space-3);
+  background: var(--surface-1);
+}
+
+.pvNav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.pvNavOn {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.pvNavOn .pvNavIcon {
+  color: var(--accent);
+}
+
+.pvMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding: var(--space-4);
+}
+
+.pvHeading {
+  font: var(--text-h2);
+}
+
+.pvMeta {
+  color: var(--text-2);
+}
+
+.pvHint {
+  color: var(--text-3);
+  font: var(--text-small);
+}
+
+.pvRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pvButton {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-md);
+  padding-inline-start: var(--space-4);
+  padding-inline-end: var(--space-4);
+  border-radius: var(--radius-md);
+  font-weight: 600;
+}
+
+.pvPrimary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.pvPrimaryHover {
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+
+.pvSecondary {
+  background: var(--surface-2);
+}
+
+.pvPressed {
+  background: var(--surface-3);
+}
+
+.pvPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.pvStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font: var(--text-small);
+  font-weight: 600;
+}
+
+.pvSuccess {
+  color: var(--success);
+}
+
+.pvWarning {
+  color: var(--warning);
+}
+
+.pvDanger {
+  color: var(--danger);
+}
+
+.pvInfo {
+  color: var(--info);
+}
+
+.pvError {
+  color: var(--danger-text);
+  font: var(--text-small);
+}
+
+.pvLink {
+  color: var(--accent);
+  font-weight: 600;
+}

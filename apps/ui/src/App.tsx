@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { isApiError, setMfaSetupRequiredHandler, setUnauthorizedHandler } from "@/api/client";
-import { keys, signedOut, useMe, useSetupStatus } from "@/api/queries";
+import { keys, signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/Tooltip";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
 import { useCanAny, UserContext } from "@/lib/session";
+import { setAppearance } from "@/lib/theme";
 import { Login } from "@/routes/Login";
 import s from "./App.module.css";
 
@@ -78,6 +79,11 @@ function Boot() {
   const setup = useSetupStatus();
   const ready = setup.data?.setupRequired === false;
   const me = useMe(ready);
+  // The theme: the server's while signed out, the user's own where their role allows one.
+  const appearance = useAppearance().data;
+  useEffect(() => {
+    if (appearance) setAppearance(appearance);
+  }, [appearance]);
 
   useEffect(() => {
     // The session ended (expired, revoked, signed out elsewhere): drop user data, ask again.

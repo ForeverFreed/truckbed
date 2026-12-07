@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "@/api/client";
 import { useLibraries } from "@/api/queries";
 import { useCreateRole, useDeleteRole, useRoles, useUpdateRole, type Role } from "@/api/roles";
+import { useThemes } from "@/api/themes";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
@@ -17,6 +18,7 @@ import { Page } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
+import { themeName } from "@/components/ThemePicker";
 import { toast } from "@/components/Toast";
 import { Checkbox, RadioGroup, Switch } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
@@ -27,10 +29,12 @@ import shared from "@/styles/shared.module.css";
 import { LibraryChecklist, withinReach } from "./RoleFields";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
+import "@/i18n/themes";
 
 /**
  * Server → Roles (DESIGN.md §11): what each kind of account sees and manages. A role holds its
- * accounts' libraries, whether they see file details, and up to four permissions. The built-in
+ * accounts' libraries, whether they see file details, which themes they may pick, and up to four
+ * permissions. The built-in
  * Admin role only takes a new name; the default role (what new sign-ups get) can't be deleted,
  * and neither can a role that still has users. Nobody changes a role that holds a permission
  * their own role lacks, or gives such a permission out.
@@ -193,6 +197,10 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
   const [libraryIds, setLibraryIds] = useState<number[]>(role?.libraryIds ?? []);
   const [fileDetails, setFileDetails] = useState(role?.fileDetails ?? true);
   const [permissions, setPermissions] = useState<Permission[]>(role?.permissions ?? []);
+  const [chooseTheme, setChooseTheme] = useState(role?.chooseTheme ?? true);
+  const [themeAccess, setThemeAccess] = useState<"all" | "some">(role?.allThemes === false ? "some" : "all");
+  const [themeIds, setThemeIds] = useState<string[]>(role?.themeIds ?? []);
+  const themes = useThemes().data?.themes ?? [];
   const [errors, setErrors] = useState<{ name?: string; form?: string }>({});
   const pending = create.isPending || update.isPending;
   // Managing libraries means every library: nothing to choose.
@@ -213,9 +221,9 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       libraryIds: allLibraries ? [] : libraryIds,
       fileDetails,
       permissions,
-      chooseTheme: role?.chooseTheme ?? true,
-      allThemes: role?.allThemes ?? true,
-      themeIds: role?.themeIds ?? [],
+      chooseTheme,
+      allThemes: themeAccess === "all",
+      themeIds,
     };
     const failed = (err: unknown) =>
       setErrors(
@@ -263,6 +271,8 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
               <dd>{t("admin.roles.detailsShown")}</dd>
               <dt>{t("admin.roles.manageLabel")}</dt>
               <dd>{PERMISSIONS.map((p) => t(SHORT[p])).join(", ")}</dd>
+              <dt>{t("admin.roles.themes")}</dt>
+              <dd>{t("admin.roles.themesAny")}</dd>
             </Facts>
           </>
         ) : (
@@ -278,6 +288,30 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
             />
             {!allLibraries && <LibraryChecklist libraries={libraries} ids={libraryIds} onChange={setLibraryIds} />}
             <Switch label={t("admin.roles.fileDetails")} description={t("admin.roles.fileDetailsHelp")} checked={fileDetails} onCheckedChange={setFileDetails} />
+            <Switch label={t("admin.roles.chooseTheme")} description={t("admin.roles.chooseThemeHelp")} checked={chooseTheme} onCheckedChange={setChooseTheme} />
+            {chooseTheme && (
+              <RadioGroup<"all" | "some">
+                label={t("admin.roles.themesLabel")}
+                value={themeAccess}
+                onValueChange={setThemeAccess}
+                options={[
+                  { value: "all", label: t("admin.roles.themesAll") },
+                  { value: "some", label: t("admin.roles.themesSome") },
+                ]}
+              />
+            )}
+            {chooseTheme && themeAccess === "some" && (
+              <div className={s.checklist} data-role-themes="">
+                {themes.map((theme) => (
+                  <Checkbox
+                    key={theme.id}
+                    label={themeName(t, theme)}
+                    checked={themeIds.includes(theme.id)}
+                    onCheckedChange={(on) => setThemeIds((ids) => (on ? [...ids.filter((x) => x !== theme.id), theme.id] : ids.filter((x) => x !== theme.id)))}
+                  />
+                ))}
+              </div>
+            )}
             <fieldset className={s.paths}>
               <legend className={s.legend}>{t("admin.roles.manageLabel")}</legend>
               <p className={shared.mutedSmall}>{t("admin.roles.manageHelp")}</p>

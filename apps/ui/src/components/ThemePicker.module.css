@@ -1,0 +1,152 @@
+/* Theme cards and the theme chooser (DESIGN.md §4.2). */
+
+.chooser {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.legend {
+  margin-block-end: var(--space-2);
+  font-weight: 600;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--theme-card-min), 1fr));
+  gap: var(--space-3);
+}
+
+/* A card is the radio: the whole of it is the target. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--space-2);
+  border: var(--focus-ring) solid var(--surface-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-1);
+  text-align: start;
+}
+
+.card:hover {
+  border-color: var(--surface-3);
+  background: var(--surface-2);
+}
+
+.card[data-state="checked"] {
+  border-color: var(--accent);
+}
+
+.caption {
+  display: flex;
+  flex-direction: column;
+  padding-inline-start: var(--space-1);
+  padding-inline-end: var(--space-6);
+}
+
+.name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+/* The tick of the picked card, in its bottom corner. */
+.picked {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--icon-lg);
+  block-size: var(--icon-lg);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+[dir="rtl"] .picked {
+  right: auto;
+  left: var(--space-2);
+}
+
+/* The picture of a theme. It wears the theme itself (`themeProps`), so the tokens below are
+   that theme's, whatever the page wears. */
+.swatch {
+  display: flex;
+  overflow: hidden;
+  block-size: var(--theme-swatch-h);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--backdrop), var(--backdrop-far), var(--bg);
+}
+
+.side {
+  flex: none;
+  inline-size: 22%;
+  background: var(--surface-1);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: var(--space-2);
+}
+
+.title,
+.line,
+.accent {
+  flex: none;
+  block-size: var(--space-1);
+  border-radius: var(--radius-full);
+}
+
+.title {
+  inline-size: 55%;
+  background: var(--text-1);
+}
+
+.line {
+  inline-size: 35%;
+  background: var(--text-2);
+}
+
+.tiles {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  min-block-size: 0;
+  margin-block-start: var(--space-1);
+}
+
+.tile {
+  flex: 1;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.accent {
+  inline-size: 30%;
+  block-size: var(--space-2);
+  background: var(--accent);
+}

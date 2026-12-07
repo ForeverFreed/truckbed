@@ -37,6 +37,7 @@ import { setTvLayout, useTvLayout } from "@/lib/tv";
 import { platform } from "@/platform";
 import shared from "@/styles/shared.module.css";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
+import { ThemeSetting } from "./ThemeSetting";
 import s from "./Settings.module.css";
 
 const ChangePasswordDialog = lazy(() => import("@/components/ChangePasswordDialog"));
@@ -502,6 +503,7 @@ function DisplayPage() {
     <MyPage title={t("me.display")}>
       {prefs && (
         <div className={s.prefs}>
+          <ThemeSetting own={prefs.theme ?? null} onChange={(theme) => update((p) => ({ ...p, theme }))} />
           <TvLayoutSetting />
           {fileDetails && (
             <div id="setting-badges">

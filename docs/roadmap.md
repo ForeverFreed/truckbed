@@ -149,11 +149,10 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 1. Roles and permissions
 
-**Built**, except the per-role settings below ([decision](decisions.md#roles-and-permissions)): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
+**Built**, except the per-role settings below ([decision](decisions.md#roles-and-permissions)); the per-role theme rule is built with [themes](#3-themes): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
 
 - **New**, set per role, each built with the feature it belongs to:
   - Playlists on or off.
-  - Whether users pick their own theme, and which themes they may pick.
   - How many remote streams a user may run at once.
   - Offline downloads on or off (takes effect when [downloads](#later) exist).
   - Default audio and subtitle languages for the role's users.
@@ -173,15 +172,14 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 3. Themes
 
-Touches every colour and motion token, `DESIGN.md` §4, and the pixel baselines of every screen at every size ([decision](decisions.md#themes)).
+**Built** ([decision](decisions.md#themes), `DESIGN.md` §4.2): ten built-in themes (five dark, two light, three animated), custom themes made in a configurator with a live preview and contrast warnings, the server's theme (Server → Appearance), a role's rule for whether its users choose and from which themes, and each user's own choice (My settings → Display). The choice is one theme, or a dark and light pair that follows the device. A change to the server's theme, a custom theme or a role's rule reaches open clients without a reload. Animated themes stay still on TVs and with reduced motion.
 
-**Built so far:** the server side. It knows the ten built-in themes, keeps custom themes and the server's theme, lets a role say whether its users choose and from which themes, and tells each client which theme to wear. The web UI doesn't use any of it yet.
-
-- **Changes:** the UI is dark only, with one accent. It gets at least ten built-in themes: the current look, light and grey variants, and livelier animated ones. This replaces the single light theme that was planned.
-- **New:** animated themes may animate more than opacity and transform. On TVs and with reduced motion each falls back to a still variant, so the Chromium 85 floor holds.
-- **New:** a theme configurator in the dashboard for making custom themes.
-- **New:** the admin sets the server's theme and, per [role](#1-roles-and-permissions), whether users choose their own.
-- Needs group 1 for the per-role choice; the themes themselves don't.
+**Open:**
+- No theme has been looked at on a real TV or in the Android shell. The shell's own surfaces (splash, server picker, native tab bar) keep their dark colours.
+- Pixel baselines cover TruckBed Dark only. The other themes rely on the contrast lint and the accessibility sweep in a light and an animated theme.
+- The contrast lint checks token pairs, not every place a colour is used: a component that puts text on an unusual surface can still fall short in one theme.
+- A user's own choice reaches their other devices at the next load, not live.
+- No end-to-end test picks the server's theme on Server → Appearance: the specs share one server, and its theme would change under the others. The API tests cover the save.
 
 ### 4. Stream limits and transcode caps
 
@@ -498,7 +496,6 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-045** (`apps/ui/src/routes/settings/ServerPage.tsx`). `ServerPage` and `MyPage` (in `MySettings.tsx`) are pass-through wrappers around `Page` that add nothing. Use `Page` directly and delete them.
 - **UI-046** (`apps/ui/src/routes/settings/MySettings.tsx`). The display-name input in `MySettings.tsx` has `maxLength={128}`, but validation rejects more than 64 characters, so users can type a value that then fails. Set `maxLength={64}`.
 - **UI-051** (`apps/ui/src/routes/Library.tsx`). The list view's Codec column in `Library.tsx` prints the raw codec id (`hevc`), while the filter chips and `TechDetails` show `codecName()` ("HEVC"). Render `codecName(r.media.videoCodec)`.
-- **UI-056** (`apps/ui/src/styles/tokens.css`). `--scrim-start` and `--fade-to-bg` in `tokens.css` hard-code the dark background as `rgb(14 15 17 / …)` instead of deriving from `--bg`, so a light theme would miss them. Add a comment marking them theme-specific so a future theme overrides them too.
 - **UI-057** (`apps/ui/src/components/PlayerControls.tsx`). Class names are joined with template strings instead of `cx()` in `PlayerControls`, `AuthPage`, `SettingsArea`, `Setup`, `ForcedSetup` and `PluginDetail`. Use `cx()` as the rest of the UI does.
 - **UI-058** (`apps/ui/src/components/Button.module.css`). `.dangerSolid` in `Button.module.css` uses `--on-accent` for its text and has no hover state, unlike every other variant; the module also mixes kebab-case `icon-sm`/`icon-md`/`icon-lg` with camelCase names. Add an `--on-danger` token and a hover rule, and rename the icon classes.
 - **UI-059** (`apps/ui/src/components/Badge.tsx`). Every `Chip` caller passes `onPressedChange`, so the non-interactive branch in `Badge.tsx` that returns a plain `<span>` is dead. Remove it and make `onPressedChange` required.

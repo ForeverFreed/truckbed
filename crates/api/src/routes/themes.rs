@@ -209,7 +209,7 @@ pub async fn list_themes(
         (status = 201, body = ThemeDto),
         (status = 400, description = "A bad name or colour, or main text that can't be read on its background", body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
-        (status = 409, description = "The name is taken, or the server has as many custom themes as it keeps", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "The name is taken (`conflict`), or the server has as many custom themes as it keeps (`theme_limit`)", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_theme(
     State(state): State<AppState>,

@@ -61,6 +61,7 @@ What works today:
 
 **Dashboard**
 - Every server setting in one place, rendered from the typed settings registry, so nothing can be missing: search, defaults and reset per field, a restart flow, an audit log, export/import.
+- **Themes:** ten built in (dark, light and three animated ones), plus custom themes made in a configurator with a live preview. The server has a theme, and a role decides whether its users pick their own.
 - Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins.
 
 **Plugins**
@@ -185,7 +186,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | Android TV app | Next: a trial on real devices |
 | Desktop and mobile apps | Android app started (builds from source, emulator-tested only); desktop and iOS planned |
 | webOS and Tizen apps | On hold until a TV is available to test on |
-| Later: light theme, intro/credit markers, trickplay, offline downloads, watch-together, music, books | Planned |
+| Later: intro/credit markers, trickplay, offline downloads, watch-together, music, books | Planned |
 
 The detailed status, what's next and open questions are in [`docs/roadmap.md`](docs/roadmap.md); every decision and the reasons behind it are in [`docs/decisions.md`](docs/decisions.md).
 

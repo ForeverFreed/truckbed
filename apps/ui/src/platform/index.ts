@@ -4,7 +4,7 @@ import { resolveBridge, type PlatformFullscreen, type ShellBridge, type ShellEve
  * Where the UI runs (docs/decisions.md, "Player and Platform interfaces"): a plain browser, or a
  * native shell that injected a bridge (`./bridge.ts`). Everything that depends on the device goes
  * through here: TV detection, the remote's Back key, full screen, the tab bar, media keys, safe-area insets, the
- * server switcher, the picture-in-picture hint and the shell's events. Playback capabilities are in
+ * light or dark setting, the server switcher, the picture-in-picture hint and the shell's events. Playback capabilities are in
  * `./capabilities.ts` (loaded with the pages that need them) and the player in `@/player`. The
  * browser's behaviour is the default; a shell overrides what it provides.
  */
@@ -30,6 +30,9 @@ const browserFullscreen: PlatformFullscreen = {
   },
 };
 
+/** The device is set to light. Engines that can't say (2022 TVs) count as dark. */
+const LIGHT = "(prefers-color-scheme: light)";
+
 /** The shell's bridge, read once (shells inject it before the UI's scripts run). */
 export const shell: ShellBridge | null = resolveBridge((window as { truckbedShell?: unknown }).truckbedShell);
 
@@ -52,6 +55,20 @@ export const platform = {
   changeServer: shell?.changeServer ? () => shell?.changeServer?.() : null,
   /** Whether picture-in-picture would make sense now (the shell decides). */
   pipHint: (eligible: boolean) => shell?.pipHint?.(eligible),
+  /** The device's light or dark setting, for a theme that follows it (`lib/theme.ts`). */
+  colorScheme: {
+    dark: () => !window.matchMedia(LIGHT).matches,
+    subscribe(fn: () => void): () => void {
+      const query = window.matchMedia(LIGHT);
+      // addListener: Safari < 14 and old TV engines lack addEventListener on MediaQueryList.
+      if (query.addEventListener) query.addEventListener("change", fn);
+      else query.addListener(fn);
+      return () => {
+        if (query.removeEventListener) query.removeEventListener("change", fn);
+        else query.removeListener(fn);
+      };
+    },
+  },
   /** Subscribes to a shell event; returns the unsubscribe (a no-op without a shell). */
   on: (event: ShellEvent, fn: () => void): (() => void) => shell?.on?.(event, fn) ?? (() => {}),
 };

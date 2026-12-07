@@ -1,5 +1,5 @@
 import type { HardwareInfo } from "@truckbed/api-client";
-import { Activity, Cpu, FolderCog, Info, Network, Puzzle, ScrollText, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { Activity, Cpu, FolderCog, Info, Network, Palette, Puzzle, ScrollText, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
 import { lazy, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
@@ -19,6 +19,7 @@ import "@/i18n/admin";
 const AdminLibraries = lazy(() => import("@/routes/admin/AdminLibraries"));
 const AdminUsers = lazy(() => import("@/routes/admin/AdminUsers"));
 const AdminRoles = lazy(() => import("@/routes/admin/AdminRoles"));
+const AppearancePage = lazy(() => import("@/routes/admin/Appearance"));
 const ActivityPage = lazy(() => import("./Activity"));
 const LogsPage = lazy(() => import("./Logs"));
 const AboutPage = lazy(() => import("./About"));
@@ -26,7 +27,7 @@ const PluginsPage = lazy(() => import("@/routes/admin/Plugins"));
 
 /**
  * The Server area (DESIGN.md §11): one page per settings category, plus the pages that manage
- * things (libraries, users, roles, plugins) and the operations pages (activity, logs, about).
+ * things (themes, libraries, users, roles, plugins) and the operations pages (activity, logs, about).
  * It shows the pages the user's permissions open (`serverPages`), each with the parts they
  * cover; a known page the role doesn't open says so. Categories the UI doesn't know yet get a
  * page of their own from the schema.
@@ -44,6 +45,8 @@ export default function ServerSettings() {
   );
   const known: Record<string, Pick<AreaPage, "icon" | "content" | "subpages">> = {
     general: { icon: SlidersHorizontal, content: settingsPage("general", t("server.general")) },
+    // The server's theme and the custom themes; `/admin/appearance/:id` is the theme configurator.
+    appearance: { icon: Palette, content: <AppearancePage />, subpages: true },
     libraries: {
       icon: FolderCog,
       content: can("manage_libraries") ? (

@@ -60,8 +60,8 @@ export default {
   },
   overrides: [
     {
-      // The token file is where raw values live.
-      files: ["src/styles/tokens.css"],
+      // The token and theme files are where raw values live.
+      files: ["src/styles/tokens.css", "src/styles/themes.css"],
       // `rgb()`/`hsl()` are fine here; the Chromium 85 function bans still apply.
       rules: {
         "color-no-hex": null,

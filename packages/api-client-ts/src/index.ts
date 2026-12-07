@@ -62,6 +62,11 @@ export type FilterMatch = Schemas["FilterMatch"];
 export type SavedQuery = Schemas["SavedQuery"];
 export type SmartView = Schemas["SmartViewDto"];
 export type BulkResult = Schemas["BulkResult"];
+export type Theme = Schemas["ThemeDto"];
+export type ThemeChoice = Schemas["ThemeChoice"];
+export type ThemeColors = Schemas["ThemeColors"];
+export type ThemeCatalog = Schemas["ThemeCatalog"];
+export type Appearance = Schemas["AppearanceDto"];
 
 /** Create a client. `baseUrl` is the server origin, e.g. `https://media.example.com`; omit it in the browser to talk to the origin that served the UI. */
 export function createClient(options: ClientOptions = {}) {

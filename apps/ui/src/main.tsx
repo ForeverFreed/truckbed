@@ -5,10 +5,12 @@ import "./styles/base.css";
 import { App } from "./App";
 import { initPressFeedback } from "./lib/pressFeedback";
 import { initSpatialNav } from "./lib/spatialNav";
+import { initTheme } from "./lib/theme";
 import { initTvLayout } from "./lib/tv";
 import { initShellSafeArea } from "./platform";
 
-// 10-foot mode and remote navigation are set up before the first paint (DESIGN.md §12.4).
+// The theme, 10-foot mode and remote navigation are set up before the first paint (DESIGN.md §4.2, §12.4).
+initTheme();
 initTvLayout();
 initSpatialNav();
 initShellSafeArea();

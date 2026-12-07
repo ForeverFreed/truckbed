@@ -35,7 +35,7 @@ export default function PluginDetail({ id }: { id: string }) {
   // Phones have the same link in the top bar (the settings area sets it).
   const phone = !useMediaQuery("(min-width: 900px)");
   const back = phone ? null : (
-    <Link to="/admin/plugins" className={`${st.backLink} ${s.back}`}>
+    <Link to="/admin/plugins" className={`${st.backLink} ${st.subpageBack}`}>
       <Icon icon={ChevronLeft} size="sm" className={st.backIcon} />
       {t("admin.plugins.backToList")}
     </Link>
@@ -56,7 +56,7 @@ export default function PluginDetail({ id }: { id: string }) {
       <>
         {back}
         <Delayed>
-          <div className={s.loading}>
+          <div className={st.subpageLoading}>
             <SkeletonText lines={6} />
           </div>
         </Delayed>

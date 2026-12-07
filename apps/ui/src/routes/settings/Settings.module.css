@@ -346,6 +346,10 @@
   max-inline-size: var(--measure);
 }
 
+.prefsTitle {
+  font-weight: 600;
+}
+
 .saved {
   min-block-size: var(--space-5);
   color: var(--text-2);
@@ -488,6 +492,18 @@
 
 [dir="rtl"] .backIcon {
   transform: scaleX(-1);
+}
+
+/* A page below a page (a plugin, a custom theme): its way back to the list sits above the
+   page header (phones have it in the top bar), and its skeleton keeps the page's gutter. */
+.subpageBack {
+  margin-block-start: var(--space-3);
+  margin-block-end: calc(var(--space-5) * -1);
+  margin-inline-start: var(--page-gutter);
+}
+
+.subpageLoading {
+  padding: var(--space-5) var(--page-gutter);
 }
 
 .profileForm {

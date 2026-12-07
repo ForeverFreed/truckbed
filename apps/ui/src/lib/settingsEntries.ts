@@ -36,6 +36,7 @@ export const myEntries = (t: TFunction, fileDetails: boolean): SearchEntry[] => 
   { page: "subtitles", id: "subtitle-background", title: t("me.subtitleBackground"), description: t("me.subtitleBackgroundHelp") },
   { page: "subtitles", id: "subtitle-color", title: t("me.subtitleColor"), terms: [t("me.subtitles")] },
   { page: "subtitles", id: "subtitle-edge", title: t("me.subtitleEdge"), description: t("me.subtitleEdgeTerms"), terms: [t("me.subtitles")] },
+  { page: "display", id: "theme", title: t("me.theme"), description: t("me.themeHelp") },
   { page: "display", id: "tv-layout", title: t("me.tvLayout"), description: t("me.tvLayoutHelp") },
   ...(fileDetails ? [{ page: "display", id: "badges", title: t("profile.techBadges"), description: t("profile.techBadgesHelp") }] : []),
   { page: "display", id: "shortcuts", title: t("profile.shortcuts"), description: t("profile.shortcutsHelp") },
@@ -51,6 +52,7 @@ export const myEntries = (t: TFunction, fileDetails: boolean): SearchEntry[] => 
  */
 const SERVER_PAGES = {
   general: ["manage_settings"],
+  appearance: ["manage_settings"],
   libraries: ["manage_libraries", "manage_settings"],
   users: ["manage_users", "manage_settings"],
   roles: ["manage_users"],
@@ -71,6 +73,7 @@ export const isServerPage = (id: string): id is ServerPageId => Object.prototype
 export const serverPages = (t: TFunction, view: SettingsView | undefined, can: Can) => {
   const labels: Record<ServerPageId, string> = {
     general: t("server.general"),
+    appearance: t("server.appearance"),
     libraries: t("server.libraries"),
     users: t("server.users"),
     roles: t("server.roles"),
@@ -98,6 +101,8 @@ export const serverEntries = (t: TFunction, view: SettingsView | undefined, can:
           needs: "manage_settings" as const,
         }))
       : []),
+    { page: "appearance", id: "server-theme", title: t("server.serverTheme"), description: t("server.serverThemeHelp"), needs: "manage_settings" },
+    { page: "appearance", id: "custom-themes", title: t("server.customThemes"), terms: [t("server.newTheme")], needs: "manage_settings" },
     { page: "libraries", id: "add-library", title: t("admin.libraries.add"), needs: "manage_libraries" },
     { page: "users", id: "add-user", title: t("admin.users.add"), needs: "manage_users" },
     { page: "users", id: "invite", title: t("admin.invites.create"), description: t("admin.invites.createBody"), terms: [t("admin.invites.title")], needs: "manage_users" },

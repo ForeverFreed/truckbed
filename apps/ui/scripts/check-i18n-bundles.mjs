@@ -2,7 +2,7 @@
 // `dev/truckbed check`.
 //
 // `src/i18n/en.ts` loads with the app; every other module in `src/i18n/` that calls
-// `addResourceBundle` (account.ts, admin.ts) loads only with the pages that import it. All of
+// `addResourceBundle` (account.ts, admin.ts, themes.ts) loads only with the pages that import it. All of
 // them are typed into one namespace, so `t()` accepts a lazy key anywhere, and a module that
 // uses one without loading its bundle shows the raw key. This fails when a module under `src/`
 // names a key that exists only in a lazy bundle and doesn't import that bundle itself.

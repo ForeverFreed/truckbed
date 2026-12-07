@@ -59,6 +59,8 @@ use routes::{
         truckbed_core::events::Event,
         truckbed_core::model::ImageKind,
         truckbed_core::model::Permission,
+        // The built-in themes' ids: theme ids are plain strings in the bodies that carry them.
+        truckbed_core::model::BuiltinTheme,
         truckbed_core::logs::LogLevel,
         dto::LibraryActivity,
         dto::SortField,

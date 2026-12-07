@@ -1976,6 +1976,11 @@ export interface components {
          * @enum {string}
          */
         BuiltinRole: "admin" | "default";
+        /**
+         * @description The themes every server has. Their colours are part of the web UI.
+         * @enum {string}
+         */
+        BuiltinTheme: "dark" | "light" | "graphite" | "midnight" | "paper" | "fjord" | "forest" | "aurora" | "ember" | "starfield";
         /** @description One item a bulk action couldn't handle. */
         BulkFailure: {
             /** @description Same codes as single-item errors, e.g. `not_found`. */
@@ -7613,7 +7618,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The name is taken, or the server has as many custom themes as it keeps */
+            /** @description The name is taken (`conflict`), or the server has as many custom themes as it keeps (`theme_limit`) */
             409: {
                 headers: {
                     [name: string]: unknown;

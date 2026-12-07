@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.33.
+> **Status:** Living document. Version 0.34.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -12,8 +12,8 @@
 | Frontend stack | React 19 + Vite + TypeScript (strict), built as a static SPA served by the Rust server. Styling with **CSS Modules** + CSS custom properties. |
 | Component base | **Radix Primitives** (headless, unstyled) for menus, dialogs, popovers, tooltips, selects, tabs, toggles, sliders. All styling comes from this document. |
 | Core libraries | React Router (routing, URL state), TanStack Query (data fetching, caching, stale-while-revalidate), TanStack Virtual (long lists/grids), react-i18next (strings) |
-| Theme | **Dark only for v1.** Light theme planned post-v1 (Section 4.2). |
-| Accent | Warm amber `#E8A23A` |
+| Theme | **Ten built-in themes**, dark, light and animated, plus custom ones a server makes. TruckBed Dark is the default (Section 4.2). |
+| Accent | Warm amber `#E8A23A` in the default theme; each theme has one accent |
 | UI font | Atkinson Hyperlegible Next, self-hosted |
 | Mono font | JetBrains Mono, self-hosted |
 | Icons | Lucide (`lucide-react`), bundled |
@@ -84,14 +84,14 @@ Runs the server. Manages libraries, fixes metadata, reads logs, cares about bitr
 
 **Quiet, dark, cinematic, precise.** Think a well-lit screening room, not a marketing site.
 
-- Dark theme only for v1. Build everything on tokens so a light theme can be added later without touching components.
+- TruckBed Dark is the default theme, and the one this section describes. The other themes (Section 4.2) change the colours, and three of them move the background behind the page; everything else here holds in every theme.
 - Neutral grey surfaces with a very slight cool tint. **One** accent color, used sparingly.
 - Flat surfaces separated by **tone**, not borders and shadows. Borders are rare and hairline.
 - Generous space around artwork; compact, aligned, tabular layout in admin and data views.
 - Motion is short and functional: it explains where something came from or went. It never decorates.
 
 ### 3.1 Banned "vibe-coded" tells (MUST NOT)
-- Purple/blue/pink gradients, gradient text, glows, neon, glassmorphism on everything.
+- Purple/blue/pink gradients, gradient text, glows, neon, glassmorphism on everything. The one exception is the backdrop of an animated theme (Section 4.2), which a viewer or the server's owner picks: it sits behind the page and never on a control, a card or text.
 - Emoji used as icons or in UI labels.
 - Multiple accent colors competing on one screen.
 - Card-inside-card-inside-card nesting, or a border *and* a shadow *and* a background on the same element.
@@ -109,9 +109,9 @@ Runs the server. Manages libraries, fixes metadata, reads logs, cares about bitr
 
 ## 4. Design tokens
 
-All tokens are CSS custom properties defined in **one** file (`apps/ui/src/styles/tokens.css`), imported once in `main.tsx`. Components reference tokens only. Values below are the starting proposal; change them **here first**.
+All tokens are CSS custom properties defined in `apps/ui/src/styles/tokens.css`, with the colours of the other themes in `themes.css` next to it (Section 4.2); both are imported once in `main.tsx`. Components reference tokens only. Change a value **here first**.
 
-### 4.1 Color — dark theme (default)
+### 4.1 Color — TruckBed Dark (the default theme)
 
 | Token | Value | Use |
 |---|---|---|
@@ -134,6 +134,8 @@ All tokens are CSS custom properties defined in **one** file (`apps/ui/src/style
 | `--scrim` | `rgba(0,0,0,0.6)` | Behind dialogs, over artwork for text |
 | `--qr-ground` | `#FFFFFF` | Behind a QR code only: scanners need dark modules on a light ground |
 
+The rows from `--bg` to `--info` are a theme's sixteen colours: every theme sets them (Section 4.2). `--scrim` and `--qr-ground` are the same in every theme. A theme also sets `--bg-rgb` (the channels of `--bg`, for gradients that fade the background in or out) and, when it is animated, `--backdrop` and `--backdrop-far`.
+
 Rules:
 - **MUST:** `--accent` appears on at most **one** primary action per view, plus focus rings, progress bars and selection state. It is not decoration.
 - **MUST:** Status colors (`--success`, etc.) are only for status. Never decorative.
@@ -142,14 +144,55 @@ Rules:
 - **MUST:** Text over artwork sits on a `--scrim` gradient or solid scrim to keep contrast ≥ 4.5:1 regardless of the image.
 - **MAY:** Derive a subtle ambient tint from a title's backdrop on the details page (low opacity, behind content only). It must never reduce text contrast and must fall back cleanly when there's no artwork.
 
-### 4.2 Color — light theme (post-v1)
-**Not in v1.** Do not build a theme switcher or light styles yet. Set `color-scheme: dark` on `:root`.
+### 4.2 Themes
 
-To keep the door open:
-- **MUST:** Components use only semantic tokens (`--surface-1`, `--text-2`), never raw values, so a light theme is just a second token block.
+A theme is a set of values for the sixteen colours of Section 4.1. Ten are built in, and a server can add custom ones.
+
+| Kind | Themes |
+|---|---|
+| Dark | **TruckBed Dark** (the default), **Graphite** (mid grey), **Midnight** (true black), **Fjord** (cool blue), **Forest** (green) |
+| Light | **Light**, **Paper** (warm) |
+| Animated, dark | **Aurora** (slow drifting bands of colour), **Ember** (a warm glow that breathes), **Starfield** (drifting points of light) |
+
+**Rules for every theme**
+- **MUST:** Components use only semantic tokens (`--surface-1`, `--text-2`), never raw values. A theme is a token block and nothing else: no component has theme-specific styles.
 - **MUST NOT:** Bake dark assumptions into images or SVGs (e.g. white-filled icons as image files). Icons use `currentColor`.
+- **MUST:** A theme sets every one of the sixteen colours and passes these contrast ratios: `--text-1`, `--text-2` and `--danger-text` ≥ 4.5:1 on `--bg` and every surface; `--text-3` ≥ 3:1 on `--bg`, `--surface-1` and `--surface-2`; `--accent` ≥ 4.5:1 on `--bg`, `--surface-1` and `--surface-2`; `--on-accent` ≥ 4.5:1 on `--accent` and `--accent-hover`; the status colours ≥ 4.5:1 on `--bg` and `--surface-1`.
+- **Enforced:** the UI lint runs `apps/ui/scripts/check-themes.mjs`. It holds the built-in themes to the token list, the contrast ratios (`src/lib/themeRules.json`) and the server's list of themes.
 
-When light theme is added later: mirror every token, pass the same contrast rules, follow the OS by default with a per-user **System / Dark / Light** override. Propose values here first.
+**How a theme is worn**
+- `tokens.css` holds TruckBed Dark. `themes.css` holds one block per other built-in theme, `[data-theme="<id>"]`. A custom theme has no block: its colours are set as custom properties on the element.
+- `src/lib/theme.ts` puts `data-theme` and `data-scheme` (`dark` or `light`) on `<html>`. Any element can wear a theme the same way (`themeProps`): a theme's card in a picker is drawn in that theme's own colours.
+- What follows from dark or light is set per `data-scheme`, not per theme: `color-scheme`, the press ink `--press` and `--shadow-float`.
+- The last theme is kept in `localStorage` and worn before the first paint.
+
+**Over video and artwork**
+- Video and artwork are dark whatever the theme. The scrims stay black in every theme.
+- **MUST:** What is drawn over video (the player and everything in it) carries `data-on-media`. In a light theme it gets TruckBed Dark's colours; in a dark theme it keeps the theme's.
+
+**Animated themes**
+- Two fixed layers behind the page (`--backdrop`, `--backdrop-far`) move slowly. Cards, panels, controls and text never move, and no control gets a gradient or a glow.
+- They are the exception to Section 4.7: the layers run for as long as the page shows, and may animate more than opacity and transform.
+- **MUST:** They stay still in 10-foot mode and with `prefers-reduced-motion`. The still picture is what a theme's card shows.
+- **MUST:** `--text-1` and `--text-2` keep 4.5:1 on the backdrop's lightest spot (every glow at full strength on one spot).
+
+**Who wears what**
+- The server has a theme (Server → Appearance). Signed-out pages wear it, and so does everyone who hasn't chosen their own.
+- A user chooses their own in My settings → Display when their role lets them, from the themes the role allows (Section 11).
+- **Match this device:** the server's theme, and a user's, is one theme or a pair, one dark and one light, that follows the device's light or dark setting (`platform.colorScheme`).
+
+**Theme pickers** (`ThemePicker`, `ThemeChooser`)
+- A card per theme: a small picture of the app in the theme's colours, its name, and "Animated" or "Custom" under it. The whole card is the radio; the picked one has an accent border and a tick.
+- Above the cards, the switch **Match this device**. On, there are two rows of cards: "While the device is set to dark" and "While the device is set to light". It is off, with a reason, when there isn't both a dark and a light theme to pick from.
+- A pick is worn at once, ahead of the save.
+
+**Custom themes** (Server → Appearance, `manage_settings`)
+- Colours only: type, shapes, spacing and motion are the app's. A custom theme is dark or light by its background.
+- The configurator: a name, **Start from** (copies another theme's colours), and the sixteen colours in four groups (Background and surfaces, Text, Accent, Status). Each colour is a well that opens the browser's colour picker, next to a field for `#rrggbb`.
+- A **Preview** beside the fields shows the app in the colours being edited and follows every change. Under it, each text colour that falls short of the ratios above is listed with its ratio.
+- A theme with such warnings can be saved. One whose main text has less than 3:1 on the background or a surface can't: the app couldn't be read well enough to change it back.
+
+**Tests:** pixel baselines are kept for TruckBed Dark only. The other themes are covered by the lint above and by the accessibility sweep in a light and an animated theme.
 
 ### 4.3 Typography
 
@@ -185,8 +228,8 @@ Rules:
 - **MUST:** Artwork uses `--radius-md` everywhere, consistently.
 
 ### 4.6 Elevation
-Dark UIs show elevation through **lighter surfaces**, not shadows.
-- Level 0: `--bg`. Level 1: `--surface-1`. Level 2: `--surface-2`. Level 3 (floating): `--surface-3` + `--shadow-float` (`0 8px 24px rgba(0,0,0,0.45)`).
+Elevation shows through the **surface** tones, not shadows: in a dark theme each level is lighter than the one below.
+- Level 0: `--bg`. Level 1: `--surface-1`. Level 2: `--surface-2`. Level 3 (floating): `--surface-3` + `--shadow-float` (`0 8px 24px rgba(0,0,0,0.45)` in a dark theme, `0.18` in a light one).
 - **MUST:** Shadows only on floating layers (menus, popovers, dialogs, toasts).
 
 ### 4.7 Motion
@@ -202,6 +245,7 @@ Dark UIs show elevation through **lighter surfaces**, not shadows.
 - **MUST:** Respect `prefers-reduced-motion`: replace movement with opacity fades, or nothing.
 - **MUST:** Only animate `opacity` and `transform`.
 - **MUST NOT:** Animate anything over 320ms, use springs/bounce, or animate on page load for decoration.
+- **Exception:** the backdrop of an animated theme (Section 4.2). Nothing else.
 
 ### 4.8 Z-index
 `--z-base` 0, `--z-sticky` 100, `--z-sidebar` 200, `--z-dropdown` 300, `--z-overlay` 400, `--z-dialog` 500, `--z-toast` 600, `--z-player` 700, `--z-tooltip` 800. No other values.
@@ -438,21 +482,22 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 
 ## 11. Settings architecture
 
-- Two clearly separate areas: **My settings** (any user: profile, playback, subtitles, display, devices) and **Server** (a role that manages something: libraries, users, roles, transcoding, networking, logs, plugins/integrations, about). The Server area lists only the pages the role opens (§2.4): settings pages, Logs and About for *manage server settings*; Libraries for *manage libraries*; Users and Roles for *manage users*; Plugins for *manage plugins*; Activity for *manage libraries* or *manage users*.
+- Two clearly separate areas: **My settings** (any user: profile, playback, subtitles, display, devices) and **Server** (a role that manages something: appearance, libraries, users, roles, transcoding, networking, logs, plugins/integrations, about). The Server area lists only the pages the role opens (§2.4): settings pages, Appearance, Logs and About for *manage server settings*; Libraries for *manage libraries*; Users and Roles for *manage users*; Plugins for *manage plugins*; Activity for *manage libraries* or *manage users*.
 - Left sub-nav, one page per category. Search field at the top of settings that filters to matching options.
 - Each page: common options first; an **Advanced** collapsible section at the bottom.
 - Every option has a one-line plain-language description. Technical options add a "Learn more" link to docs.
 - Show the effective default ("Default: Auto") and a per-field "Reset to default".
 - Changes that require restart/rescan say so before saving, and offer to do it.
 - **Layout:** the sub-nav (area name, search field, page list) sits left of the page from `md` up; the area's bare URL opens its first page. On phones the area's URL *is* the page list (with search), and the top bar's back link (§5.1) leads from each page to that list, and from the Server list to My settings.
-- **Server pages** are generated from the settings schema: one page per `x-category` (General, Libraries, Users, Transcoding, Networking, Logs, plus Roles, Activity and About; a category the UI doesn't know gets its own page). A page that also manages things (libraries, users, plugins, the transcoding hardware, the live log) shows them first and its settings below. Libraries, Users and Plugins open for either permission: someone who only manages what's listed gets the list without the settings, someone who only manages server settings gets the settings without the list.
+- **Server pages** are generated from the settings schema: one page per `x-category` (General, Libraries, Users, Transcoding, Networking, Logs, plus Appearance, Roles, Activity and About; a category the UI doesn't know gets its own page). A page that also manages things (libraries, users, plugins, the transcoding hardware, the live log) shows them first and its settings below. Libraries, Users and Plugins open for either permission: someone who only manages what's listed gets the list without the settings, someone who only manages server settings gets the settings without the list.
+- **Server → Appearance** (after General) has two sections. **Server theme**: the theme chooser of §4.2 over every theme; a pick is saved at once, with a visible "Saved". Someone who wears a theme of their own is told the page keeps its look. **Custom themes**: each with its picture, name, "Dark" or "Light", **Edit** and **Delete** (confirmation: who wore it goes back to the server's theme); **New theme** in the section's heading. `/admin/appearance/new` and `/admin/appearance/<id>` are the configurator (§4.2), with the leave guard of §6.5.
 - **About** shows what's running, Restart, settings export and import, then **Credits and licences**: the TMDB logo (bundled, small, linked to TMDB) beside TMDB's required notice, the licence line, and links to the source code and to the licence files the build writes (the web UI's packages, the server's packages, the two fonts). The settings history comes last.
 - **Field anatomy:** label (the schema title), one-line description, then a quiet line: "Default: X", "Applies after a restart", "Learn more" (new tab) and "Reset to default" when the value differs. A setting fixed by an environment variable is read-only and says "Set by TRUCKBED__…". Secrets are password fields that never show the saved value ("A value is saved; it isn't shown.").
 - **Advanced** options of a page sit in one collapsed section at the bottom, its open state remembered per page and user; a search hit inside it opens it.
 - **Search** covers every page of the area (titles, descriptions, keys, environment names) and lives in the URL (`?q=`). Results are grouped by page; picking one opens the page with the field scrolled into view, focused and outlined for a few seconds. No match: "No settings match "x"". Unsaved edits survive a search.
 - **Metadata refresh:** settings marked `x-rescan` (metadata language, TMDB, artwork downloads) add "Existing titles change after a metadata refresh" to their quiet line. Once one is saved (and libraries exist), every Server page shows an info notice: "Titles already in your libraries keep their old details until their metadata is refreshed." with **Refresh all metadata**. While a restart is still pending the notice only says to refresh after it (a refresh before the restart would use the old settings). The server remembers the suggestion until every library's metadata is refreshed.
 - **Restart:** while saved settings wait for one, every Server page shows a notice with **Restart now** (confirmation: "Playback in progress pauses for a few seconds while the server restarts; players reconnect on their own."). The button says "Restarting…" until the server answers again, then everything refetches. A server that can't restart itself says to restart its container or service.
-- **My settings** auto-save (§6.5) with a visible "Saved". Pages: Profile (profile picture: chosen from a file, shrunk in the browser, cropped to a square by the server, removable; display name, saved with an explicit "Save name" since it's typed text; email, the same way with "Save email", empty removes it, and a "Not confirmed" badge until its link is opened, with "We sent a confirmation link…" or, when the server can't send email, "an admin needs to confirm this address"; then the account: username, the role's name, change password, sign out), Security (below), Playback, Subtitles (size, background, colour and letter edges, with a live sample; applied to captions in the player, §13), Display (technical badges, single-key shortcuts), Devices ("Approve a device" first: the code another device shows, case, spaces and dashes ignored, answered inline with "Living room TV is now signed in as you."; then each signed-in device with when it was last used, "This device" marked, Sign out per device, and "Sign out all other devices" behind a confirmation).
+- **My settings** auto-save (§6.5) with a visible "Saved". Pages: Profile (profile picture: chosen from a file, shrunk in the browser, cropped to a square by the server, removable; display name, saved with an explicit "Save name" since it's typed text; email, the same way with "Save email", empty removes it, and a "Not confirmed" badge until its link is opened, with "We sent a confirmation link…" or, when the server can't send email, "an admin needs to confirm this address"; then the account: username, the role's name, change password, sign out), Security (below), Playback, Subtitles (size, background, colour and letter edges, with a live sample; applied to captions in the player, §13), Display (theme: "The server's theme (name)" or "My own", which opens the theme chooser of §4.2 over the themes the role allows; a role that fixes the theme gets one sentence naming the server's theme instead; then TV layout, technical badges, single-key shortcuts), Devices ("Approve a device" first: the code another device shows, case, spaces and dashes ignored, answered inline with "Living room TV is now signed in as you."; then each signed-in device with when it was last used, "This device" marked, Sign out per device, and "Sign out all other devices" behind a confirmation).
 - **Security** (My settings): every change to how you sign in asks for your current password first, in one reusable dialog (a wrong password stays in it, input kept).
   - *Two-step sign-in:* the authenticator app's status ("On" badge, recovery codes left). Setting it up happens in place: the QR code (an image on a `--qr-ground` box with a quiet zone, alt text), the key for typing in (click to copy), a 6-digit code field and **Turn on**. Then the recovery codes, shown once: mono, two columns, **Copy all** and **Download**, and **Done** stays disabled until "I saved these codes" is ticked. "Get new recovery codes" (same codes view) and **Turn off** (Danger, its confirmation says the codes stop working).
   - *Passkeys:* a list (name, "Works on host", added, last used) with Rename and Remove (confirmation: "You won't be able to sign in with it any more…"), and **Add passkey** (name, prefilled with the device, plus the password; then the browser's own prompt). Cancelling the browser's prompt is not an error: the dialog just stays. Without WebAuthn the section says why instead ("Passkeys need a secure connection (HTTPS)…").
@@ -460,7 +505,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 - **Server → Users** also manages accounts' email and two-step state and invites: each user shows their role (a badge), their address, "Email not confirmed" / "Waiting for email confirmation" badges, and "Two-step" (badge, and which methods in the meta line); the ⋯ menu adds "Confirm email address" and "Reset two-step sign-in" (confirmation naming the consequence: they sign in with just their password until they set up a new one). The user dialog edits the email (an entry made here counts as confirmed), the role and the library access (below). An account whose role holds a permission the signed-in user lacks is listed with its controls disabled and "Their role can do more than yours, so you can't change this account." **Invite** opens a dialog (email it to, note, role and library access, accounts it can create 1–100, days it works 1–90) and then shows the link once, with copy, and "Emailed to x" or why it couldn't be. The invites list shows note or address, "Used x of y", when it expires (relative), "Role: x", a status badge (Usable / Used up / Expired) and Revoke behind a confirmation. "Send test email" sits on the Email section's heading: a dialog with an optional "Send to" (default: your own address) that shows the mail server's answer when it fails.
 - **Role and library access** (the user and invite dialogs): **Role** is a select of every role; one that holds a permission the signed-in user lacks is listed but can't be picked ("This role can do more than yours, so you can't give it."), and outside the Admin role your own role can't be changed ("You can't change your own role."). **Library access** is three choices: "The role's libraries", "The role's libraries, plus these", "Only these", the last two with a checkbox per library, then one line saying what that adds up to ("Sees: Movies, Shows.", "Sees every library, including ones added later.", "Sees no libraries."). A role that sees every library by itself (Admin, or one that manages libraries) takes no list: the last two choices are off and the line says "This role always sees every library, including ones added later." The account's own list is kept while it isn't used.
 - **Server → Roles** (after Users) lists the roles like the users: name, a badge on the built-in ones ("Built in" on Admin, "Default for new users" on the default role), then one line: its libraries ("All libraries", up to three names, or a count), "File details shown/hidden", "Manages users, libraries" or "Manages nothing", and how many users have it. **Edit** and **Delete** per role, **Add role** in the header.
-  - *The role dialog:* name; **Libraries** (all, including ones added later, or only the chosen ones); the switch **Show file details (size, bitrate, codecs)** with a sentence on what turning it off hides; **What this role manages**: four checkboxes (Manage users, Manage libraries, Manage server settings, Manage plugins), each with one line on what it opens. Managing libraries means every library, so ticking it turns the library list off and says so.
+  - *The role dialog:* name; **Libraries** (all, including ones added later, or only the chosen ones); the switch **Show file details (size, bitrate, codecs)** with a sentence on what turning it off hides; the switch **Users choose their own theme** and, while it is on, **Which themes** (any, including ones added later, or only the ticked ones); **What this role manages**: four checkboxes (Manage users, Manage libraries, Manage server settings, Manage plugins), each with one line on what it opens. Managing libraries means every library, so ticking it turns the library list off and says so.
   - *The Admin role* takes a new name and nothing else: its dialog says "This role always has full access…" and lists what it has as plain facts.
   - *Delete* is behind a confirmation. It is disabled, with a line saying why, on a built-in role ("Built-in roles can't be deleted.") and on a role that still has users ("2 users have this role. Give them another role before deleting it."); a role only invites still use is refused by the server, and the dialog says so.
   - *Reach:* a permission the signed-in user's own role lacks can't be ticked ("Your own role doesn't have this, so you can't give it."), and a role that holds one can't be edited or deleted ("This role can do more than yours, so you can't change it.").
@@ -523,7 +568,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 
 ## 13. Accessibility (WCAG 2.2 AA minimum)
 
-- Contrast: text ≥ 4.5:1, large text and UI components ≥ 3:1 (and in any future theme).
+- Contrast: text ≥ 4.5:1, large text and UI components ≥ 3:1, in every theme (§4.2).
 - Semantic HTML first (`button`, `nav`, `main`, `dialog`, lists, headings in order); ARIA only to fill gaps.
 - All images: meaningful `alt` (title name for posters) or `alt=""` if decorative.
 - Live regions for toasts, async results, and player state changes.
@@ -679,6 +724,7 @@ Smart TVs don't update their browser engine, so the oldest supported TV sets the
 
 **Quality**
 - [ ] Contrast passes; reduced motion respected.
+- [ ] Looked at in a light theme and an animated one (§4.2): nothing assumes a dark page, and what sits over video carries `data-on-media`.
 - [ ] Interactive primitives go through `@/components` Radix wrappers; no second UI library, no Tailwind or CSS-in-JS.
 - [ ] Copy follows Section 14 (sentence case, verbs, no "Oops").
 - [ ] Strings externalized for i18n; logical CSS longhands, or physical left/right with a `[dir="rtl"]` override (Section 18.1).
@@ -729,3 +775,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-06 | v0.31: §9 the offline banner sticks under the top bar and the top progress line sits inside the overscan margin and below the safe-area inset; §4.9.1 adds `--banner-h`, which `--sticky-top` includes | Review finding: both sat at the very top edge, under a status bar or in a TV's overscan, and the banner covered the top bar once the page scrolled |
 | 2026-12-06 | v0.32: §8 the player reports its session and state every 10 s, paused or not, carries on in a new session when the server says the old one ended by itself (at the next play while paused), and stops with a message when someone stopped it; §10 Activity lists direct play too and gains State and Device columns, with Address and Started in the column chooser | Every playback is a session the server knows ([decision](docs/decisions.md#every-playback-is-a-session)): a direct play was invisible to the admin, and a paused player sent nothing |
 | 2026-12-06 | v0.33: §2.4 roles are named and hold four permissions, UI follows the permission the server checks (absent when the role lacks it, disabled with a reason when a thing is beyond the user's own role), and a role can hide file details; §11 adds Server → Roles and the role and three-way library access fields of the user and invite dialogs, and says which permission opens which Server page; §5.1, §6.2, §7.4, §9, §10, §11.2 and §19 follow; §6.6 a select inside a dialog opens above it, and options that can't be picked say why | Roles are configurable ([decision](docs/decisions.md#roles-and-permissions)): one admin switch no longer says what a user may do, and a manager with one permission would otherwise get pages full of refused requests |
+| 2026-12-06 | v0.34: §4.2 is Themes: ten built-in themes (dark, light, animated), custom themes that change colours only, how a theme is worn (`data-theme`, `data-scheme`, `data-on-media`), Match this device, theme pickers and the configurator; §3, §3.1, §4.1, §4.6, §4.7 and §13 follow; §11 adds Server → Appearance, the theme setting on Display and the theme fields of the role dialog; §19 adds a theme check | Owner decision: themes replace the single light theme that was planned ([decision](docs/decisions.md#themes)) |

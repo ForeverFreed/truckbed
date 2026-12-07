@@ -1,0 +1,377 @@
+/*
+ * The built-in themes besides the default (DESIGN.md §4.2). A theme is the colour tokens of
+ * tokens.css's first block, set on whatever carries `data-theme`: <html> for the page, any
+ * element for a preview. `lib/theme.ts` picks the theme; a custom theme's colours arrive as
+ * inline custom properties instead of a block here. `scripts/check-themes.mjs` holds every
+ * block to the full token list, the server's list of themes and the contrast rules.
+ */
+
+/* What follows from a theme being dark or light (`data-scheme`, set next to `data-theme`).
+   Video and artwork are dark whatever the theme, so what's drawn over them (`data-on-media`)
+   is dark in a light theme too: tokens.css gives it the default theme's colours. */
+:root,
+[data-scheme="dark"],
+[data-scheme="light"] [data-on-media] {
+  color-scheme: dark;
+  /* The ink of touch press feedback, over any surface or artwork. */
+  --press: rgb(255 255 255 / 12%);
+  /* §4.6 Elevation */
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+[data-scheme="light"] {
+  color-scheme: light;
+  --press: rgb(0 0 0 / 10%);
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+/* The tokens derived from --bg, where a theme sets it. */
+[data-theme],
+[data-on-media] {
+  --scrim-start: linear-gradient(to right, rgb(var(--bg-rgb) / 95%), rgb(var(--bg-rgb) / 70%) 45%, rgb(var(--bg-rgb) / 0%));
+  --fade-to-bg: linear-gradient(to top, var(--bg), rgb(var(--bg-rgb) / 0%) 60%);
+}
+
+[data-theme="light"] {
+  --bg: #f7f7f5;
+  --bg-rgb: 247 247 245;
+  --surface-1: #ffffff;
+  --surface-2: #eeeeeb;
+  --surface-3: #e2e2de;
+  --border: #d0d0cb;
+  --text-1: #1a1b1e;
+  --text-2: #55585f;
+  --text-3: #7c7f86;
+  --accent: #9a5b00;
+  --accent-hover: #7f4a00;
+  --on-accent: #ffffff;
+  --success: #1f7a4d;
+  --warning: #8a6100;
+  --danger: #c0392f;
+  --danger-text: #b3261e;
+  --info: #1f6fb5;
+  --backdrop: none;
+  --backdrop-far: none;
+}
+
+/* Mid grey. */
+[data-theme="graphite"] {
+  --bg: #2a2c30;
+  --bg-rgb: 42 44 48;
+  --surface-1: #33363b;
+  --surface-2: #3d4046;
+  --surface-3: #484c53;
+  --border: #565a62;
+  --text-1: #f1f2f3;
+  --text-2: #c0c3c9;
+  --text-3: #9a9ea6;
+  --accent: #f0b048;
+  --accent-hover: #f6c069;
+  --on-accent: #1a1a1a;
+  --success: #6fcf97;
+  --warning: #e6b955;
+  --danger: #f58b81;
+  --danger-text: #fbb4ad;
+  --info: #7fb5e6;
+  --backdrop: none;
+  --backdrop-far: none;
+}
+
+/* True black, for OLED screens. */
+[data-theme="midnight"] {
+  --bg: #000000;
+  --bg-rgb: 0 0 0;
+  --surface-1: #0b0b0d;
+  --surface-2: #141416;
+  --surface-3: #1d1d21;
+  --border: #26262b;
+  --text-1: #e9e9ec;
+  --text-2: #9c9ca6;
+  --text-3: #6a6a74;
+  --accent: #e8a23a;
+  --accent-hover: #f0b358;
+  --on-accent: #141414;
+  --success: #4caf7a;
+  --warning: #d9a441;
+  --danger: #e05a4f;
+  --danger-text: #ec6e64;
+  --info: #5b9bd5;
+  --backdrop: none;
+  --backdrop-far: none;
+}
+
+/* Warm light. */
+[data-theme="paper"] {
+  --bg: #f4ecdd;
+  --bg-rgb: 244 236 221;
+  --surface-1: #fbf5e9;
+  --surface-2: #ebe1cd;
+  --surface-3: #dfd3bb;
+  --border: #cdbfa3;
+  --text-1: #2b2418;
+  --text-2: #5f5544;
+  --text-3: #857a66;
+  --accent: #8f4a12;
+  --accent-hover: #773c0c;
+  --on-accent: #fff8ec;
+  --success: #2f6f3f;
+  --warning: #84590a;
+  --danger: #b23a2a;
+  --danger-text: #a3291c;
+  --info: #2c628f;
+  --backdrop: none;
+  --backdrop-far: none;
+}
+
+/* Cool blue dark. */
+[data-theme="fjord"] {
+  --bg: #0d1420;
+  --bg-rgb: 13 20 32;
+  --surface-1: #131c2b;
+  --surface-2: #1a2536;
+  --surface-3: #223043;
+  --border: #2c3b51;
+  --text-1: #e6edf5;
+  --text-2: #9fb0c5;
+  --text-3: #6a7c93;
+  --accent: #5fb3e8;
+  --accent-hover: #82c5f0;
+  --on-accent: #06131f;
+  --success: #4fbf8b;
+  --warning: #e0b04a;
+  --danger: #ea6a62;
+  --danger-text: #f28079;
+  --info: #7aa8f0;
+  --backdrop: none;
+  --backdrop-far: none;
+}
+
+/* Green dark. */
+[data-theme="forest"] {
+  --bg: #0d1410;
+  --bg-rgb: 13 20 16;
+  --surface-1: #131c16;
+  --surface-2: #1a261e;
+  --surface-3: #223127;
+  --border: #2c3d31;
+  --text-1: #e8f0e9;
+  --text-2: #a2b5a6;
+  --text-3: #6c8071;
+  --accent: #7fcf7a;
+  --accent-hover: #9bdc96;
+  --on-accent: #08170a;
+  --success: #58c98e;
+  --warning: #dcb14a;
+  --danger: #e8695f;
+  --danger-text: #f08078;
+  --info: #6fb0d8;
+  --backdrop: none;
+  --backdrop-far: none;
+}
+
+/*
+ * Animated themes (DESIGN.md §4.7): two layers behind the page move; cards, panels and text
+ * stay still. `--backdrop` and `--backdrop-far` are what the layers draw, and what a preview
+ * shows as a still picture. On TVs and with reduced motion the layers don't move.
+ */
+
+/* Slow drifting bands of colour. */
+[data-theme="aurora"] {
+  --bg: #080d1a;
+  --bg-rgb: 8 13 26;
+  --surface-1: #101728;
+  --surface-2: #182135;
+  --surface-3: #212c44;
+  --border: #2b3854;
+  --text-1: #eaf0fa;
+  --text-2: #b4bfd6;
+  --text-3: #73809b;
+  --accent: #5eead4;
+  --accent-hover: #8af3e2;
+  --on-accent: #04201c;
+  --success: #4fbf8b;
+  --warning: #e0b04a;
+  --danger: #ea6a62;
+  --danger-text: #f28079;
+  --info: #7aa8f0;
+  --backdrop:
+    radial-gradient(ellipse 34% 20% at 30% 34%, rgb(45 212 191 / 18%), rgb(45 212 191 / 0%) 100%),
+    radial-gradient(ellipse 30% 24% at 68% 40%, rgb(139 92 246 / 16%), rgb(139 92 246 / 0%) 100%);
+  --backdrop-far: radial-gradient(ellipse 40% 18% at 55% 66%, rgb(52 211 153 / 12%), rgb(52 211 153 / 0%) 100%);
+}
+
+/* A warm glow that breathes. */
+[data-theme="ember"] {
+  --bg: #140c09;
+  --bg-rgb: 20 12 9;
+  --surface-1: #1d1310;
+  --surface-2: #281b16;
+  --surface-3: #33231d;
+  --border: #402d25;
+  --text-1: #f6ece6;
+  --text-2: #c4ada1;
+  --text-3: #8c7568;
+  --accent: #ff8a4c;
+  --accent-hover: #ffa573;
+  --on-accent: #1f0d04;
+  --success: #58c98e;
+  --warning: #e0b04a;
+  --danger: #f0675c;
+  --danger-text: #f58379;
+  --info: #7ab0e0;
+  --backdrop: radial-gradient(ellipse 46% 30% at 50% 82%, rgb(255 106 38 / 26%), rgb(255 106 38 / 0%) 100%);
+  --backdrop-far: radial-gradient(ellipse 26% 20% at 76% 30%, rgb(255 170 80 / 9%), rgb(255 170 80 / 0%) 100%);
+}
+
+/* Drifting points of light: two tiled layers that move at different speeds. */
+[data-theme="starfield"] {
+  --bg: #05060b;
+  --bg-rgb: 5 6 11;
+  --surface-1: #0d0f17;
+  --surface-2: #151823;
+  --surface-3: #1d2130;
+  --border: #282d40;
+  --text-1: #eceef6;
+  --text-2: #a3a8bd;
+  --text-3: #6d7289;
+  --accent: #a5b4fc;
+  --accent-hover: #c0cbfd;
+  --on-accent: #0b1030;
+  --success: #4fbf8b;
+  --warning: #e0b04a;
+  --danger: #ea6a62;
+  --danger-text: #f28079;
+  --info: #7aa8f0;
+  --backdrop:
+    radial-gradient(circle 1px at 12% 18%, rgb(255 255 255 / 85%), rgb(255 255 255 / 0%) 100%) 0 0 / 18vmax 18vmax,
+    radial-gradient(circle 1px at 64% 42%, rgb(255 255 255 / 70%), rgb(255 255 255 / 0%) 100%) 0 0 / 18vmax 18vmax,
+    radial-gradient(circle 2px at 38% 76%, rgb(196 208 255 / 75%), rgb(196 208 255 / 0%) 100%) 0 0 / 18vmax 18vmax,
+    radial-gradient(circle 1px at 88% 88%, rgb(255 255 255 / 60%), rgb(255 255 255 / 0%) 100%) 0 0 / 18vmax 18vmax;
+  --backdrop-far:
+    radial-gradient(circle 1px at 22% 62%, rgb(255 255 255 / 45%), rgb(255 255 255 / 0%) 100%) 0 0 / 24vmax 24vmax,
+    radial-gradient(circle 1px at 54% 14%, rgb(255 255 255 / 40%), rgb(255 255 255 / 0%) 100%) 0 0 / 24vmax 24vmax,
+    radial-gradient(circle 1px at 80% 50%, rgb(255 236 210 / 50%), rgb(255 236 210 / 0%) 100%) 0 0 / 24vmax 24vmax;
+}
+
+/* The two layers: fixed behind the page and larger than the screen, so they can move
+   without showing an edge. */
+html[data-theme="aurora"] body::before,
+html[data-theme="aurora"] body::after,
+html[data-theme="ember"] body::before,
+html[data-theme="ember"] body::after,
+html[data-theme="starfield"] body::before,
+html[data-theme="starfield"] body::after {
+  content: "";
+  position: fixed;
+  z-index: var(--z-behind);
+  top: -25vmax;
+  left: -25vmax;
+  inline-size: calc(100vw + 50vmax);
+  block-size: calc(100vh + 50vmax);
+  pointer-events: none;
+}
+
+html[data-theme="aurora"] body::before,
+html[data-theme="ember"] body::before,
+html[data-theme="starfield"] body::before {
+  background: var(--backdrop);
+}
+
+html[data-theme="aurora"] body::after,
+html[data-theme="ember"] body::after,
+html[data-theme="starfield"] body::after {
+  background: var(--backdrop-far);
+}
+
+html[data-theme="aurora"] body::before {
+  animation: aurora-near 48s ease-in-out infinite alternate;
+}
+
+html[data-theme="aurora"] body::after {
+  animation: aurora-far 67s ease-in-out infinite alternate;
+}
+
+html[data-theme="ember"] body::before {
+  transform-origin: 50% 82%;
+  animation: ember-breathe 7s ease-in-out infinite alternate;
+}
+
+html[data-theme="ember"] body::after {
+  animation: ember-flicker 11s ease-in-out infinite alternate;
+}
+
+html[data-theme="starfield"] body::before {
+  animation: stars-near 90s linear infinite;
+}
+
+html[data-theme="starfield"] body::after {
+  animation: stars-far 240s linear infinite;
+}
+
+@keyframes aurora-near {
+  from {
+    transform: translate3d(-9vmax, -3vmax, 0) rotate(-7deg) scale(1);
+  }
+
+  to {
+    transform: translate3d(10vmax, 5vmax, 0) rotate(9deg) scale(1.15);
+  }
+}
+
+@keyframes aurora-far {
+  from {
+    transform: translate3d(12vmax, 4vmax, 0) rotate(6deg) scale(1.1);
+  }
+
+  to {
+    transform: translate3d(-11vmax, -6vmax, 0) rotate(-8deg) scale(1);
+  }
+}
+
+@keyframes ember-breathe {
+  from {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes ember-flicker {
+  from {
+    opacity: 0.4;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* Each layer moves by one tile of its pattern, so the loop has no seam. */
+@keyframes stars-near {
+  to {
+    transform: translate3d(-18vmax, 18vmax, 0);
+  }
+}
+
+@keyframes stars-far {
+  to {
+    transform: translate3d(-24vmax, 24vmax, 0);
+  }
+}
+
+/* Still on TVs (2022 TV engines can't afford it) and with reduced motion. */
+html[data-tv] body::before,
+html[data-tv] body::after {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] body::before,
+  html[data-theme] body::after {
+    animation: none;
+  }
+}
