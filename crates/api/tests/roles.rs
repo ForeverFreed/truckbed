@@ -2074,10 +2074,12 @@ async fn file_details_off_hides_them_everywhere() {
     }
 
     // Playback still starts, and its answer is what it is for everyone: it names no file.
-    let request = json!({"capabilities": {"containers": ["mkv"], "videoCodecs": ["hevc"], "audioCodecs": ["eac3"]}});
+    // The client plays the file as it is (HDR and 5.1 included), so no ffmpeg is started.
+    let request = json!({"capabilities": {"containers": ["mkv"], "videoCodecs": ["hevc"], "audioCodecs": ["eac3"], "hdr": true, "maxAudioChannels": 6}});
     let uri = format!("/api/v1/items/{movie}/playback");
     let for_admin = h.post(&uri, Some(&admin), request.clone()).await.json_ok();
     let for_viewer = h.post(&uri, Some(&viewer), request).await.json_ok();
+    assert_eq!(for_admin["mode"], "direct", "{for_admin}");
     let shape = |v: &Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
     assert_eq!(shape(&for_admin), shape(&for_viewer));
     assert_eq!(for_viewer["video"], for_admin["video"]);
