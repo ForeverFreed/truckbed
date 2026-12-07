@@ -7,7 +7,7 @@ const videoOf = (f: MediaFile) => f.streams.find((s) => s.kind === "video");
 /** One line describing a version: "4K · HEVC · HDR10 · 42 GB". */
 export function versionLabel(f: MediaFile): string {
   const v = videoOf(f);
-  return joinMeta([resolutionLabel(v?.width, v?.height), codecName(v?.codec), hdrLabel(v?.hdr), formatBytes(f.size)]) || f.fileName;
+  return joinMeta([resolutionLabel(v?.width, v?.height), codecName(v?.codec), hdrLabel(v?.hdr), formatBytes(f.size)]) || (f.fileName ?? "");
 }
 
 /**

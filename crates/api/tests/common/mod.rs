@@ -302,6 +302,14 @@ impl Harness {
         self.send(Method::PUT, uri, auth, Some(body), &[]).await
     }
 
+    pub async fn patch(&self, uri: &str, auth: Option<&str>, body: Value) -> Resp {
+        self.send(Method::PATCH, uri, auth, Some(body), &[]).await
+    }
+
+    pub async fn delete(&self, uri: &str, auth: Option<&str>) -> Resp {
+        self.send(Method::DELETE, uri, auth, None, &[]).await
+    }
+
     /// Runs setup and returns the admin's token.
     pub async fn admin(&self) -> String {
         let r = self

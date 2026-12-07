@@ -1,4 +1,4 @@
-//! Viewing and changing server settings (admins). The dashboard renders its forms from the
+//! Viewing and changing server settings (the `manage_settings` permission). The dashboard renders its forms from the
 //! JSON Schema returned here, so new settings need no UI work. Every change is recorded in
 //! the settings audit log; saves carry the section's version so two admins can't silently
 //! overwrite each other.
@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState, CurrentUser, SettingsAdmin};
+use crate::state::{AppState, CurrentUser, ManageSettings, SettingsAdmin};
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -178,7 +178,7 @@ async fn audit(
     responses((status = 200, body = SettingsView), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_settings(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageSettings,
 ) -> ApiResult<Json<SettingsView>> {
     let s = admin(&state)?;
     let saved = load_saved(s).await?;
@@ -205,7 +205,7 @@ pub async fn get_settings(
     ))]
 pub async fn put_section(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManageSettings(user): ManageSettings,
     Path(section): Path<String>,
     headers: HeaderMap,
     Json(values): Json<Map<String, Value>>,
@@ -259,7 +259,7 @@ pub async fn put_section(
     responses((status = 200, body = [SettingsAuditEntry]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn audit_log(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageSettings,
     Query(params): Query<AuditParams>,
 ) -> ApiResult<Json<Vec<SettingsAuditEntry>>> {
     let limit = params.limit.unwrap_or(50).clamp(1, 200);
@@ -287,7 +287,10 @@ pub async fn audit_log(
         (status = 200, description = "truckbed-settings.toml", content_type = "application/toml"),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
-pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<Response> {
+pub async fn export(
+    State(state): State<AppState>,
+    _manager: ManageSettings,
+) -> ApiResult<Response> {
     let s = admin(&state)?;
     let header_text = format!(
         "# TruckBed settings, exported from \"{}\" ({}).\n# Only settings changed from their \
@@ -325,7 +328,7 @@ pub async fn export(State(state): State<AppState>, _admin: AdminUser) -> ApiResu
     ))]
 pub async fn import(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManageSettings(user): ManageSettings,
     Json(req): Json<ImportSettingsRequest>,
 ) -> ApiResult<Json<SettingsView>> {
     let s = admin(&state)?;
@@ -356,7 +359,7 @@ pub async fn import(
     ))]
 pub async fn restart(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManageSettings(user): ManageSettings,
 ) -> ApiResult<StatusCode> {
     if !state.lifecycle.can_restart {
         return Err(ApiError::new(

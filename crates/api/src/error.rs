@@ -128,10 +128,22 @@ impl From<truckbed_transcode::decision::DecisionError> for ApiError {
 
 impl From<truckbed_db::DbError> for ApiError {
     fn from(e: truckbed_db::DbError) -> Self {
+        use truckbed_db::Refusal as R;
         if e.is_unique_violation() {
             return ApiError::conflict(e.to_string());
         }
-        ApiError::internal(e)
+        match e {
+            truckbed_db::DbError::Refused(refusal) => match refusal {
+                R::RoleNotFound | R::UnknownLibrary(_) | R::FullAccessRole => {
+                    ApiError::bad_request(refusal.to_string())
+                }
+                R::Escalation(_) => ApiError::forbidden(refusal.to_string()),
+                R::LastAdmin | R::BuiltinRole | R::AdminRoleFixed | R::RoleInUse => {
+                    ApiError::conflict(refusal.to_string())
+                }
+            },
+            e => ApiError::internal(e),
+        }
     }
 }
 

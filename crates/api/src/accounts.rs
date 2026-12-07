@@ -24,7 +24,8 @@ pub enum MfaRequirement {
     /// Optional for everyone.
     #[default]
     Off,
-    /// Admins must set one up.
+    /// Everyone whose role manages a part of the server (holds at least one permission)
+    /// must set one up.
     Admins,
     /// Everyone must set one up.
     Everyone,
@@ -36,7 +37,8 @@ pub enum MfaRequirement {
 pub struct AccountPolicy {
     /// Anyone who can reach the server may create an account.
     pub open_signup: bool,
-    /// Accounts from open sign-up see every library (else none until an admin grants some).
+    /// Accounts from open sign-up see the default role's libraries (else none until someone
+    /// who manages users grants some).
     pub signup_all_libraries: bool,
     /// New accounts must confirm their email address before signing in.
     pub verify_email: bool,
@@ -89,7 +91,7 @@ impl AccountPolicy {
     pub fn mfa_setup_required(&self, user: &User) -> bool {
         let applies = match self.require_mfa {
             MfaRequirement::Off => false,
-            MfaRequirement::Admins => user.is_admin(),
+            MfaRequirement::Admins => user.permissions.any(),
             MfaRequirement::Everyone => true,
         };
         applies && !user.has_mfa()

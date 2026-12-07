@@ -1,4 +1,5 @@
-//! User management (admins), and each user's own preferences.
+//! User management (the `manage_users` permission), and each user's own profile,
+//! preferences and devices.
 
 use axum::Json;
 use axum::body::Bytes;
@@ -8,15 +9,15 @@ use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use truckbed_auth::{check_display_name, check_password_policy, check_username};
 use truckbed_core::events::Event;
-use truckbed_core::model::Role;
+use truckbed_core::model::LibraryAccess;
 use truckbed_db::sessions;
-use truckbed_db::users::{self, NewUser, UserUpdate};
+use truckbed_db::users::{self, NewUser, User, UserUpdate};
 
 use crate::dto::{
     CreateUserRequest, DeviceDto, UpdateMeRequest, UpdateUserRequest, UserDto, UserPreferences,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState, CurrentUser};
+use crate::state::{AppState, CurrentUser, ManageUsers};
 
 /// A display name from a request: blank means "not given"; anything else must pass
 /// [`check_display_name`].
@@ -40,12 +41,24 @@ fn email_change(email: Option<String>) -> ApiResult<Option<Option<String>>> {
     }
 }
 
+/// 403 unless the actor holds every permission the target's role does: nobody acts on an
+/// account that can do more than they can.
+pub(crate) fn within_reach(actor: &User, target: &User) -> ApiResult<()> {
+    if actor.permissions.covers(target.permissions) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(
+            "this account's role has a permission your own role doesn't have",
+        ))
+    }
+}
+
 /// Every account on the server.
 #[utoipa::path(get, path = "/users", tag = "users",
     responses((status = 200, body = [UserDto]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_users(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageUsers,
 ) -> ApiResult<Json<Vec<UserDto>>> {
     Ok(Json(
         users::list(&state.db)
@@ -58,28 +71,36 @@ pub async fn list_users(
 
 /// Creates an account.
 #[utoipa::path(post, path = "/users", tag = "users", request_body = CreateUserRequest,
-    responses((status = 201, body = UserDto), (status = 409, description = "Username taken", body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 201, body = UserDto),
+        (status = 400, description = "A role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "Username taken", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn create_user(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    ManageUsers(actor): ManageUsers,
     Json(req): Json<CreateUserRequest>,
 ) -> ApiResult<(StatusCode, Json<UserDto>)> {
     check_username(&req.username).map_err(ApiError::bad_request)?;
     check_password_policy(&req.password).map_err(ApiError::bad_request)?;
     let email = email_change(req.email)?.flatten();
+    let role = super::roles::role_for_new(&state, req.role_id, req.role).await?;
+    let library_access = super::roles::access_for_new(&role, req.library_access, req.all_libraries);
     let hash = truckbed_auth::hash_password(req.password).await?;
-    let id = users::create(
+    let id = users::create_as(
         &state.db,
         &NewUser {
             display_name: display_name(req.display_name)?.unwrap_or_else(|| req.username.clone()),
             username: req.username,
             password_hash: hash,
-            role: req.role,
-            all_libraries: req.all_libraries,
+            role: super::roles::by_id(&role),
+            library_access,
             library_ids: req.library_ids,
             email_verified: email.is_some(),
             email,
         },
+        actor.user.permissions,
     )
     .await?;
     state.bus.publish(Event::UserCreated { user_id: id });
@@ -89,27 +110,92 @@ pub async fn create_user(
     Ok((StatusCode::CREATED, Json(user.into())))
 }
 
+/// The library change an update asks for: the new mode and the new own list, each `None` to
+/// leave it. `full_access` says the account's role (after the update) sees every library.
+fn library_change(
+    existing: &User,
+    full_access: bool,
+    library_access: Option<LibraryAccess>,
+    legacy_all_libraries: Option<bool>,
+    library_ids: Option<Vec<i64>>,
+) -> (Option<LibraryAccess>, Option<Vec<i64>>) {
+    if let Some(mode) = library_access {
+        return (Some(mode), library_ids);
+    }
+    if full_access {
+        // The older fields mean nothing here; a list of the account's own is still stored.
+        return (None, library_ids.filter(|_| legacy_all_libraries.is_none()));
+    }
+    match legacy_all_libraries {
+        None => (None, library_ids),
+        Some(true) if existing.all_libraries => (None, None),
+        Some(true) => (Some(LibraryAccess::Role), None),
+        Some(false) => {
+            let mut ids = library_ids.unwrap_or_else(|| {
+                if existing.all_libraries {
+                    existing.own_library_ids.clone()
+                } else {
+                    existing.library_ids.clone()
+                }
+            });
+            ids.sort_unstable();
+            ids.dedup();
+            if !existing.all_libraries && ids == existing.library_ids {
+                (None, None)
+            } else {
+                (Some(LibraryAccess::Own), Some(ids))
+            }
+        }
+    }
+}
+
 /// Changes an account. Resetting the password or disabling signs the user out everywhere.
 #[utoipa::path(patch, path = "/users/{id}", tag = "users", request_body = UpdateUserRequest,
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 200, body = UserDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = UserDto),
+        (status = 400, description = "A role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The account's role, or its new one, has a permission you don't hold; or it is your own role", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "It would remove the last admin, or disable your own account", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn update_user(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageUsers(actor): ManageUsers,
     Path(id): Path<i64>,
     Json(req): Json<UpdateUserRequest>,
 ) -> ApiResult<Json<UserDto>> {
     let existing = users::get(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
-    let demoting =
-        existing.is_admin() && (req.role == Some(Role::User) || req.disabled == Some(true));
-    if demoting && users::count_active_admins(&state.db).await? <= 1 {
-        return Err(ApiError::conflict("can't remove the last admin"));
+    within_reach(&actor.user, &existing)?;
+    // The role, when the request names another one than the account has.
+    let new_role = match (req.role_id, req.role) {
+        (Some(role_id), _) if role_id != existing.role_id => {
+            Some(super::roles::role_for_new(&state, Some(role_id), None).await?)
+        }
+        (None, Some(legacy)) if legacy != existing.legacy_role() => {
+            Some(super::roles::role_for_new(&state, None, Some(legacy)).await?)
+        }
+        _ => None,
+    };
+    if new_role.is_some() && id == actor.user.id && !actor.user.is_admin() {
+        return Err(ApiError::forbidden("you can't change your own role"));
     }
-    if id == admin.user.id && req.disabled == Some(true) {
+    if id == actor.user.id && req.disabled == Some(true) {
         return Err(ApiError::conflict("you can't disable your own account"));
     }
+    let full_access = match &new_role {
+        Some(role) => role.full_library_access(),
+        None => truckbed_db::roles::full_library_access(existing.builtin, existing.permissions),
+    };
+    let (library_access, library_ids) = library_change(
+        &existing,
+        full_access,
+        req.library_access,
+        req.all_libraries,
+        req.library_ids,
+    );
     let password_hash = match req.password {
         Some(password) => {
             check_password_policy(&password).map_err(ApiError::bad_request)?;
@@ -119,32 +205,36 @@ pub async fn update_user(
     };
     let sign_out = password_hash.is_some() || req.disabled == Some(true);
     let email = email_change(req.email)?;
-    // An address an admin sets counts as confirmed.
+    // An address set here counts as confirmed.
     let email_verified = match (&email, req.email_verified) {
         (_, Some(v)) => Some(v),
         (Some(Some(_)), None) => Some(true),
         _ => None,
     };
-    users::update(
+    let updated = users::update_as(
         &state.db,
         id,
         &UserUpdate {
             display_name: display_name(req.display_name)?,
             password_hash,
-            role: req.role,
-            all_libraries: req.all_libraries,
-            library_ids: req.library_ids,
+            role: new_role.as_ref().map(super::roles::by_id),
+            library_access,
+            library_ids,
             disabled: req.disabled,
             email,
             email_verified,
         },
+        actor.user.permissions,
     )
     .await?;
+    if !updated {
+        return Err(ApiError::not_found("user"));
+    }
     if email_verified == Some(true) {
         users::set_awaiting_email(&state.db, id, false).await?;
     }
     if sign_out {
-        let keep = (id == admin.user.id).then_some(admin.session_id);
+        let keep = (id == actor.user.id).then_some(actor.session_id);
         sessions::delete_for_user(&state.db, id, keep).await?;
     }
     state.bus.publish(Event::UserUpdated { user_id: id });
@@ -157,22 +247,22 @@ pub async fn update_user(
 /// Deletes an account and its watch history.
 #[utoipa::path(delete, path = "/users/{id}", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 204, description = "Deleted"), (status = 409, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "Your own account, or the last admin", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn delete_user(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageUsers(actor): ManageUsers,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    if id == admin.user.id {
+    if id == actor.user.id {
         return Err(ApiError::conflict("you can't delete your own account"));
     }
-    let existing = users::get(&state.db, id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("user"))?;
-    if existing.is_admin() && users::count_active_admins(&state.db).await? <= 1 {
-        return Err(ApiError::conflict("can't remove the last admin"));
+    if !users::delete_as(&state.db, id, actor.user.permissions).await? {
+        return Err(ApiError::not_found("user"));
     }
-    users::delete(&state.db, id).await?;
     state.bus.publish(Event::UserDeleted { user_id: id });
     Ok(StatusCode::NO_CONTENT)
 }
@@ -257,35 +347,41 @@ pub async fn sign_out_other_devices(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A user's signed-in devices (admins).
+/// A user's signed-in devices. Needs the `manage_users` permission.
 #[utoipa::path(get, path = "/users/{id}/sessions", tag = "users",
     params(("id" = i64, Path, description = "User id")),
     responses((status = 200, body = [DeviceDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn user_devices(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageUsers(actor): ManageUsers,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Vec<DeviceDto>>> {
     users::get(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
     let list = sessions::list_for_user(&state.db, id).await?;
-    Ok(Json(devices(list, Some(admin.session_id))))
+    Ok(Json(devices(list, Some(actor.session_id))))
 }
 
-/// Signs a user out on every device (admins). Your own current device stays signed in.
+/// Signs a user out on every device. Your own current device stays signed in. Needs the
+/// `manage_users` permission, and every permission the user's role holds.
 #[utoipa::path(delete, path = "/users/{id}/sessions", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 204, description = "Signed out"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn sign_out_user(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageUsers(actor): ManageUsers,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    users::get(&state.db, id)
+    let target = users::get(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
-    let keep = (id == admin.user.id).then_some(admin.session_id);
+    within_reach(&actor.user, &target)?;
+    let keep = (id == actor.user.id).then_some(actor.session_id);
     sessions::delete_for_user(&state.db, id, keep).await?;
     Ok(StatusCode::NO_CONTENT)
 }

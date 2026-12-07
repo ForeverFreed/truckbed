@@ -1,4 +1,5 @@
-//! Libraries: listing for everyone, management and scanning for admins.
+//! Libraries: listing for everyone; management and scanning with the `manage_libraries`
+//! permission.
 
 use std::path::PathBuf;
 
@@ -6,6 +7,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
+use truckbed_core::model::Permission;
 use truckbed_db::libraries;
 use truckbed_library::IndexPhase as WorkerPhase;
 use truckbed_library::Phase;
@@ -16,7 +18,7 @@ use crate::dto::{
     UpdateLibraryRequest,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState, CurrentUser};
+use crate::state::{AppState, CurrentUser, ManageLibraries};
 
 /// Libraries the signed-in user can see.
 #[utoipa::path(get, path = "/libraries", tag = "libraries",
@@ -25,13 +27,13 @@ pub async fn list_libraries(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> ApiResult<Json<Vec<LibraryDto>>> {
-    let admin = current.user.is_admin();
+    let paths = current.user.can(Permission::ManageLibraries);
     Ok(Json(
         libraries::list(&state.db)
             .await?
             .into_iter()
             .filter(|l| current.user.can_access_library(l.id))
-            .map(|l| LibraryDto::new(l, admin))
+            .map(|l| LibraryDto::new(l, paths))
             .collect(),
     ))
 }
@@ -48,7 +50,10 @@ pub async fn get_library(
         .await?
         .filter(|l| current.user.can_access_library(l.id))
         .ok_or_else(|| ApiError::not_found("library"))?;
-    Ok(Json(LibraryDto::new(lib, current.user.is_admin())))
+    Ok(Json(LibraryDto::new(
+        lib,
+        current.user.can(Permission::ManageLibraries),
+    )))
 }
 
 /// Checks a library's folders and normalises them: absolute, existing, each listed once, and
@@ -97,7 +102,7 @@ async fn checked_paths(paths: Vec<String>) -> ApiResult<Vec<String>> {
     responses((status = 201, body = LibraryDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn create_library(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageLibraries,
     Json(req): Json<CreateLibraryRequest>,
 ) -> ApiResult<(StatusCode, Json<LibraryDto>)> {
     let name = req.name.trim();
@@ -123,7 +128,7 @@ pub async fn create_library(
     responses((status = 200, body = LibraryDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn update_library(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageLibraries,
     Path(id): Path<i64>,
     Json(req): Json<UpdateLibraryRequest>,
 ) -> ApiResult<Json<LibraryDto>> {
@@ -152,7 +157,7 @@ pub async fn update_library(
     responses((status = 204, description = "Deleted"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn delete_library(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageLibraries,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     if !libraries::delete(&state.db, id).await? {
@@ -169,7 +174,7 @@ pub async fn delete_library(
     responses((status = 202, description = "Scan queued"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn scan_library(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageLibraries,
     Path(id): Path<i64>,
     Query(params): Query<ScanParams>,
 ) -> ApiResult<StatusCode> {
@@ -185,7 +190,7 @@ pub async fn scan_library(
     responses((status = 202, description = "Scans queued")))]
 pub async fn scan_all(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageLibraries,
     Query(params): Query<ScanParams>,
 ) -> StatusCode {
     state.library.queue_scan_all(params.refresh_metadata).await;
@@ -206,7 +211,7 @@ pub async fn scan_all(
     responses((status = 200, body = LibraryActivity)))]
 pub async fn activity(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageLibraries,
 ) -> ApiResult<Json<LibraryActivity>> {
     Ok(Json(activity_now(&state).await?))
 }
@@ -217,7 +222,7 @@ pub async fn activity(
     responses((status = 200, body = LibraryActivity)))]
 pub async fn pause_index(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageLibraries,
 ) -> ApiResult<Json<LibraryActivity>> {
     state.library.set_index_paused(true).await?;
     Ok(Json(activity_now(&state).await?))
@@ -228,7 +233,7 @@ pub async fn pause_index(
     responses((status = 200, body = LibraryActivity)))]
 pub async fn resume_index(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageLibraries,
 ) -> ApiResult<Json<LibraryActivity>> {
     state.library.set_index_paused(false).await?;
     Ok(Json(activity_now(&state).await?))
@@ -280,7 +285,7 @@ pub(crate) async fn activity_now(state: &AppState) -> ApiResult<LibraryActivity>
 #[utoipa::path(get, path = "/system/directories", tag = "system", params(DirectoryParams),
     responses((status = 200, body = DirectoryListing), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn directories(
-    _admin: AdminUser,
+    _manager: ManageLibraries,
     Query(params): Query<DirectoryParams>,
 ) -> ApiResult<Json<DirectoryListing>> {
     let requested = params.path.filter(|p| !p.trim().is_empty());

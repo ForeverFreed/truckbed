@@ -691,13 +691,13 @@
           "system"
         ],
         "summary": "Live updates, as Server-Sent Events. Each message's `event` is one of:",
-        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Users get their own watch-state\n  changes (from any device) and changes to libraries they can see; admins get everything;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (admins): the library worker's state, as `GET /libraries/activity`, when it\n  changes;\n* `sessions` (admins): active playbacks, as `GET /playback`, when they change;\n* `log` (admins, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when the account's role or libraries change; reconnect to get the new view.",
+        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Everyone gets their own watch\n  state and account changes (from any device), changes to their own role, and changes to\n  libraries they can see. `manage_users` adds every account's, role's and playback's\n  events; `manage_libraries` adds scan starts, item updates and metadata refreshes;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (`manage_libraries`): the library worker's state, as\n  `GET /libraries/activity`, when it changes;\n* `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;\n* `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when what the account may see changes: its role, the role's permissions or file\ndetails, or its libraries. Reconnect to get the new view.",
         "operationId": "events",
         "parameters": [
           {
             "name": "logs",
             "in": "query",
-            "description": "Admins: also stream new log lines (`log` events).",
+            "description": "Also stream new log lines (`log` events). Ignored without the `manage_settings`\npermission.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -788,6 +788,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "The role has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -871,7 +881,7 @@
         "tags": [
           "items"
         ],
-        "summary": "Re-fetches metadata for many items (admins). Carries on past items that fail.",
+        "summary": "Re-fetches metadata for many items. Carries on past items that fail. Needs the\n`manage_libraries` permission.",
         "operationId": "bulk_refresh",
         "requestBody": {
           "content": {
@@ -1445,7 +1455,7 @@
         "tags": [
           "items"
         ],
-        "summary": "Re-fetches metadata for an item and everything below it.",
+        "summary": "Re-fetches metadata for an item and everything below it. Needs the `manage_libraries`\npermission.",
         "operationId": "refresh",
         "parameters": [
           {
@@ -2055,7 +2065,7 @@
           {
             "name": "resolution",
             "in": "query",
-            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.",
+            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,\n`codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller\nwhose role hides them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2223,7 +2233,7 @@
           {
             "name": "resolution",
             "in": "query",
-            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.",
+            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,\n`codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller\nwhose role hides them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3265,7 +3275,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Every playback in progress (admins), direct play included, with who is watching what,\non which device and from where. Stop one with `DELETE /playback/{session}`.",
+        "summary": "Every playback in progress, direct play included, with who is watching what, on which\ndevice and from where. Stop one with `DELETE /playback/{session}`. Needs the\n`manage_users` permission.",
         "operationId": "list_sessions",
         "responses": {
           "200": {
@@ -3335,7 +3345,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Ends a playback session: its own for the player, anyone's for an admin. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.\nThe player of a session someone else ended learns so from its next progress report\n(`sessionStopped`).",
+        "summary": "Ends a playback session: its own for the player, anyone's with the `manage_users`\npermission. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.\nThe player of a session someone else ended learns so from its next progress report\n(`sessionStopped`).",
         "operationId": "stop_playback",
         "parameters": [
           {
@@ -3916,6 +3926,230 @@
         }
       }
     },
+    "/api/v1/roles": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Every role: the built-in Admin role, the default role, then the others by name.",
+        "operationId": "list_roles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoleDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Creates a role.",
+        "operationId": "create_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad name, or a library that doesn't exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "It has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles/{id}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Deletes a role nobody is in. Move its accounts to another role, and revoke the invites\nthat name it, first.",
+        "operationId": "delete_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Role id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "It has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A built-in role, or accounts or invites still use it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Changes a role. Its accounts see and may do the new things at once; their open event\nstreams end, so clients reconnect and refetch.",
+        "operationId": "update_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Role id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad name, or a library that doesn't exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "It has, or would get, a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken, or the built-in Admin role would change in more than its name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/search": {
       "get": {
         "tags": [
@@ -4312,7 +4546,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Sends a test email with the saved email settings (admins).",
+        "summary": "Sends a test email with the saved email settings. Needs the `manage_settings` permission.",
         "operationId": "test_email",
         "requestBody": {
           "content": {
@@ -4388,7 +4622,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Recent server log lines, oldest first (the server keeps the last few thousand in memory).",
+        "summary": "Recent server log lines, oldest first (the server keeps the last few thousand in memory).\nNeeds the `manage_settings` permission.",
         "operationId": "logs",
         "parameters": [
           {
@@ -4461,7 +4695,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Server-wide problems an admin can act on, worst first. Empty when all is well.",
+        "summary": "Server-wide problems to act on, worst first. Empty when all is well. Needs the\n`manage_settings` permission.",
         "operationId": "problems",
         "responses": {
           "200": {
@@ -4526,7 +4760,7 @@
         "tags": [
           "system"
         ],
-        "summary": "The transcoding hardware in use (admins): encoder, GPU and what it can do.",
+        "summary": "The transcoding hardware in use: encoder, GPU and what it can do. Needs the\n`manage_settings` permission.",
         "operationId": "hardware",
         "responses": {
           "200": {
@@ -4607,6 +4841,26 @@
               }
             }
           },
+          "400": {
+            "description": "A role or library that doesn't exist, or a library list for a role with full library access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Username taken",
             "content": {
@@ -4643,7 +4897,18 @@
           "204": {
             "description": "Deleted"
           },
+          "403": {
+            "description": "The account's role has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "409": {
+            "description": "Your own account, or the last admin",
             "content": {
               "application/json": {
                 "schema": {
@@ -4692,7 +4957,37 @@
               }
             }
           },
+          "400": {
+            "description": "A role or library that doesn't exist, or a library list for a role with full library access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account's role, or its new one, has a permission you don't hold; or it is your own role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It would remove the last admin, or disable your own account",
             "content": {
               "application/json": {
                 "schema": {
@@ -4747,7 +5042,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Removes a user's authenticator app, recovery codes and passkeys, for someone who lost\ntheir phone (admins). They sign in with just their password again.",
+        "summary": "Removes a user's authenticator app, recovery codes and passkeys, for someone who lost\ntheir phone. They sign in with just their password again. Needs the `manage_users`\npermission, and every permission the user's role holds.",
         "operationId": "reset_user_mfa",
         "parameters": [
           {
@@ -4764,6 +5059,16 @@
         "responses": {
           "204": {
             "description": "Reset"
+          },
+          "403": {
+            "description": "The account's role has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -4782,7 +5087,7 @@
         "tags": [
           "users"
         ],
-        "summary": "A user's signed-in devices (admins).",
+        "summary": "A user's signed-in devices. Needs the `manage_users` permission.",
         "operationId": "user_devices",
         "parameters": [
           {
@@ -4824,7 +5129,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Signs a user out on every device (admins). Your own current device stays signed in.",
+        "summary": "Signs a user out on every device. Your own current device stays signed in. Needs the\n`manage_users` permission, and every permission the user's role holds.",
         "operationId": "sign_out_user",
         "parameters": [
           {
@@ -4841,6 +5146,16 @@
         "responses": {
           "204": {
             "description": "Signed out"
+          },
+          "403": {
+            "description": "The account's role has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -5140,6 +5455,14 @@
           }
         }
       },
+      "BuiltinRole": {
+        "type": "string",
+        "description": "The roles every server has. They can't be deleted.",
+        "enum": [
+          "admin",
+          "default"
+        ]
+      },
       "BulkFailure": {
         "type": "object",
         "description": "One item a bulk action couldn't handle.",
@@ -5421,10 +5744,14 @@
       },
       "CreateInviteRequest": {
         "type": "object",
+        "description": "A new invite. Its role must be one whose permissions the person creating it holds.",
         "properties": {
           "allLibraries": {
-            "type": "boolean",
-            "description": "Access to every library, including ones added later. Default: true."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "From before roles were configurable, and ignored when `libraryAccess` is sent:\n`true` (the default) is `libraryAccess: \"role\"`, `false` is `\"own\"`."
           },
           "email": {
             "type": [
@@ -5439,12 +5766,24 @@
             "description": "Days it works: 1-90. Default: 7.",
             "minimum": 0
           },
+          "libraryAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryAccess",
+                "description": "Where its accounts' libraries come from. Default: `role`. A role with full library\naccess (the built-in Admin role, or one with `manage_libraries`) only takes `role`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "libraryIds": {
             "type": "array",
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "description": "The library list its accounts get as their own, used by `role_plus` and `own`."
           },
           "maxUses": {
             "type": "integer",
@@ -5454,6 +5793,14 @@
           "note": {
             "type": "string",
             "description": "For you, and quoted in the email: \"for Sam\"."
+          },
+          "roleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The role its accounts get. Default: the default role."
           }
         }
       },
@@ -5480,15 +5827,56 @@
           }
         }
       },
+      "CreateRoleRequest": {
+        "type": "object",
+        "description": "A new role. A role can only be given permissions the person creating it holds.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "allLibraries": {
+            "type": "boolean",
+            "description": "Every library, including ones added later. Default: true. Must be true for a role\nwith `manage_libraries`."
+          },
+          "fileDetails": {
+            "type": "boolean",
+            "description": "Show file details (size, bitrate, codecs). Default: true."
+          },
+          "libraryIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The role's libraries, for `allLibraries: false`."
+          },
+          "name": {
+            "type": "string",
+            "description": "1-64 characters, unique whatever the case."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "description": "Default: none."
+          }
+        }
+      },
       "CreateUserRequest": {
         "type": "object",
+        "description": "A new account. Its role must be one whose permissions the person creating it holds.",
         "required": [
           "username",
           "password"
         ],
         "properties": {
           "allLibraries": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "From before roles were configurable, and ignored when `libraryAccess` is sent:\n`true` (the default) is `libraryAccess: \"role\"`, `false` is `\"own\"`."
           },
           "displayName": {
             "type": [
@@ -5501,20 +5889,48 @@
               "string",
               "null"
             ],
-            "description": "Counts as confirmed: the admin vouches for it."
+            "description": "Counts as confirmed: the person creating the account vouches for it."
+          },
+          "libraryAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryAccess",
+                "description": "Where the account's libraries come from. Default: `role`. A role with full library\naccess (the built-in Admin role, or one with `manage_libraries`) only takes `role`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "libraryIds": {
             "type": "array",
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "description": "The account's own library list, used by `role_plus` and `own`."
           },
           "password": {
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role",
+                "description": "From before roles were configurable, and ignored when `roleId` is sent: `admin` is\nthe built-in Admin role, `user` the default role."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account's role. Default: the default role."
           },
           "username": {
             "type": "string"
@@ -5673,6 +6089,64 @@
               "userId": {
                 "type": "integer",
                 "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "roleId",
+              "type"
+            ],
+            "properties": {
+              "roleId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "role_created"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A role's name, permissions, file details or libraries changed: what its accounts may\nsee and do changed with it.",
+            "required": [
+              "roleId",
+              "type"
+            ],
+            "properties": {
+              "roleId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "role_updated"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "roleId",
+              "type"
+            ],
+            "properties": {
+              "roleId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "role_deleted"
+                ]
               }
             }
           },
@@ -6157,6 +6631,7 @@
       },
       "FilterField": {
         "type": "string",
+        "description": "What a filter rule looks at. `resolution`, `codec`, `hdr` and `size` are file details:\na filter that uses one is refused (403) for a caller whose role hides them.",
         "enum": [
           "title",
           "genre",
@@ -6477,6 +6952,10 @@
         "required": [
           "id",
           "note",
+          "roleId",
+          "roleName",
+          "libraryAccess",
+          "ownLibraryIds",
           "allLibraries",
           "libraryIds",
           "maxUses",
@@ -6487,7 +6966,8 @@
         ],
         "properties": {
           "allLibraries": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "What an account made with it would see now, after combining the role with\n`libraryAccess`: `true` for every library, including ones added later."
           },
           "createdAt": {
             "type": "integer",
@@ -6516,18 +6996,39 @@
             "type": "integer",
             "format": "int64"
           },
+          "libraryAccess": {
+            "$ref": "#/components/schemas/LibraryAccess",
+            "description": "Where its accounts' libraries come from: the role (`role`), the role plus\n`ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`)."
+          },
           "libraryIds": {
             "type": "array",
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "description": "The libraries such an account would see when `allLibraries` is `false`."
           },
           "maxUses": {
             "type": "integer",
             "format": "int64"
           },
           "note": {
+            "type": "string"
+          },
+          "ownLibraryIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The library list its accounts get as their own."
+          },
+          "roleId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The role its accounts get (`GET /roles`)."
+          },
+          "roleName": {
             "type": "string"
           },
           "usable": {
@@ -6770,7 +7271,7 @@
           },
           "media": {
             "$ref": "#/components/schemas/MediaFacts",
-            "description": "Technical facts for optional badges (DESIGN.md §6.2) and list columns."
+            "description": "Technical facts for optional badges (DESIGN.md §6.2) and list columns. For a caller\nwhose role hides file details, everything in it but `missingMetadata` is `null`."
           },
           "parentId": {
             "type": [
@@ -6811,6 +7312,15 @@
             "format": "int32"
           }
         }
+      },
+      "LibraryAccess": {
+        "type": "string",
+        "description": "Where an account's libraries come from.",
+        "enum": [
+          "role",
+          "role_plus",
+          "own"
+        ]
       },
       "LibraryActivity": {
         "type": "object",
@@ -6882,13 +7392,13 @@
             "items": {
               "type": "string"
             },
-            "description": "Folders on the server. Only included for admins."
+            "description": "Folders on the server. Only included with the `manage_libraries` permission."
           }
         }
       },
       "LibraryFilterOptions": {
         "type": "object",
-        "description": "What a library's filter menus can offer: only values that occur in it.",
+        "description": "What a library's filter menus can offer: only values that occur in it. For a caller\nwhose role hides file details, `resolutions` and `videoCodecs` are empty and `hdr` is\n`false`.",
         "required": [
           "resolutions",
           "videoCodecs",
@@ -7113,9 +7623,8 @@
       },
       "MediaFacts": {
         "type": "object",
-        "description": "The largest video among an item's files (for a series, any episode's), and its size.",
+        "description": "The largest video among an item's files (for a series, any episode's), and its size.\nFile details: all `null` but `missingMetadata` for a caller whose role hides them\n(`fileDetails: false` on their account).",
         "required": [
-          "size",
           "missingMetadata"
         ],
         "properties": {
@@ -7148,9 +7657,12 @@
             ]
           },
           "size": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "Bytes on disk (all files)."
+            "description": "Bytes on disk (all files). `null` for a caller whose role hides file details."
           },
           "videoCodec": {
             "type": [
@@ -7170,10 +7682,9 @@
       },
       "MediaFileDto": {
         "type": "object",
+        "description": "One file (version) of an item. For a caller whose role hides file details, `fileName`,\n`path`, `size`, `container`, `bitrate` and `probeError` are left out (`null`), and the\nstreams carry less (see `StreamDto`); `id`, `durationMs`, the subtitles and the chapters\nstay.",
         "required": [
           "id",
-          "fileName",
-          "size",
           "streams",
           "externalSubtitles",
           "chapters"
@@ -7212,7 +7723,11 @@
             }
           },
           "fileName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for a caller whose role hides file details."
           },
           "id": {
             "type": "integer",
@@ -7223,7 +7738,7 @@
               "string",
               "null"
             ],
-            "description": "Full path on the server. Only included for admins."
+            "description": "Full path on the server. Only included with the `manage_libraries` permission (and\nfile details)."
           },
           "probeError": {
             "type": [
@@ -7233,8 +7748,12 @@
             "description": "Set when ffprobe couldn't read the file."
           },
           "size": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes. `null` for a caller whose role hides file details."
           },
           "streams": {
             "type": "array",
@@ -7450,6 +7969,16 @@
             "description": "Your current password: changes to how you sign in need it."
           }
         }
+      },
+      "Permission": {
+        "type": "string",
+        "description": "A part of running the server that a role can be allowed to do.",
+        "enum": [
+          "manage_users",
+          "manage_libraries",
+          "manage_settings",
+          "manage_plugins"
+        ]
       },
       "PlayMode": {
         "type": "string",
@@ -8160,11 +8689,73 @@
       },
       "Role": {
         "type": "string",
-        "description": "Account role.",
+        "description": "The two-value role of the API's `role` fields, from before roles were configurable:\nwhether an account is in the built-in Admin role.",
         "enum": [
           "admin",
           "user"
         ]
+      },
+      "RoleDto": {
+        "type": "object",
+        "description": "A role: what its accounts can see and manage. Every account has exactly one.",
+        "required": [
+          "id",
+          "name",
+          "allLibraries",
+          "libraryIds",
+          "fileDetails",
+          "permissions",
+          "userCount"
+        ],
+        "properties": {
+          "allLibraries": {
+            "type": "boolean",
+            "description": "The role's accounts see every library, including ones added later. Always `true` for\na role that holds `manage_libraries`."
+          },
+          "builtin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BuiltinRole",
+                "description": "`admin` and `default` for the two roles every server has; `null` for a role someone\nmade. Built-in roles can't be deleted. Only the name of the `admin` role can change:\nit always has every permission, every library and file details. The `default` role\nis the one new accounts get (sign-up, and accounts made without naming a role)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fileDetails": {
+            "type": "boolean",
+            "description": "The role's accounts see file details (size, bitrate, codecs) in the library and on\ndetails pages."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "libraryIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The role's libraries, when `allLibraries` is `false`."
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique, whatever the case."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "description": "What the role's accounts may manage."
+          },
+          "userCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts in the role. A role with accounts (or invites) can't be deleted."
+          }
+        }
       },
       "SavedQuery": {
         "type": "object",
@@ -8613,6 +9204,7 @@
       },
       "SortField": {
         "type": "string",
+        "description": "What a library view is sorted by. `size` is a file detail: refused (403) for a caller\nwhose role hides them.",
         "enum": [
           "title",
           "date_added",
@@ -8631,6 +9223,7 @@
       },
       "StreamDto": {
         "type": "object",
+        "description": "A stream of a file. For a caller whose role hides file details, only what a player needs\nto offer tracks and versions stays: `index`, `kind`, `language`, `title`, the `is...`\nflags, a video stream's `width` and `height`, and a subtitle stream's `codec`. Every\nother field is `null`.",
         "required": [
           "index",
           "kind",
@@ -9054,14 +9647,61 @@
         },
         "additionalProperties": false
       },
-      "UpdateUserRequest": {
+      "UpdateRoleRequest": {
         "type": "object",
+        "description": "Changes to a role; fields left out stay as they are. A field sent with the value it\nalready has changes nothing, so a whole role can be sent back.",
         "properties": {
           "allLibraries": {
             "type": [
               "boolean",
               "null"
             ]
+          },
+          "fileDetails": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "libraryIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Replaces the role's library list."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permissions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "description": "Replaces the role's permissions."
+          }
+        }
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "description": "Changes to an account; fields left out stay as they are.\n\nThe fields from before roles were configurable (`role`, `allLibraries`) change something\nonly when they differ from what the account's `role`, `allLibraries` and `libraryIds`\nsay now, so a client that sends back the account as it read it changes nothing.",
+        "properties": {
+          "allLibraries": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Ignored when `libraryAccess` is sent. `true` sets `libraryAccess: \"role\"` for an\naccount that doesn't see every library now. `false` sets `\"own\"` with `libraryIds`\n(left out: the libraries it sees now), unless that is what it sees already."
           },
           "disabled": {
             "type": [
@@ -9080,7 +9720,7 @@
               "string",
               "null"
             ],
-            "description": "A new address (confirmed, since an admin set it); `\"\"` removes it."
+            "description": "A new address (confirmed, since someone who manages users set it); `\"\"` removes it."
           },
           "emailVerified": {
             "type": [
@@ -9088,6 +9728,17 @@
               "null"
             ],
             "description": "`true` confirms the address by hand, and lets an account that's waiting for its\nemail confirmation sign in."
+          },
+          "libraryAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryAccess",
+                "description": "Where the account's libraries come from. A role with full library access only takes\n`role`; an account moved into such a role goes back to `role` by itself."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "libraryIds": {
             "type": [
@@ -9097,24 +9748,34 @@
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "description": "Replaces the account's own library list (`ownLibraryIds`)."
           },
           "password": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Sets a new password (admin reset). Logs the user out everywhere."
+            "description": "Sets a new password. Logs the user out everywhere."
           },
           "role": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Role"
+                "$ref": "#/components/schemas/Role",
+                "description": "Ignored when `roleId` is sent. `admin` moves an account that isn't in the built-in\nAdmin role into it; `user` moves one that is to the default role."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "roleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Moves the account to this role. Nobody but a member of the built-in Admin role can\nchange their own role."
           }
         }
       },
@@ -9136,11 +9797,18 @@
       },
       "UserDto": {
         "type": "object",
+        "description": "An account. `GET /auth/me` and the sign-in answers return the signed-in user's own, so a\nclient can decide from `permissions` and `fileDetails` what to show.",
         "required": [
           "id",
           "username",
           "displayName",
           "role",
+          "roleId",
+          "roleName",
+          "permissions",
+          "fileDetails",
+          "libraryAccess",
+          "ownLibraryIds",
           "allLibraries",
           "libraryIds",
           "disabled",
@@ -9154,7 +9822,7 @@
         "properties": {
           "allLibraries": {
             "type": "boolean",
-            "description": "Access to every library, including ones added later."
+            "description": "What the account can see, after combining the role with `libraryAccess`: `true` for\nevery library, including ones added later. Always `true` for a role with full\nlibrary access (the built-in Admin role, or one that holds `manage_libraries`)."
           },
           "avatarUrl": {
             "type": [
@@ -9186,11 +9854,19 @@
           },
           "emailVerified": {
             "type": "boolean",
-            "description": "The address's owner confirmed it (or an admin set it)."
+            "description": "The address's owner confirmed it (or someone who manages users set it)."
+          },
+          "fileDetails": {
+            "type": "boolean",
+            "description": "The role shows file details (size, bitrate, codecs). When `false`, the server leaves\nthem out of what it sends this account and refuses sorting and filtering by them."
           },
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "libraryAccess": {
+            "$ref": "#/components/schemas/LibraryAccess",
+            "description": "Where the account's libraries come from: the role (`role`), the role plus\n`ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`)."
           },
           "libraryIds": {
             "type": "array",
@@ -9198,19 +9874,43 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "Explicit library grants (ignored when `allLibraries` or admin)."
+            "description": "The libraries the account can see when `allLibraries` is `false` (the role's list,\nthe account's own, or both); empty when it is `true`."
           },
           "mfaSetupRequired": {
             "type": "boolean",
             "description": "The server requires a second sign-in step this user hasn't set up yet; until then\nonly setting one up works. Only reported for the signed-in user."
+          },
+          "ownLibraryIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The account's own library list. Kept, but not used, while `libraryAccess` is `role`."
           },
           "passkeys": {
             "type": "integer",
             "format": "int64",
             "description": "Registered passkeys."
           },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "description": "What the role lets the account manage. Empty for a role that only watches."
+          },
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "$ref": "#/components/schemas/Role",
+            "description": "`admin` for an account in the built-in Admin role, `user` for every other role. From\nbefore roles were configurable: read `roleId` and `permissions` instead."
+          },
+          "roleId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The account's role (`GET /roles`)."
+          },
+          "roleName": {
+            "type": "string"
           },
           "totpEnabled": {
             "type": "boolean",
@@ -9380,7 +10080,7 @@
     },
     {
       "name": "users",
-      "description": "User management (admins)"
+      "description": "Accounts, roles and invites (the `manage_users` permission), and your own profile"
     },
     {
       "name": "libraries",
@@ -9396,11 +10096,11 @@
     },
     {
       "name": "settings",
-      "description": "Server settings (admins)"
+      "description": "Server settings (the `manage_settings` permission)"
     },
     {
       "name": "plugins",
-      "description": "Plugins (admins)"
+      "description": "Plugins (the `manage_plugins` permission)"
     }
   ]
 }

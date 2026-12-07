@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use truckbed_auth::{LoginLimiter, check_password_policy, check_username};
 use truckbed_core::events::Event;
-use truckbed_core::model::Role;
+use truckbed_core::model::{BuiltinRole, LibraryAccess};
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
 use utoipa::ToSchema;
@@ -183,8 +183,8 @@ pub async fn setup(
                 .unwrap_or_else(|| req.username.clone()),
             username: req.username,
             password_hash: hash,
-            role: Role::Admin,
-            all_libraries: true,
+            role: BuiltinRole::Admin.into(),
+            library_access: LibraryAccess::Role,
             library_ids: vec![],
             email: None,
             email_verified: false,

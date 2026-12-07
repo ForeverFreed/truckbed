@@ -2,7 +2,9 @@
 //! rows never leave the server directly.
 
 use serde::{Deserialize, Serialize};
-use truckbed_core::model::{ImageKind, ItemKind, LibraryKind, Role, StreamKind};
+use truckbed_core::model::{
+    BuiltinRole, ImageKind, ItemKind, LibraryAccess, LibraryKind, Permission, Role, StreamKind,
+};
 use truckbed_db::items::{
     Chapter, ChildSummary, ExternalSubtitle, ItemSummary, MediaFile, MediaStream,
 };
@@ -12,16 +14,36 @@ use utoipa::{IntoParams, ToSchema};
 
 // ---- auth & users -------------------------------------------------------------------------
 
+/// An account. `GET /auth/me` and the sign-in answers return the signed-in user's own, so a
+/// client can decide from `permissions` and `fileDetails` what to show.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UserDto {
     pub id: i64,
     pub username: String,
     pub display_name: String,
+    /// `admin` for an account in the built-in Admin role, `user` for every other role. From
+    /// before roles were configurable: read `roleId` and `permissions` instead.
     pub role: Role,
-    /// Access to every library, including ones added later.
+    /// The account's role (`GET /roles`).
+    pub role_id: i64,
+    pub role_name: String,
+    /// What the role lets the account manage. Empty for a role that only watches.
+    pub permissions: Vec<Permission>,
+    /// The role shows file details (size, bitrate, codecs). When `false`, the server leaves
+    /// them out of what it sends this account and refuses sorting and filtering by them.
+    pub file_details: bool,
+    /// Where the account's libraries come from: the role (`role`), the role plus
+    /// `ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`).
+    pub library_access: LibraryAccess,
+    /// The account's own library list. Kept, but not used, while `libraryAccess` is `role`.
+    pub own_library_ids: Vec<i64>,
+    /// What the account can see, after combining the role with `libraryAccess`: `true` for
+    /// every library, including ones added later. Always `true` for a role with full
+    /// library access (the built-in Admin role, or one that holds `manage_libraries`).
     pub all_libraries: bool,
-    /// Explicit library grants (ignored when `allLibraries` or admin).
+    /// The libraries the account can see when `allLibraries` is `false` (the role's list,
+    /// the account's own, or both); empty when it is `true`.
     pub library_ids: Vec<i64>,
     pub disabled: bool,
     pub created_at: i64,
@@ -29,7 +51,7 @@ pub struct UserDto {
     pub avatar_url: Option<String>,
     /// Address for password resets and invitations.
     pub email: Option<String>,
-    /// The address's owner confirmed it (or an admin set it).
+    /// The address's owner confirmed it (or someone who manages users set it).
     pub email_verified: bool,
     /// Signed up and hasn't confirmed their email address yet: can't sign in.
     pub awaiting_email: bool,
@@ -45,10 +67,16 @@ pub struct UserDto {
 impl From<User> for UserDto {
     fn from(u: User) -> Self {
         Self {
+            role: u.legacy_role(),
             id: u.id,
             username: u.username,
             display_name: u.display_name,
-            role: u.role,
+            role_id: u.role_id,
+            role_name: u.role_name,
+            permissions: u.permissions.list(),
+            file_details: u.file_details,
+            library_access: u.library_access,
+            own_library_ids: u.own_library_ids,
             all_libraries: u.all_libraries,
             library_ids: u.library_ids,
             disabled: u.disabled,
@@ -64,6 +92,82 @@ impl From<User> for UserDto {
             mfa_setup_required: false,
         }
     }
+}
+
+/// A role: what its accounts can see and manage. Every account has exactly one.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleDto {
+    pub id: i64,
+    /// Unique, whatever the case.
+    pub name: String,
+    /// `admin` and `default` for the two roles every server has; `null` for a role someone
+    /// made. Built-in roles can't be deleted. Only the name of the `admin` role can change:
+    /// it always has every permission, every library and file details. The `default` role
+    /// is the one new accounts get (sign-up, and accounts made without naming a role).
+    pub builtin: Option<BuiltinRole>,
+    /// The role's accounts see every library, including ones added later. Always `true` for
+    /// a role that holds `manage_libraries`.
+    pub all_libraries: bool,
+    /// The role's libraries, when `allLibraries` is `false`.
+    pub library_ids: Vec<i64>,
+    /// The role's accounts see file details (size, bitrate, codecs) in the library and on
+    /// details pages.
+    pub file_details: bool,
+    /// What the role's accounts may manage.
+    pub permissions: Vec<Permission>,
+    /// Accounts in the role. A role with accounts (or invites) can't be deleted.
+    pub user_count: i64,
+}
+
+impl From<truckbed_db::roles::Role> for RoleDto {
+    fn from(r: truckbed_db::roles::Role) -> Self {
+        Self {
+            id: r.id,
+            name: r.name,
+            builtin: r.builtin,
+            all_libraries: r.all_libraries,
+            library_ids: r.library_ids,
+            file_details: r.file_details,
+            permissions: r.permissions.list(),
+            user_count: r.user_count,
+        }
+    }
+}
+
+/// A new role. A role can only be given permissions the person creating it holds.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRoleRequest {
+    /// 1-64 characters, unique whatever the case.
+    pub name: String,
+    /// Every library, including ones added later. Default: true. Must be true for a role
+    /// with `manage_libraries`.
+    #[serde(default = "default_true")]
+    pub all_libraries: bool,
+    /// The role's libraries, for `allLibraries: false`.
+    #[serde(default)]
+    pub library_ids: Vec<i64>,
+    /// Show file details (size, bitrate, codecs). Default: true.
+    #[serde(default = "default_true")]
+    pub file_details: bool,
+    /// Default: none.
+    #[serde(default)]
+    pub permissions: Vec<Permission>,
+}
+
+/// Changes to a role; fields left out stay as they are. A field sent with the value it
+/// already has changes nothing, so a whole role can be sent back.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRoleRequest {
+    pub name: Option<String>,
+    pub all_libraries: Option<bool>,
+    /// Replaces the role's library list.
+    pub library_ids: Option<Vec<i64>>,
+    pub file_details: Option<bool>,
+    /// Replaces the role's permissions.
+    pub permissions: Option<Vec<Permission>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -120,41 +224,63 @@ pub struct UpdateMeRequest {
     pub email: Option<String>,
 }
 
+/// A new account. Its role must be one whose permissions the person creating it holds.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateUserRequest {
     pub username: String,
     pub password: String,
     pub display_name: Option<String>,
-    #[serde(default = "default_role")]
-    pub role: Role,
-    #[serde(default = "default_true")]
-    pub all_libraries: bool,
+    /// The account's role. Default: the default role.
+    pub role_id: Option<i64>,
+    /// From before roles were configurable, and ignored when `roleId` is sent: `admin` is
+    /// the built-in Admin role, `user` the default role.
+    pub role: Option<Role>,
+    /// Where the account's libraries come from. Default: `role`. A role with full library
+    /// access (the built-in Admin role, or one with `manage_libraries`) only takes `role`.
+    pub library_access: Option<LibraryAccess>,
+    /// From before roles were configurable, and ignored when `libraryAccess` is sent:
+    /// `true` (the default) is `libraryAccess: "role"`, `false` is `"own"`.
+    pub all_libraries: Option<bool>,
+    /// The account's own library list, used by `role_plus` and `own`.
     #[serde(default)]
     pub library_ids: Vec<i64>,
-    /// Counts as confirmed: the admin vouches for it.
+    /// Counts as confirmed: the person creating the account vouches for it.
     pub email: Option<String>,
-}
-
-fn default_role() -> Role {
-    Role::User
 }
 
 fn default_true() -> bool {
     true
 }
 
+/// Changes to an account; fields left out stay as they are.
+///
+/// The fields from before roles were configurable (`role`, `allLibraries`) change something
+/// only when they differ from what the account's `role`, `allLibraries` and `libraryIds`
+/// say now, so a client that sends back the account as it read it changes nothing.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateUserRequest {
     pub display_name: Option<String>,
-    /// Sets a new password (admin reset). Logs the user out everywhere.
+    /// Sets a new password. Logs the user out everywhere.
     pub password: Option<String>,
+    /// Moves the account to this role. Nobody but a member of the built-in Admin role can
+    /// change their own role.
+    pub role_id: Option<i64>,
+    /// Ignored when `roleId` is sent. `admin` moves an account that isn't in the built-in
+    /// Admin role into it; `user` moves one that is to the default role.
     pub role: Option<Role>,
+    /// Where the account's libraries come from. A role with full library access only takes
+    /// `role`; an account moved into such a role goes back to `role` by itself.
+    pub library_access: Option<LibraryAccess>,
+    /// Ignored when `libraryAccess` is sent. `true` sets `libraryAccess: "role"` for an
+    /// account that doesn't see every library now. `false` sets `"own"` with `libraryIds`
+    /// (left out: the libraries it sees now), unless that is what it sees already.
     pub all_libraries: Option<bool>,
+    /// Replaces the account's own library list (`ownLibraryIds`).
     pub library_ids: Option<Vec<i64>>,
     pub disabled: Option<bool>,
-    /// A new address (confirmed, since an admin set it); `""` removes it.
+    /// A new address (confirmed, since someone who manages users set it); `""` removes it.
     pub email: Option<String>,
     /// `true` confirms the address by hand, and lets an account that's waiting for its
     /// email confirmation sign in.
@@ -169,7 +295,7 @@ pub struct LibraryDto {
     pub id: i64,
     pub name: String,
     pub kind: LibraryKind,
-    /// Folders on the server. Only included for admins.
+    /// Folders on the server. Only included with the `manage_libraries` permission.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paths: Option<Vec<String>>,
     pub last_scan_at: Option<i64>,
@@ -338,7 +464,8 @@ pub struct ItemSummaryDto {
     pub runtime_ms: Option<i64>,
     pub community_rating: Option<f64>,
     pub images: Vec<ImageRef>,
-    /// Technical facts for optional badges (DESIGN.md §6.2) and list columns.
+    /// Technical facts for optional badges (DESIGN.md §6.2) and list columns. For a caller
+    /// whose role hides file details, everything in it but `missingMetadata` is `null`.
     pub media: MediaFacts,
     pub child_count: i64,
     /// Unwatched episodes (series and seasons).
@@ -348,6 +475,8 @@ pub struct ItemSummaryDto {
 }
 
 /// The largest video among an item's files (for a series, any episode's), and its size.
+/// File details: all `null` but `missingMetadata` for a caller whose role hides them
+/// (`fileDetails: false` on their account).
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaFacts {
@@ -358,8 +487,8 @@ pub struct MediaFacts {
     pub video_codec: Option<String>,
     /// `hdr10` | `hlg` | `dolby_vision`.
     pub hdr: Option<String>,
-    /// Bytes on disk (all files).
-    pub size: i64,
+    /// Bytes on disk (all files). `null` for a caller whose role hides file details.
+    pub size: Option<i64>,
     /// No overview, or no poster (movies, series).
     pub missing_metadata: bool,
 }
@@ -417,6 +546,13 @@ impl Resolution {
     }
 }
 
+/// Summaries as this user may see them ([`ItemSummaryDto::for_user`]).
+pub fn summaries(rows: Vec<ItemSummary>, user: &User) -> Vec<ItemSummaryDto> {
+    rows.into_iter()
+        .map(|row| ItemSummaryDto::for_user(row, user))
+        .collect()
+}
+
 pub fn image_refs(images: [(ImageKind, Option<i64>, Option<String>); 4]) -> Vec<ImageRef> {
     images
         .into_iter()
@@ -431,8 +567,11 @@ pub fn image_refs(images: [(ImageKind, Option<i64>, Option<String>); 4]) -> Vec<
         .collect()
 }
 
-impl From<ItemSummary> for ItemSummaryDto {
-    fn from(s: ItemSummary) -> Self {
+impl ItemSummaryDto {
+    /// The summary as this user may see it: without the technical facts when their role
+    /// hides file details.
+    pub fn for_user(s: ItemSummary, user: &User) -> Self {
+        let details = user.file_details;
         Self {
             id: s.id,
             library_id: s.library_id,
@@ -452,12 +591,12 @@ impl From<ItemSummary> for ItemSummaryDto {
                 (ImageKind::Logo, s.logo_tag, None),
             ]),
             media: MediaFacts {
-                resolution: Resolution::of(s.video_width, s.video_height),
-                width: s.video_width,
-                height: s.video_height,
-                video_codec: s.video_codec,
-                hdr: s.hdr,
-                size: s.total_size,
+                resolution: Resolution::of(s.video_width, s.video_height).filter(|_| details),
+                width: s.video_width.filter(|_| details),
+                height: s.video_height.filter(|_| details),
+                video_codec: s.video_codec.filter(|_| details),
+                hdr: s.hdr.filter(|_| details),
+                size: details.then_some(s.total_size),
                 missing_metadata: s.missing_metadata,
             },
             child_count: s.child_count,
@@ -471,6 +610,8 @@ impl From<ItemSummary> for ItemSummaryDto {
     }
 }
 
+/// What a library view is sorted by. `size` is a file detail: refused (403) for a caller
+/// whose role hides them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SortField {
@@ -481,6 +622,24 @@ pub enum SortField {
     Rating,
     Runtime,
     Size,
+}
+
+impl SortField {
+    /// Sorting by it shows a file detail (size, bitrate, codecs).
+    pub fn is_file_detail(self) -> bool {
+        match self {
+            Self::Size => true,
+            Self::Title | Self::DateAdded | Self::Year | Self::Rating | Self::Runtime => false,
+        }
+    }
+}
+
+/// The 403 for sorting or filtering by a file detail when the caller's role hides them: the
+/// order and the matches would tell what the fields don't.
+pub fn file_details_hidden() -> crate::error::ApiError {
+    crate::error::ApiError::forbidden(
+        "your role doesn't show file details, so it can't sort or filter by them",
+    )
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -503,7 +662,9 @@ pub struct ListItemsParams {
     pub search: Option<String>,
     /// `true`: watched only; `false`: not yet watched.
     pub played: Option<bool>,
-    /// Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.
+    /// Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,
+    /// `codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller
+    /// whose role hides them.
     pub resolution: Option<String>,
     /// Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches.
     pub codec: Option<String>,
@@ -524,7 +685,9 @@ pub struct ListItemsParams {
     pub offset: i64,
 }
 
-/// What a library's filter menus can offer: only values that occur in it.
+/// What a library's filter menus can offer: only values that occur in it. For a caller
+/// whose role hides file details, `resolutions` and `videoCodecs` are empty and `hdr` is
+/// `false`.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryFilterOptions {
@@ -581,6 +744,10 @@ pub struct ExternalId {
     pub value: String,
 }
 
+/// A stream of a file. For a caller whose role hides file details, only what a player needs
+/// to offer tracks and versions stays: `index`, `kind`, `language`, `title`, the `is...`
+/// flags, a video stream's `width` and `height`, and a subtitle stream's `codec`. Every
+/// other field is `null`.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamDto {
@@ -606,11 +773,39 @@ pub struct StreamDto {
     pub bitrate: Option<i64>,
 }
 
-impl From<MediaStream> for StreamDto {
-    fn from(s: MediaStream) -> Self {
+impl StreamDto {
+    /// The stream with (`details`) or without its file details.
+    pub fn new(s: MediaStream, details: bool) -> Self {
+        let kind = s.kind.unwrap_or(StreamKind::Data);
+        if !details {
+            // The picture size labels versions and bounds the quality menu; a subtitle's
+            // format says whether a player can draw it.
+            let video = kind == StreamKind::Video;
+            return Self {
+                index: s.index,
+                kind,
+                codec: s.codec.filter(|_| kind == StreamKind::Subtitle),
+                profile: None,
+                language: s.language,
+                title: s.title,
+                is_default: s.is_default,
+                is_forced: s.is_forced,
+                is_hearing_impaired: s.is_hearing_impaired,
+                is_commentary: s.is_commentary,
+                width: s.width.filter(|_| video),
+                height: s.height.filter(|_| video),
+                frame_rate: None,
+                bit_depth: None,
+                hdr: None,
+                channels: None,
+                channel_layout: None,
+                sample_rate: None,
+                bitrate: None,
+            };
+        }
         Self {
             index: s.index,
-            kind: s.kind.unwrap_or(StreamKind::Data),
+            kind,
             codec: s.codec,
             profile: s.profile,
             language: s.language,
@@ -672,15 +867,22 @@ impl From<Chapter> for ChapterDto {
     }
 }
 
+/// One file (version) of an item. For a caller whose role hides file details, `fileName`,
+/// `path`, `size`, `container`, `bitrate` and `probeError` are left out (`null`), and the
+/// streams carry less (see `StreamDto`); `id`, `durationMs`, the subtitles and the chapters
+/// stay.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaFileDto {
     pub id: i64,
-    pub file_name: String,
-    /// Full path on the server. Only included for admins.
+    /// `null` for a caller whose role hides file details.
+    pub file_name: Option<String>,
+    /// Full path on the server. Only included with the `manage_libraries` permission (and
+    /// file details).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    pub size: i64,
+    /// Bytes. `null` for a caller whose role hides file details.
+    pub size: Option<i64>,
     pub container: Option<String>,
     pub duration_ms: Option<i64>,
     pub bitrate: Option<i64>,
@@ -697,22 +899,28 @@ impl MediaFileDto {
         streams: Vec<MediaStream>,
         subs: Vec<ExternalSubtitle>,
         chapters: Vec<Chapter>,
-        include_path: bool,
+        user: &User,
     ) -> Self {
+        let details = user.file_details;
         let file_name = std::path::Path::new(&f.path)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        // Where a file is on the server is for people who manage the libraries.
+        let include_path = details && user.can(Permission::ManageLibraries);
         Self {
             id: f.id,
-            file_name,
+            file_name: details.then_some(file_name),
             path: include_path.then_some(f.path),
-            size: f.size,
-            container: f.container,
+            size: details.then_some(f.size),
+            container: f.container.filter(|_| details),
             duration_ms: f.duration_ms,
-            bitrate: f.bitrate,
-            probe_error: f.probe_error,
-            streams: streams.into_iter().map(Into::into).collect(),
+            bitrate: f.bitrate.filter(|_| details),
+            probe_error: f.probe_error.filter(|_| details),
+            streams: streams
+                .into_iter()
+                .map(|s| StreamDto::new(s, details))
+                .collect(),
             external_subtitles: subs.into_iter().map(Into::into).collect(),
             chapters: chapters.into_iter().map(Into::into).collect(),
         }
@@ -728,10 +936,11 @@ pub struct ChildItemDto {
     pub overview: Option<String>,
 }
 
-impl From<ChildSummary> for ChildItemDto {
-    fn from(c: ChildSummary) -> Self {
+impl ChildItemDto {
+    /// See [`ItemSummaryDto::for_user`].
+    pub fn for_user(c: ChildSummary, user: &User) -> Self {
         Self {
-            summary: c.summary.into(),
+            summary: ItemSummaryDto::for_user(c.summary, user),
             overview: c.overview,
         }
     }
@@ -988,6 +1197,8 @@ pub struct FilterRule {
     pub value: serde_json::Value,
 }
 
+/// What a filter rule looks at. `resolution`, `codec`, `hdr` and `size` are file details:
+/// a filter that uses one is refused (403) for a caller whose role hides them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FilterField {
@@ -1016,10 +1227,33 @@ pub enum FilterOp {
     Lt,
 }
 
+impl FilterField {
+    /// Filtering by it shows a file detail (size, bitrate, codecs).
+    pub fn is_file_detail(self) -> bool {
+        match self {
+            Self::Resolution | Self::Codec | Self::Hdr | Self::Size => true,
+            Self::Title
+            | Self::Genre
+            | Self::Year
+            | Self::Rating
+            | Self::Runtime
+            | Self::Added
+            | Self::Played
+            | Self::MissingMetadata => false,
+        }
+    }
+}
+
 const MAX_FILTER_RULES: usize = 50;
 const MAX_FILTER_DEPTH: usize = 3;
 
 impl FilterGroup {
+    /// A rule here, or in a nested group, looks at a file detail.
+    pub fn uses_file_details(&self) -> bool {
+        self.rules.iter().any(|r| r.field.is_file_detail())
+            || self.groups.iter().any(Self::uses_file_details)
+    }
+
     /// Checks the rules and turns them into the database's filter (a message on bad input).
     pub fn to_db(&self) -> Result<truckbed_db::items::FilterExpr, String> {
         let mut rules = 0;

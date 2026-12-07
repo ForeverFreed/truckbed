@@ -1,4 +1,4 @@
-//! Invite links (admins): create, list, revoke. The person invited opens
+//! Invite links (the `manage_users` permission): create, list, revoke. The person invited opens
 //! `/signup?invite=<token>` and creates their own account.
 
 use axum::Json;
@@ -6,12 +6,14 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use truckbed_auth::mail::{OutgoingEmail, check_email};
+use truckbed_core::model::LibraryAccess;
 use truckbed_db::accounts::{self, Invite, NewInvite};
 use truckbed_db::now_ms;
+use truckbed_db::roles::{self, Role};
 use utoipa::ToSchema;
 
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState};
+use crate::state::{AppState, ManageUsers};
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -22,7 +24,18 @@ pub struct InviteDto {
     /// The address it was emailed to.
     pub email: Option<String>,
     pub note: String,
+    /// The role its accounts get (`GET /roles`).
+    pub role_id: i64,
+    pub role_name: String,
+    /// Where its accounts' libraries come from: the role (`role`), the role plus
+    /// `ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`).
+    pub library_access: LibraryAccess,
+    /// The library list its accounts get as their own.
+    pub own_library_ids: Vec<i64>,
+    /// What an account made with it would see now, after combining the role with
+    /// `libraryAccess`: `true` for every library, including ones added later.
     pub all_libraries: bool,
+    /// The libraries such an account would see when `allLibraries` is `false`.
     pub library_ids: Vec<i64>,
     pub max_uses: i64,
     pub uses: i64,
@@ -32,16 +45,31 @@ pub struct InviteDto {
     pub usable: bool,
 }
 
-impl From<Invite> for InviteDto {
-    fn from(i: Invite) -> Self {
+impl InviteDto {
+    /// `role` is the invite's role, if it could be read.
+    fn new(i: Invite, role: Option<&Role>) -> Self {
+        let (all_libraries, library_ids) = match role {
+            Some(role) => roles::effective_access(
+                role.full_library_access(),
+                role.all_libraries,
+                &role.library_ids,
+                i.library_access,
+                &i.library_ids,
+            ),
+            None => (false, Vec::new()),
+        };
         Self {
             usable: i.usable(),
             id: i.id,
             created_by: i.created_by,
             email: i.email,
             note: i.note,
-            all_libraries: i.all_libraries,
-            library_ids: i.library_ids,
+            role_id: i.role_id,
+            role_name: role.map(|r| r.name.clone()).unwrap_or_default(),
+            library_access: i.library_access,
+            own_library_ids: i.library_ids,
+            all_libraries,
+            library_ids,
             max_uses: i.max_uses,
             uses: i.uses,
             created_at: i.created_at,
@@ -50,6 +78,7 @@ impl From<Invite> for InviteDto {
     }
 }
 
+/// A new invite. Its role must be one whose permissions the person creating it holds.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateInviteRequest {
@@ -59,9 +88,15 @@ pub struct CreateInviteRequest {
     /// For you, and quoted in the email: "for Sam".
     #[serde(default)]
     pub note: String,
-    /// Access to every library, including ones added later. Default: true.
-    #[serde(default = "yes")]
-    pub all_libraries: bool,
+    /// The role its accounts get. Default: the default role.
+    pub role_id: Option<i64>,
+    /// Where its accounts' libraries come from. Default: `role`. A role with full library
+    /// access (the built-in Admin role, or one with `manage_libraries`) only takes `role`.
+    pub library_access: Option<LibraryAccess>,
+    /// From before roles were configurable, and ignored when `libraryAccess` is sent:
+    /// `true` (the default) is `libraryAccess: "role"`, `false` is `"own"`.
+    pub all_libraries: Option<bool>,
+    /// The library list its accounts get as their own, used by `role_plus` and `own`.
     #[serde(default)]
     pub library_ids: Vec<i64>,
     /// Accounts it can create: 1-100. Default: 1.
@@ -72,9 +107,6 @@ pub struct CreateInviteRequest {
     pub expires_in_days: u32,
 }
 
-fn yes() -> bool {
-    true
-}
 fn one() -> i64 {
     1
 }
@@ -102,13 +134,17 @@ pub struct InviteCreated {
     responses((status = 200, body = [InviteDto]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_invites(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageUsers,
 ) -> ApiResult<Json<Vec<InviteDto>>> {
+    let roles = roles::list(&state.db).await?;
     Ok(Json(
         accounts::list_invites(&state.db)
             .await?
             .into_iter()
-            .map(Into::into)
+            .map(|invite| {
+                let role = roles.iter().find(|r| r.id == invite.role_id);
+                InviteDto::new(invite, role)
+            })
             .collect(),
     ))
 }
@@ -118,10 +154,11 @@ pub async fn list_invites(
     responses(
         (status = 201, body = InviteCreated),
         (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_invite(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageUsers(actor): ManageUsers,
     Json(req): Json<CreateInviteRequest>,
 ) -> ApiResult<(StatusCode, Json<InviteCreated>)> {
     if !(1..=100).contains(&req.max_uses) {
@@ -145,19 +182,23 @@ pub async fn create_invite(
         Some(e) => Some(check_email(e).map_err(ApiError::bad_request)?),
         None => None,
     };
+    let role = super::roles::role_for_new(&state, req.role_id, None).await?;
+    let library_access = super::roles::access_for_new(&role, req.library_access, req.all_libraries);
     let token = truckbed_auth::new_token();
     let id = accounts::create_invite(
         &state.db,
         &NewInvite {
             token_hash: &truckbed_auth::hash_token(&token),
-            created_by: admin.user.id,
+            created_by: actor.user.id,
             email: email.as_deref(),
             note,
-            all_libraries: req.all_libraries,
+            role: super::roles::by_id(&role),
+            library_access,
             library_ids: &req.library_ids,
             max_uses: req.max_uses,
             expires_at: now_ms() + i64::from(req.expires_in_days) * 86_400_000,
         },
+        actor.user.permissions,
     )
     .await?;
     let policy = state.accounts.policy();
@@ -168,7 +209,7 @@ pub async fn create_invite(
             Some(link) if policy.smtp.is_some() => {
                 let (subject, body) = crate::emails::invite_email(
                     &state.server_name,
-                    &admin.user.display_name,
+                    &actor.user.display_name,
                     link,
                     req.expires_in_days,
                     note,
@@ -196,11 +237,11 @@ pub async fn create_invite(
     let invite = accounts::get_invite(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::internal("invite vanished"))?;
-    tracing::info!(invite = id, by = %admin.user.username, emailed, "invite created");
+    tracing::info!(invite = id, by = %actor.user.username, emailed, "invite created");
     Ok((
         StatusCode::CREATED,
         Json(InviteCreated {
-            invite: invite.into(),
+            invite: InviteDto::new(invite, Some(&role)),
             token,
             link,
             emailed,
@@ -215,7 +256,7 @@ pub async fn create_invite(
     responses((status = 204, description = "Revoked"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn delete_invite(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageUsers,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     if !accounts::delete_invite(&state.db, id).await? {

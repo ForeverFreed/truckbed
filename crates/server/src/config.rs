@@ -80,10 +80,11 @@ pub struct AuthSettings {
     /// Off: only people with an invite link, or accounts you make, can sign in.
     #[schemars(extend("x-docs" = "settings.md#anyone-can-create-an-account"))]
     pub open_signup: bool,
-    /// New accounts see every library
+    /// New accounts see the default role's libraries
     ///
-    /// For accounts made through open sign-up. Off: they see no library until you give
-    /// them access. Invite links say which libraries they give.
+    /// For accounts made through open sign-up, which get the default role. Off: they see
+    /// no library until you give them access. Invite links say which role and libraries
+    /// they give.
     #[schemars(extend("x-advanced" = true))]
     pub signup_all_libraries: bool,
     /// Confirm email addresses
@@ -116,7 +117,7 @@ pub enum RequireMfa {
     /// Nobody: it's optional.
     #[default]
     Off,
-    /// Admins.
+    /// Everyone whose role manages the server.
     Admins,
     /// Everyone.
     Everyone,

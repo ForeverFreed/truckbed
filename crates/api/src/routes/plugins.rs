@@ -1,4 +1,4 @@
-//! Plugins (admins): install, approve and enable, settings, tasks. See `docs/plugins.md`.
+//! Plugins (the `manage_plugins` permission): install, approve and enable, settings, tasks. See `docs/plugins.md`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use truckbed_plugin_host::{
 use utoipa::ToSchema;
 
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState};
+use crate::state::{AppState, ManagePlugins};
 
 /// Where a plugin stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -251,7 +251,7 @@ async fn view(state: &AppState) -> ApiResult<PluginsView> {
     responses((status = 200, body = PluginsView), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_plugins(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManagePlugins,
 ) -> ApiResult<Json<PluginsView>> {
     Ok(Json(view(&state).await?))
 }
@@ -267,7 +267,7 @@ pub async fn list_plugins(
     ))]
 pub async fn install_plugin(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManagePlugins(user): ManagePlugins,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<PluginDto>)> {
     let host = host(&state)?;
@@ -281,7 +281,7 @@ pub async fn install_plugin(
     responses((status = 200, body = PluginsView), (status = 503, body = truckbed_core::ApiErrorBody)))]
 pub async fn rescan_plugins(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManagePlugins,
 ) -> ApiResult<Json<PluginsView>> {
     host(&state)?.rescan().await.map_err(plugin_error)?;
     Ok(Json(view(&state).await?))
@@ -292,7 +292,7 @@ pub async fn rescan_plugins(
     responses((status = 200, body = PluginDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_plugin(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManagePlugins,
     Path(id): Path<String>,
 ) -> ApiResult<Json<PluginDto>> {
     let info = host(&state)?.info(&id).await.map_err(plugin_error)?;
@@ -306,7 +306,7 @@ pub async fn get_plugin(
     responses((status = 204), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn remove_plugin(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManagePlugins(user): ManagePlugins,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     host(&state)?.remove(&id).await.map_err(plugin_error)?;
@@ -326,7 +326,7 @@ pub async fn remove_plugin(
     ))]
 pub async fn enable_plugin(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManagePlugins(user): ManagePlugins,
     Path(id): Path<String>,
     Json(req): Json<EnablePluginRequest>,
 ) -> ApiResult<Json<PluginDto>> {
@@ -343,7 +343,7 @@ pub async fn enable_plugin(
     responses((status = 200, body = PluginDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn disable_plugin(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManagePlugins(user): ManagePlugins,
     Path(id): Path<String>,
 ) -> ApiResult<Json<PluginDto>> {
     let info = host(&state)?.disable(&id).await.map_err(plugin_error)?;
@@ -362,7 +362,7 @@ pub async fn disable_plugin(
     ))]
 pub async fn run_plugin_task(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManagePlugins(user): ManagePlugins,
     Path((id, task)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
     let host = host(&state)?.clone();
@@ -467,7 +467,7 @@ async fn saved_table(s: &crate::state::SettingsAdmin, id: &str) -> ApiResult<Map
     responses((status = 200, body = PluginSettingsView), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn get_plugin_settings(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManagePlugins,
     Path(id): Path<String>,
 ) -> ApiResult<Json<PluginSettingsView>> {
     let host = host(&state)?;
@@ -498,7 +498,7 @@ pub async fn get_plugin_settings(
     ))]
 pub async fn put_plugin_settings(
     State(state): State<AppState>,
-    AdminUser(user): AdminUser,
+    ManagePlugins(user): ManagePlugins,
     Path(id): Path<String>,
     headers: HeaderMap,
     Json(values): Json<Map<String, Value>>,

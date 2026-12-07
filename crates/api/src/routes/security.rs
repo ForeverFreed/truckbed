@@ -1,5 +1,5 @@
 //! Your own sign-in security: authenticator app with recovery codes, passkeys;
-//! and the admin's reset for someone who lost theirs.
+//! and the reset for someone who lost theirs.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -16,7 +16,7 @@ use utoipa::ToSchema;
 use super::account::{CEREMONY_TTL, PasskeyChallenge, relying_party, stored_passkeys};
 use crate::accounts::Pending;
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState, CurrentUser};
+use crate::state::{AppState, CurrentUser, ManageUsers};
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -429,20 +429,26 @@ pub async fn delete_passkey(
 }
 
 /// Removes a user's authenticator app, recovery codes and passkeys, for someone who lost
-/// their phone (admins). They sign in with just their password again.
+/// their phone. They sign in with just their password again. Needs the `manage_users`
+/// permission, and every permission the user's role holds.
 #[utoipa::path(delete, path = "/users/{id}/mfa", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 204, description = "Reset"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Reset"),
+        (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn reset_user_mfa(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageUsers(actor): ManageUsers,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    users::get(&state.db, id)
+    let target = users::get(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
+    super::users::within_reach(&actor.user, &target)?;
     accounts::reset_mfa(&state.db, id).await?;
     state.bus.publish(Event::UserUpdated { user_id: id });
-    tracing::warn!(user_id = id, by = %admin.user.username, "two-step sign-in reset by an admin");
+    tracing::warn!(user_id = id, by = %actor.user.username, "two-step sign-in reset for a user");
     Ok(StatusCode::NO_CONTENT)
 }

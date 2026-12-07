@@ -87,7 +87,7 @@ function FileDetails({ file, multiple }: { file: MediaFile; multiple: boolean })
       <Facts stack>
         <dt>{t("tech.file")}</dt>
         <dd>
-          <CopyValue value={file.path ?? file.fileName} />
+          <CopyValue value={file.path ?? file.fileName ?? ""} />
         </dd>
         <dt>{t("tech.container")}</dt>
         <dd className={s.mono}>

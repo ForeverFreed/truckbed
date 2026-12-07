@@ -82,12 +82,124 @@ impl ItemKind {
 }
 
 string_enum! {
-    /// Account role.
+    /// The two-value role of the API's `role` fields, from before roles were configurable:
+    /// whether an account is in the built-in Admin role.
     Role {
-        /// Full control of the server.
+        /// In the built-in Admin role.
         Admin => "admin",
-        /// Watches content in the libraries they have access to.
+        /// In any other role.
         User => "user",
+    }
+}
+
+string_enum! {
+    /// The roles every server has. They can't be deleted.
+    BuiltinRole {
+        /// Full access: every permission, every library, file details. Only its name can
+        /// be changed.
+        Admin => "admin",
+        /// The role new accounts get (sign-up, and accounts made without naming a role).
+        Default => "default",
+    }
+}
+
+string_enum! {
+    /// A part of running the server that a role can be allowed to do.
+    Permission {
+        /// Accounts, roles, invites, other people's devices and playbacks.
+        ManageUsers => "manage_users",
+        /// Libraries, scans, the library index, metadata refreshes and server file paths.
+        ManageLibraries => "manage_libraries",
+        /// Server settings, restarts, the log and server problems.
+        ManageSettings => "manage_settings",
+        /// Installing, approving, configuring and removing plugins.
+        ManagePlugins => "manage_plugins",
+    }
+}
+
+string_enum! {
+    /// Where an account's libraries come from.
+    LibraryAccess {
+        /// The role's libraries.
+        Role => "role",
+        /// The role's libraries plus the account's own list.
+        RolePlus => "role_plus",
+        /// Only the account's own list.
+        Own => "own",
+    }
+}
+
+/// The [`Permission`]s a role holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Permissions {
+    pub manage_users: bool,
+    pub manage_libraries: bool,
+    pub manage_settings: bool,
+    pub manage_plugins: bool,
+}
+
+impl Permissions {
+    /// No permission: a role that only watches.
+    pub const NONE: Self = Self {
+        manage_users: false,
+        manage_libraries: false,
+        manage_settings: false,
+        manage_plugins: false,
+    };
+
+    /// Every permission: what the built-in Admin role holds.
+    pub const ALL: Self = Self {
+        manage_users: true,
+        manage_libraries: true,
+        manage_settings: true,
+        manage_plugins: true,
+    };
+
+    pub fn has(self, permission: Permission) -> bool {
+        match permission {
+            Permission::ManageUsers => self.manage_users,
+            Permission::ManageLibraries => self.manage_libraries,
+            Permission::ManageSettings => self.manage_settings,
+            Permission::ManagePlugins => self.manage_plugins,
+        }
+    }
+
+    pub fn set(&mut self, permission: Permission, on: bool) {
+        match permission {
+            Permission::ManageUsers => self.manage_users = on,
+            Permission::ManageLibraries => self.manage_libraries = on,
+            Permission::ManageSettings => self.manage_settings = on,
+            Permission::ManagePlugins => self.manage_plugins = on,
+        }
+    }
+
+    pub fn from_list(list: &[Permission]) -> Self {
+        let mut out = Self::NONE;
+        for permission in list {
+            out.set(*permission, true);
+        }
+        out
+    }
+
+    /// The permissions held, in [`Permission::ALL`]'s order.
+    pub fn list(self) -> Vec<Permission> {
+        Permission::ALL
+            .iter()
+            .copied()
+            .filter(|p| self.has(*p))
+            .collect()
+    }
+
+    /// At least one permission is held.
+    pub fn any(self) -> bool {
+        Permission::ALL.iter().any(|p| self.has(*p))
+    }
+
+    /// Every permission in `other` is held here too.
+    pub fn covers(self, other: Self) -> bool {
+        Permission::ALL
+            .iter()
+            .all(|p| self.has(*p) || !other.has(*p))
     }
 }
 
@@ -127,6 +239,28 @@ mod tests {
             );
         }
         assert!("album".parse::<ItemKind>().is_err());
+    }
+
+    #[test]
+    fn permissions_list_set_and_cover() {
+        assert_eq!(Permissions::ALL.list(), Permission::ALL);
+        assert_eq!(Permissions::from_list(Permission::ALL), Permissions::ALL);
+        assert!(Permissions::NONE.list().is_empty());
+        assert!(!Permissions::NONE.any());
+        for permission in Permission::ALL {
+            let one = Permissions::from_list(&[*permission]);
+            assert_eq!(one.list(), [*permission]);
+            assert!(one.any());
+            assert!(Permissions::ALL.covers(one));
+            assert!(one.covers(Permissions::NONE));
+            assert!(!Permissions::NONE.covers(one));
+            let mut rest = Permissions::ALL;
+            rest.set(*permission, false);
+            assert!(
+                !rest.covers(one),
+                "{permission} isn't covered by the others"
+            );
+        }
     }
 }
 

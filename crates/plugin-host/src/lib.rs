@@ -873,6 +873,9 @@ mod tests {
             Event::UserCreated { user_id: 1 },
             Event::UserUpdated { user_id: 1 },
             Event::UserDeleted { user_id: 1 },
+            Event::RoleCreated { role_id: 1 },
+            Event::RoleUpdated { role_id: 1 },
+            Event::RoleDeleted { role_id: 1 },
             Event::LibraryCreated {
                 library_id: 1,
                 kind: truckbed_core::model::LibraryKind::Movies,

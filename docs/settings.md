@@ -168,10 +168,11 @@ don't send TruckBed's sign-in cookie to a frame on an unrelated site.
 
 With it on, the sign-in page shows "Create account" to everyone who can reach the server.
 Only turn it on if that's what you want: on a server reachable from the internet it means
-anyone. Accounts made this way see no library until you give them access (unless
-`auth.signup_all_libraries` is on). To let specific people in, send an invite link instead
-(Server → Users → Invite): it works whatever this setting is, says which libraries the new
-account sees, and can be emailed.
+anyone. Accounts made this way get the default role. They see no library until you give
+them access, unless `auth.signup_all_libraries` is on: then they see the default role's
+libraries. To let specific people in, send an invite link instead (Server → Users → Invite):
+it works whatever this setting is, says which role the new account gets and which libraries
+it sees, and can be emailed.
 
 With `auth.verify_email` on, new accounts must open a link sent to their email address before
 they can sign in. Their address then counts as confirmed, so password reset links can go
@@ -179,7 +180,9 @@ there.
 
 ## Require two-step sign-in
 
-`auth.require_mfa`: `off` (default), `admins` or `everyone`.
+`auth.require_mfa`: `off` (default), `admins` or `everyone`. `admins` covers everyone whose
+role manages a part of the server: the built-in Admin role and every role with at least one
+permission (users, libraries, settings or plugins).
 
 Two-step sign-in asks for more than a password: a code from an authenticator app (with
 single-use recovery codes for a lost phone), or a passkey. Everyone can turn it on for
@@ -187,8 +190,8 @@ themselves under My settings → Security. When it's required, people who haven'
 asked to right after signing in, and can't use anything else until they have. That includes
 you: set it up for yourself before requiring it of admins.
 
-If someone loses their phone and their recovery codes, an admin can reset their two-step
-sign-in from Server → Users; they then sign in with their password alone.
+If someone loses their phone and their recovery codes, someone who manages users can reset
+their two-step sign-in from Server → Users; they then sign in with their password alone.
 
 Passkeys only work on the address they were added on, and browsers allow them only over HTTPS
 (or on `localhost`).
