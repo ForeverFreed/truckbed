@@ -2,21 +2,17 @@
 
 # TruckBed
 
-**A self-hosted media server for movies and TV, written in Rust.**
-Adaptive streaming that converts only what's being watched, one UI for every screen from a phone to a 2022 smart TV, and every setting in one dashboard.
+**A self-hosted media server designed to be exceptionally good at being a media server. Expandable via plugins, and built for the future. Built in Rust.**
 
 [Screenshots](#screenshots) · [Features](#features) · [Running it](#running-it) · [Development](#development) · [Roadmap](#roadmap) · [Docs](#documentation)
 
 </div>
 
 > [!WARNING]
-> **Pre-alpha.** TruckBed is under active development and isn't ready to hold your library yet: there are no releases or published images, and the database schema still changes. Build it from source to try it.
+> **Pre-alpha.** TruckBed is under active development and probably isn't ready to hold your library yet: there are no releases or published images, and the database schema still changes. Build it from source to try it, and feel free to contribute! If you do point it at your own library, make sure to mount the library readonly.
 
-> [!NOTE]
-> **Built almost entirely with AI assistance.** I'll be honest. I'm a server owner who just wanted a better server than Jellyfin for my users, and none of the alternatives met all of my criteria. I have some experience in other programming languages, but I knew building something like this was going to be far beyond what I could do in any reasonable timeframe. I am doing my best to learn Rust and TypeScript along the way so I can continue to maintain it, but I will absolutely welcome any assistance as this project develops into something more.
-> — *[ForeverFreed](https://github.com/ForeverFreed)*
->
-> In practice: the code is written mostly by AI coding agents (Claude), directed and reviewed by the maintainer. Every change has to pass `dev/truckbed check` (lints, the test suites, and browser tests on every screen size) before it is committed, and AI-written commits carry a `Co-authored-by` line. AI-assisted contributions are welcome under the rules in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+## What is it? (or at least, what are we building?)
+TruckBed is a media server built to be fast, intuitive, and powerful for every type of server admin. Whether you have an enormous library full of thousands of movies, or just a few TV shows you like binging on the go, TruckBed is built to handle it all like a breeze. It includes modern transcoding features such as HLS, giving you a YouTube-like experience on slow networks, as well as powerful administration features allowing you to control every aspect of your server. TruckBed is designed to integrate cleanly with the rest of your current media stack, delivering a better, well-refined experience to both you and your users.
 
 ## Screenshots
 
