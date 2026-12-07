@@ -6552,6 +6552,52 @@
           }
         }
       },
+      "CodecSwitch": {
+        "type": "object",
+        "description": "A codec's hardware switch: what the GPU can do with it and whether the settings turn it\noff.",
+        "required": [
+          "codec",
+          "off"
+        ],
+        "properties": {
+          "bitDepth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The highest bit depth the GPU decodes it at (decoding only).",
+            "minimum": 0
+          },
+          "codec": {
+            "type": "string",
+            "description": "ffprobe codec name (`h264`, `hevc`, ...)."
+          },
+          "off": {
+            "type": "boolean",
+            "description": "The running server's settings turn the GPU off for it\n(`transcoding.hardware_decode_off` or `transcoding.hardware_encode_off`)."
+          },
+          "unavailable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CodecUnavailable",
+                "description": "Why the GPU can't be used for it, whatever the settings say."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CodecUnavailable": {
+        "type": "string",
+        "description": "Why a codec's hardware switch can't be turned on.",
+        "enum": [
+          "noGpu",
+          "unsupported"
+        ]
+      },
       "ColorScheme": {
         "type": "string",
         "description": "Whether a theme is dark or light.",
@@ -7661,15 +7707,31 @@
         "description": "The transcoding hardware in use, for the dashboard.",
         "required": [
           "encoder",
-          "renderNodes"
+          "renderNodes",
+          "decodeCodecs",
+          "encodeCodecs"
         ],
         "properties": {
+          "decodeCodecs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodecSwitch"
+            },
+            "description": "A decoding switch for every codec a GPU can be found to decode, whether this one can\nor not."
+          },
           "device": {
             "type": [
               "string",
               "null"
             ],
-            "description": "GPU device in use: a render node (VAAPI) or the card's model (NVENC)."
+            "description": "The GPU device: a render node (VAAPI) or the card's model (NVENC). It is in use unless\n`encoder` is `software` (H.264 encoding on it turned off)."
+          },
+          "encodeCodecs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodecSwitch"
+            },
+            "description": "An encoding switch for every codec the server encodes to (H.264)."
           },
           "encoder": {
             "type": "string",
@@ -7679,7 +7741,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/GpuCaps",
-                "description": "What that GPU can do."
+                "description": "What that GPU can do. `tonemap` is false while the GPU doesn't encode."
               },
               {
                 "type": "null"

@@ -25,7 +25,7 @@ pub mod vaapi;
 
 pub use command::{Software, VideoEncoder};
 pub use decision::{ClientCapabilities, Decision, PlayMode, Reason};
-pub use hardware::{GpuCaps, HardwareInfo};
+pub use hardware::{CodecSwitch, CodecUnavailable, GpuCaps, HardwareInfo, VideoCodec};
 pub use nvenc::Nvenc;
 pub use session::{
     RenditionInfo, SessionError, SessionInfo, SessionSpec, TranscodeConfig, TranscodeManager,

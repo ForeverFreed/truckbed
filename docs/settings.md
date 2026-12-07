@@ -38,6 +38,26 @@ learn what it decodes; the rest is decoded on the processor and encoded on the c
 several NVIDIA cards, the first is used. HDR video is tone-mapped on the card too (through
 OpenCL, which the Container Toolkit passes in with the card).
 
+## Codecs on the graphics card
+
+`transcoding.hardware_decode_off` and `transcoding.hardware_encode_off`: lists of codecs, by
+their ffprobe names (`h264`, `hevc`, `av1`, `vp9`, `vp8`, `mpeg2video`, `mpeg4`, `vc1`).
+Both are empty by default: the card does everything it can.
+
+Server → Transcoding shows them as two groups of switches, one switch per codec. A codec the
+card can't handle is listed off, with the reason; so is every codec while no card is in use.
+
+- **Decode on the graphics card:** a codec turned off is decoded by the processor, and the
+  card still scales and encodes the video. Turn one off when the card's decoder misbehaves
+  with it (corrupt pictures, failed conversions).
+- **Encode on the graphics card:** TruckBed converts video to H.264 only, so this has one
+  switch. Turned off, the processor converts video from start to end, as if there were no
+  card, and Server → Transcoding still shows what the card can do.
+
+The settings store what is turned off, so a new card or a codec a driver update adds starts
+on, and a config file moved to another machine keeps its choices for codecs this card can't
+do. A name TruckBed doesn't know is refused. Changes apply after a restart.
+
 ## Processor encoding speed
 
 `transcoding.software_preset`: an x264 preset, default `veryfast`.

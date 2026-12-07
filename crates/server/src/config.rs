@@ -714,6 +714,51 @@ mod tests {
     }
 
     #[test]
+    fn hardware_codec_switches_take_known_codecs() {
+        // Saved the way the settings API saves a section.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let save = |values: serde_json::Value| {
+            registry().save_section(&file, "transcoding", values.as_object().unwrap())
+        };
+        let loaded = save(serde_json::json!({
+            "hardware_decode_off": ["hevc", "vc1"],
+            "hardware_encode_off": ["h264"],
+        }))
+        .unwrap();
+        let t: TranscodingSettings = loaded.settings.get();
+        assert_eq!(t.hardware_decode_off, ["hevc", "vc1"]);
+        assert_eq!(t.hardware_encode_off, ["h264"]);
+        let e = save(serde_json::json!({ "hardware_decode_off": ["h265"] }))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("hardware_decode_off: unknown codec \"h265\""),
+            "{e}"
+        );
+        // Nothing was written.
+        let t: TranscodingSettings = registry().load(Some(&file)).unwrap().settings.get();
+        assert_eq!(t.hardware_decode_off, ["hevc", "vc1"]);
+
+        assert!(TranscodingSettings::default().validate().is_ok());
+        let bad = TranscodingSettings {
+            hardware_decode_off: vec!["hevc".into(), "HEVC".into()],
+            ..Default::default()
+        };
+        let e = bad.validate().unwrap_err();
+        assert!(
+            e.starts_with("hardware_decode_off: unknown codec \"HEVC\""),
+            "{e}"
+        );
+        assert!(e.contains("h264, hevc, av1"), "{e}");
+        let bad = TranscodingSettings {
+            hardware_encode_off: vec!["x264".into()],
+            ..Default::default()
+        };
+        assert!(bad.validate().unwrap_err().contains("hardware_encode_off"));
+    }
+
+    #[test]
     fn bad_bind_is_rejected() {
         let settings = ServerSettings {
             bind: "localhost".into(),
@@ -743,6 +788,24 @@ pub struct TranscodingSettings {
     /// Of several NVIDIA cards, the first is always used.
     #[schemars(extend("x-restart" = true))]
     pub vaapi_device: Option<String>,
+    /// Decode on the graphics card
+    ///
+    /// Codecs the graphics card decodes. One turned off is decoded by the processor and still
+    /// encoded on the card.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-docs" = "settings.md#codecs-on-the-graphics-card"
+    ))]
+    pub hardware_decode_off: Vec<String>,
+    /// Encode on the graphics card
+    ///
+    /// Codecs the graphics card encodes. With one turned off, video converted to it is
+    /// converted by the processor alone.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-docs" = "settings.md#codecs-on-the-graphics-card"
+    ))]
+    pub hardware_encode_off: Vec<String>,
     /// Processor encoding speed
     ///
     /// Faster presets use less processor time; slower ones give smaller, sharper video.
@@ -857,6 +920,8 @@ impl Default for TranscodingSettings {
             ffmpeg_path: "ffmpeg".into(),
             hardware_acceleration: HardwareAcceleration::Auto,
             vaapi_device: None,
+            hardware_decode_off: Vec::new(),
+            hardware_encode_off: Vec::new(),
             software_preset: SoftwarePreset::Veryfast,
             max_height: None,
             max_transcodes: 4,
@@ -891,6 +956,24 @@ impl SettingsSection for TranscodingSettings {
         if self.idle_timeout_seconds < 30 {
             return Err("idle_timeout_seconds must be at least 30".into());
         }
+        for (key, list) in [
+            ("hardware_decode_off", &self.hardware_decode_off),
+            ("hardware_encode_off", &self.hardware_encode_off),
+        ] {
+            known_codecs(key, list)?;
+        }
         Ok(())
+    }
+}
+
+/// Checks that every entry of the codec list `key` is a codec the GPU backends know.
+fn known_codecs(key: &str, list: &[String]) -> Result<(), String> {
+    use truckbed_transcode::VideoCodec;
+    match list.iter().find(|c| VideoCodec::from_name(c).is_none()) {
+        Some(unknown) => Err(format!(
+            "{key}: unknown codec \"{unknown}\" (known: {})",
+            VideoCodec::ALL.map(VideoCodec::name).join(", ")
+        )),
+        None => Ok(()),
     }
 }
