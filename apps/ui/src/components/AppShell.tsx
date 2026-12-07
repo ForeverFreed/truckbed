@@ -40,6 +40,8 @@ const LiveEvents = lazy(() => import("./LiveEvents"));
 const CommandPalette = lazy(() => import("./CommandPalette"));
 const ShortcutSheet = lazy(() => import("./ShortcutSheet"));
 
+/** The phone Libraries tab covers the libraries themselves, which phones reach through it. */
+const inLibraries = (path: string) => path === "/libraries" || path.startsWith("/library/");
 /** The phone Profile tab covers both settings areas (DESIGN.md §5.1: overflow goes in Profile). */
 const inSettings = (path: string) => path.startsWith("/settings") || path.startsWith("/admin");
 
@@ -285,7 +287,7 @@ function TabBar() {
   const tabs: { to: string; icon: LucideIcon; label: string; end?: boolean; match?: (path: string) => boolean }[] = [
     { to: "/", icon: House, label: t("nav.home"), end: true },
     { to: "/search", icon: Search, label: t("nav.search") },
-    { to: "/libraries", icon: LibraryIcon, label: t("nav.libraries") },
+    { to: "/libraries", icon: LibraryIcon, label: t("nav.libraries"), match: inLibraries },
     { to: "/settings", icon: UserIcon, label: t("nav.profile"), match: inSettings },
   ];
   return (

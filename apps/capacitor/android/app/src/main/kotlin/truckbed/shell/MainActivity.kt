@@ -13,8 +13,8 @@ import org.json.JSONObject
  * server"). [ShellPlugin] gives the page its native bridge.
  */
 class MainActivity : BridgeActivity() {
-    /** The window's insets and full screen. */
-    val screen = Screen(this)
+    /** The window's insets, full screen and the screen's turning. Made at first use: it reads the activity's resources. */
+    val screen by lazy { Screen(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(ShellPlugin::class.java)
@@ -44,6 +44,11 @@ class MainActivity : BridgeActivity() {
         })
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        screen.onConfigurationChanged(newConfig)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) screen.onWindowFocus()
@@ -57,6 +62,8 @@ class MainActivity : BridgeActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         PlayerHost.onPipChanged(isInPictureInPictureMode)
+        // Back from the small window: full screen follows how the phone is held again.
+        if (!isInPictureInPictureMode) screen.onConfigurationChanged(newConfig)
     }
 
     override fun onDestroy() {

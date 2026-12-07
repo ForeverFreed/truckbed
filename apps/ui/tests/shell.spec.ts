@@ -92,6 +92,8 @@ test("phones: the top bar leads back from a library, a title and the settings pa
   await page.locator(`main a[href='${library}']`).click();
   await expect(page).toHaveURL(new RegExp(`${library}$`));
   await expect(topBar.getByRole("link", { name: "Back to Libraries" })).toBeVisible();
+  // The library belongs to the Libraries tab.
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Libraries" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 1600));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);

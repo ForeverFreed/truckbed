@@ -77,6 +77,9 @@ object PlayerHost {
     private var controller: ListenableFuture<MediaController>? = null
     private var pageBackground = Color.BLACK
 
+    /** The player screen has a source (`true`) or closed. */
+    var onActive: ((Boolean) -> Unit)? = null
+
     /** A rendition of an adaptive stream: its track group, the index in it, and the format. */
     private class Level(val group: TrackGroup, val index: Int, val format: Format)
 
@@ -153,6 +156,7 @@ object PlayerHost {
         webView = null
         playerView = null
         emit = null
+        onActive = null
     }
 
     /** A call from the page's `Player` (assets/shell.js). */
@@ -249,6 +253,7 @@ object PlayerHost {
         p.setMediaItem(item.build(), (a.optDouble("startSec", 0.0) * 1000).toLong())
         p.prepare()
         p.playWhenReady = true
+        if (!active) onActive?.invoke(true)
         active = true
 
         playerView?.let {
@@ -335,6 +340,7 @@ object PlayerHost {
     fun stop() {
         if (!active) return
         active = false
+        onActive?.invoke(false)
         pipEligible = false
         main.removeCallbacks(ticker)
         player?.let {

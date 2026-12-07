@@ -51,12 +51,14 @@ declare global {
     /** The remembered server, if any, and whether the picker shows because it didn't answer. */
     server(): Promise<{ url: string | null; unreachable: boolean }>;
     player(args: Record<string, unknown>): Promise<void>;
-    setFullscreen(args: Record<string, unknown>): Promise<void>;
+    toggleFullscreen(args: Record<string, unknown>): Promise<void>;
     pipHint(args: Record<string, unknown>): Promise<void>;
     changeServer(args: Record<string, unknown>): Promise<void>;
     addListener(event: "player", fn: (msg: NativePlayerMessage) => void): Promise<unknown>;
     /** Screen.kt's insets for the page, in CSS pixels. */
     addListener(event: "safeArea", fn: (edges: SafeAreaInsets) => void): Promise<unknown>;
+    /** Screen.kt's full screen state, on every change. */
+    addListener(event: "fullscreen", fn: (state: { on: boolean }) => void): Promise<unknown>;
   };
 
   interface Window {

@@ -67,9 +67,13 @@ class ShellPlugin : Plugin() {
             // A page that loads anew (a reload, the error page) has no player screen open.
             override fun onPageStarted(webView: WebView) {
                 PlayerHost.stop()
-                screen.setFullscreen(false, landscape = false)
+                screen.setPlayerOpen(false)
             }
         })
+        // Full screen belongs to the player screen: on a phone held sideways it starts with it.
+        PlayerHost.onActive = { active -> screen.setPlayerOpen(active) }
+        // `ShellBridge.fullscreen`'s state. Kept for a page that isn't listening yet.
+        screen.onFullscreen = { on -> notifyListeners("fullscreen", JSObject().put("on", on), true) }
         // `ShellBridge.safeArea`, in CSS pixels. Kept for a page that isn't listening yet.
         val density = context.resources.displayMetrics.density
         screen.onPageInsets = { insets ->
@@ -101,11 +105,10 @@ class ShellPlugin : Plugin() {
         call.resolve()
     }
 
-    /** `ShellBridge.fullscreen`: see [Screen.setFullscreen]. A video wider than tall turns the screen sideways. */
+    /** `ShellBridge.fullscreen.toggle`: see [Screen.toggleFullscreen]. The state comes back as the `fullscreen` event. */
     @PluginMethod
-    fun setFullscreen(call: PluginCall) {
-        val on = call.getBoolean("on", false) == true
-        activity.runOnUiThread { screen.setFullscreen(on, PlayerHost.landscapeVideo) }
+    fun toggleFullscreen(call: PluginCall) {
+        activity.runOnUiThread { screen.toggleFullscreen(PlayerHost.landscapeVideo) }
         call.resolve()
     }
 

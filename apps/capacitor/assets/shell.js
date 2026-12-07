@@ -17,7 +17,7 @@
   const plugin = () => window.Capacitor?.Plugins?.TruckBedShell;
 
   /**
-   * @param {"player" | "setFullscreen" | "pipHint" | "changeServer"} method
+   * @param {"player" | "toggleFullscreen" | "pipHint" | "changeServer"} method
    * @param {Record<string, unknown>} [args]
    */
   function send(method, args) {
@@ -82,6 +82,7 @@
 
     constructor() {
       subscribe();
+      subscribeScreen();
       current = this;
     }
 
@@ -217,22 +218,19 @@
 
     destroy() {
       this.#load = -1;
+      // Full screen is the shell's (the system bars and the rotation): it ends with the player.
       player("stop");
       if (current === this) current = null;
-      // Full screen is the shell's (the system bars and the rotation), so it ends with the player.
-      if (fullscreen) setFullscreen(false);
     }
   }
 
+  /**
+   * Full screen is native code's to decide (Screen.kt): on a phone it follows how the phone is
+   * held while the player is open, and the button turns the screen. The page asks and listens.
+   */
   let fullscreen = false;
   /** @type {Set<() => void>} */
   const fullscreenListeners = new Set();
-  /** @param {boolean} on */
-  function setFullscreen(on) {
-    fullscreen = on;
-    send("setFullscreen", { on });
-    fullscreenListeners.forEach((fn) => fn());
-  }
 
   /**
    * What the page keeps clear of at each edge (`ShellBridge.safeArea`). Zero outside full
@@ -243,14 +241,19 @@
   let insets = { top: 0, right: 0, bottom: 0, left: 0 };
   /** @type {Set<() => void>} */
   const safeAreaListeners = new Set();
-  let insetsSubscribed = false;
-  function subscribeInsets() {
+  let screenSubscribed = false;
+  /** Native code's insets and full screen state, subscribed to at first use. */
+  function subscribeScreen() {
     const p = plugin();
-    if (insetsSubscribed || !p) return;
-    insetsSubscribed = true;
+    if (screenSubscribed || !p) return;
+    screenSubscribed = true;
     void p.addListener("safeArea", (edges) => {
       insets = edges;
       safeAreaListeners.forEach((fn) => fn());
+    });
+    void p.addListener("fullscreen", ({ on }) => {
+      fullscreen = on;
+      fullscreenListeners.forEach((fn) => fn());
     });
   }
 
@@ -268,7 +271,7 @@
     safeArea: () => insets,
     on(event, fn) {
       if (event !== "safeArea") return () => {};
-      subscribeInsets();
+      subscribeScreen();
       safeAreaListeners.add(fn);
       return () => void safeAreaListeners.delete(fn);
     },
@@ -276,8 +279,9 @@
     // video fill the screen instead.
     fullscreen: {
       active: () => fullscreen,
-      toggle: () => setFullscreen(!fullscreen),
+      toggle: () => send("toggleFullscreen"),
       subscribe(fn) {
+        subscribeScreen();
         fullscreenListeners.add(fn);
         return () => void fullscreenListeners.delete(fn);
       },
