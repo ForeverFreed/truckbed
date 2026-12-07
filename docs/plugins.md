@@ -124,6 +124,11 @@ Subscribing to an event means it's delivered to `on-event` with its kind and a J
 | `item_removed` | `itemId`, `libraryId` |
 | `playback_progress` | `userId`, `itemId`, `positionMs` |
 | `item_played` | `userId`, `itemId`, `played` |
+| `playback_started` | `sessionId`, `userId`, `itemId`, `mode` (`direct`, `remux`, `transcode`), `device`, `client`, `address` |
+| `playback_paused`, `playback_resumed` | `sessionId`, `userId`, `itemId`, `positionMs` |
+| `playback_stopped` | `sessionId`, `userId`, `itemId`, `positionMs`, `startedAt` |
+
+A change of quality, audio track or burned-in subtitles carries the same playback on under a new `sessionId`, without a `playback_stopped` and a `playback_started`. `address` is the viewer's network address.
 
 When the item, user or library still exists, the payload also carries it:
 

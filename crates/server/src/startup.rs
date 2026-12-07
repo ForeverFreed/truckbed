@@ -282,6 +282,7 @@ pub async fn start(
         ),
         plugins,
         stream_tokens: Default::default(),
+        playbacks: Default::default(),
     }));
     state.sync_watcher().await;
 

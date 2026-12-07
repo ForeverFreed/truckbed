@@ -762,6 +762,23 @@ pub struct ProgressRequest {
     pub position_ms: i64,
     /// Lets the server mark the item played near the end (credits).
     pub duration_ms: Option<i64>,
+    /// The playback this report is from (`sessionId` of the playback info). It keeps a
+    /// direct-play session alive.
+    pub session_id: Option<String>,
+    /// What the player is doing. A change to or from `paused` is published as
+    /// `playback_paused` or `playback_resumed`.
+    pub state: Option<truckbed_core::model::PlaybackState>,
+}
+
+/// The watch state after a progress report.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressDto {
+    pub position_ms: i64,
+    pub played: bool,
+    /// The report named a playback that isn't live any more (it went quiet, an admin
+    /// stopped it, or the server restarted). Start playback again to carry on.
+    pub session_ended: bool,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -780,6 +797,9 @@ pub struct ImageParams {
 pub struct StreamParams {
     /// Which file of the item (default: the first).
     pub file_id: Option<i64>,
+    /// The direct-play session the URL belongs to (the playback info's `url` carries it).
+    /// The file is served only while that session is live.
+    pub session: Option<String>,
 }
 
 // ---- preferences --------------------------------------------------------------------------
@@ -1255,6 +1275,15 @@ pub struct ActiveSession {
     /// Where the player last reported it was, in ms.
     pub position_ms: Option<i64>,
     pub runtime_ms: Option<i64>,
+    /// What the player last said it was doing.
+    pub state: truckbed_core::model::PlaybackState,
+    /// When the playback started, unix ms. A change of quality or track doesn't restart it.
+    pub started_at: i64,
+    /// The signed-in device's name and its client app.
+    pub device: String,
+    pub client: String,
+    /// The client's address, through trusted proxies.
+    pub address: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

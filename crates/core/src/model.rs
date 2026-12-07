@@ -129,3 +129,25 @@ mod tests {
         assert!("album".parse::<ItemKind>().is_err());
     }
 }
+
+/// How a file reaches the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayMode {
+    /// The original file, as-is.
+    Direct,
+    /// HLS with the video stream-copied (audio may be converted).
+    Remux,
+    /// HLS with re-encoded video.
+    Transcode,
+}
+
+/// What a player is doing, as it reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackState {
+    Playing,
+    Paused,
+    /// Waiting for data: starting up, after a seek, or out of buffer.
+    Buffering,
+}

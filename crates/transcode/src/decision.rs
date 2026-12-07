@@ -66,16 +66,7 @@ impl ClientCapabilities {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PlayMode {
-    /// The original file, as-is.
-    Direct,
-    /// HLS with the video stream-copied (audio may be converted).
-    Remux,
-    /// HLS with re-encoded video.
-    Transcode,
-}
+pub use truckbed_core::model::PlayMode;
 
 /// Why a file can't be played as-is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

@@ -61,6 +61,8 @@ pub struct AppStateInner {
     pub plugins: Option<Arc<truckbed_plugin_host::PluginHost>>,
     /// Scoped credentials for native players' stream URLs (`?st=`).
     pub stream_tokens: crate::stream_tokens::StreamTokens,
+    /// Every playback in progress, direct play included.
+    pub playbacks: crate::playbacks::Playbacks,
 }
 
 /// Lets an admin restart the server from the dashboard. The binary's serve loop waits on
@@ -238,7 +240,7 @@ async fn stream_user(
 ) -> Result<CurrentUser, ApiError> {
     let grant = state
         .stream_tokens
-        .get(token, |id| state.transcoder.get(id).is_some())
+        .get(token, |id| state.playbacks.contains(id))
         .ok_or_else(ApiError::unauthorized)?;
     let file_id = parts.uri.query().and_then(|q| {
         q.split('&')

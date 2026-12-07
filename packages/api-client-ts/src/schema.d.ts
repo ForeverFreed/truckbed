@@ -520,8 +520,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Decides how to play an item on this client and, unless it plays as-is, starts an HLS
-         *     session at `startMs`.
+         * Decides how to play an item on this client and starts a playback session at `startMs`:
+         *     an HLS session, or for a file played as-is a session that only says it's being watched.
          */
         post: operations["start_playback"];
         delete?: never;
@@ -557,7 +557,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reports the playback position (call every ~10 s and on pause/stop). */
+        /**
+         * Reports the playback position and what the player is doing (call every ~10 s, paused or
+         *     not, and on pause, resume and stop).
+         */
         post: operations["progress"];
         delete?: never;
         options?: never;
@@ -606,7 +609,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The original media file, for direct play. Supports HTTP range requests (seeking). */
+        /**
+         * The original media file, for direct play. Supports HTTP range requests (seeking). With
+         *     `session` (as in a playback info's `url`) the file is served only while that playback is
+         *     live, and each request counts as a sign of life.
+         */
         get: operations["stream"];
         put?: never;
         post?: never;
@@ -1128,8 +1135,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every running playback session (admins), with who is watching what. Stop one with
-         *     `DELETE /playback/{session}`.
+         * Every playback in progress (admins), direct play included, with who is watching what,
+         *     on which device and from where. Stop one with `DELETE /playback/{session}`.
          */
         get: operations["list_sessions"];
         put?: never;
@@ -1150,11 +1157,15 @@ export interface paths {
         /**
          * A session's state: each rendition's encoder, speed and whether it keeps up. Players use
          *     `slow` to stop picking renditions the server can't encode in time (ABR encoder feedback).
+         *     A direct-play session has no renditions.
          */
         get: operations["session_info"];
         put?: never;
         post?: never;
-        /** Ends a playback session (stops its encoder and deletes its files). */
+        /**
+         * Ends a playback session: its own for the player, anyone's for an admin. An HLS session's
+         *     encoders stop and its files are deleted; a direct-play session's file URL stops answering.
+         */
         delete: operations["stop_playback"];
         options?: never;
         head?: never;
@@ -1721,6 +1732,11 @@ export interface components {
     schemas: {
         /** @description A playback in progress, for the admin sessions view. */
         ActiveSession: components["schemas"]["SessionInfo"] & {
+            /** @description The client's address, through trusted proxies. */
+            address?: string | null;
+            client: string;
+            /** @description The signed-in device's name and its client app. */
+            device: string;
             /** Format: int32 */
             episodeNumber?: number | null;
             /** @description The movie or episode. */
@@ -1739,6 +1755,13 @@ export interface components {
             seasonNumber?: number | null;
             /** @description For episodes: the series. */
             seriesTitle?: string | null;
+            /**
+             * Format: int64
+             * @description When the playback started, unix ms. A change of quality or track doesn't restart it.
+             */
+            startedAt: number;
+            /** @description What the player last said it was doing. */
+            state: components["schemas"]["PlaybackState"];
             username?: string | null;
         };
         /** @description Error body returned by every API endpoint on failure. */
@@ -2077,6 +2100,58 @@ export interface components {
             played: boolean;
             /** @enum {string} */
             type: "item_played";
+            /** Format: int64 */
+            userId: number;
+        } | {
+            /** @description The client's address, through trusted proxies. */
+            address?: string | null;
+            client: string;
+            /** @description The signed-in device's name and the client app, as on the devices list. */
+            device: string;
+            /** Format: int64 */
+            itemId: number;
+            mode: components["schemas"]["PlayMode"];
+            sessionId: string;
+            /** @enum {string} */
+            type: "playback_started";
+            /** Format: int64 */
+            userId: number;
+        } | {
+            /** Format: int64 */
+            itemId: number;
+            /** Format: int64 */
+            positionMs?: number | null;
+            sessionId: string;
+            /** @enum {string} */
+            type: "playback_paused";
+            /** Format: int64 */
+            userId: number;
+        } | {
+            /** Format: int64 */
+            itemId: number;
+            /** Format: int64 */
+            positionMs?: number | null;
+            sessionId: string;
+            /** @enum {string} */
+            type: "playback_resumed";
+            /** Format: int64 */
+            userId: number;
+        } | {
+            /** Format: int64 */
+            itemId: number;
+            /**
+             * Format: int64
+             * @description The last position the player reported.
+             */
+            positionMs?: number | null;
+            sessionId: string;
+            /**
+             * Format: int64
+             * @description When it started, unix ms.
+             */
+            startedAt: number;
+            /** @enum {string} */
+            type: "playback_stopped";
             /** Format: int64 */
             userId: number;
         };
@@ -2546,7 +2621,10 @@ export interface components {
             /** @description Your current password: changes to how you sign in need it. */
             password: string;
         };
-        /** @enum {string} */
+        /**
+         * @description How a file reaches the player.
+         * @enum {string}
+         */
         PlayMode: "direct" | "remux" | "transcode";
         PlaybackInfo: {
             audio?: components["schemas"]["AudioPlan"] | null;
@@ -2565,7 +2643,10 @@ export interface components {
             mode: components["schemas"]["PlayMode"];
             /** @description Why the file isn't played as-is (empty for direct play). */
             reasons: components["schemas"]["Reason"][];
-            /** @description HLS session; end it with `DELETE /playback/{session}` when playback stops. */
+            /**
+             * @description This playback's session, direct play included. Send it with progress reports, and
+             *     end it with `DELETE /playback/{session}` when playback stops.
+             */
             sessionId?: string | null;
             /**
              * @description When asked for (`streamToken: true`): add `?st=<token>` (or `&st=`) to `url` and the
@@ -2620,7 +2701,8 @@ export interface components {
             /**
              * @description The caller's playback session this one takes over from (a change of quality, audio
              *     or burned-in subtitles). It ends as the new one starts, so the change needs no
-             *     second transcode slot. Ignored if it isn't the caller's.
+             *     second transcode slot, and the playback carries on under the new session without
+             *     counting as stopped and started. Ignored if it isn't the caller's.
              */
             replacesSession?: string | null;
             /**
@@ -2639,6 +2721,11 @@ export interface components {
              */
             subtitleOffsetMs?: number;
         };
+        /**
+         * @description What a player is doing, as it reports it.
+         * @enum {string}
+         */
+        PlaybackState: "playing" | "paused" | "buffering";
         PluginDto: {
             author?: string | null;
             /** @description What this version asks for: approve exactly this to enable it. */
@@ -2730,6 +2817,17 @@ export interface components {
             };
             severity: components["schemas"]["Severity"];
         };
+        /** @description The watch state after a progress report. */
+        ProgressDto: {
+            played: boolean;
+            /** Format: int64 */
+            positionMs: number;
+            /**
+             * @description The report named a playback that isn't live any more (it went quiet, an admin
+             *     stopped it, or the server restarted). Start playback again to carry on.
+             */
+            sessionEnded: boolean;
+        };
         ProgressRequest: {
             /**
              * Format: int64
@@ -2738,6 +2836,12 @@ export interface components {
             durationMs?: number | null;
             /** Format: int64 */
             positionMs: number;
+            /**
+             * @description The playback this report is from (`sessionId` of the playback info). It keeps a
+             *     direct-play session alive.
+             */
+            sessionId?: string | null;
+            state?: components["schemas"]["PlaybackState"] | null;
         };
         QuickConnectCode: {
             /** @description Show this; someone signed in enters it on their device. 6 letters and digits. */
@@ -4345,7 +4449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserDataDto"];
+                    "application/json": components["schemas"]["ProgressDto"];
                 };
             };
             404: {
@@ -4427,6 +4531,11 @@ export interface operations {
             query?: {
                 /** @description Which file of the item (default: the first). */
                 fileId?: number;
+                /**
+                 * @description The direct-play session the URL belongs to (the playback info's `url` carries it).
+                 *     The file is served only while that session is live.
+                 */
+                session?: string;
             };
             header?: never;
             path: {
@@ -4455,6 +4564,7 @@ export interface operations {
                     "video/*": unknown;
                 };
             };
+            /** @description No such item or file, or the playback session ended */
             404: {
                 headers: {
                     [name: string]: unknown;

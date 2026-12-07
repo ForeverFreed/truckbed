@@ -744,8 +744,107 @@ async fn hls_playback_end_to_end() {
         .await
         .json_ok();
     assert_eq!(info["mode"], "direct");
-    assert!(info["url"].as_str().unwrap().contains("/stream?fileId="));
-    assert!(info["sessionId"].is_null());
+    let direct_url = info["url"].as_str().unwrap().to_owned();
+    assert!(direct_url.contains("/stream?fileId="));
+
+    // It is a session all the same: listed for admins with its device and state, kept
+    // alive by reports, and its pauses and its end are events.
+    let direct = info["sessionId"].as_str().unwrap().to_owned();
+    assert!(direct_url.ends_with(&format!("&session={direct}")));
+    let mut bus = h.state.bus.subscribe();
+    let list = h.get("/api/v1/playback", Some(&admin)).await.json_ok();
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == direct.as_str())
+        .unwrap_or_else(|| panic!("the direct session is listed: {list}"));
+    assert_eq!(row["mode"], "direct");
+    assert_eq!(row["state"], "buffering");
+    assert!(row["username"].is_string(), "{row}");
+    assert!(
+        row["device"].is_string() && row["client"].is_string(),
+        "{row}"
+    );
+    assert_eq!(row["renditions"], json!([]));
+    assert!(row["startedAt"].as_i64().unwrap() > 0);
+    let report = async |session: &str, state: &str| {
+        h.post(
+            &format!("/api/v1/items/{one}/progress"),
+            Some(&guest),
+            json!({"positionMs": 4_000, "sessionId": session, "state": state}),
+        )
+        .await
+        .json_ok()
+    };
+    assert_eq!(report(&direct, "playing").await["sessionEnded"], false);
+    assert_eq!(report(&direct, "paused").await["sessionEnded"], false);
+    assert_eq!(report(&direct, "playing").await["sessionEnded"], false);
+    let own = h
+        .get(&format!("/api/v1/playback/{direct}"), Some(&guest))
+        .await
+        .json_ok();
+    assert_eq!(own["mode"], "direct");
+    assert_eq!(
+        h.get(&direct_url, Some(&guest)).await.status,
+        StatusCode::OK
+    );
+    // A change of track that stays direct carries the playback on under a new session.
+    let again = h
+        .post(
+            &format!("/api/v1/items/{one}/playback"),
+            Some(&guest),
+            json!({"capabilities": mp4, "replacesSession": direct}),
+        )
+        .await
+        .json_ok();
+    let carried = again["sessionId"].as_str().unwrap().to_owned();
+    assert_ne!(carried, direct);
+    assert_eq!(
+        h.get(&direct_url, Some(&guest)).await.status,
+        StatusCode::NOT_FOUND,
+        "the replaced session's URL"
+    );
+    assert_eq!(report(&direct, "playing").await["sessionEnded"], true);
+    // An admin stops it: the file stops answering and the player is told.
+    let stop = h
+        .send(
+            Method::DELETE,
+            &format!("/api/v1/playback/{carried}"),
+            Some(&admin),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(stop.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        h.get(again["url"].as_str().unwrap(), Some(&guest))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(report(&carried, "playing").await["sessionEnded"], true);
+    let mut seen = Vec::new();
+    while let Ok(event) = bus.try_recv() {
+        let json = serde_json::to_value(&*event).unwrap();
+        if json["type"].as_str().unwrap().starts_with("playback_")
+            && json["type"] != "playback_progress"
+        {
+            seen.push((
+                json["type"].as_str().unwrap().to_owned(),
+                json["sessionId"].as_str().unwrap().to_owned(),
+            ));
+        }
+    }
+    assert_eq!(
+        seen,
+        [
+            ("playback_paused".to_owned(), direct.clone()),
+            ("playback_resumed".to_owned(), direct.clone()),
+            ("playback_stopped".to_owned(), carried.clone()),
+        ],
+        "one playback: paused, resumed, stopped; the replacement is neither a stop nor a start"
+    );
 
     // Unless the player asks for qualities to switch between: then it's repackaged, with
     // lower renditions under the copy.

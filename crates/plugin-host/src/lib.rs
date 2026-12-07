@@ -908,6 +908,34 @@ mod tests {
                 item_id: 1,
                 played: true,
             },
+            Event::PlaybackStarted {
+                session_id: "s".into(),
+                user_id: 1,
+                item_id: 1,
+                mode: truckbed_core::model::PlayMode::Direct,
+                device: String::new(),
+                client: String::new(),
+                address: None,
+            },
+            Event::PlaybackPaused {
+                session_id: "s".into(),
+                user_id: 1,
+                item_id: 1,
+                position_ms: None,
+            },
+            Event::PlaybackResumed {
+                session_id: "s".into(),
+                user_id: 1,
+                item_id: 1,
+                position_ms: None,
+            },
+            Event::PlaybackStopped {
+                session_id: "s".into(),
+                user_id: 1,
+                item_id: 1,
+                position_ms: None,
+                started_at: 0,
+            },
         ];
         let kinds: Vec<String> = events.iter().map(event_kind).collect();
         assert_eq!(kinds, manifest::EVENT_KINDS);

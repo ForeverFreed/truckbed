@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::model::{ItemKind, LibraryKind};
+use crate::model::{ItemKind, LibraryKind, PlayMode};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -59,6 +59,45 @@ pub enum Event {
         user_id: i64,
         item_id: i64,
         played: bool,
+    },
+    /// Someone started watching. A change of quality, audio or subtitles carries on the
+    /// same playback under a new `sessionId` and starts no new one.
+    #[serde(rename_all = "camelCase")]
+    PlaybackStarted {
+        session_id: String,
+        user_id: i64,
+        item_id: i64,
+        mode: PlayMode,
+        /// The signed-in device's name and the client app, as on the devices list.
+        device: String,
+        client: String,
+        /// The client's address, through trusted proxies.
+        address: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    PlaybackPaused {
+        session_id: String,
+        user_id: i64,
+        item_id: i64,
+        position_ms: Option<i64>,
+    },
+    #[serde(rename_all = "camelCase")]
+    PlaybackResumed {
+        session_id: String,
+        user_id: i64,
+        item_id: i64,
+        position_ms: Option<i64>,
+    },
+    /// The playback ended: the player left, an admin stopped it, or it went quiet.
+    #[serde(rename_all = "camelCase")]
+    PlaybackStopped {
+        session_id: String,
+        user_id: i64,
+        item_id: i64,
+        /// The last position the player reported.
+        position_ms: Option<i64>,
+        /// When it started, unix ms.
+        started_at: i64,
     },
 }
 

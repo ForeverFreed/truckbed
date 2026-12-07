@@ -149,6 +149,19 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Refused, not queued:** a start over either limit gets 503 with `Retry-After`.
 - **Replacing a session:** a playback request can name the caller's session it replaces (`replacesSession`). That one ends first, so changing quality, audio or burned-in subtitles needs no second slot.
 
+### Every playback is a session
+
+*2026-12-06*
+
+- **Decision:** starting playback always opens a session, direct play included. The server knows who is watching what, since when, on which signed-in device, from which address and by which play method, and can list, stop and report on it.
+- **Why:** a file played as-is had no session, so it couldn't be counted, limited, stopped or put in a history.
+- **A change of quality, audio or burned-in subtitles** (`replacesSession`) carries the same playback on under a new session id. It isn't a stop and a start.
+- **Player reports** say playing, paused or buffering along with the position, every 10 s whether paused or not. A change to or from paused is an event.
+- **How a session ends:** the player ends it, an admin stops it, its HLS session goes (`transcoding.idle_timeout_seconds`), or, for direct play, 90 seconds pass without a report or a request for the file. A direct-play URL carries its session and stops answering when the session ends.
+- **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
+- **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications *(planned)*. Sessions live in memory, like HLS sessions; a stored watch history *(planned)* is built from the events.
+- **A paused direct-play tab the browser has put to sleep** stops reporting and its session ends. The next report is told so (`sessionEnded`) and the player starts a session again at the same position.
+
 ### GPU backends and test hardware
 
 *2026-11-29*

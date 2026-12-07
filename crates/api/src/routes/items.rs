@@ -17,8 +17,8 @@ use truckbed_db::user_data;
 use crate::dto::{
     BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ChildItemDto, ExternalId,
     FilterGroup, HomeParams, ImageParams, ItemDetailDto, ItemIds, ItemPage, ItemSummaryDto,
-    LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressRequest, Resolution,
-    SearchParams, SortField, SortOrder, StreamParams, UserDataDto,
+    LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressDto, ProgressRequest,
+    Resolution, SearchParams, SortField, SortOrder, StreamParams, UserDataDto,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AdminUser, AppState, CurrentUser};
@@ -461,13 +461,15 @@ pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResu
     Ok(response.map(Body::new).into_response())
 }
 
-/// The original media file, for direct play. Supports HTTP range requests (seeking).
+/// The original media file, for direct play. Supports HTTP range requests (seeking). With
+/// `session` (as in a playback info's `url`) the file is served only while that playback is
+/// live, and each request counts as a sign of life.
 #[utoipa::path(get, path = "/items/{id}/stream", tag = "playback",
     params(("id" = i64, Path, description = "Item id"), StreamParams),
     responses(
         (status = 200, description = "The file", content_type = "video/*"),
         (status = 206, description = "Partial content", content_type = "video/*"),
-        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "No such item or file, or the playback session ended", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn stream(
     State(state): State<AppState>,
@@ -488,6 +490,11 @@ pub async fn stream(
         None => files.into_iter().next(),
     }
     .ok_or_else(|| ApiError::not_found("file"))?;
+    if let Some(session) = &params.session
+        && !state.playbacks.touch(session, current.user.id, id)
+    {
+        return Err(ApiError::not_found("playback session"));
+    }
     let mut response = serve_file(FsPath::new(&file.path), request).await?;
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -496,16 +503,17 @@ pub async fn stream(
     Ok(response)
 }
 
-/// Reports the playback position (call every ~10 s and on pause/stop).
+/// Reports the playback position and what the player is doing (call every ~10 s, paused or
+/// not, and on pause, resume and stop).
 #[utoipa::path(post, path = "/items/{id}/progress", tag = "playback", request_body = ProgressRequest,
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = UserDataDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses((status = 200, body = ProgressDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn progress(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<i64>,
     Json(req): Json<ProgressRequest>,
-) -> ApiResult<Json<UserDataDto>> {
+) -> ApiResult<Json<ProgressDto>> {
     let item = visible_item(&state, &current, id).await?;
     if !item.kind.is_playable() {
         return Err(ApiError::bad_request(
@@ -534,10 +542,22 @@ pub async fn progress(
             position_ms: req.position_ms,
         }
     });
+    let mut session_ended = false;
+    if let Some(session) = &req.session_id {
+        match state
+            .playbacks
+            .report(session, current.user.id, req.state, req.position_ms.max(0))
+        {
+            Some(Some(event)) => state.bus.publish(event),
+            Some(None) => {}
+            None => session_ended = true,
+        }
+    }
     let data = user_data::get(&state.db, current.user.id, id).await?;
-    Ok(Json(UserDataDto {
+    Ok(Json(ProgressDto {
         position_ms: data.position_ms,
         played: data.played,
+        session_ended,
     }))
 }
 

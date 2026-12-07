@@ -2,10 +2,11 @@
 
 use std::path::Path as FsPath;
 
+use axum::Extension;
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{Path, State};
-use axum::http::{HeaderValue, Request, StatusCode, header};
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use truckbed_core::model::StreamKind;
@@ -20,6 +21,7 @@ use utoipa::ToSchema;
 use super::items::{serve_file, visible_item};
 use crate::dto::ChapterDto;
 use crate::error::{ApiError, ApiResult};
+use crate::playbacks::{NewPlayback, Playback, Playbacks};
 use crate::state::{AdminUser, AppState, CurrentUser};
 
 #[cfg(test)]
@@ -79,7 +81,8 @@ pub struct PlaybackRequest {
     pub stream_token: bool,
     /// The caller's playback session this one takes over from (a change of quality, audio
     /// or burned-in subtitles). It ends as the new one starts, so the change needs no
-    /// second transcode slot. Ignored if it isn't the caller's.
+    /// second transcode slot, and the playback carries on under the new session without
+    /// counting as stopped and started. Ignored if it isn't the caller's.
     #[serde(default)]
     pub replaces_session: Option<String>,
 }
@@ -92,7 +95,8 @@ pub struct PlaybackInfo {
     pub reasons: Vec<Reason>,
     /// What to load: the file itself (direct) or an HLS master playlist.
     pub url: String,
-    /// HLS session; end it with `DELETE /playback/{session}` when playback stops.
+    /// This playback's session, direct play included. Send it with progress reports, and
+    /// end it with `DELETE /playback/{session}` when playback stops.
     pub session_id: Option<String>,
     pub file_id: i64,
     pub duration_ms: Option<i64>,
@@ -115,8 +119,18 @@ pub struct PlaybackInfo {
     pub stream_token: Option<String>,
 }
 
-/// Decides how to play an item on this client and, unless it plays as-is, starts an HLS
-/// session at `startMs`.
+/// The signed-in device behind a request: its name and client app, as on the devices list.
+async fn device_of(state: &AppState, current: &CurrentUser) -> (String, String) {
+    truckbed_db::sessions::list_for_user(&state.db, current.user.id)
+        .await
+        .ok()
+        .and_then(|all| all.into_iter().find(|s| s.id == current.session_id))
+        .map(|s| (s.device_name, s.client))
+        .unwrap_or_default()
+}
+
+/// Decides how to play an item on this client and starts a playback session at `startMs`:
+/// an HLS session, or for a file played as-is a session that only says it's being watched.
 #[utoipa::path(post, path = "/items/{id}/playback", tag = "playback", request_body = PlaybackRequest,
     params(("id" = i64, Path, description = "Item id")),
     responses(
@@ -129,6 +143,8 @@ pub async fn start_playback(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<i64>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
     Json(req): Json<PlaybackRequest>,
 ) -> ApiResult<Json<PlaybackInfo>> {
     if !(-600_000..=600_000).contains(&req.subtitle_offset_ms) {
@@ -241,14 +257,43 @@ pub async fn start_playback(
         encoder: None,
         stream_token: None,
     };
+    let (device, client) = device_of(&state, &current).await;
+    let address = super::auth::client_ip(&state, &headers, peer);
+    let new_playback = |session: String, mode: PlayMode| NewPlayback {
+        id: session,
+        user_id: current.user.id,
+        item_id: id,
+        file_id: file.id,
+        mode,
+        device: device.clone(),
+        client: client.clone(),
+        address,
+        position_ms: Some(req.start_ms.max(0)),
+    };
+    let replaces = req.replaces_session.as_deref();
     if d.mode == PlayMode::Direct {
-        if req.stream_token {
-            info.stream_token = Some(
-                state
-                    .stream_tokens
-                    .issue(current.user.id, id, file.id, None),
-            );
+        let session = Playbacks::new_id();
+        // A replaced HLS session gives its encoders and slot back.
+        if let Some(old) = replaces {
+            state.transcoder.end(old, current.user.id);
         }
+        for event in state
+            .playbacks
+            .start(new_playback(session.clone(), d.mode), replaces)
+        {
+            state.bus.publish(event);
+        }
+        info.url = format!("{}&session={session}", info.url);
+        if req.stream_token {
+            info.stream_token = Some(state.stream_tokens.issue(
+                current.user.id,
+                id,
+                file.id,
+                session.clone(),
+                true,
+            ));
+        }
+        info.session_id = Some(session);
         return Ok(Json(info));
     }
 
@@ -270,10 +315,13 @@ pub async fn start_playback(
         info.encoder = Some(state.transcoder.encoder_name().to_owned());
     }
     let codec_switch = req.capabilities.codec_switch;
-    if let Some(old) = &req.replaces_session {
+    let mode = d.mode;
+    if let Some(old) = replaces {
+        // The old stream ends before the new one exists: its playback isn't over.
+        state.playbacks.begin_handover(old, current.user.id);
         state.transcoder.end(old, current.user.id);
     }
-    let session = state
+    let created = state
         .transcoder
         .create(SessionSpec {
             user_id: current.user.id,
@@ -293,7 +341,29 @@ pub async fn start_playback(
             source_hdr: video.is_some_and(|v| v.hdr.is_some()),
             codec_switch,
         })
-        .await?;
+        .await;
+    let session = match created {
+        Ok(session) => session,
+        Err(e) => {
+            // Nothing took over from the replaced stream, which is gone: so is its playback.
+            if let Some(old) = replaces
+                && let Some(ended) = state
+                    .playbacks
+                    .get(old)
+                    .filter(|p| p.user_id == current.user.id)
+                    .and_then(|p| state.playbacks.end(&p.id))
+            {
+                state.bus.publish(ended.stopped());
+            }
+            return Err(e.into());
+        }
+    };
+    for event in state
+        .playbacks
+        .start(new_playback(session.id.clone(), mode), replaces)
+    {
+        state.bus.publish(event);
+    }
     info.url = format!("/api/v1/playback/{}/master.m3u8", session.id);
     info.session_id = Some(session.id.clone());
     if req.stream_token {
@@ -301,7 +371,8 @@ pub async fn start_playback(
             current.user.id,
             id,
             file.id,
-            Some(session.id.clone()),
+            session.id.clone(),
+            false,
         ));
     }
     Ok(Json(info))
@@ -317,6 +388,37 @@ fn own_session(
         .get(id)
         .filter(|s| s.user_id == current.user.id || current.user.is_admin())
         .ok_or_else(|| ApiError::not_found("playback session"))
+}
+
+/// The caller's own playback, or anyone's for an admin.
+fn own_playback(state: &AppState, current: &CurrentUser, id: &str) -> ApiResult<Playback> {
+    state
+        .playbacks
+        .get(id)
+        .filter(|p| p.user_id == current.user.id || current.user.is_admin())
+        .ok_or_else(|| ApiError::not_found("playback session"))
+}
+
+/// A playback's stream as the sessions list shows it: the HLS session's state, or for a file
+/// played as-is a session with no renditions and no encoder.
+async fn stream_info(state: &AppState, playback: &Playback) -> SessionInfo {
+    match state.transcoder.get(&playback.id) {
+        Some(session) => session.info().await,
+        None => SessionInfo {
+            id: playback.id.clone(),
+            user_id: playback.user_id,
+            item_id: playback.item_id,
+            file_id: playback.file_id,
+            mode: playback.mode,
+            rendition: String::new(),
+            encoder: String::new(),
+            speed: None,
+            throttled: false,
+            segments_ready: 0,
+            segment_count: 0,
+            renditions: Vec::new(),
+        },
+    }
 }
 
 /// A playlist response. Requested with a stream token, every URI in it carries the token.
@@ -402,6 +504,7 @@ pub async fn rendition_file(
 
 /// A session's state: each rendition's encoder, speed and whether it keeps up. Players use
 /// `slow` to stop picking renditions the server can't encode in time (ABR encoder feedback).
+/// A direct-play session has no renditions.
 #[utoipa::path(get, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
     responses((status = 200, body = SessionInfo), (status = 404, body = truckbed_core::ApiErrorBody)))]
@@ -410,11 +513,12 @@ pub async fn session_info(
     current: CurrentUser,
     Path(session): Path<String>,
 ) -> ApiResult<Json<SessionInfo>> {
-    let session = own_session(&state, &current, &session)?;
-    Ok(Json(session.info().await))
+    let playback = own_playback(&state, &current, &session)?;
+    Ok(Json(stream_info(&state, &playback).await))
 }
 
-/// Ends a playback session (stops its encoder and deletes its files).
+/// Ends a playback session: its own for the player, anyone's for an admin. An HLS session's
+/// encoders stop and its files are deleted; a direct-play session's file URL stops answering.
 #[utoipa::path(delete, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
     responses((status = 204, description = "Ended"), (status = 404, body = truckbed_core::ApiErrorBody)))]
@@ -423,8 +527,11 @@ pub async fn stop_playback(
     current: CurrentUser,
     Path(session): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let session = own_session(&state, &current, &session)?;
-    state.transcoder.stop(&session.id).await;
+    let playback = own_playback(&state, &current, &session)?;
+    if let Some(ended) = state.playbacks.end(&playback.id) {
+        state.bus.publish(ended.stopped());
+    }
+    state.transcoder.stop(&playback.id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -538,8 +645,8 @@ pub async fn subtitle(
     Ok(response)
 }
 
-/// Every running playback session (admins), with who is watching what. Stop one with
-/// `DELETE /playback/{session}`.
+/// Every playback in progress (admins), direct play included, with who is watching what,
+/// on which device and from where. Stop one with `DELETE /playback/{session}`.
 #[utoipa::path(get, path = "/playback", tag = "playback",
     responses((status = 200, body = [crate::dto::ActiveSession]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_sessions(
@@ -549,11 +656,12 @@ pub async fn list_sessions(
     Json(active_sessions(&state).await)
 }
 
-/// Running sessions with their user and title filled in. Lookups that fail leave the field
-/// empty rather than hiding the session.
+/// Playbacks in progress with their user and title filled in, oldest first. Lookups that
+/// fail leave the field empty rather than hiding the session.
 pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveSession> {
     let mut out = Vec::new();
-    for info in state.transcoder.list().await {
+    for playback in state.playbacks.list() {
+        let info = stream_info(state, &playback).await;
         let username = truckbed_db::users::get(&state.db, info.user_id)
             .await
             .ok()
@@ -573,10 +681,13 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
                 series_title = Some(series.title);
             }
         }
-        let position_ms = truckbed_db::user_data::get(&state.db, info.user_id, info.item_id)
-            .await
-            .ok()
-            .map(|d| d.position_ms);
+        let position_ms = match playback.position_ms {
+            Some(at) => Some(at),
+            None => truckbed_db::user_data::get(&state.db, info.user_id, info.item_id)
+                .await
+                .ok()
+                .map(|d| d.position_ms),
+        };
         out.push(crate::dto::ActiveSession {
             username,
             item_title: item.as_ref().map(|i| i.title.clone()),
@@ -585,6 +696,11 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
             series_title,
             season_number,
             position_ms,
+            state: playback.state,
+            started_at: playback.started_at,
+            device: playback.device,
+            client: playback.client,
+            address: playback.address.map(|a| a.to_string()),
             info,
         });
     }

@@ -5,8 +5,8 @@
 //! `POST /items/{id}/playback` with `streamToken: true` returns one. It's valid only as
 //! `?st=<token>` on GET/HEAD requests for that playback's own URLs: the HLS session's master
 //! and rendition playlists and segments (or, for direct play, the item's file), and the
-//! file's subtitles. It ends with its HLS session, and after [`TTL`] at the latest. Tokens live
-//! in memory only, like HLS sessions, so a restart ends them too.
+//! file's subtitles. It ends with its playback, and after [`TTL`] at the latest. Tokens live
+//! in memory only, like playbacks, so a restart ends them too.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -24,8 +24,10 @@ pub struct StreamGrant {
     pub user_id: i64,
     pub item_id: i64,
     pub file_id: i64,
-    /// The HLS session; `None` for direct play.
-    pub session_id: Option<String>,
+    /// The playback (`sessionId`).
+    pub session_id: String,
+    /// The playback is the file itself, not an HLS session.
+    pub direct: bool,
     expires: Instant,
 }
 
@@ -39,13 +41,13 @@ impl StreamGrant {
         match parts.as_slice() {
             // The direct-play file, only the version this grant was issued for.
             ["items", i, "stream"] => {
-                self.session_id.is_none() && *i == item && file_id_param == Some(self.file_id)
+                self.direct && *i == item && file_id_param == Some(self.file_id)
             }
             ["items", i, "files", f, "subtitles", name] => {
                 *i == item && *f == file && !name.is_empty()
             }
             ["playback", s, "master.m3u8"] | ["playback", s, _, _] => {
-                self.session_id.as_deref() == Some(*s)
+                !self.direct && self.session_id == *s
             }
             _ => false,
         }
@@ -65,7 +67,8 @@ impl StreamTokens {
         user_id: i64,
         item_id: i64,
         file_id: i64,
-        session_id: Option<String>,
+        session_id: String,
+        direct: bool,
     ) -> String {
         let token = truckbed_auth::new_token();
         let now = Instant::now();
@@ -78,19 +81,19 @@ impl StreamTokens {
                 item_id,
                 file_id,
                 session_id,
+                direct,
                 expires: now + TTL,
             },
         );
         token
     }
 
-    /// The grant for `token`, if it hasn't expired. `session_alive` says whether an HLS
-    /// session still runs; a grant whose session ended is dropped.
+    /// The grant for `token`, if it hasn't expired. `session_alive` says whether a playback
+    /// is still live; a grant whose playback ended is dropped.
     pub fn get(&self, token: &str, session_alive: impl Fn(&str) -> bool) -> Option<StreamGrant> {
         let mut grants = self.grants.lock().expect("stream tokens lock");
         let grant = grants.get(token)?;
-        let alive = grant.expires > Instant::now()
-            && grant.session_id.as_deref().is_none_or(&session_alive);
+        let alive = grant.expires > Instant::now() && session_alive(&grant.session_id);
         if !alive {
             grants.remove(token);
             return None;
@@ -146,19 +149,20 @@ pub fn tag_playlist(body: &str, token: &str) -> String {
 mod tests {
     use super::*;
 
-    fn grant(session: Option<&str>) -> StreamGrant {
+    fn grant(session: &str, direct: bool) -> StreamGrant {
         StreamGrant {
             user_id: 1,
             item_id: 7,
             file_id: 9,
-            session_id: session.map(str::to_owned),
+            session_id: session.to_owned(),
+            direct,
             expires: Instant::now() + TTL,
         }
     }
 
     #[test]
     fn scope_is_one_playback() {
-        let hls = grant(Some("abc"));
+        let hls = grant("abc", false);
         assert!(hls.allows("/api/v1/playback/abc/master.m3u8", None));
         assert!(hls.allows("/api/v1/playback/abc/h264-720p/index.m3u8", None));
         assert!(hls.allows("/api/v1/playback/abc/h264-720p/3.m4s", None));
@@ -172,7 +176,7 @@ mod tests {
         assert!(!hls.allows("/api/v1/items/7", None));
         assert!(!hls.allows("/api/v1/me", None));
 
-        let direct = grant(None);
+        let direct = grant("abc", true);
         assert!(direct.allows("/api/v1/items/7/stream", Some(9)));
         assert!(!direct.allows("/api/v1/items/7/stream", None));
         assert!(!direct.allows("/api/v1/items/7/stream", Some(10)));
@@ -182,18 +186,15 @@ mod tests {
     #[test]
     fn ends_with_its_session_or_the_cap() {
         let tokens = StreamTokens::default();
-        let t = tokens.issue(1, 7, 9, Some("abc".into()));
+        let t = tokens.issue(1, 7, 9, "abc".into(), false);
         assert!(tokens.get(&t, |_| true).is_some());
         assert!(tokens.get("nope", |_| true).is_none());
         assert!(tokens.get(&t, |_| false).is_none());
         // Dropped for good once its session is gone.
         assert!(tokens.get(&t, |_| true).is_none());
 
-        let d = tokens.issue(1, 7, 9, None);
-        assert!(
-            tokens.get(&d, |_| false).is_some(),
-            "direct play has no session"
-        );
+        let d = tokens.issue(1, 7, 9, "def".into(), true);
+        assert!(tokens.get(&d, |id| id == "def").is_some());
         tokens.expire_all();
         assert!(tokens.get(&d, |_| true).is_none());
     }

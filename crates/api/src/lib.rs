@@ -23,6 +23,7 @@ pub mod accounts;
 pub mod dto;
 pub mod emails;
 pub mod error;
+pub mod playbacks;
 pub mod routes;
 pub mod state;
 pub mod stream_tokens;
@@ -209,8 +210,11 @@ fn api_router() -> OpenApiRouter<AppState> {
 }
 
 /// The API router, without UI serving or middleware. Unknown `/api/...` paths get a JSON
-/// 404; everything else is left to the caller's fallback (the web UI).
+/// 404; everything else is left to the caller's fallback (the web UI). Also starts the watch
+/// for playbacks that end by themselves ([`playbacks::spawn_reaper`]), so call it inside
+/// the runtime.
 pub fn router(state: AppState) -> Router {
+    playbacks::spawn_reaper(&state);
     let (router, _) = api_router().split_for_parts();
     router
         .route("/api/{*rest}", any(api_not_found))

@@ -27,6 +27,10 @@ pub const EVENT_KINDS: &[&str] = &[
     "metadata_refreshed",
     "playback_progress",
     "item_played",
+    "playback_started",
+    "playback_paused",
+    "playback_resumed",
+    "playback_stopped",
 ];
 
 /// What a plugin can provide.

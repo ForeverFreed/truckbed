@@ -1261,7 +1261,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Decides how to play an item on this client and, unless it plays as-is, starts an HLS\nsession at `startMs`.",
+        "summary": "Decides how to play an item on this client and starts a playback session at `startMs`:\nan HLS session, or for a file played as-is a session that only says it's being watched.",
         "operationId": "start_playback",
         "parameters": [
           {
@@ -1394,7 +1394,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Reports the playback position (call every ~10 s and on pause/stop).",
+        "summary": "Reports the playback position and what the player is doing (call every ~10 s, paused or\nnot, and on pause, resume and stop).",
         "operationId": "progress",
         "parameters": [
           {
@@ -1423,7 +1423,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserDataDto"
+                  "$ref": "#/components/schemas/ProgressDto"
                 }
               }
             }
@@ -1544,7 +1544,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "The original media file, for direct play. Supports HTTP range requests (seeking).",
+        "summary": "The original media file, for direct play. Supports HTTP range requests (seeking). With\n`session` (as in a playback info's `url`) the file is served only while that playback is\nlive, and each request counts as a sign of life.",
         "operationId": "stream",
         "parameters": [
           {
@@ -1566,6 +1566,15 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "session",
+            "in": "query",
+            "description": "The direct-play session the URL belongs to (the playback info's `url` carries it).\nThe file is served only while that session is live.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1582,6 +1591,7 @@
             }
           },
           "404": {
+            "description": "No such item or file, or the playback session ended",
             "content": {
               "application/json": {
                 "schema": {
@@ -3255,7 +3265,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Every running playback session (admins), with who is watching what. Stop one with\n`DELETE /playback/{session}`.",
+        "summary": "Every playback in progress (admins), direct play included, with who is watching what,\non which device and from where. Stop one with `DELETE /playback/{session}`.",
         "operationId": "list_sessions",
         "responses": {
           "200": {
@@ -3287,7 +3297,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "A session's state: each rendition's encoder, speed and whether it keeps up. Players use\n`slow` to stop picking renditions the server can't encode in time (ABR encoder feedback).",
+        "summary": "A session's state: each rendition's encoder, speed and whether it keeps up. Players use\n`slow` to stop picking renditions the server can't encode in time (ABR encoder feedback).\nA direct-play session has no renditions.",
         "operationId": "session_info",
         "parameters": [
           {
@@ -3325,7 +3335,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Ends a playback session (stops its encoder and deletes its files).",
+        "summary": "Ends a playback session: its own for the player, anyone's for an admin. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.",
         "operationId": "stop_playback",
         "parameters": [
           {
@@ -4876,7 +4886,27 @@
           },
           {
             "type": "object",
+            "required": [
+              "state",
+              "startedAt",
+              "device",
+              "client"
+            ],
             "properties": {
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The client's address, through trusted proxies."
+              },
+              "client": {
+                "type": "string"
+              },
+              "device": {
+                "type": "string",
+                "description": "The signed-in device's name and its client app."
+              },
               "episodeNumber": {
                 "type": [
                   "integer",
@@ -4920,6 +4950,15 @@
                   "null"
                 ],
                 "description": "For episodes: the series."
+              },
+              "startedAt": {
+                "type": "integer",
+                "format": "int64",
+                "description": "When the playback started, unix ms. A change of quality or track doesn't restart it."
+              },
+              "state": {
+                "$ref": "#/components/schemas/PlaybackState",
+                "description": "What the player last said it was doing."
               },
               "username": {
                 "type": [
@@ -5899,6 +5938,168 @@
                 "type": "string",
                 "enum": [
                   "item_played"
+                ]
+              },
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Someone started watching. A change of quality, audio or subtitles carries on the\nsame playback under a new `sessionId` and starts no new one.",
+            "required": [
+              "sessionId",
+              "userId",
+              "itemId",
+              "mode",
+              "device",
+              "client",
+              "type"
+            ],
+            "properties": {
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The client's address, through trusted proxies."
+              },
+              "client": {
+                "type": "string"
+              },
+              "device": {
+                "type": "string",
+                "description": "The signed-in device's name and the client app, as on the devices list."
+              },
+              "itemId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "mode": {
+                "$ref": "#/components/schemas/PlayMode"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "playback_started"
+                ]
+              },
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "sessionId",
+              "userId",
+              "itemId",
+              "type"
+            ],
+            "properties": {
+              "itemId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "positionMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "playback_paused"
+                ]
+              },
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "sessionId",
+              "userId",
+              "itemId",
+              "type"
+            ],
+            "properties": {
+              "itemId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "positionMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "playback_resumed"
+                ]
+              },
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The playback ended: the player left, an admin stopped it, or it went quiet.",
+            "required": [
+              "sessionId",
+              "userId",
+              "itemId",
+              "startedAt",
+              "type"
+            ],
+            "properties": {
+              "itemId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "positionMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The last position the player reported."
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "startedAt": {
+                "type": "integer",
+                "format": "int64",
+                "description": "When it started, unix ms."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "playback_stopped"
                 ]
               },
               "userId": {
@@ -7252,6 +7453,7 @@
       },
       "PlayMode": {
         "type": "string",
+        "description": "How a file reaches the player.",
         "enum": [
           "direct",
           "remux",
@@ -7334,7 +7536,7 @@
               "string",
               "null"
             ],
-            "description": "HLS session; end it with `DELETE /playback/{session}` when playback stops."
+            "description": "This playback's session, direct play included. Send it with progress reports, and\nend it with `DELETE /playback/{session}` when playback stops."
           },
           "streamToken": {
             "type": [
@@ -7411,7 +7613,7 @@
               "string",
               "null"
             ],
-            "description": "The caller's playback session this one takes over from (a change of quality, audio\nor burned-in subtitles). It ends as the new one starts, so the change needs no\nsecond transcode slot. Ignored if it isn't the caller's."
+            "description": "The caller's playback session this one takes over from (a change of quality, audio\nor burned-in subtitles). It ends as the new one starts, so the change needs no\nsecond transcode slot, and the playback carries on under the new session without\ncounting as stopped and started. Ignored if it isn't the caller's."
           },
           "startMs": {
             "type": "integer",
@@ -7428,6 +7630,15 @@
             "description": "Burn-in timing adjustment in milliseconds, from -600000 to 600000. Positive delays subtitles."
           }
         }
+      },
+      "PlaybackState": {
+        "type": "string",
+        "description": "What a player is doing, as it reports it.",
+        "enum": [
+          "playing",
+          "paused",
+          "buffering"
+        ]
       },
       "PluginDto": {
         "type": "object",
@@ -7673,6 +7884,28 @@
           }
         }
       },
+      "ProgressDto": {
+        "type": "object",
+        "description": "The watch state after a progress report.",
+        "required": [
+          "positionMs",
+          "played",
+          "sessionEnded"
+        ],
+        "properties": {
+          "played": {
+            "type": "boolean"
+          },
+          "positionMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sessionEnded": {
+            "type": "boolean",
+            "description": "The report named a playback that isn't live any more (it went quiet, an admin\nstopped it, or the server restarted). Start playback again to carry on."
+          }
+        }
+      },
       "ProgressRequest": {
         "type": "object",
         "required": [
@@ -7690,6 +7923,24 @@
           "positionMs": {
             "type": "integer",
             "format": "int64"
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The playback this report is from (`sessionId` of the playback info). It keeps a\ndirect-play session alive."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaybackState",
+                "description": "What the player is doing. A change to or from `paused` is published as\n`playback_paused` or `playback_resumed`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

@@ -160,6 +160,7 @@ impl HarnessBuilder {
             accounts: Accounts::new(self.account_policy, mailer),
             plugins,
             stream_tokens: Default::default(),
+            playbacks: Default::default(),
         }));
         Harness {
             app: truckbed_api::router(state.clone()),

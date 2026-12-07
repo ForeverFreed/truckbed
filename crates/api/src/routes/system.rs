@@ -329,6 +329,10 @@ pub fn visible(user: &User, event: &Event) -> bool {
     match event {
         Event::PlaybackProgress { user_id, .. }
         | Event::ItemPlayed { user_id, .. }
+        | Event::PlaybackStarted { user_id, .. }
+        | Event::PlaybackPaused { user_id, .. }
+        | Event::PlaybackResumed { user_id, .. }
+        | Event::PlaybackStopped { user_id, .. }
         | Event::UserUpdated { user_id } => *user_id == user.id,
         Event::LibraryCreated { library_id, .. }
         | Event::LibraryUpdated { library_id }

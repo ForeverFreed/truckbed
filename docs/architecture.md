@@ -62,6 +62,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 
 - **HLS with fMP4 segments** only. It plays natively on Apple platforms, through hls.js on the web, Tizen and webOS, and through Media3 on Android. No DASH.
 - **Playback decision:** each playback is direct play, remux (only the container changes) or transcode, decided from the client's reported capabilities, with the reasons in the API.
+- **Every playback is a session,** direct play included ([decision](decisions.md#every-playback-is-a-session)): who watches what, on which device, from where and how. `crates/api/src/playbacks.rs` holds them in memory and publishes the start, pause, resume and stop of each as events.
 - **Rendition identity is in every URL and path** (`/api/v1/playback/{session}/{rendition}/{file}`), so renditions never share output.
 - **Lazy per-rendition encoding:** only a rendition being fetched has a running ffmpeg job. A switch or seek starts a job at the requested segment; an unused job stops after 30 s, and its finished segments are kept so switching back is cheap.
 - **Ladder:** the client's best rendition on top (a stream copy when it can play the codec), H.264 rungs below it at 1080p/720p/480p/360p, each at most 60 % of the bitrate above, with the same audio and burn-in. `transcoding.abr_renditions` sets the count.
