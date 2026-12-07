@@ -120,6 +120,8 @@ async fn serve(
         move || draining.lifecycle.begin_shutdown(),
     )
     .await;
+    // Playbacks still running end here, so their watch history entries are finished.
+    truckbed_api::playbacks::finish_all(&started.state).await;
     started.state.transcoder.stop_all().await;
     started.db.close().await;
     result.map(|()| started.state.lifecycle.restart_requested())

@@ -21,7 +21,7 @@ use utoipa::ToSchema;
 use super::items::{serve_file, visible_item};
 use crate::dto::ChapterDto;
 use crate::error::{ApiError, ApiResult};
-use crate::playbacks::{NewPlayback, Playback, Playbacks};
+use crate::playbacks::{NewPlayback, Playback, Playbacks, finish};
 use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
 
 #[cfg(test)]
@@ -259,6 +259,7 @@ pub async fn start_playback(
     };
     let (device, client) = device_of(&state, &current).await;
     let address = super::auth::client_ip(&state, &headers, peer);
+    let bitrate = sent_bitrate(&d, file.bitrate);
     let new_playback = |session: String, mode: PlayMode| NewPlayback {
         id: session,
         user_id: current.user.id,
@@ -269,6 +270,7 @@ pub async fn start_playback(
         client: client.clone(),
         address,
         position_ms: Some(req.start_ms.max(0)),
+        bitrate,
     };
     let replaces = req.replaces_session.as_deref();
     if d.mode == PlayMode::Direct {
@@ -277,12 +279,7 @@ pub async fn start_playback(
         if let Some(old) = replaces {
             state.transcoder.end(old, current.user.id);
         }
-        for event in state
-            .playbacks
-            .start(new_playback(session.clone(), d.mode), replaces)
-        {
-            state.bus.publish(event);
-        }
+        register(&state, new_playback(session.clone(), d.mode), replaces);
         info.url = format!("{}&session={session}", info.url);
         if req.stream_token {
             info.stream_token = Some(state.stream_tokens.issue(
@@ -353,17 +350,12 @@ pub async fn start_playback(
                     .filter(|p| p.user_id == current.user.id)
                     .and_then(|p| state.playbacks.end(&p.id))
             {
-                state.bus.publish(ended.stopped());
+                finish(&state, ended);
             }
             return Err(e.into());
         }
     };
-    for event in state
-        .playbacks
-        .start(new_playback(session.id.clone(), mode), replaces)
-    {
-        state.bus.publish(event);
-    }
+    register(&state, new_playback(session.id.clone(), mode), replaces);
     info.url = format!("/api/v1/playback/{}/master.m3u8", session.id);
     info.session_id = Some(session.id.clone());
     if req.stream_token {
@@ -376,6 +368,33 @@ pub async fn start_playback(
         ));
     }
     Ok(Json(info))
+}
+
+/// Registers a playback: a replaced playback of another item ends, a new one is announced.
+fn register(state: &AppState, new: NewPlayback, replaces: Option<&str>) {
+    let started = state.playbacks.start(new, replaces);
+    if let Some(ended) = started.ended {
+        finish(state, ended);
+    }
+    if let Some(event) = started.started {
+        state.bus.publish(event);
+    }
+}
+
+/// Bits per second of what a playback sends, as far as cheaply known: the file's bitrate
+/// when the video is copied (direct play and remux), the encoder's targets when it is
+/// converted (the best rendition's; audio counts only when it is converted too).
+fn sent_bitrate(d: &decision::Decision, file_bitrate: Option<i64>) -> Option<u64> {
+    match &d.video {
+        VideoPlan::Copy => file_bitrate.filter(|b| *b > 0).map(|b| b as u64),
+        VideoPlan::Encode { bitrate, .. } => Some(
+            bitrate
+                + match &d.audio {
+                    Some(AudioPlan::Encode { bitrate, .. }) => *bitrate,
+                    _ => 0,
+                },
+        ),
+    }
 }
 
 fn own_session(
@@ -535,7 +554,7 @@ pub async fn stop_playback(
         if ended.user_id != current.user.id {
             state.playbacks.mark_stopped(&ended.id, ended.user_id);
         }
-        state.bus.publish(ended.stopped());
+        finish(&state, ended);
     }
     state.transcoder.stop(&playback.id).await;
     Ok(StatusCode::NO_CONTENT)

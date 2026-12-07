@@ -361,6 +361,28 @@ const GUARDED: &[(&str, &str, Permission)] = &[
         Permission::ManageUsers,
     ),
     ("DELETE", "/api/v1/users/{id}/mfa", Permission::ManageUsers),
+    ("GET", "/api/v1/users/{id}/history", Permission::ManageUsers),
+    (
+        "DELETE",
+        "/api/v1/users/{id}/history",
+        Permission::ManageUsers,
+    ),
+    (
+        "DELETE",
+        "/api/v1/users/{id}/history/{entry}",
+        Permission::ManageUsers,
+    ),
+    (
+        "GET",
+        "/api/v1/users/{id}/statistics",
+        Permission::ManageUsers,
+    ),
+    (
+        "GET",
+        "/api/v1/statistics/most-played",
+        Permission::ManageUsers,
+    ),
+    ("GET", "/api/v1/statistics/users", Permission::ManageUsers),
     ("GET", "/api/v1/roles", Permission::ManageUsers),
     ("POST", "/api/v1/roles", Permission::ManageUsers),
     ("PATCH", "/api/v1/roles/{id}", Permission::ManageUsers),

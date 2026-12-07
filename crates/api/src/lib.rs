@@ -32,8 +32,8 @@ pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use routes::{
-    account, auth, invites, items, libraries, playback, plugins, roles, security, series, settings,
-    system, themes, users, views,
+    account, auth, history, invites, items, libraries, playback, plugins, roles, security, series,
+    settings, system, themes, users, views,
 };
 
 #[derive(OpenApi)]
@@ -50,6 +50,7 @@ use routes::{
         (name = "libraries", description = "Libraries and scanning"),
         (name = "items", description = "Browsing movies and shows"),
         (name = "playback", description = "Streaming and watch state"),
+        (name = "history", description = "Watch history and statistics"),
         (name = "settings", description = "Server settings (the `manage_settings` permission)"),
         (name = "plugins", description = "Plugins (the `manage_plugins` permission)"),
     ),
@@ -185,6 +186,14 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::session_info, playback::stop_playback))
         .routes(routes!(playback::subtitle))
         .routes(routes!(playback::hardware))
+        .routes(routes!(history::my_history, history::clear_my_history))
+        .routes(routes!(history::remove_my_entry))
+        .routes(routes!(history::my_statistics))
+        .routes(routes!(history::user_history, history::clear_user_history))
+        .routes(routes!(history::remove_user_entry))
+        .routes(routes!(history::user_statistics))
+        .routes(routes!(history::most_played))
+        .routes(routes!(history::user_totals))
         .routes(routes!(settings::get_settings))
         .routes(routes!(settings::put_section))
         .routes(routes!(settings::audit_log))
@@ -219,10 +228,11 @@ fn api_router() -> OpenApiRouter<AppState> {
 
 /// The API router, without UI serving or middleware. Unknown `/api/...` paths get a JSON
 /// 404; everything else is left to the caller's fallback (the web UI). Also starts the watch
-/// for playbacks that end by themselves ([`playbacks::spawn_reaper`]), so call it inside
-/// the runtime.
+/// for playbacks that end by themselves ([`playbacks::spawn_reaper`]) and the watch history
+/// writer ([`playbacks::spawn_history_writer`]), so call it inside the runtime.
 pub fn router(state: AppState) -> Router {
     playbacks::spawn_reaper(&state);
+    playbacks::spawn_history_writer(&state);
     let (router, _) = api_router().split_for_parts();
     router
         .route("/api/{*rest}", any(api_not_found))

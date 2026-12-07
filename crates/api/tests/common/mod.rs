@@ -124,6 +124,7 @@ impl HarnessBuilder {
             config_file: config_file.clone(),
             write_lock: tokio::sync::Mutex::new(()),
             account_policy: None,
+            playback_policy: None,
         });
         let (mailer, outbox) = Mailer::memory();
         let state = AppState(Arc::new(AppStateInner {

@@ -271,6 +271,7 @@ pub async fn start(
             running: settings.to_json(),
             write_lock: tokio::sync::Mutex::new(()),
             account_policy: Some(crate::config::account_policy),
+            playback_policy: Some(crate::config::playback_policy),
         }),
         max_transcode_height: transcoding.max_height,
         lifecycle: truckbed_api::Lifecycle::restartable(),
@@ -284,6 +285,9 @@ pub async fn start(
         stream_tokens: Default::default(),
         playbacks: Default::default(),
     }));
+    state
+        .playbacks
+        .set_policy(crate::config::playback_policy(settings));
     state.sync_watcher().await;
 
     // Expired sessions pile up otherwise.

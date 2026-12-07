@@ -136,11 +136,17 @@ pub struct SettingsAdmin {
     /// Builds the sign-in policy from saved settings, so account settings apply as soon as
     /// they're saved (the server binary owns the settings types).
     pub account_policy: Option<AccountPolicyFn>,
+    /// Builds the playback settings from saved settings, so they apply as soon as they're
+    /// saved.
+    pub playback_policy: Option<PlaybackPolicyFn>,
 }
 
 /// See [`SettingsAdmin::account_policy`].
 pub type AccountPolicyFn =
     fn(&truckbed_settings::Settings) -> Result<crate::accounts::AccountPolicy, String>;
+
+/// See [`SettingsAdmin::playback_policy`].
+pub type PlaybackPolicyFn = fn(&truckbed_settings::Settings) -> crate::playbacks::PlaybackPolicy;
 
 /// Shared state handed to every handler. Cheap to clone.
 #[derive(Clone)]

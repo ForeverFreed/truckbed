@@ -19,10 +19,46 @@ pub fn registry() -> SettingsRegistry {
         .register::<LibrarySettings>()
         .register::<MetadataSettings>()
         .register::<TranscodingSettings>()
+        .register::<PlaybackSettings>()
         .register::<PluginsSettings>()
         // Each plugin's own settings: `[plugin.<id>]`, checked by the plugin host.
         .reserve("plugin");
     registry
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlaybackSettings {
+    /// Watched for at least
+    ///
+    /// Seconds a playback must actually play before it goes into the watch history and the
+    /// statistics. 0: every playback does.
+    pub history_min_seconds: u32,
+}
+
+impl Default for PlaybackSettings {
+    fn default() -> Self {
+        Self {
+            history_min_seconds: truckbed_api::playbacks::PlaybackPolicy::default()
+                .history_min_seconds,
+        }
+    }
+}
+
+impl SettingsSection for PlaybackSettings {
+    const KEY: &'static str = "playback";
+    const TITLE: &'static str = "Playback";
+    const CATEGORY: &'static str = "playback";
+}
+
+/// The playback settings from saved settings: what the API applies without a restart.
+pub fn playback_policy(
+    settings: &truckbed_settings::Settings,
+) -> truckbed_api::playbacks::PlaybackPolicy {
+    let playback: PlaybackSettings = settings.get();
+    truckbed_api::playbacks::PlaybackPolicy {
+        history_min_seconds: playback.history_min_seconds,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

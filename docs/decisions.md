@@ -132,13 +132,13 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-06*
 
-- **Who sees it** *(planned)*: admins see every user's history and statistics. A user sees their own in My settings.
-- **Clearing a user's watch history** removes the history and resets watched marks and resume positions. The user can do it for themselves, an admin for anyone.
+- **Who sees it:** accounts with `manage_users` see every user's history and statistics, on Server → Statistics. A user sees their own in My settings → History.
+- **Clearing a user's watch history** removes the history and resets watched marks and resume positions. The user can do it for themselves, an account with `manage_users` for anyone whose role holds no permission theirs lacks.
 - **Rejected:** clearing only the history log, and asking each time which of the two to clear.
-- **What becomes an entry** *(planned)*: a playback with at least `playback.history_min_seconds` (default 60) of playing time. A change of quality, audio or subtitles stays one entry.
+- **What becomes an entry:** a playback with at least `playback.history_min_seconds` (default 60) of playing time. A change of quality, audio or subtitles stays one entry.
 - **Kept until cleared.** There is no retention setting. An entry outlives its title: it keeps the title's name when the title leaves the library.
-- **Removing one entry** *(planned)* also resets that title's watched mark and resume position, like clearing everything does for every title.
-- **Most played** *(planned)*: the top 10 movies and the top 10 series, ranked by number of entries, over 7, 30 or 90 days or all time. A series counts its episodes' entries. Only accounts with `manage_users` see it, on Server → Statistics.
+- **Removing one entry** also resets that title's watched mark and resume position, like clearing everything does for every title.
+- **Most played:** the top 10 movies and the top 10 series, ranked by number of entries, over 7, 30 or 90 days or all time. A series counts its episodes' entries. Only accounts with `manage_users` see it, on Server → Statistics.
 - **Rejected:** ranking by different viewers or by time watched; a "Most played" row on Home; a retention period.
 
 ### Messages to players
@@ -174,7 +174,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Player reports** say playing, paused or buffering along with the position, every 10 s whether paused or not. A change to or from paused is an event.
 - **How a session ends:** the player ends it, an admin stops it, its HLS session goes (`transcoding.idle_timeout_seconds`), or, for direct play, 90 seconds pass without a report or a request for the file. A direct-play URL carries its session and stops answering when the session ends.
 - **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
-- **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications *(planned)*. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) *(planned)* is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
+- **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications *(planned)*. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
 - **A paused direct-play tab the browser has put to sleep** stops reporting and its session ends. The next report is told so (`sessionEnded`) and the player starts a session again at the same position.
 - **A session someone else stopped stays stopped.** The player's next report is told so (`sessionStopped`), and it shows a message with Try again instead of carrying on.
 

@@ -894,6 +894,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your watch history, newest first: one entry per playback that played for at least
+         *     `playback.history_min_seconds`. A playback still running is in it once it has.
+         */
+        get: operations["my_history"];
+        put?: never;
+        post?: never;
+        /**
+         * Clears your watch history, and with it every watched mark and resume position of yours:
+         *     Continue watching and Next up start over. Publishes `watch_history_cleared`.
+         */
+        delete: operations["clear_my_history"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/history/{entry}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes one entry of your watch history, and resets that title's watched mark and
+         *     resume position (for an episode, that episode's).
+         */
+        delete: operations["remove_my_entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/passkeys": {
         parameters: {
             query?: never;
@@ -1034,6 +1078,26 @@ export interface paths {
         post?: never;
         /** Signs one of your devices out. */
         delete: operations["sign_out_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your totals for a period: plays, time watched, play methods, devices, buffering and the
+         *     average bitrate.
+         */
+        get: operations["my_statistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1571,6 +1635,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/statistics/most-played": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The ten movies and the ten series with the most watch history entries over a period,
+         *     most first; a series counts its episodes' entries. Needs the `manage_users` permission.
+         */
+        get: operations["most_played"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/statistics/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every account's totals over a period (accounts that watched nothing included), by name.
+         *     Needs the `manage_users` permission.
+         */
+        get: operations["user_totals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/directories": {
         parameters: {
             query?: never;
@@ -1800,6 +1904,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A user's watch history, newest first. Needs the `manage_users` permission. */
+        get: operations["user_history"];
+        put?: never;
+        post?: never;
+        /**
+         * Clears a user's watch history, watched marks and resume positions. Needs the
+         *     `manage_users` permission, and every permission the user's role holds. Publishes
+         *     `watch_history_cleared`.
+         */
+        delete: operations["clear_user_history"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/history/{entry}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes one entry of a user's watch history, and resets that title's watched mark and
+         *     resume position for them. Needs the `manage_users` permission, and every permission the
+         *     user's role holds.
+         */
+        delete: operations["remove_user_entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/mfa": {
         parameters: {
             query?: never;
@@ -1837,6 +1984,23 @@ export interface paths {
          *     `manage_users` permission, and every permission the user's role holds.
          */
         delete: operations["sign_out_user"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A user's totals for a period. Needs the `manage_users` permission. */
+        get: operations["user_statistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2212,6 +2376,15 @@ export interface components {
             /** Format: int64 */
             lastSeenAt: number;
         };
+        /** @description Plays and playing time on one device and client app. */
+        DeviceStat: {
+            client: string;
+            device: string;
+            /** Format: int64 */
+            playedMs: number;
+            /** Format: int64 */
+            plays: number;
+        };
         DirectoryEntry: {
             name: string;
             path: string;
@@ -2386,6 +2559,11 @@ export interface components {
             type: "playback_stopped";
             /** Format: int64 */
             userId: number;
+        } | {
+            /** @enum {string} */
+            type: "watch_history_cleared";
+            /** Format: int64 */
+            userId: number;
         };
         ExternalId: {
             provider: string;
@@ -2470,6 +2648,73 @@ export interface components {
         };
         /** @enum {string} */
         HealthStatus: "ok";
+        /** @description One playback in a watch history. */
+        HistoryEntryDto: {
+            address?: string | null;
+            /**
+             * Format: int64
+             * @description Average bits per second of what was sent, weighted by playing time. `null` when
+             *     unknown, and for a caller whose role has file details off.
+             */
+            bitrate?: number | null;
+            /**
+             * Format: int64
+             * @description Times the player ran out of data after it had started playing.
+             */
+            bufferingCount: number;
+            client: string;
+            /** @description The signed-in device's name and the client app. */
+            device: string;
+            /**
+             * Format: int64
+             * @description Unix ms: when it ended, or for a playback still running, when it was last written.
+             */
+            endedAt: number;
+            /** Format: int32 */
+            episodeNumber?: number | null;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description The title, when it is still in a library the caller can see.
+             */
+            itemId?: number | null;
+            /** @description `movie` or `episode`. */
+            kind: components["schemas"]["ItemKind"];
+            /** @description The heaviest way it was streamed: `transcode` over `remux` over `direct`. */
+            playMethod: components["schemas"]["PlayMode"];
+            /**
+             * Format: int64
+             * @description Time spent playing (not paused or buffering).
+             */
+            playedMs: number;
+            /** Format: int64 */
+            positionMs?: number | null;
+            /** Format: int32 */
+            seasonNumber?: number | null;
+            /**
+             * Format: int64
+             * @description An episode's series, when it is still in a library the caller can see.
+             */
+            seriesId?: number | null;
+            seriesTitle?: string | null;
+            /**
+             * Format: int64
+             * @description Unix ms.
+             */
+            startedAt: number;
+            /** @description The title's name as it was played; kept when it leaves the library. */
+            title: string;
+        };
+        /** @description A page of a watch history, newest first. */
+        HistoryPage: {
+            entries: components["schemas"]["HistoryEntryDto"][];
+            /**
+             * Format: int64
+             * @description Pass as `before` for the next page; `null` on the last one.
+             */
+            nextBefore?: number | null;
+        };
         /**
          * @description Artwork kinds an item can have.
          * @enum {string}
@@ -2852,6 +3097,13 @@ export interface components {
          * @enum {string}
          */
         MfaMethod: "totp" | "recoveryCode" | "passkey";
+        /** @description The ten movies and the ten series with the most watch history entries. */
+        MostPlayed: {
+            /** Format: int32 */
+            days?: number | null;
+            movies: components["schemas"]["RankedTitle"][];
+            series: components["schemas"]["RankedTitle"][];
+        };
         NextEpisodeResponse: {
             episode?: components["schemas"]["ItemSummaryDto"] | null;
         };
@@ -2909,6 +3161,14 @@ export interface components {
          * @enum {string}
          */
         Permission: "manage_users" | "manage_libraries" | "manage_settings" | "manage_plugins";
+        /** @description Plays and playing time of one play method. */
+        PlayMethodStat: {
+            playMethod: components["schemas"]["PlayMode"];
+            /** Format: int64 */
+            playedMs: number;
+            /** Format: int64 */
+            plays: number;
+        };
         /**
          * @description How a file reaches the player.
          * @enum {string}
@@ -3156,6 +3416,20 @@ export interface components {
         QuickConnectWaiting: {
             /** @description Always `true`. */
             waiting: boolean;
+        };
+        /** @description A movie or series in the most played lists. */
+        RankedTitle: {
+            /**
+             * Format: int64
+             * @description The movie or series, when it is still in a library the caller can see.
+             */
+            itemId?: number | null;
+            /**
+             * Format: int64
+             * @description Watch history entries: for a series, its episodes'.
+             */
+            plays: number;
+            title: string;
         };
         /**
          * @description Why a file can't be played as-is.
@@ -3422,6 +3696,36 @@ export interface components {
         SortField: "title" | "date_added" | "year" | "rating" | "runtime" | "size";
         /** @enum {string} */
         SortOrder: "asc" | "desc";
+        /** @description One account's totals for a period. */
+        StatisticsDto: {
+            /**
+             * Format: int64
+             * @description Average bits per second of what was sent, weighted by playing time. `null` when
+             *     unknown, and for a caller whose role has file details off.
+             */
+            bitrate?: number | null;
+            /**
+             * Format: int64
+             * @description Times playback ran out of data after it had started.
+             */
+            bufferingCount: number;
+            /**
+             * Format: int32
+             * @description The period: 7, 30 or 90 days; `null`: all time.
+             */
+            days?: number | null;
+            /** @description Most plays first. */
+            devices: components["schemas"]["DeviceStat"][];
+            /** @description Most plays first. */
+            playMethods: components["schemas"]["PlayMethodStat"][];
+            /**
+             * Format: int64
+             * @description Time spent playing.
+             */
+            playedMs: number;
+            /** Format: int64 */
+            plays: number;
+        };
         /**
          * @description A stream of a file. For a caller whose role hides file details, only what a player needs
          *     to offer tracks and versions stays: `index`, `kind`, `language`, `title`, the `is...`
@@ -3837,6 +4141,28 @@ export interface components {
             subtitleSize: components["schemas"]["SubtitleSize"];
             /** @default null */
             theme: components["schemas"]["ThemeChoice"] | null;
+        };
+        /** @description One account's totals, for the statistics page. */
+        UserTotalsDto: {
+            displayName: string;
+            /**
+             * Format: int64
+             * @description Unix ms: when their latest playback in the period ended.
+             */
+            lastPlayedAt?: number | null;
+            /** Format: int64 */
+            playedMs: number;
+            /** Format: int64 */
+            plays: number;
+            /** Format: int64 */
+            userId: number;
+            username: string;
+        };
+        /** @description Every account's totals for a period. */
+        UserTotalsList: {
+            /** Format: int32 */
+            days?: number | null;
+            users: components["schemas"]["UserTotalsDto"][];
         };
         VideoPlan: {
             /** @enum {string} */
@@ -5706,6 +6032,77 @@ export interface operations {
             };
         };
     };
+    my_history: {
+        parameters: {
+            query?: {
+                /** @description Entries older than this entry (its `id`): the page after the one that ended with it. */
+                before?: number;
+                /** @description At most this many entries (default 50, max 100). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+        };
+    };
+    clear_my_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cleared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_my_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description History entry id */
+                entry: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     list_passkeys: {
         parameters: {
             query?: never;
@@ -6040,6 +6437,36 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    my_statistics: {
+        parameters: {
+            query?: {
+                /** @description Only what started in the last 7, 30 or 90 days. Absent: all time. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsDto"];
+                };
+            };
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7329,6 +7756,82 @@ export interface operations {
             };
         };
     };
+    most_played: {
+        parameters: {
+            query?: {
+                /** @description Only what started in the last 7, 30 or 90 days. Absent: all time. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MostPlayed"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    user_totals: {
+        parameters: {
+            query?: {
+                /** @description Only what started in the last 7, 30 or 90 days. Absent: all time. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserTotalsList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     directories: {
         parameters: {
             query?: {
@@ -7943,6 +8446,125 @@ export interface operations {
             };
         };
     };
+    user_history: {
+        parameters: {
+            query?: {
+                /** @description Entries older than this entry (its `id`): the page after the one that ended with it. */
+                before?: number;
+                /** @description At most this many entries (default 50, max 100). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    clear_user_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cleared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    remove_user_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+                /** @description History entry id */
+                entry: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     reset_user_mfa: {
         parameters: {
             query?: never;
@@ -8031,6 +8653,55 @@ export interface operations {
                 content?: never;
             };
             /** @description The account's role has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    user_statistics: {
+        parameters: {
+            query?: {
+                /** @description Only what started in the last 7, 30 or 90 days. Absent: all time. */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             403: {
                 headers: {
                     [name: string]: unknown;

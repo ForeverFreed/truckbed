@@ -20,6 +20,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 
 pub mod accounts;
 pub mod audit;
+pub mod history;
 pub mod items;
 pub mod libraries;
 pub mod meta;

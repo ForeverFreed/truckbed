@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Captions, ImageUp, Keyboard, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, ShieldCheck, Trash2, User as UserIcon } from "lucide-react";
+import { ArrowLeftRight, Captions, History, ImageUp, Keyboard, KeyRound, LogOut, Monitor, MonitorSmartphone, Play, Server, ShieldCheck, Trash2, User as UserIcon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
@@ -43,6 +43,8 @@ import s from "./Settings.module.css";
 const ChangePasswordDialog = lazy(() => import("@/components/ChangePasswordDialog"));
 // Two-step sign-in and passkeys: opened once in a while, so its own chunk (with the WebAuthn helper).
 const SecurityPage = lazy(() => import("./Security"));
+// Watch history and statistics: their own chunk, with the account strings they use.
+const HistoryPage = lazy(() => import("./History"));
 
 /**
  * My settings (DESIGN.md §11): anyone's own account and preferences. Preferences save as you
@@ -59,6 +61,7 @@ export default function MySettings() {
     subtitles: Captions,
     display: Monitor,
     devices: MonitorSmartphone,
+    history: History,
   };
   const content: Record<string, ReactNode> = {
     profile: <ProfilePage />,
@@ -67,6 +70,7 @@ export default function MySettings() {
     subtitles: <SubtitlesPage />,
     display: <DisplayPage />,
     devices: <DevicesPage />,
+    history: <HistoryPage />,
   };
   const pages: AreaPage[] = myPages(t).map((p) => ({ ...p, icon: icons[p.id]!, content: content[p.id] }));
   const entries = myEntries(t, fileDetails);

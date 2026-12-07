@@ -2,7 +2,7 @@ import { i18n } from "./index";
 
 /**
  * English strings for the Server area's pages (activity's session columns, libraries, users, roles, invites, test
- * email, the transcoding hardware panel, plugins, About's credits) and the plugin problems of the problems
+ * email, the transcoding hardware panel, plugins, About's credits, statistics) and the plugin problems of the problems
  * indicator. They load with those lazy pages instead of with every page, like
  * `account.ts`: each page imports this module, which merges the strings into the default
  * namespace before it renders. Keys other pages also use (the settings search) stay in `en.ts`.
@@ -471,9 +471,30 @@ export const enAdmin = {
         playback_paused: "Someone pauses",
         playback_resumed: "Someone carries on after a pause",
         playback_stopped: "Someone stops playing",
+        watch_history_cleared: "Someone clears a watch history",
       },
       eventUnknown: "Server event \u201c{{kind}}\u201d",
     },
+  },
+  statistics: {
+    mostPlayed: "Most played",
+    movies: "Movies",
+    series: "Series",
+    noMovies: "No movies watched in this period.",
+    noSeries: "No series watched in this period.",
+    playsCount_one: "{{count}} play",
+    playsCount_other: "{{count}} plays",
+    seriesHelp: "A series counts the plays of its episodes.",
+    users: "Users",
+    colUser: "User",
+    colPlays: "Plays",
+    colTime: "Time watched",
+    colLast: "Last played",
+    never: "Not in this period",
+    noUsers: "No users",
+    backToList: "Statistics",
+    userNotFoundTitle: "There's no such user",
+    userNotFoundBody: "They may have been deleted.",
   },
   problems: {
     plugins_unavailable: "Plugins couldn't start, so none of them run: their folder {{path}} can't be used.",

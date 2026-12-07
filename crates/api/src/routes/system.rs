@@ -350,6 +350,7 @@ pub fn visible(user: &User, event: &Event) -> bool {
         | Event::PlaybackPaused { user_id, .. }
         | Event::PlaybackResumed { user_id, .. }
         | Event::PlaybackStopped { user_id, .. }
+        | Event::WatchHistoryCleared { user_id }
         | Event::UserUpdated { user_id } => users || *user_id == user.id,
         Event::UserCreated { .. } | Event::UserDeleted { .. } => users,
         Event::AppearanceChanged => true,

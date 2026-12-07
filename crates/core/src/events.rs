@@ -110,6 +110,10 @@ pub enum Event {
         /// When it started, unix ms.
         started_at: i64,
     },
+    /// A user's watch history was cleared, and with it every watched mark and resume
+    /// position of theirs.
+    #[serde(rename_all = "camelCase")]
+    WatchHistoryCleared { user_id: i64 },
 }
 
 #[cfg(test)]

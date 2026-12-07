@@ -2564,6 +2564,95 @@
         }
       }
     },
+    "/api/v1/me/history": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Your watch history, newest first: one entry per playback that played for at least\n`playback.history_min_seconds`. A playback still running is in it once it has.",
+        "operationId": "my_history",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Entries older than this entry (its `id`): the page after the one that ended with it.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many entries (default 50, max 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Clears your watch history, and with it every watched mark and resume position of yours:\nContinue watching and Next up start over. Publishes `watch_history_cleared`.",
+        "operationId": "clear_my_history",
+        "responses": {
+          "204": {
+            "description": "Cleared"
+          }
+        }
+      }
+    },
+    "/api/v1/me/history/{entry}": {
+      "delete": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Removes one entry of your watch history, and resets that title's watched mark and\nresume position (for an episode, that episode's).",
+        "operationId": "remove_my_entry",
+        "parameters": [
+          {
+            "name": "entry",
+            "in": "path",
+            "description": "History entry id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/passkeys": {
       "get": {
         "tags": [
@@ -2957,6 +3046,48 @@
             "description": "Signed out"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/statistics": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Your totals for a period: plays, time watched, play methods, devices, buffering and the\naverage bitrate.",
+        "operationId": "my_statistics",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Only what started in the last 7, 30 or 90 days. Absent: all time.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatisticsDto"
+                }
+              }
+            }
+          },
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4578,6 +4709,108 @@
         "security": []
       }
     },
+    "/api/v1/statistics/most-played": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "The ten movies and the ten series with the most watch history entries over a period,\nmost first; a series counts its episodes' entries. Needs the `manage_users` permission.",
+        "operationId": "most_played",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Only what started in the last 7, 30 or 90 days. Absent: all time.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MostPlayed"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/statistics/users": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Every account's totals over a period (accounts that watched nothing included), by name.\nNeeds the `manage_users` permission.",
+        "operationId": "user_totals",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Only what started in the last 7, 30 or 90 days. Absent: all time.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTotalsList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/directories": {
       "get": {
         "tags": [
@@ -5330,6 +5563,172 @@
         }
       }
     },
+    "/api/v1/users/{id}/history": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "A user's watch history, newest first. Needs the `manage_users` permission.",
+        "operationId": "user_history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Entries older than this entry (its `id`): the page after the one that ended with it.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many entries (default 50, max 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Clears a user's watch history, watched marks and resume positions. Needs the\n`manage_users` permission, and every permission the user's role holds. Publishes\n`watch_history_cleared`.",
+        "operationId": "clear_user_history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cleared"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/history/{entry}": {
+      "delete": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Removes one entry of a user's watch history, and resets that title's watched mark and\nresume position for them. Needs the `manage_users` permission, and every permission the\nuser's role holds.",
+        "operationId": "remove_user_entry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "entry",
+            "in": "path",
+            "description": "History entry id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users/{id}/mfa": {
       "delete": {
         "tags": [
@@ -5442,6 +5841,76 @@
           },
           "403": {
             "description": "The account's role has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/statistics": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "A user's totals for a period. Needs the `manage_users` permission.",
+        "operationId": "user_statistics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Only what started in the last 7, 30 or 90 days. Absent: all time.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatisticsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -6363,6 +6832,32 @@
           }
         }
       },
+      "DeviceStat": {
+        "type": "object",
+        "description": "Plays and playing time on one device and client app.",
+        "required": [
+          "device",
+          "client",
+          "plays",
+          "playedMs"
+        ],
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "playedMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plays": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "DirectoryEntry": {
         "type": "object",
         "required": [
@@ -6977,6 +7472,26 @@
                 "format": "int64"
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "A user's watch history was cleared, and with it every watched mark and resume\nposition of theirs.",
+            "required": [
+              "userId",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "watch_history_cleared"
+                ]
+              },
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
           }
         ]
       },
@@ -7200,6 +7715,147 @@
         "enum": [
           "ok"
         ]
+      },
+      "HistoryEntryDto": {
+        "type": "object",
+        "description": "One playback in a watch history.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "startedAt",
+          "endedAt",
+          "playedMs",
+          "playMethod",
+          "device",
+          "client",
+          "bufferingCount"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Average bits per second of what was sent, weighted by playing time. `null` when\nunknown, and for a caller whose role has file details off."
+          },
+          "bufferingCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Times the player ran out of data after it had started playing."
+          },
+          "client": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string",
+            "description": "The signed-in device's name and the client app."
+          },
+          "endedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms: when it ended, or for a playback still running, when it was last written."
+          },
+          "episodeNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "itemId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The title, when it is still in a library the caller can see."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind",
+            "description": "`movie` or `episode`."
+          },
+          "playMethod": {
+            "$ref": "#/components/schemas/PlayMode",
+            "description": "The heaviest way it was streamed: `transcode` over `remux` over `direct`."
+          },
+          "playedMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time spent playing (not paused or buffering)."
+          },
+          "positionMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "seasonNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "seriesId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "An episode's series, when it is still in a library the caller can see."
+          },
+          "seriesTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          },
+          "title": {
+            "type": "string",
+            "description": "The title's name as it was played; kept when it leaves the library."
+          }
+        }
+      },
+      "HistoryPage": {
+        "type": "object",
+        "description": "A page of a watch history, newest first.",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntryDto"
+            }
+          },
+          "nextBefore": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Pass as `before` for the next page; `null` on the last one."
+          }
+        }
       },
       "ImageKind": {
         "type": "string",
@@ -8205,6 +8861,36 @@
           "passkey"
         ]
       },
+      "MostPlayed": {
+        "type": "object",
+        "description": "The ten movies and the ten series with the most watch history entries.",
+        "required": [
+          "movies",
+          "series"
+        ],
+        "properties": {
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "movies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankedTitle"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankedTitle"
+            }
+          }
+        }
+      },
       "NextEpisodeResponse": {
         "type": "object",
         "properties": {
@@ -8375,6 +9061,28 @@
           "manage_settings",
           "manage_plugins"
         ]
+      },
+      "PlayMethodStat": {
+        "type": "object",
+        "description": "Plays and playing time of one play method.",
+        "required": [
+          "playMethod",
+          "plays",
+          "playedMs"
+        ],
+        "properties": {
+          "playMethod": {
+            "$ref": "#/components/schemas/PlayMode"
+          },
+          "playedMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plays": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "PlayMode": {
         "type": "string",
@@ -8935,6 +9643,32 @@
           "waiting": {
             "type": "boolean",
             "description": "Always `true`."
+          }
+        }
+      },
+      "RankedTitle": {
+        "type": "object",
+        "description": "A movie or series in the most played lists.",
+        "required": [
+          "title",
+          "plays"
+        ],
+        "properties": {
+          "itemId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The movie or series, when it is still in a library the caller can see."
+          },
+          "plays": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Watch history entries: for a series, its episodes'."
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -9634,6 +10368,64 @@
           "asc",
           "desc"
         ]
+      },
+      "StatisticsDto": {
+        "type": "object",
+        "description": "One account's totals for a period.",
+        "required": [
+          "plays",
+          "playedMs",
+          "bufferingCount",
+          "playMethods",
+          "devices"
+        ],
+        "properties": {
+          "bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Average bits per second of what was sent, weighted by playing time. `null` when\nunknown, and for a caller whose role has file details off."
+          },
+          "bufferingCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Times playback ran out of data after it had started."
+          },
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The period: 7, 30 or 90 days; `null`: all time.",
+            "minimum": 0
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceStat"
+            },
+            "description": "Most plays first."
+          },
+          "playMethods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlayMethodStat"
+            },
+            "description": "Most plays first."
+          },
+          "playedMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time spent playing."
+          },
+          "plays": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "StreamDto": {
         "type": "object",
@@ -10647,6 +11439,68 @@
           }
         }
       },
+      "UserTotalsDto": {
+        "type": "object",
+        "description": "One account's totals, for the statistics page.",
+        "required": [
+          "userId",
+          "username",
+          "displayName",
+          "plays",
+          "playedMs"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "lastPlayedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix ms: when their latest playback in the period ended."
+          },
+          "playedMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plays": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "UserTotalsList": {
+        "type": "object",
+        "description": "Every account's totals for a period.",
+        "required": [
+          "users"
+        ],
+        "properties": {
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserTotalsDto"
+            }
+          }
+        }
+      },
       "VideoPlan": {
         "oneOf": [
           {
@@ -10753,6 +11607,10 @@
     {
       "name": "playback",
       "description": "Streaming and watch state"
+    },
+    {
+      "name": "history",
+      "description": "Watch history and statistics"
     },
     {
       "name": "settings",

@@ -346,6 +346,24 @@
       "type": "object",
       "x-category": "libraries"
     },
+    "playback": {
+      "additionalProperties": false,
+      "properties": {
+        "history_min_seconds": {
+          "default": 60,
+          "description": "Seconds a playback must actually play before it goes into the watch history and the statistics. 0: every playback does.",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Watched for at least",
+          "type": "integer",
+          "x-category": "playback",
+          "x-env": "TRUCKBED__PLAYBACK__HISTORY_MIN_SECONDS"
+        }
+      },
+      "title": "Playback",
+      "type": "object",
+      "x-category": "playback"
+    },
     "plugins": {
       "additionalProperties": false,
       "properties": {

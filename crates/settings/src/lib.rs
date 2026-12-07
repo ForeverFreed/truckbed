@@ -24,7 +24,7 @@
 //! * `x-secret`: never echo the value back (API keys, passwords);
 //! * `x-advanced`: shown under the collapsed "Advanced" section of its page;
 //! * `x-category`: the dashboard page the setting appears on (`general`, `libraries`, `users`,
-//!   `transcoding`, `networking`, `logs`). Defaults to the section's [`SettingsSection::CATEGORY`];
+//!   `transcoding`, `playback`, `networking`, `logs`). Defaults to the section's [`SettingsSection::CATEGORY`];
 //! * `x-docs`: a "Learn more" link. A relative value (`settings.md#anchor`) is resolved
 //!   against [`DOCS_BASE`];
 //! * `x-env` (added automatically): the environment variable that overrides it.

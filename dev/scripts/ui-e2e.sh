@@ -30,8 +30,10 @@ export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-/state/plugin-target/wasm32-wasip2/
 cargo build -q -p truckbed-server --locked
 # TMDB off: the built-in project key would otherwise look up every synthetic title online,
 # making the run slow, rate-limited and the pixel baselines dependent on TMDB's data.
+# Every playback goes into the watch history, however short: the samples last 20 s, under the
+# default minute (tests/history.spec.ts). Nothing else reads the history.
 TRUCKBED__SERVER__BIND="127.0.0.1:$PORT" TRUCKBED__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
-TRUCKBED__METADATA__TMDB_ENABLED=false \
+TRUCKBED__METADATA__TMDB_ENABLED=false TRUCKBED__PLAYBACK__HISTORY_MIN_SECONDS=0 \
     "${CARGO_TARGET_DIR:-target}/debug/truckbed-server" \
     --config-dir "$TMP/config" --data-dir "$TMP/data" --cache-dir "$TMP/cache" >"$TMP/server.log" 2>&1 &
 SERVER=$!
