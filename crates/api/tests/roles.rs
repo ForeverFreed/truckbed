@@ -4,14 +4,9 @@
 
 mod common;
 
-use std::time::Duration;
-
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
-use common::{ADMIN_PASSWORD, Harness};
-use http_body_util::BodyExt;
+use axum::http::{Method, StatusCode};
+use common::{ADMIN_PASSWORD, Harness, next_frame, open_events, read_until};
 use serde_json::{Value, json};
-use tower::ServiceExt;
 use truckbed_api::accounts::MfaRequirement;
 use truckbed_core::model::Permission;
 
@@ -99,9 +94,11 @@ async fn role_crud_and_validation() {
         json!([
             {"id": roles[0]["id"], "name": "Admin", "builtin": "admin", "allLibraries": true,
              "libraryIds": [], "fileDetails": true, "userCount": 1,
+             "chooseTheme": true, "allThemes": true, "themeIds": [],
              "permissions": ["manage_users", "manage_libraries", "manage_settings", "manage_plugins"]},
             {"id": roles[1]["id"], "name": "User", "builtin": "default", "allLibraries": true,
-             "libraryIds": [], "fileDetails": true, "userCount": 0, "permissions": []},
+             "libraryIds": [], "fileDetails": true, "userCount": 0, "permissions": [],
+             "chooseTheme": true, "allThemes": true, "themeIds": []},
         ])
     );
     let (admin_role, default_role) = builtin_roles(&h, &admin).await;
@@ -436,6 +433,10 @@ const GUARDED: &[(&str, &str, Permission)] = &[
         "/api/v1/settings/import",
         Permission::ManageSettings,
     ),
+    ("PUT", "/api/v1/appearance", Permission::ManageSettings),
+    ("POST", "/api/v1/themes", Permission::ManageSettings),
+    ("PATCH", "/api/v1/themes/{id}", Permission::ManageSettings),
+    ("DELETE", "/api/v1/themes/{id}", Permission::ManageSettings),
     ("POST", "/api/v1/system/restart", Permission::ManageSettings),
     ("GET", "/api/v1/system/logs", Permission::ManageSettings),
     ("GET", "/api/v1/system/problems", Permission::ManageSettings),
@@ -610,50 +611,6 @@ async fn each_permission_opens_exactly_its_routes() {
             "{held}"
         );
     }
-}
-
-/// Opens the caller's event stream and returns its body, positioned after `ready`.
-async fn open_events(h: &Harness, token: &str, query: &str) -> Body {
-    let request = Request::builder()
-        .uri(format!("/api/v1/events{query}"))
-        .header(header::AUTHORIZATION, format!("Bearer {token}"))
-        .body(Body::empty())
-        .unwrap();
-    let response = h.app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let mut body = response.into_body();
-    let ready = next_frame(&mut body).await.expect("the stream opens");
-    assert!(ready.starts_with("event: ready"), "{ready}");
-    body
-}
-
-/// The stream's next message; `None` when the stream ended. Fails after five seconds of
-/// neither.
-async fn next_frame(body: &mut Body) -> Option<String> {
-    let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
-        .await
-        .expect("a message or the end of the stream within 5 s")?;
-    Some(String::from_utf8(frame.unwrap().into_data().unwrap().to_vec()).unwrap())
-}
-
-/// Reads messages until `done` says so (it fails after five seconds without one), each as
-/// `(event name, data)`.
-async fn read_until(
-    body: &mut Body,
-    done: impl Fn(&[(String, Value)]) -> bool,
-) -> Vec<(String, Value)> {
-    let mut seen = Vec::new();
-    while !done(&seen) {
-        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
-            .await
-            .unwrap_or_else(|_| panic!("no further message within 5 s; saw {seen:?}"))
-            .unwrap_or_else(|| panic!("the stream ended; saw {seen:?}"));
-        let frame = String::from_utf8(frame.unwrap().into_data().unwrap().to_vec()).unwrap();
-        let field = |name: &str| frame.lines().find_map(|l| l.strip_prefix(name));
-        let data = field("data: ").map_or(Value::Null, |d| serde_json::from_str(d).unwrap());
-        seen.push((field("event: ").unwrap_or_default().to_owned(), data));
-    }
-    seen
 }
 
 #[tokio::test]

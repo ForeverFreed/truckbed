@@ -366,3 +366,47 @@ pub async fn wait_for<T>(
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
+
+/// Opens the caller's event stream and returns its body, positioned after `ready`.
+pub async fn open_events(h: &Harness, token: &str, query: &str) -> Body {
+    let request = Request::builder()
+        .uri(format!("/api/v1/events{query}"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = h.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body();
+    let ready = next_frame(&mut body).await.expect("the stream opens");
+    assert!(ready.starts_with("event: ready"), "{ready}");
+    body
+}
+
+/// The stream's next message; `None` when the stream ended. Fails after five seconds of
+/// neither.
+pub async fn next_frame(body: &mut Body) -> Option<String> {
+    let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+        .await
+        .expect("a message or the end of the stream within 5 s")?;
+    Some(String::from_utf8(frame.unwrap().into_data().unwrap().to_vec()).unwrap())
+}
+
+/// Reads messages until `done` says so (it fails after five seconds without one), each as
+/// `(event name, data)`.
+pub async fn read_until(
+    body: &mut Body,
+    done: impl Fn(&[(String, Value)]) -> bool,
+) -> Vec<(String, Value)> {
+    let mut seen = Vec::new();
+    while !done(&seen) {
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+            .await
+            .unwrap_or_else(|_| panic!("no further message within 5 s; saw {seen:?}"))
+            .unwrap_or_else(|| panic!("the stream ended; saw {seen:?}"));
+        let frame = String::from_utf8(frame.unwrap().into_data().unwrap().to_vec()).unwrap();
+        let field = |name: &str| frame.lines().find_map(|l| l.strip_prefix(name));
+        let data = field("data: ").map_or(Value::Null, |d| serde_json::from_str(d).unwrap());
+        seen.push((field("event: ").unwrap_or_default().to_owned(), data));
+    }
+    seen
+}

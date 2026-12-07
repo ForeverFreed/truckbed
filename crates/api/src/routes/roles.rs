@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, LibraryAccess, Permissions, Role as LegacyRole};
+use truckbed_core::theme::{ThemeId, ThemePolicy};
 use truckbed_db::roles::{self, NewRole, Role, RoleRef, RoleUpdate};
 
 use crate::dto::{CreateRoleRequest, RoleDto, UpdateRoleRequest};
@@ -35,6 +36,19 @@ fn check_library_scope(permissions: Permissions, all_libraries: bool) -> ApiResu
         ));
     }
     Ok(())
+}
+
+/// The most themes a role's list takes: every built-in and every custom theme fits.
+const MAX_ROLE_THEMES: usize = 100;
+
+/// A role's theme list from a request: each theme once, in a stable order.
+fn theme_list(mut ids: Vec<ThemeId>) -> ApiResult<Vec<ThemeId>> {
+    if ids.len() > MAX_ROLE_THEMES {
+        return Err(ApiError::bad_request("too many themes"));
+    }
+    ids.sort_unstable_by_key(ToString::to_string);
+    ids.dedup();
+    Ok(ids)
 }
 
 /// The role a new account or invite gets: `roleId`, else the two-value `role` of older
@@ -87,7 +101,7 @@ pub async fn list_roles(
 #[utoipa::path(post, path = "/roles", tag = "users", request_body = CreateRoleRequest,
     responses(
         (status = 201, body = RoleDto),
-        (status = 400, description = "A bad name, or a library that doesn't exist", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "A bad name, or a library or theme that doesn't exist", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken", body = truckbed_core::ApiErrorBody),
     ))]
@@ -106,6 +120,11 @@ pub async fn create_role(
             library_ids: req.library_ids,
             file_details: req.file_details,
             permissions,
+            themes: ThemePolicy {
+                choose: req.choose_theme,
+                all: req.all_themes,
+                ids: theme_list(req.theme_ids)?,
+            },
         },
         actor.user.permissions,
     )
@@ -118,13 +137,14 @@ pub async fn create_role(
     Ok((StatusCode::CREATED, Json(role.into())))
 }
 
-/// Changes a role. Its accounts see and may do the new things at once; their open event
+/// Changes a role. Its accounts see and may do the new things at once, and wear the theme
+/// the role now allows; their open event
 /// streams end, so clients reconnect and refetch.
 #[utoipa::path(patch, path = "/roles/{id}", tag = "users", request_body = UpdateRoleRequest,
     params(("id" = i64, Path, description = "Role id")),
     responses(
         (status = 200, body = RoleDto),
-        (status = 400, description = "A bad name, or a library that doesn't exist", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "A bad name, or a library or theme that doesn't exist", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has, or would get, a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken, or the built-in Admin role would change in more than its name", body = truckbed_core::ApiErrorBody),
@@ -161,12 +181,21 @@ pub async fn update_role(
             all_libraries.unwrap_or(existing.all_libraries),
         )?;
     }
+    let themes = ThemePolicy {
+        choose: req.choose_theme.unwrap_or(existing.themes.choose),
+        all: req.all_themes.unwrap_or(existing.themes.all),
+        ids: match req.theme_ids {
+            Some(ids) => theme_list(ids)?,
+            None => existing.themes.ids.clone(),
+        },
+    };
     let update = RoleUpdate {
         name,
         all_libraries,
         library_ids,
         file_details: req.file_details.filter(|f| *f != existing.file_details),
         permissions,
+        themes: Some(themes).filter(|t| *t != existing.themes),
     };
     if !roles::update(&state.db, id, &update, actor.user.permissions).await? {
         return Err(ApiError::not_found("role"));

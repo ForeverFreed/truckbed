@@ -225,6 +225,39 @@ string_enum! {
     }
 }
 
+string_enum! {
+    /// Whether a theme is dark or light.
+    ColorScheme {
+        Dark => "dark",
+        Light => "light",
+    }
+}
+
+string_enum! {
+    /// The themes every server has. Their colours are part of the web UI.
+    BuiltinTheme {
+        /// TruckBed Dark, the default.
+        Dark => "dark",
+        Light => "light",
+        /// Mid grey.
+        Graphite => "graphite",
+        /// True black.
+        Midnight => "midnight",
+        /// Warm light.
+        Paper => "paper",
+        /// Cool blue dark.
+        Fjord => "fjord",
+        /// Green dark.
+        Forest => "forest",
+        /// Animated: slow drifting bands of colour.
+        Aurora => "aurora",
+        /// Animated: a warm glow that breathes.
+        Ember => "ember",
+        /// Animated: drifting points of light.
+        Starfield => "starfield",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

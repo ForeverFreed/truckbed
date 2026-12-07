@@ -10,6 +10,74 @@
     "version": "0.0.1"
   },
   "paths": {
+    "/api/v1/appearance": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "The theme the caller sees: their own when they chose one their role allows, else the\nserver's. Needs no sign-in: without one it answers with the server's theme, which the\nsigned-out pages wear. `themes` holds the one or two themes the choice shows.",
+        "operationId": "get_appearance",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppearanceDto"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Sets the server's theme: what signed-out pages wear, and everyone who hasn't chosen (or\nmay not choose) their own.",
+        "operationId": "put_appearance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeChoice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A theme that doesn't exist, or a pair that isn't one dark and one light theme",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/invites/{token}": {
       "get": {
         "tags": [
@@ -2729,7 +2797,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Replaces your UI preferences.",
+        "summary": "Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and\nthe role must let you choose at all (403).",
         "operationId": "put_preferences",
         "requestBody": {
           "content": {
@@ -2752,6 +2820,15 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3984,7 +4061,7 @@
             }
           },
           "400": {
-            "description": "A bad name, or a library that doesn't exist",
+            "description": "A bad name, or a library or theme that doesn't exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -4074,7 +4151,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Changes a role. Its accounts see and may do the new things at once; their open event\nstreams end, so clients reconnect and refetch.",
+        "summary": "Changes a role. Its accounts see and may do the new things at once, and wear the theme\nthe role now allows; their open event\nstreams end, so clients reconnect and refetch.",
         "operationId": "update_role",
         "parameters": [
           {
@@ -4109,7 +4186,7 @@
             }
           },
           "400": {
-            "description": "A bad name, or a library that doesn't exist",
+            "description": "A bad name, or a library or theme that doesn't exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -4784,6 +4861,222 @@
         }
       }
     },
+    "/api/v1/themes": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Every theme, the server's theme, and which themes you may pick for yourself.",
+        "operationId": "list_themes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeCatalog"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Adds a custom theme.",
+        "operationId": "create_theme",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateThemeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad name or colour, or main text that can't be read on its background",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken, or the server has as many custom themes as it keeps",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/themes/{id}": {
+      "delete": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Deletes a custom theme. Whoever wore it sees the server's theme; a server that wore it\ngoes back to the default theme. It leaves every role's list.",
+        "operationId": "delete_theme",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A custom theme's id, e.g. `custom-3`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The theme is built in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Changes a custom theme's name, colours or both. Everyone wearing it sees the change.",
+        "operationId": "update_theme",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A custom theme's id, e.g. `custom-3`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateThemeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad name or colour, or main text that can't be read on its background",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken, or the theme is built in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -5304,6 +5597,38 @@
           }
         }
       },
+      "AppearanceDto": {
+        "type": "object",
+        "description": "The theme a client wears.",
+        "required": [
+          "choice",
+          "source",
+          "themes"
+        ],
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/ThemeChoice"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AppearanceSource"
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThemeDto"
+            },
+            "description": "The themes `choice` shows: one, or the dark and the light one with `matchDevice`."
+          }
+        }
+      },
+      "AppearanceSource": {
+        "type": "string",
+        "description": "Whose choice a theme is.",
+        "enum": [
+          "server",
+          "user"
+        ]
+      },
       "ApproveRequest": {
         "type": "object",
         "required": [
@@ -5742,6 +6067,14 @@
           }
         }
       },
+      "ColorScheme": {
+        "type": "string",
+        "description": "Whether a theme is dark or light.",
+        "enum": [
+          "dark",
+          "light"
+        ]
+      },
       "CreateInviteRequest": {
         "type": "object",
         "description": "A new invite. Its role must be one whose permissions the person creating it holds.",
@@ -5838,6 +6171,14 @@
             "type": "boolean",
             "description": "Every library, including ones added later. Default: true. Must be true for a role\nwith `manage_libraries`."
           },
+          "allThemes": {
+            "type": "boolean",
+            "description": "They may pick any theme, including ones added later. Default: true."
+          },
+          "chooseTheme": {
+            "type": "boolean",
+            "description": "The role's accounts choose their own theme. Default: true."
+          },
           "fileDetails": {
             "type": "boolean",
             "description": "Show file details (size, bitrate, codecs). Default: true."
@@ -5860,6 +6201,30 @@
               "$ref": "#/components/schemas/Permission"
             },
             "description": "Default: none."
+          },
+          "themeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The themes they may pick, for `allThemes: false`."
+          }
+        }
+      },
+      "CreateThemeRequest": {
+        "type": "object",
+        "description": "A new custom theme.",
+        "required": [
+          "name",
+          "colors"
+        ],
+        "properties": {
+          "colors": {
+            "$ref": "#/components/schemas/ThemeColors"
+          },
+          "name": {
+            "type": "string",
+            "description": "1-64 characters, unique whatever the case."
           }
         }
       },
@@ -6146,6 +6511,21 @@
                 "type": "string",
                 "enum": [
                   "role_deleted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The server's theme changed, or a custom theme was added, changed or deleted: the\ntheme someone sees may have changed with it.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "appearance_changed"
                 ]
               }
             }
@@ -8705,12 +9085,19 @@
           "libraryIds",
           "fileDetails",
           "permissions",
+          "chooseTheme",
+          "allThemes",
+          "themeIds",
           "userCount"
         ],
         "properties": {
           "allLibraries": {
             "type": "boolean",
             "description": "The role's accounts see every library, including ones added later. Always `true` for\na role that holds `manage_libraries`."
+          },
+          "allThemes": {
+            "type": "boolean",
+            "description": "They may pick any theme, including ones added later."
           },
           "builtin": {
             "oneOf": [
@@ -8722,6 +9109,10 @@
                 "type": "null"
               }
             ]
+          },
+          "chooseTheme": {
+            "type": "boolean",
+            "description": "The role's accounts choose their own theme. When `false` they see the server's."
           },
           "fileDetails": {
             "type": "boolean",
@@ -8749,6 +9140,13 @@
               "$ref": "#/components/schemas/Permission"
             },
             "description": "What the role's accounts may manage."
+          },
+          "themeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The themes they may pick, when `allThemes` is `false`."
           },
           "userCount": {
             "type": "integer",
@@ -9540,6 +9938,195 @@
           }
         }
       },
+      "ThemeCatalog": {
+        "type": "object",
+        "description": "Every theme, and what the signed-in person may do with them.",
+        "required": [
+          "themes",
+          "server",
+          "canChoose",
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The themes you may pick; empty when `canChoose` is `false`."
+          },
+          "canChoose": {
+            "type": "boolean",
+            "description": "Your role lets you choose your own theme (`theme` in `PUT /me/preferences`)."
+          },
+          "server": {
+            "$ref": "#/components/schemas/ThemeChoice",
+            "description": "The server's theme."
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThemeDto"
+            },
+            "description": "The built-in themes, then the custom ones by name."
+          }
+        }
+      },
+      "ThemeChoice": {
+        "type": "object",
+        "description": "The theme a server or a person uses: one theme, or a dark and a light one that follow the\ndevice's light or dark setting.",
+        "properties": {
+          "darkTheme": {
+            "type": "string",
+            "description": "A dark theme, for `matchDevice`.",
+            "default": "dark"
+          },
+          "lightTheme": {
+            "type": "string",
+            "description": "A light theme, for `matchDevice`.",
+            "default": "light"
+          },
+          "matchDevice": {
+            "type": "boolean",
+            "description": "Follow the device: `darkTheme` while it is set to dark, `lightTheme` while it is set\nto light. When `false`, `theme` is used whatever the device says.",
+            "default": false
+          },
+          "theme": {
+            "type": "string",
+            "description": "The theme when `matchDevice` is `false`.",
+            "default": "dark"
+          }
+        }
+      },
+      "ThemeColors": {
+        "type": "object",
+        "description": "A custom theme's colours, each `#rrggbb`. They are the colour tokens of the web UI.",
+        "required": [
+          "bg",
+          "surface1",
+          "surface2",
+          "surface3",
+          "border",
+          "text1",
+          "text2",
+          "text3",
+          "accent",
+          "accentHover",
+          "onAccent",
+          "success",
+          "warning",
+          "danger",
+          "dangerText",
+          "info"
+        ],
+        "properties": {
+          "accent": {
+            "type": "string",
+            "description": "The accent: primary buttons, focus, progress, selection."
+          },
+          "accentHover": {
+            "type": "string",
+            "description": "The accent while hovered."
+          },
+          "bg": {
+            "type": "string",
+            "description": "The page background."
+          },
+          "border": {
+            "type": "string",
+            "description": "Lines between and around things."
+          },
+          "danger": {
+            "type": "string",
+            "description": "Destructive actions and errors, as a fill or an icon."
+          },
+          "dangerText": {
+            "type": "string",
+            "description": "Error text."
+          },
+          "info": {
+            "type": "string"
+          },
+          "onAccent": {
+            "type": "string",
+            "description": "Text and icons on the accent."
+          },
+          "success": {
+            "type": "string"
+          },
+          "surface1": {
+            "type": "string",
+            "description": "Cards, the sidebar and panels."
+          },
+          "surface2": {
+            "type": "string",
+            "description": "Menus, dialogs, inputs and hovered rows."
+          },
+          "surface3": {
+            "type": "string",
+            "description": "Pressed and selected fills."
+          },
+          "text1": {
+            "type": "string",
+            "description": "Main text."
+          },
+          "text2": {
+            "type": "string",
+            "description": "Secondary text."
+          },
+          "text3": {
+            "type": "string",
+            "description": "Hints and disabled text."
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThemeDto": {
+        "type": "object",
+        "description": "A theme. A built-in theme's colours are part of the web UI; a custom theme carries its\nown.",
+        "required": [
+          "id",
+          "name",
+          "builtin",
+          "scheme",
+          "animated"
+        ],
+        "properties": {
+          "animated": {
+            "type": "boolean",
+            "description": "The background behind the page moves. On TVs and with reduced motion it stays still."
+          },
+          "builtin": {
+            "type": "boolean"
+          },
+          "colors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThemeColors",
+                "description": "A custom theme's colours; `null` for a built-in theme."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "A built-in theme's name (`dark`, `aurora`), or `custom-<n>` for a custom theme."
+          },
+          "name": {
+            "type": "string",
+            "description": "A custom theme's name, unique whatever the case; a built-in theme's English name."
+          },
+          "scheme": {
+            "$ref": "#/components/schemas/ColorScheme",
+            "description": "Dark or light. With `matchDevice`, a dark theme is worn while the device is set to\ndark and a light one while it is set to light."
+          }
+        }
+      },
       "TokenRequest": {
         "type": "object",
         "required": [
@@ -9657,6 +10244,18 @@
               "null"
             ]
           },
+          "allThemes": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "chooseTheme": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "fileDetails": {
             "type": [
               "boolean",
@@ -9689,6 +10288,39 @@
               "$ref": "#/components/schemas/Permission"
             },
             "description": "Replaces the role's permissions."
+          },
+          "themeIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replaces the role's theme list."
+          }
+        }
+      },
+      "UpdateThemeRequest": {
+        "type": "object",
+        "description": "Changes to a custom theme; fields left out stay as they are.",
+        "properties": {
+          "colors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThemeColors",
+                "description": "Replaces every colour."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -9984,6 +10616,18 @@
           "subtitleSize": {
             "$ref": "#/components/schemas/SubtitleSize",
             "default": "medium"
+          },
+          "theme": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThemeChoice",
+                "description": "Your own theme; `null` for the server's. Only a role that lets its accounts choose\ntakes one, and only themes the role allows. `GET /appearance` says what you wear."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         }
       },

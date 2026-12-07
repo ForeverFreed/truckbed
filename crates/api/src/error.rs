@@ -134,13 +134,15 @@ impl From<truckbed_db::DbError> for ApiError {
         }
         match e {
             truckbed_db::DbError::Refused(refusal) => match refusal {
-                R::RoleNotFound | R::UnknownLibrary(_) | R::FullAccessRole => {
+                R::RoleNotFound | R::UnknownLibrary(_) | R::FullAccessRole | R::UnknownTheme(_) => {
                     ApiError::bad_request(refusal.to_string())
                 }
                 R::Escalation(_) => ApiError::forbidden(refusal.to_string()),
-                R::LastAdmin | R::BuiltinRole | R::AdminRoleFixed | R::RoleInUse => {
-                    ApiError::conflict(refusal.to_string())
-                }
+                R::LastAdmin
+                | R::BuiltinRole
+                | R::AdminRoleFixed
+                | R::RoleInUse
+                | R::TooManyThemes => ApiError::conflict(refusal.to_string()),
             },
             e => ApiError::internal(e),
         }

@@ -4,6 +4,31 @@
  */
 
 export interface paths {
+    "/api/v1/appearance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The theme the caller sees: their own when they chose one their role allows, else the
+         *     server's. Needs no sign-in: without one it answers with the server's theme, which the
+         *     signed-out pages wear. `themes` holds the one or two themes the choice shows.
+         */
+        get: operations["get_appearance"];
+        /**
+         * Sets the server's theme: what signed-out pages wear, and everyone who hasn't chosen (or
+         *     may not choose) their own.
+         */
+        put: operations["put_appearance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/invites/{token}": {
         parameters: {
             query?: never;
@@ -950,7 +975,10 @@ export interface paths {
         };
         /** Your UI preferences (defaults until first saved). */
         get: operations["get_preferences"];
-        /** Replaces your UI preferences. */
+        /**
+         * Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and
+         *     the role must let you choose at all (403).
+         */
         put: operations["put_preferences"];
         post?: never;
         delete?: never;
@@ -1397,7 +1425,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Changes a role. Its accounts see and may do the new things at once; their open event
+         * Changes a role. Its accounts see and may do the new things at once, and wear the theme
+         *     the role now allows; their open event
          *     streams end, so clients reconnect and refetch.
          */
         patch: operations["update_role"];
@@ -1676,6 +1705,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/themes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every theme, the server's theme, and which themes you may pick for yourself. */
+        get: operations["list_themes"];
+        put?: never;
+        /** Adds a custom theme. */
+        post: operations["create_theme"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/themes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a custom theme. Whoever wore it sees the server's theme; a server that wore it
+         *     goes back to the default theme. It leaves every role's list.
+         */
+        delete: operations["delete_theme"];
+        options?: never;
+        head?: never;
+        /** Changes a custom theme's name, colours or both. Everyone wearing it sees the change. */
+        patch: operations["update_theme"];
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -1839,6 +1907,18 @@ export interface components {
             /** @description Human-readable message. Not stable; don't match on it. */
             message: string;
         };
+        /** @description The theme a client wears. */
+        AppearanceDto: {
+            choice: components["schemas"]["ThemeChoice"];
+            source: components["schemas"]["AppearanceSource"];
+            /** @description The themes `choice` shows: one, or the dark and the light one with `matchDevice`. */
+            themes: components["schemas"]["ThemeDto"][];
+        };
+        /**
+         * @description Whose choice a theme is.
+         * @enum {string}
+         */
+        AppearanceSource: "server" | "user";
         ApproveRequest: {
             /** @description The code the other device shows (case, spaces and dashes don't matter). */
             code: string;
@@ -2016,6 +2096,11 @@ export interface components {
             bitDepth: number;
             codec: string;
         };
+        /**
+         * @description Whether a theme is dark or light.
+         * @enum {string}
+         */
+        ColorScheme: "dark" | "light";
         /** @description A new invite. Its role must be one whose permissions the person creating it holds. */
         CreateInviteRequest: {
             /**
@@ -2062,6 +2147,10 @@ export interface components {
              *     with `manage_libraries`.
              */
             allLibraries?: boolean;
+            /** @description They may pick any theme, including ones added later. Default: true. */
+            allThemes?: boolean;
+            /** @description The role's accounts choose their own theme. Default: true. */
+            chooseTheme?: boolean;
             /** @description Show file details (size, bitrate, codecs). Default: true. */
             fileDetails?: boolean;
             /** @description The role's libraries, for `allLibraries: false`. */
@@ -2070,6 +2159,14 @@ export interface components {
             name: string;
             /** @description Default: none. */
             permissions?: components["schemas"]["Permission"][];
+            /** @description The themes they may pick, for `allThemes: false`. */
+            themeIds?: string[];
+        };
+        /** @description A new custom theme. */
+        CreateThemeRequest: {
+            colors: components["schemas"]["ThemeColors"];
+            /** @description 1-64 characters, unique whatever the case. */
+            name: string;
         };
         /** @description A new account. Its role must be one whose permissions the person creating it holds. */
         CreateUserRequest: {
@@ -2153,6 +2250,9 @@ export interface components {
             roleId: number;
             /** @enum {string} */
             type: "role_deleted";
+        } | {
+            /** @enum {string} */
+            type: "appearance_changed";
         } | {
             kind: components["schemas"]["LibraryKind"];
             /** Format: int64 */
@@ -3116,7 +3216,11 @@ export interface components {
              *     a role that holds `manage_libraries`.
              */
             allLibraries: boolean;
+            /** @description They may pick any theme, including ones added later. */
+            allThemes: boolean;
             builtin?: components["schemas"]["BuiltinRole"] | null;
+            /** @description The role's accounts choose their own theme. When `false` they see the server's. */
+            chooseTheme: boolean;
             /**
              * @description The role's accounts see file details (size, bitrate, codecs) in the library and on
              *     details pages.
@@ -3130,6 +3234,8 @@ export interface components {
             name: string;
             /** @description What the role's accounts may manage. */
             permissions: components["schemas"]["Permission"][];
+            /** @description The themes they may pick, when `allThemes` is `false`. */
+            themeIds: string[];
             /**
              * Format: int64
              * @description Accounts in the role. A role with accounts (or invites) can't be deleted.
@@ -3413,6 +3519,95 @@ export interface components {
             /** @description Where to send it; your own address when left out. */
             to?: string | null;
         };
+        /** @description Every theme, and what the signed-in person may do with them. */
+        ThemeCatalog: {
+            /** @description The themes you may pick; empty when `canChoose` is `false`. */
+            allowed: string[];
+            /** @description Your role lets you choose your own theme (`theme` in `PUT /me/preferences`). */
+            canChoose: boolean;
+            /** @description The server's theme. */
+            server: components["schemas"]["ThemeChoice"];
+            /** @description The built-in themes, then the custom ones by name. */
+            themes: components["schemas"]["ThemeDto"][];
+        };
+        /**
+         * @description The theme a server or a person uses: one theme, or a dark and a light one that follow the
+         *     device's light or dark setting.
+         */
+        ThemeChoice: {
+            /**
+             * @description A dark theme, for `matchDevice`.
+             * @default dark
+             */
+            darkTheme: string;
+            /**
+             * @description A light theme, for `matchDevice`.
+             * @default light
+             */
+            lightTheme: string;
+            /**
+             * @description Follow the device: `darkTheme` while it is set to dark, `lightTheme` while it is set
+             *     to light. When `false`, `theme` is used whatever the device says.
+             * @default false
+             */
+            matchDevice: boolean;
+            /**
+             * @description The theme when `matchDevice` is `false`.
+             * @default dark
+             */
+            theme: string;
+        };
+        /** @description A custom theme's colours, each `#rrggbb`. They are the colour tokens of the web UI. */
+        ThemeColors: {
+            /** @description The accent: primary buttons, focus, progress, selection. */
+            accent: string;
+            /** @description The accent while hovered. */
+            accentHover: string;
+            /** @description The page background. */
+            bg: string;
+            /** @description Lines between and around things. */
+            border: string;
+            /** @description Destructive actions and errors, as a fill or an icon. */
+            danger: string;
+            /** @description Error text. */
+            dangerText: string;
+            info: string;
+            /** @description Text and icons on the accent. */
+            onAccent: string;
+            success: string;
+            /** @description Cards, the sidebar and panels. */
+            surface1: string;
+            /** @description Menus, dialogs, inputs and hovered rows. */
+            surface2: string;
+            /** @description Pressed and selected fills. */
+            surface3: string;
+            /** @description Main text. */
+            text1: string;
+            /** @description Secondary text. */
+            text2: string;
+            /** @description Hints and disabled text. */
+            text3: string;
+            warning: string;
+        };
+        /**
+         * @description A theme. A built-in theme's colours are part of the web UI; a custom theme carries its
+         *     own.
+         */
+        ThemeDto: {
+            /** @description The background behind the page moves. On TVs and with reduced motion it stays still. */
+            animated: boolean;
+            builtin: boolean;
+            colors?: components["schemas"]["ThemeColors"] | null;
+            /** @description A built-in theme's name (`dark`, `aurora`), or `custom-<n>` for a custom theme. */
+            id: string;
+            /** @description A custom theme's name, unique whatever the case; a built-in theme's English name. */
+            name: string;
+            /**
+             * @description Dark or light. With `matchDevice`, a dark theme is worn while the device is set to
+             *     dark and a light one while it is set to light.
+             */
+            scheme: components["schemas"]["ColorScheme"];
+        };
         TokenRequest: {
             /** @description The token from the link. */
             token: string;
@@ -3456,12 +3651,21 @@ export interface components {
          */
         UpdateRoleRequest: {
             allLibraries?: boolean | null;
+            allThemes?: boolean | null;
+            chooseTheme?: boolean | null;
             fileDetails?: boolean | null;
             /** @description Replaces the role's library list. */
             libraryIds?: number[] | null;
             name?: string | null;
             /** @description Replaces the role's permissions. */
             permissions?: components["schemas"]["Permission"][] | null;
+            /** @description Replaces the role's theme list. */
+            themeIds?: string[] | null;
+        };
+        /** @description Changes to a custom theme; fields left out stay as they are. */
+        UpdateThemeRequest: {
+            colors?: components["schemas"]["ThemeColors"] | null;
+            name?: string | null;
         };
         /**
          * @description Changes to an account; fields left out stay as they are.
@@ -3626,6 +3830,8 @@ export interface components {
             subtitleEdge: components["schemas"]["SubtitleEdge"];
             /** @default medium */
             subtitleSize: components["schemas"]["SubtitleSize"];
+            /** @default null */
+            theme: components["schemas"]["ThemeChoice"] | null;
         };
         VideoPlan: {
             /** @enum {string} */
@@ -3656,6 +3862,65 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_appearance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppearanceDto"];
+                };
+            };
+        };
+    };
+    put_appearance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThemeChoice"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeChoice"];
+                };
+            };
+            /** @description A theme that doesn't exist, or a pair that isn't one dark and one light theme */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     invite_info: {
         parameters: {
             query?: never;
@@ -5655,6 +5920,14 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
         };
     };
     quick_connect_approve: {
@@ -6653,7 +6926,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoleDto"];
                 };
             };
-            /** @description A bad name, or a library that doesn't exist */
+            /** @description A bad name, or a library or theme that doesn't exist */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6753,7 +7026,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoleDto"];
                 };
             };
-            /** @description A bad name, or a library that doesn't exist */
+            /** @description A bad name, or a library or theme that doesn't exist */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7266,6 +7539,188 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_themes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeCatalog"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_theme: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateThemeRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDto"];
+                };
+            };
+            /** @description A bad name or colour, or main text that can't be read on its background */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The name is taken, or the server has as many custom themes as it keeps */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_theme: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A custom theme's id, e.g. `custom-3` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The theme is built in */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    update_theme: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A custom theme's id, e.g. `custom-3` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateThemeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeDto"];
+                };
+            };
+            /** @description A bad name or colour, or main text that can't be read on its background */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The name is taken, or the theme is built in */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -377,6 +377,7 @@ export const enAdmin = {
         role_created: "Roles are added",
         role_updated: "Roles are changed",
         role_deleted: "Roles are deleted",
+        appearance_changed: "The server's theme or a custom theme changes",
         library_created: "Libraries are added",
         library_updated: "Libraries are changed",
         library_deleted: "Libraries are deleted",

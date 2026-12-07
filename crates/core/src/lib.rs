@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 pub mod events;
 pub mod logs;
 pub mod model;
+pub mod theme;
 
 /// Version of the TruckBed server crate set (workspace version).
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");

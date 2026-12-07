@@ -776,6 +776,7 @@ mod tests {
                 library_ids: libraries.unwrap_or_default().to_vec(),
                 file_details: false,
                 permissions,
+                themes: Default::default(),
             },
             Permissions::ALL,
         )

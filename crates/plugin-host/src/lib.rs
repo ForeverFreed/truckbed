@@ -876,6 +876,7 @@ mod tests {
             Event::RoleCreated { role_id: 1 },
             Event::RoleUpdated { role_id: 1 },
             Event::RoleDeleted { role_id: 1 },
+            Event::AppearanceChanged,
             Event::LibraryCreated {
                 library_id: 1,
                 kind: truckbed_core::model::LibraryKind::Movies,

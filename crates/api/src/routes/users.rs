@@ -283,15 +283,27 @@ pub async fn get_preferences(
     Ok(Json(prefs))
 }
 
-/// Replaces your UI preferences.
+/// Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and
+/// the role must let you choose at all (403).
 #[utoipa::path(put, path = "/me/preferences", tag = "users", request_body = UserPreferences,
-    responses((status = 200, body = UserPreferences), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses((status = 200, body = UserPreferences), (status = 400, body = truckbed_core::ApiErrorBody), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn put_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
     Json(prefs): Json<UserPreferences>,
 ) -> ApiResult<Json<UserPreferences>> {
     prefs.validate().map_err(ApiError::bad_request)?;
+    // A theme is checked when it changes, so a client that sends the whole document back
+    // can still save the rest after its role stopped allowing the theme it holds.
+    if let Some(choice) = &prefs.theme {
+        let stored = truckbed_db::user_data::preferences(&state.db, current.user.id)
+            .await?
+            .and_then(|s| serde_json::from_str::<UserPreferences>(&s).ok())
+            .and_then(|stored| stored.theme);
+        if stored.as_ref() != Some(choice) {
+            crate::routes::themes::check_own_choice(&state, &current.user, choice).await?;
+        }
+    }
     let data = serde_json::to_string(&prefs).map_err(ApiError::internal)?;
     truckbed_db::user_data::set_preferences(&state.db, current.user.id, &data).await?;
     Ok(Json(prefs))

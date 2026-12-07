@@ -166,6 +166,7 @@ const EVENTS = [
   "role_created",
   "role_updated",
   "role_deleted",
+  "appearance_changed",
   "library_created",
   "library_updated",
   "library_deleted",

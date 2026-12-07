@@ -27,6 +27,7 @@ pub mod plugins;
 pub mod roles;
 pub mod series;
 pub mod sessions;
+pub mod themes;
 pub mod user_data;
 pub mod users;
 pub mod views;
@@ -75,6 +76,13 @@ pub enum Refusal {
         "accounts in this role always see every library: they can't have libraries of their own"
     )]
     FullAccessRole,
+    #[error("there is no theme `{0}`")]
+    UnknownTheme(truckbed_core::theme::ThemeId),
+    #[error(
+        "a server keeps at most {max} custom themes: delete one first",
+        max = themes::MAX_CUSTOM_THEMES
+    )]
+    TooManyThemes,
 }
 
 impl DbError {

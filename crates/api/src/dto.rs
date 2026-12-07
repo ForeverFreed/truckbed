@@ -3,8 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 use truckbed_core::model::{
-    BuiltinRole, ImageKind, ItemKind, LibraryAccess, LibraryKind, Permission, Role, StreamKind,
+    BuiltinRole, BuiltinTheme, ColorScheme, ImageKind, ItemKind, LibraryAccess, LibraryKind,
+    Permission, Role, StreamKind,
 };
+use truckbed_core::theme::{ThemeChoice, ThemeColors, ThemeId};
 use truckbed_db::items::{
     Chapter, ChildSummary, ExternalSubtitle, ItemSummary, MediaFile, MediaStream,
 };
@@ -116,6 +118,13 @@ pub struct RoleDto {
     pub file_details: bool,
     /// What the role's accounts may manage.
     pub permissions: Vec<Permission>,
+    /// The role's accounts choose their own theme. When `false` they see the server's.
+    pub choose_theme: bool,
+    /// They may pick any theme, including ones added later.
+    pub all_themes: bool,
+    /// The themes they may pick, when `allThemes` is `false`.
+    #[schema(value_type = Vec<String>)]
+    pub theme_ids: Vec<ThemeId>,
     /// Accounts in the role. A role with accounts (or invites) can't be deleted.
     pub user_count: i64,
 }
@@ -130,6 +139,9 @@ impl From<truckbed_db::roles::Role> for RoleDto {
             library_ids: r.library_ids,
             file_details: r.file_details,
             permissions: r.permissions.list(),
+            choose_theme: r.themes.choose,
+            all_themes: r.themes.all,
+            theme_ids: r.themes.ids,
             user_count: r.user_count,
         }
     }
@@ -154,6 +166,16 @@ pub struct CreateRoleRequest {
     /// Default: none.
     #[serde(default)]
     pub permissions: Vec<Permission>,
+    /// The role's accounts choose their own theme. Default: true.
+    #[serde(default = "default_true")]
+    pub choose_theme: bool,
+    /// They may pick any theme, including ones added later. Default: true.
+    #[serde(default = "default_true")]
+    pub all_themes: bool,
+    /// The themes they may pick, for `allThemes: false`.
+    #[serde(default)]
+    #[schema(value_type = Vec<String>)]
+    pub theme_ids: Vec<ThemeId>,
 }
 
 /// Changes to a role; fields left out stay as they are. A field sent with the value it
@@ -168,6 +190,112 @@ pub struct UpdateRoleRequest {
     pub file_details: Option<bool>,
     /// Replaces the role's permissions.
     pub permissions: Option<Vec<Permission>>,
+    pub choose_theme: Option<bool>,
+    pub all_themes: Option<bool>,
+    /// Replaces the role's theme list.
+    #[schema(value_type = Option<Vec<String>>)]
+    pub theme_ids: Option<Vec<ThemeId>>,
+}
+
+// ---- themes -------------------------------------------------------------------------------
+
+/// A theme. A built-in theme's colours are part of the web UI; a custom theme carries its
+/// own.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeDto {
+    /// A built-in theme's name (`dark`, `aurora`), or `custom-<n>` for a custom theme.
+    #[schema(value_type = String)]
+    pub id: ThemeId,
+    /// A custom theme's name, unique whatever the case; a built-in theme's English name.
+    pub name: String,
+    pub builtin: bool,
+    /// Dark or light. With `matchDevice`, a dark theme is worn while the device is set to
+    /// dark and a light one while it is set to light.
+    pub scheme: ColorScheme,
+    /// The background behind the page moves. On TVs and with reduced motion it stays still.
+    pub animated: bool,
+    /// A custom theme's colours; `null` for a built-in theme.
+    pub colors: Option<ThemeColors>,
+}
+
+impl From<BuiltinTheme> for ThemeDto {
+    fn from(theme: BuiltinTheme) -> Self {
+        Self {
+            id: theme.into(),
+            name: theme.name().to_owned(),
+            builtin: true,
+            scheme: theme.scheme(),
+            animated: theme.animated(),
+            colors: None,
+        }
+    }
+}
+
+impl From<truckbed_db::themes::CustomTheme> for ThemeDto {
+    fn from(theme: truckbed_db::themes::CustomTheme) -> Self {
+        Self {
+            id: theme.theme_id(),
+            scheme: theme.colors.scheme(),
+            name: theme.name,
+            builtin: false,
+            animated: false,
+            colors: Some(theme.colors),
+        }
+    }
+}
+
+/// Whose choice a theme is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AppearanceSource {
+    /// The server's theme.
+    Server,
+    /// The signed-in person's own.
+    User,
+}
+
+/// The theme a client wears.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceDto {
+    pub choice: ThemeChoice,
+    pub source: AppearanceSource,
+    /// The themes `choice` shows: one, or the dark and the light one with `matchDevice`.
+    pub themes: Vec<ThemeDto>,
+}
+
+/// Every theme, and what the signed-in person may do with them.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeCatalog {
+    /// The built-in themes, then the custom ones by name.
+    pub themes: Vec<ThemeDto>,
+    /// The server's theme.
+    pub server: ThemeChoice,
+    /// Your role lets you choose your own theme (`theme` in `PUT /me/preferences`).
+    pub can_choose: bool,
+    /// The themes you may pick; empty when `canChoose` is `false`.
+    #[schema(value_type = Vec<String>)]
+    pub allowed: Vec<ThemeId>,
+}
+
+/// A new custom theme.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateThemeRequest {
+    /// 1-64 characters, unique whatever the case.
+    pub name: String,
+    pub colors: ThemeColors,
+}
+
+/// Changes to a custom theme; fields left out stay as they are.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateThemeRequest {
+    pub name: Option<String>,
+    /// Replaces every colour.
+    pub colors: Option<ThemeColors>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1035,6 +1163,9 @@ pub struct UserPreferences {
     pub subtitle_edge: SubtitleEdge,
     /// Single-letter keyboard shortcuts (DESIGN.md §10).
     pub keyboard_shortcuts: bool,
+    /// Your own theme; `null` for the server's. Only a role that lets its accounts choose
+    /// takes one, and only themes the role allows. `GET /appearance` says what you wear.
+    pub theme: Option<ThemeChoice>,
     /// Open/closed state of disclosure panels, by panel id (e.g. `techDetails`).
     #[schema(value_type = std::collections::BTreeMap<String, bool>)]
     pub disclosure: std::collections::BTreeMap<String, bool>,
@@ -1054,6 +1185,7 @@ impl Default for UserPreferences {
             subtitle_color: SubtitleColor::White,
             subtitle_edge: SubtitleEdge::Outline,
             keyboard_shortcuts: true,
+            theme: None,
             disclosure: Default::default(),
             libraries: Default::default(),
         }

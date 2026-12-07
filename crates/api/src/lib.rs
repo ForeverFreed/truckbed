@@ -33,7 +33,7 @@ pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use routes::{
     account, auth, invites, items, libraries, playback, plugins, roles, security, series, settings,
-    system, users, views,
+    system, themes, users, views,
 };
 
 #[derive(OpenApi)]
@@ -126,6 +126,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(invites::delete_invite))
         .routes(routes!(roles::list_roles, roles::create_role))
         .routes(routes!(roles::update_role, roles::delete_role))
+        .routes(routes!(themes::get_appearance, themes::put_appearance))
+        .routes(routes!(themes::list_themes, themes::create_theme))
+        .routes(routes!(themes::update_theme, themes::delete_theme))
         .routes(routes!(users::list_users, users::create_user))
         .routes(routes!(users::update_user, users::delete_user))
         .routes(routes!(users::get_preferences, users::put_preferences))

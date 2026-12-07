@@ -175,6 +175,8 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 Touches every colour and motion token, `DESIGN.md` §4, and the pixel baselines of every screen at every size ([decision](decisions.md#themes)).
 
+**Built so far:** the server side. It knows the ten built-in themes, keeps custom themes and the server's theme, lets a role say whether its users choose and from which themes, and tells each client which theme to wear. The web UI doesn't use any of it yet.
+
 - **Changes:** the UI is dark only, with one accent. It gets at least ten built-in themes: the current look, light and grey variants, and livelier animated ones. This replaces the single light theme that was planned.
 - **New:** animated themes may animate more than opacity and transform. On TVs and with reduced motion each falls back to a still variant, so the Chromium 85 floor holds.
 - **New:** a theme configurator in the dashboard for making custom themes.

@@ -10,5 +10,6 @@ pub mod security;
 pub mod series;
 pub mod settings;
 pub mod system;
+pub mod themes;
 pub mod users;
 pub mod views;

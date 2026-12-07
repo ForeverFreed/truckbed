@@ -207,7 +207,16 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
     else if (trimmed.length > MAX_NAME) errs.name = t("admin.roles.nameTooLong", { max: MAX_NAME });
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    const body = { name: trimmed, allLibraries, libraryIds: allLibraries ? [] : libraryIds, fileDetails, permissions };
+    const body = {
+      name: trimmed,
+      allLibraries,
+      libraryIds: allLibraries ? [] : libraryIds,
+      fileDetails,
+      permissions,
+      chooseTheme: role?.chooseTheme ?? true,
+      allThemes: role?.allThemes ?? true,
+      themeIds: role?.themeIds ?? [],
+    };
     const failed = (err: unknown) =>
       setErrors(
         isApiError(err, 409)

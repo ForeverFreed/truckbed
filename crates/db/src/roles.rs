@@ -6,6 +6,7 @@
 
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, Transaction};
 use truckbed_core::model::{BuiltinRole, LibraryAccess, Permission, Permissions};
+use truckbed_core::theme::{ThemeId, ThemePolicy};
 
 use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
 
@@ -23,6 +24,8 @@ pub struct Role {
     /// Its users see file details (size, bitrate, codecs).
     pub file_details: bool,
     pub permissions: Permissions,
+    /// Whether its users choose their own theme, and from which.
+    pub themes: ThemePolicy,
     /// Accounts in the role.
     pub user_count: i64,
     pub created_at: i64,
@@ -97,6 +100,7 @@ pub struct NewRole {
     pub library_ids: Vec<i64>,
     pub file_details: bool,
     pub permissions: Permissions,
+    pub themes: ThemePolicy,
 }
 
 /// Fields to change; `None` leaves a field as is.
@@ -107,6 +111,8 @@ pub struct RoleUpdate {
     pub library_ids: Option<Vec<i64>>,
     pub file_details: Option<bool>,
     pub permissions: Option<Permissions>,
+    /// Replaces the whole theme policy, its list included.
+    pub themes: Option<ThemePolicy>,
 }
 
 impl RoleUpdate {
@@ -116,6 +122,7 @@ impl RoleUpdate {
             || self.library_ids.is_some()
             || self.file_details.is_some()
             || self.permissions.is_some()
+            || self.themes.is_some()
     }
 }
 
@@ -130,6 +137,8 @@ pub(crate) struct RoleRow {
     pub manage_libraries: bool,
     pub manage_settings: bool,
     pub manage_plugins: bool,
+    pub choose_theme: bool,
+    pub all_themes: bool,
     pub created_at: i64,
 }
 
@@ -154,7 +163,7 @@ impl RoleRow {
 
 /// The permission columns are named after [`Permission`]'s strings (a test holds them to it).
 const COLUMNS: &str = "id, name, builtin, all_libraries, file_details, manage_users,
-    manage_libraries, manage_settings, manage_plugins, created_at";
+    manage_libraries, manage_settings, manage_plugins, choose_theme, all_themes, created_at";
 
 /// The role a [`RoleRef`] names, read inside the caller's transaction.
 pub(crate) async fn resolve(
@@ -198,6 +207,33 @@ async fn library_ids(db: &Db, role_id: i64) -> Result<Vec<i64>> {
     .await?)
 }
 
+/// A role's theme list, sorted. Names that are no theme id are left out.
+async fn theme_ids(db: &Db, role_id: i64) -> Result<Vec<ThemeId>> {
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT theme FROM role_themes WHERE role_id = ? ORDER BY theme")
+            .bind(role_id)
+            .fetch_all(db.pool())
+            .await?;
+    Ok(names.iter().filter_map(|name| name.parse().ok()).collect())
+}
+
+/// What a role lets its accounts do about themes; `None` when there is no such role.
+pub async fn theme_policy(db: &Db, role_id: i64) -> Result<Option<ThemePolicy>> {
+    let row: Option<(bool, bool)> =
+        sqlx::query_as("SELECT choose_theme, all_themes FROM roles WHERE id = ?")
+            .bind(role_id)
+            .fetch_optional(db.pool())
+            .await?;
+    match row {
+        Some((choose, all)) => Ok(Some(ThemePolicy {
+            choose,
+            all,
+            ids: theme_ids(db, role_id).await?,
+        })),
+        None => Ok(None),
+    }
+}
+
 async fn hydrate(db: &Db, row: RoleRow) -> Result<Role> {
     let user_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role_id = ?")
         .bind(row.id)
@@ -207,6 +243,11 @@ async fn hydrate(db: &Db, row: RoleRow) -> Result<Role> {
         builtin: row.builtin()?,
         permissions: row.permissions(),
         library_ids: library_ids(db, row.id).await?,
+        themes: ThemePolicy {
+            choose: row.choose_theme,
+            all: row.all_themes,
+            ids: theme_ids(db, row.id).await?,
+        },
         id: row.id,
         name: row.name,
         all_libraries: row.all_libraries,
@@ -287,6 +328,45 @@ async fn replace_libraries(
     Ok(())
 }
 
+/// Fails with [`Refusal::UnknownTheme`] unless every id is a theme.
+async fn check_themes(tx: &mut Transaction<'_, Sqlite>, ids: &[ThemeId]) -> Result<()> {
+    for id in ids {
+        let known = match id {
+            ThemeId::Builtin(_) => true,
+            ThemeId::Custom(custom) => {
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM themes WHERE id = ?)")
+                    .bind(custom)
+                    .fetch_one(&mut **tx)
+                    .await?
+            }
+        };
+        if !known {
+            return Err(Refusal::UnknownTheme(*id).into());
+        }
+    }
+    Ok(())
+}
+
+async fn replace_themes(
+    tx: &mut Transaction<'_, Sqlite>,
+    role_id: i64,
+    ids: &[ThemeId],
+) -> Result<()> {
+    check_themes(tx, ids).await?;
+    sqlx::query("DELETE FROM role_themes WHERE role_id = ?")
+        .bind(role_id)
+        .execute(&mut **tx)
+        .await?;
+    for id in ids {
+        sqlx::query("INSERT OR IGNORE INTO role_themes (role_id, theme) VALUES (?, ?)")
+            .bind(role_id)
+            .bind(id.to_string())
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Creates a role. `cap` is what the person creating it holds: a role with a permission
 /// beyond it is refused.
 pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
@@ -300,8 +380,8 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO roles (name, all_libraries, file_details, manage_users, manage_libraries,
-             manage_settings, manage_plugins, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             manage_settings, manage_plugins, choose_theme, all_themes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&new.name)
     .bind(new.all_libraries)
@@ -310,12 +390,15 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     .bind(new.permissions.has(Permission::ManageLibraries))
     .bind(new.permissions.has(Permission::ManageSettings))
     .bind(new.permissions.has(Permission::ManagePlugins))
+    .bind(new.themes.choose)
+    .bind(new.themes.all)
     .bind(now)
     .bind(now)
     .fetch_one(&mut *tx)
     .await
     .map_err(name_conflict(&new.name))?;
     replace_libraries(&mut tx, id, &new.library_ids).await?;
+    replace_themes(&mut tx, id, &new.themes.ids).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -350,6 +433,8 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
             all_libraries = COALESCE(?, all_libraries),
             file_details = COALESCE(?, file_details),
             manage_users = ?, manage_libraries = ?, manage_settings = ?, manage_plugins = ?,
+            choose_theme = COALESCE(?, choose_theme),
+            all_themes = COALESCE(?, all_themes),
             updated_at = ?
          WHERE id = ?",
     )
@@ -360,6 +445,8 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
     .bind(permissions.has(Permission::ManageLibraries))
     .bind(permissions.has(Permission::ManageSettings))
     .bind(permissions.has(Permission::ManagePlugins))
+    .bind(update.themes.as_ref().map(|t| t.choose))
+    .bind(update.themes.as_ref().map(|t| t.all))
     .bind(now_ms())
     .bind(id)
     .execute(&mut *tx)
@@ -367,6 +454,9 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
     .map_err(name_conflict(update.name.as_deref().unwrap_or_default()))?;
     if let Some(ids) = &update.library_ids {
         replace_libraries(&mut tx, id, ids).await?;
+    }
+    if let Some(themes) = &update.themes {
+        replace_themes(&mut tx, id, &themes.ids).await?;
     }
     if full_library_access(existing.builtin()?, permissions) {
         // Its users see every library, so a list of their own has nothing to add.
@@ -433,6 +523,7 @@ mod tests {
             library_ids: vec![],
             file_details: true,
             permissions,
+            themes: ThemePolicy::default(),
         }
     }
 
@@ -484,6 +575,7 @@ mod tests {
                 library_ids: vec![lib],
                 file_details: false,
                 permissions: Permissions::NONE,
+                themes: ThemePolicy::default(),
             },
             Permissions::ALL,
         )
@@ -602,6 +694,100 @@ mod tests {
         assert!(delete(&db, id, Permissions::ALL).await.unwrap());
         assert!(get(&db, id).await.unwrap().is_none());
         assert!(!delete(&db, id, Permissions::ALL).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_role_carries_its_theme_policy() {
+        use truckbed_core::model::BuiltinTheme;
+        use truckbed_core::theme::ThemeColors;
+
+        let db = test_support::db().await;
+        // The roles a server starts with let their accounts pick any theme.
+        for role in list(&db).await.unwrap() {
+            assert_eq!(role.themes, ThemePolicy::default(), "{}", role.name);
+        }
+        let colors: ThemeColors = serde_json::from_value(serde_json::json!({
+            "bg": "#000000", "surface1": "#000000", "surface2": "#000000", "surface3": "#000000",
+            "border": "#808080", "text1": "#ffffff", "text2": "#ffffff", "text3": "#ffffff",
+            "accent": "#e8a23a", "accentHover": "#f0b358", "onAccent": "#141414",
+            "success": "#4caf7a", "warning": "#d9a441", "danger": "#e05a4f",
+            "dangerText": "#ec6e64", "info": "#5b9bd5",
+        }))
+        .unwrap();
+        let custom = ThemeId::Custom(crate::themes::create(&db, "Mine", &colors).await.unwrap());
+
+        let some = ThemePolicy {
+            choose: true,
+            all: false,
+            ids: vec![
+                BuiltinTheme::Light.into(),
+                custom,
+                BuiltinTheme::Light.into(),
+            ],
+        };
+        let id = create(
+            &db,
+            &NewRole {
+                themes: some.clone(),
+                ..new_role("Kids", Permissions::NONE)
+            },
+            Permissions::ALL,
+        )
+        .await
+        .unwrap();
+        let stored = get(&db, id).await.unwrap().unwrap().themes;
+        assert!(stored.choose && !stored.all);
+        assert_eq!(
+            stored.ids,
+            [custom, BuiltinTheme::Light.into()],
+            "listed once each, sorted by name"
+        );
+        assert_eq!(theme_policy(&db, id).await.unwrap(), Some(stored));
+        assert_eq!(theme_policy(&db, id + 100).await.unwrap(), None);
+
+        let unknown = create(
+            &db,
+            &NewRole {
+                themes: ThemePolicy {
+                    ids: vec![ThemeId::Custom(999)],
+                    ..some.clone()
+                },
+                ..new_role("Other", Permissions::NONE)
+            },
+            Permissions::ALL,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            refusal(unknown),
+            Refusal::UnknownTheme(ThemeId::Custom(999))
+        );
+
+        // A change replaces the whole policy; a change to something else leaves it.
+        let fixed = ThemePolicy {
+            choose: false,
+            all: true,
+            ids: vec![],
+        };
+        let change = RoleUpdate {
+            themes: Some(fixed.clone()),
+            ..RoleUpdate::default()
+        };
+        assert!(update(&db, id, &change, Permissions::ALL).await.unwrap());
+        assert_eq!(get(&db, id).await.unwrap().unwrap().themes, fixed);
+        let rename = RoleUpdate {
+            name: Some("Children".into()),
+            ..RoleUpdate::default()
+        };
+        assert!(update(&db, id, &rename, Permissions::ALL).await.unwrap());
+        assert_eq!(get(&db, id).await.unwrap().unwrap().themes, fixed);
+
+        // The built-in Admin role's accounts always choose.
+        let admin = builtin(&db, BuiltinRole::Admin).await.unwrap().id;
+        let e = update(&db, admin, &change, Permissions::ALL)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(e), Refusal::AdminRoleFixed);
     }
 
     #[tokio::test]

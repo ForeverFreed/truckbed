@@ -338,8 +338,8 @@ fn about_user(event: &Event, user: &User) -> bool {
     }
 }
 
-/// Which bus events a user may see: their own watch state, account and role, and changes to
-/// the libraries they can access. `manage_users` adds everyone's accounts, roles and
+/// Which bus events a user may see: their own watch state, account and role, changes to the
+/// libraries they can access, and a change of the theme they may be wearing. `manage_users` adds everyone's accounts, roles and
 /// playbacks; `manage_libraries` adds what the library workers do.
 pub fn visible(user: &User, event: &Event) -> bool {
     let users = user.can(Permission::ManageUsers);
@@ -352,6 +352,7 @@ pub fn visible(user: &User, event: &Event) -> bool {
         | Event::PlaybackStopped { user_id, .. }
         | Event::UserUpdated { user_id } => users || *user_id == user.id,
         Event::UserCreated { .. } | Event::UserDeleted { .. } => users,
+        Event::AppearanceChanged => true,
         Event::RoleCreated { role_id }
         | Event::RoleUpdated { role_id }
         | Event::RoleDeleted { role_id } => users || *role_id == user.role_id,
