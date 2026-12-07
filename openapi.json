@@ -759,7 +759,7 @@
           "system"
         ],
         "summary": "Live updates, as Server-Sent Events. Each message's `event` is one of:",
-        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Everyone gets their own watch\n  state and account changes (from any device), changes to their own role, and changes to\n  libraries they can see. `manage_users` adds every account's, role's and playback's\n  events; `manage_libraries` adds scan starts, item updates and metadata refreshes;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (`manage_libraries`): the library worker's state, as\n  `GET /libraries/activity`, when it changes;\n* `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;\n* `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when what the account may see changes: its role, the role's permissions or file\ndetails, or its libraries. Reconnect to get the new view.",
+        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Everyone gets their own watch\n  state and account changes (from any device), changes to their own role, and changes to\n  libraries they can see. `manage_users` adds every account's, role's and playback's\n  events; `manage_libraries` adds scan starts, item updates and metadata refreshes.\n  `playback_message` goes to the playback's viewer only. When the server begins to stop or\n  restart, every stream gets `server_stopping` as its last message;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (`manage_libraries`): the library worker's state, as\n  `GET /libraries/activity`, when it changes;\n* `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;\n* `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when what the account may see changes: its role, the role's permissions or file\ndetails, or its libraries. Reconnect to get the new view.",
         "operationId": "events",
         "parameters": [
           {
@@ -3510,6 +3510,55 @@
         }
       }
     },
+    "/api/v1/playback/messages": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Sends a message to everyone watching: every playback in progress, as\n`POST /playback/{session}/message` does for one. Answers how many playbacks got it.\nNeeds the `manage_users` permission.",
+        "operationId": "message_everyone",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The text is empty after trimming or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/playback/{session}": {
       "get": {
         "tags": [
@@ -3605,6 +3654,132 @@
             "description": "HLS master playlist",
             "content": {
               "application/vnd.apple.mpegurl": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{session}/message": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Sends a message to a playback's viewer. The player shows it over the picture and keeps\nplaying; it arrives with the player's next progress report (`messages`), and the viewer's\nlive feed gets `playback_message` so the player reports at once. A playback keeps the\nnewest few messages until then. Needs the `manage_users` permission.",
+        "operationId": "send_message",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "description": "Playback session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Sent"
+          },
+          "400": {
+            "description": "The text is empty after trimming or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{session}/stop": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Stops anyone's playback session, optionally with a message its viewer sees with the\n\"stopped\" notice. Needs the `manage_users` permission. Like `DELETE /playback/{session}`,\nan HLS session's encoders stop and a direct-play URL stops answering; the player learns\nso from its next progress report (`stopReason: stopped`, `stopMessage`).",
+        "operationId": "stop_with_message",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "description": "Playback session id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Ended"
+          },
+          "400": {
+            "description": "The message is empty after trimming or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
             }
           },
           "404": {
@@ -7542,6 +7717,55 @@
                 "format": "int64"
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Someone who manages users sent a message to a playback's viewer. The text isn't in the\nevent: the player gets it from its next progress report, so it reports at once.",
+            "required": [
+              "sessionId",
+              "userId",
+              "type"
+            ],
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "playback_message"
+                ]
+              },
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The server is stopping (`restart`: and will start again). The last event on every\nlive feed before it closes; it is never published on the bus, so plugins don't get\nit. `message` is the owner's text for the people watching (`playback.shutdown_message`);\n`None`: the client says it its own way.",
+            "required": [
+              "restart",
+              "type"
+            ],
+            "properties": {
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "restart": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "server_stopping"
+                ]
+              }
+            }
           }
         ]
       },
@@ -8915,6 +9139,34 @@
           }
         }
       },
+      "MessageRequest": {
+        "type": "object",
+        "description": "A message to send to a player.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "1 to 500 characters, once spaces at either end are trimmed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MessageSent": {
+        "type": "object",
+        "description": "How many playbacks a message to everyone watching reached.",
+        "required": [
+          "sent"
+        ],
+        "properties": {
+          "sent": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "MfaChallenge": {
         "type": "object",
         "description": "The password was right; finish signing in with one of `methods`.",
@@ -9373,6 +9625,35 @@
           "buffering"
         ]
       },
+      "PlayerMessage": {
+        "type": "object",
+        "description": "A message to a playback's viewer from someone who manages users.",
+        "required": [
+          "id",
+          "text",
+          "sentAt",
+          "senderName"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique while the server runs."
+          },
+          "senderName": {
+            "type": "string",
+            "description": "The sender's display name."
+          },
+          "sentAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was sent, unix ms."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "PluginDto": {
         "type": "object",
         "required": [
@@ -9624,9 +9905,17 @@
           "positionMs",
           "played",
           "sessionEnded",
-          "sessionStopped"
+          "sessionStopped",
+          "messages"
         ],
         "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlayerMessage"
+            },
+            "description": "Messages for the viewer that arrived since the last report, oldest first. Each is\nsent once."
+          },
           "played": {
             "type": "boolean"
           },
@@ -9641,6 +9930,28 @@
           "sessionStopped": {
             "type": "boolean",
             "description": "The session ended because someone else stopped it. The player says so instead of\ncarrying on by itself; the viewer can start it again."
+          },
+          "stopMessage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlayerMessage",
+                "description": "The message the stop came with, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stopReason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StopReason",
+                "description": "Why the session ended, when the player should say so rather than carry on by\nitself: `stopped` by someone else (`sessionStopped`), or `paused_timeout` (it was\npaused for longer than the server allows). The viewer can start it again."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10531,6 +10842,28 @@
             "format": "int64"
           }
         }
+      },
+      "StopReason": {
+        "type": "string",
+        "description": "Why the server ended a playback its player still names.",
+        "enum": [
+          "stopped",
+          "paused_timeout"
+        ]
+      },
+      "StopRequest": {
+        "type": "object",
+        "description": "Stopping a playback, optionally with a message to its viewer.",
+        "properties": {
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown to the viewer with the \"stopped\" notice: 1 to 500 characters, once spaces at\neither end are trimmed. Empty or missing: none."
+          }
+        },
+        "additionalProperties": false
       },
       "StreamDto": {
         "type": "object",

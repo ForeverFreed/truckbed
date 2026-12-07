@@ -6,110 +6,9 @@ mod common;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use common::{Harness, open_events, read_until};
+use common::{Harness, MOVIE_BITRATE, movie, open_events, read_until, start, user};
 use serde_json::{Value, json};
 use truckbed_api::playbacks::PlaybackPolicy;
-use truckbed_core::model::StreamKind;
-use truckbed_db::items::{self, MediaStream, ProbeResult};
-use truckbed_db::sqlx;
-
-const PASSWORD: &str = "a good password 1";
-/// The test file's bitrate.
-const BITRATE: i64 = 5_000_000;
-
-/// A client that plays the test file as it is.
-fn direct() -> Value {
-    json!({"capabilities": {"containers": ["mp4"], "videoCodecs": ["h264"], "audioCodecs": ["aac"]}})
-}
-
-/// Creates an account (`extra` adds request fields), signs it in, and returns its id and token.
-async fn user(h: &Harness, admin: &str, name: &str, extra: Value) -> (i64, String) {
-    let mut body = json!({"username": name, "password": PASSWORD});
-    for (key, value) in extra.as_object().unwrap() {
-        body[key] = value.clone();
-    }
-    let created = h.post("/api/v1/users", Some(admin), body).await;
-    let id = created.json_at(StatusCode::CREATED)["id"].as_i64().unwrap();
-    let token = h.login(name, PASSWORD).await.json_ok()["token"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    (id, token)
-}
-
-/// A library with one movie whose analysed file plays as it is. Returns `(library, movie)`.
-async fn movie(h: &Harness, title: &str) -> (i64, i64) {
-    let db = h.state.db.pool();
-    let lib: i64 = sqlx::query_scalar(
-        "INSERT INTO libraries (name, kind, created_at, updated_at)
-         VALUES (?, 'movies', 0, 0) RETURNING id",
-    )
-    .bind(format!("{title} library"))
-    .fetch_one(db)
-    .await
-    .unwrap();
-    let item: i64 = sqlx::query_scalar(
-        "INSERT INTO items (library_id, kind, identity, title, sort_title, runtime_ms, created_at, updated_at)
-         VALUES (?, 'movie', ?, ?, ?, 6000000, 0, 0) RETURNING id",
-    )
-    .bind(lib)
-    .bind(format!("movie:{title}"))
-    .bind(title)
-    .bind(title.to_lowercase())
-    .fetch_one(db)
-    .await
-    .unwrap();
-    let file: i64 = sqlx::query_scalar(
-        "INSERT INTO media_files (item_id, path, size, mtime_ms, created_at, updated_at)
-         VALUES (?, ?, 1, 0, 0, 0) RETURNING id",
-    )
-    .bind(item)
-    .bind(format!("/{title}.mp4"))
-    .fetch_one(db)
-    .await
-    .unwrap();
-    items::set_probe(
-        &h.state.db,
-        file,
-        &ProbeResult {
-            container: Some("mov,mp4,m4a,3gp,3g2,mj2".into()),
-            duration_ms: Some(6_000_000),
-            bitrate: Some(BITRATE),
-            streams: vec![
-                MediaStream {
-                    index: 0,
-                    kind: Some(StreamKind::Video),
-                    codec: Some("h264".into()),
-                    ..Default::default()
-                },
-                MediaStream {
-                    index: 1,
-                    kind: Some(StreamKind::Audio),
-                    codec: Some("aac".into()),
-                    ..Default::default()
-                },
-            ],
-            chapters: vec![],
-        },
-    )
-    .await
-    .unwrap();
-    (lib, item)
-}
-
-/// Starts playing `item` (taking over from `replaces`) and returns the session.
-async fn start(h: &Harness, token: &str, item: i64, replaces: Option<&str>) -> String {
-    let mut body = direct();
-    if let Some(old) = replaces {
-        body["replacesSession"] = json!(old);
-    }
-    let r = h
-        .post(&format!("/api/v1/items/{item}/playback"), Some(token), body)
-        .await;
-    let info = r.json_ok();
-    assert_eq!(info["mode"], "direct", "{info}");
-    info["sessionId"].as_str().unwrap().to_owned()
-}
 
 /// Reports `session` as playing.
 async fn playing(h: &Harness, token: &str, item: i64, session: &str) {
@@ -164,6 +63,7 @@ fn entries(page: &Value) -> &Vec<Value> {
 fn set_min_seconds(h: &Harness, history_min_seconds: u32) {
     h.state.playbacks.set_policy(PlaybackPolicy {
         history_min_seconds,
+        ..PlaybackPolicy::default()
     });
 }
 
@@ -201,7 +101,7 @@ async fn a_playback_long_enough_is_one_entry_across_a_change_of_stream() {
     assert_eq!(entry["title"], "Alien");
     assert_played(&entry["playedMs"], 70);
     assert_eq!(entry["playMethod"], "direct");
-    assert_eq!(entry["bitrate"], BITRATE);
+    assert_eq!(entry["bitrate"], MOVIE_BITRATE);
     assert_eq!(entry["bufferingCount"], 0);
     assert_eq!(page["nextBefore"], Value::Null);
 
@@ -211,7 +111,7 @@ async fn a_playback_long_enough_is_one_entry_across_a_change_of_stream() {
         .json_ok();
     assert_eq!(stats["plays"], 1);
     assert_played(&stats["playedMs"], 70);
-    assert_eq!(stats["bitrate"], BITRATE);
+    assert_eq!(stats["bitrate"], MOVIE_BITRATE);
     let methods = stats["playMethods"].as_array().unwrap();
     assert_eq!(methods.len(), 1, "{stats}");
     assert_eq!(methods[0]["playMethod"], "direct");
@@ -430,7 +330,7 @@ async fn file_details_off_hides_the_bitrate_and_titles_follow_library_access() {
         (json!(1), Value::Null)
     );
     let mine = h.get("/api/v1/me/history", Some(&admin)).await.json_ok();
-    assert_eq!(entries(&mine)[0]["bitrate"], BITRATE);
+    assert_eq!(entries(&mine)[0]["bitrate"], MOVIE_BITRATE);
 
     // A manager who can't see the title gets its name, not its id.
     let theirs = h

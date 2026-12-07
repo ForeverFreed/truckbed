@@ -4,15 +4,10 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::Harness;
+use common::{Harness, role};
 use serde_json::{Value, json};
 
 const PASSWORD: &str = "a good password 1";
-
-async fn role(h: &Harness, admin: &str, body: Value) -> i64 {
-    let r = h.post("/api/v1/roles", Some(admin), body).await;
-    r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()
-}
 
 /// Creates an account in a role, signs it in, and returns its token.
 async fn user(h: &Harness, admin: &str, name: &str, role_id: i64) -> String {

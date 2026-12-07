@@ -19,13 +19,19 @@ use truckbed_api::state::SettingsAdmin;
 use truckbed_api::{AppState, AppStateInner, AuthConfig};
 use truckbed_auth::LoginLimiter;
 use truckbed_auth::mail::{Mailer, OutgoingEmail};
-use truckbed_db::Db;
+use truckbed_core::model::StreamKind;
+use truckbed_db::items::{self, MediaStream, ProbeResult};
+use truckbed_db::{Db, sqlx};
 use truckbed_events::EventBus;
 use truckbed_library::{LibraryManager, NoMetadata, ScanOptions};
 use truckbed_settings::SettingsRegistry;
 
 pub const SETUP_TOKEN: &str = "test-setup-token";
 pub const ADMIN_PASSWORD: &str = "correct horse battery";
+/// The password of the accounts [`user`] creates.
+pub const PASSWORD: &str = "a good password 1";
+/// The bitrate of [`movie`]'s file.
+pub const MOVIE_BITRATE: i64 = 5_000_000;
 
 pub struct Harness {
     pub app: Router,
@@ -40,13 +46,14 @@ pub struct Harness {
 }
 
 /// What differs between harnesses. The defaults: no ffprobe, three failed sign-ins a minute,
-/// the default account policy, no settings and no plugins.
+/// the default account policy, no settings, no plugins and no restarting.
 pub struct HarnessBuilder {
     ffprobe: String,
     login_attempts: u32,
     account_policy: AccountPolicy,
     settings: Option<SettingsRegistry>,
     plugins: bool,
+    restartable: bool,
 }
 
 impl HarnessBuilder {
@@ -77,6 +84,12 @@ impl HarnessBuilder {
     /// [`Self::settings`], which must have the `plugin` section reserved.
     pub fn plugins(mut self) -> Self {
         self.plugins = true;
+        self
+    }
+
+    /// A server that can restart itself (`Lifecycle::request_restart` works).
+    pub fn restartable(mut self) -> Self {
+        self.restartable = true;
         self
     }
 
@@ -155,7 +168,11 @@ impl HarnessBuilder {
             max_transcode_height: None,
             hardware: Default::default(),
             settings,
-            lifecycle: Default::default(),
+            lifecycle: if self.restartable {
+                truckbed_api::state::Lifecycle::restartable()
+            } else {
+                Default::default()
+            },
             logs: Default::default(),
             startup_problems: vec![],
             accounts: Accounts::new(self.account_policy, mailer),
@@ -222,6 +239,7 @@ impl Harness {
             account_policy: AccountPolicy::default(),
             settings: None,
             plugins: false,
+            restartable: false,
         }
     }
 
@@ -410,4 +428,104 @@ pub async fn read_until(
         seen.push((field("event: ").unwrap_or_default().to_owned(), data));
     }
     seen
+}
+
+/// A client that plays the test file as it is.
+pub fn direct() -> Value {
+    json!({"capabilities": {"containers": ["mp4"], "videoCodecs": ["h264"], "audioCodecs": ["aac"]}})
+}
+
+/// Creates an account (`extra` adds request fields), signs it in, and returns its id and token.
+pub async fn user(h: &Harness, admin: &str, name: &str, extra: Value) -> (i64, String) {
+    let mut body = json!({"username": name, "password": PASSWORD});
+    for (key, value) in extra.as_object().unwrap() {
+        body[key] = value.clone();
+    }
+    let created = h.post("/api/v1/users", Some(admin), body).await;
+    let id = created.json_at(StatusCode::CREATED)["id"].as_i64().unwrap();
+    let token = h.login(name, PASSWORD).await.json_ok()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    (id, token)
+}
+
+/// A library with one movie whose analysed file plays as it is. Returns `(library, movie)`.
+pub async fn movie(h: &Harness, title: &str) -> (i64, i64) {
+    let db = h.state.db.pool();
+    let lib: i64 = sqlx::query_scalar(
+        "INSERT INTO libraries (name, kind, created_at, updated_at)
+         VALUES (?, 'movies', 0, 0) RETURNING id",
+    )
+    .bind(format!("{title} library"))
+    .fetch_one(db)
+    .await
+    .unwrap();
+    let item: i64 = sqlx::query_scalar(
+        "INSERT INTO items (library_id, kind, identity, title, sort_title, runtime_ms, created_at, updated_at)
+         VALUES (?, 'movie', ?, ?, ?, 6000000, 0, 0) RETURNING id",
+    )
+    .bind(lib)
+    .bind(format!("movie:{title}"))
+    .bind(title)
+    .bind(title.to_lowercase())
+    .fetch_one(db)
+    .await
+    .unwrap();
+    let file: i64 = sqlx::query_scalar(
+        "INSERT INTO media_files (item_id, path, size, mtime_ms, created_at, updated_at)
+         VALUES (?, ?, 1, 0, 0, 0) RETURNING id",
+    )
+    .bind(item)
+    .bind(format!("/{title}.mp4"))
+    .fetch_one(db)
+    .await
+    .unwrap();
+    items::set_probe(
+        &h.state.db,
+        file,
+        &ProbeResult {
+            container: Some("mov,mp4,m4a,3gp,3g2,mj2".into()),
+            duration_ms: Some(6_000_000),
+            bitrate: Some(MOVIE_BITRATE),
+            streams: vec![
+                MediaStream {
+                    index: 0,
+                    kind: Some(StreamKind::Video),
+                    codec: Some("h264".into()),
+                    ..Default::default()
+                },
+                MediaStream {
+                    index: 1,
+                    kind: Some(StreamKind::Audio),
+                    codec: Some("aac".into()),
+                    ..Default::default()
+                },
+            ],
+            chapters: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    (lib, item)
+}
+
+/// Starts playing `item` (taking over from `replaces`) and returns the session.
+pub async fn start(h: &Harness, token: &str, item: i64, replaces: Option<&str>) -> String {
+    let mut body = direct();
+    if let Some(old) = replaces {
+        body["replacesSession"] = json!(old);
+    }
+    let r = h
+        .post(&format!("/api/v1/items/{item}/playback"), Some(token), body)
+        .await;
+    let info = r.json_ok();
+    assert_eq!(info["mode"], "direct", "{info}");
+    info["sessionId"].as_str().unwrap().to_owned()
+}
+
+/// Creates a role and returns its id.
+pub async fn role(h: &Harness, admin: &str, body: Value) -> i64 {
+    let r = h.post("/api/v1/roles", Some(admin), body).await;
+    r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()
 }

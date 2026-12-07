@@ -130,6 +130,7 @@ Subscribing to an event means it's delivered to `on-event` with its kind and a J
 | `playback_paused`, `playback_resumed` | `sessionId`, `userId`, `itemId`, `positionMs` |
 | `playback_stopped` | `sessionId`, `userId`, `itemId`, `positionMs`, `startedAt` |
 | `watch_history_cleared` (the user's watch history, watched marks and resume positions were cleared) | `userId` |
+| `playback_message` (someone who manages users sent the viewer of a playback a message; the text isn't in the event) | `sessionId`, `userId` |
 
 A change of quality, audio track or burned-in subtitles carries the same playback on under a new `sessionId`, without a `playback_stopped` and a `playback_started`. `address` is the viewer's network address.
 

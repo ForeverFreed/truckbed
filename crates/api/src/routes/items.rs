@@ -18,8 +18,8 @@ use crate::dto::{
     BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ChildItemDto, ExternalId,
     FilterGroup, HomeParams, ImageParams, ItemDetailDto, ItemIds, ItemPage, ItemSummaryDto,
     LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressDto, ProgressRequest,
-    Resolution, SearchParams, SortField, SortOrder, StreamParams, UserDataDto, file_details_hidden,
-    summaries,
+    Resolution, SearchParams, SortField, SortOrder, StopReason, StreamParams, UserDataDto,
+    file_details_hidden, summaries,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
@@ -569,7 +569,7 @@ pub async fn progress(
         });
     }
     let mut session_ended = false;
-    let mut session_stopped = false;
+    let mut stop = None;
     if let Some(session) = &req.session_id {
         match state
             .playbacks
@@ -579,16 +579,27 @@ pub async fn progress(
             Some(None) => {}
             None => {
                 session_ended = true;
-                session_stopped = state.playbacks.was_stopped(session, current.user.id);
+                stop = state.playbacks.stop_info(session, current.user.id);
             }
         }
     }
     let data = user_data::get(&state.db, current.user.id, id).await?;
+    // Taken last: nothing can fail after this, so a message isn't lost with an error.
+    let messages = req
+        .session_id
+        .as_deref()
+        .map(|session| state.playbacks.take_messages(session, current.user.id))
+        .unwrap_or_default();
     Ok(Json(ProgressDto {
         position_ms: data.position_ms,
         played: data.played,
         session_ended,
-        session_stopped,
+        session_stopped: stop
+            .as_ref()
+            .is_some_and(|s| s.reason == StopReason::Stopped),
+        stop_reason: stop.as_ref().map(|s| s.reason),
+        stop_message: stop.and_then(|s| s.message),
+        messages,
     }))
 }
 

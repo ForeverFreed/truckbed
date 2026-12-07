@@ -1,0 +1,52 @@
+/* Top-start, under the player's top bar, like its other floating panels inside the overscan
+   margin and the safe-area insets. It stays while the controls fade (DESIGN.md §8). */
+.notices {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  top: calc(var(--space-9) + var(--overscan-y) + var(--safe-top));
+  left: calc(var(--page-gutter) + var(--overscan-x) + var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: min(420px, calc(100% - 2 * var(--page-gutter) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right)));
+}
+
+[dir="rtl"] .notices {
+  left: auto;
+  right: calc(var(--page-gutter) + var(--overscan-x) + var(--safe-right));
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+}
+
+.kicker {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.text {
+  color: var(--text-1);
+  font: var(--text-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.more {
+  color: var(--text-2);
+  font: var(--text-small);
+}

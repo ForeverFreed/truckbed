@@ -114,6 +114,19 @@ pub enum Event {
     /// position of theirs.
     #[serde(rename_all = "camelCase")]
     WatchHistoryCleared { user_id: i64 },
+    /// Someone who manages users sent a message to a playback's viewer. The text isn't in the
+    /// event: the player gets it from its next progress report, so it reports at once.
+    #[serde(rename_all = "camelCase")]
+    PlaybackMessage { session_id: String, user_id: i64 },
+    /// The server is stopping (`restart`: and will start again). The last event on every
+    /// live feed before it closes; it is never published on the bus, so plugins don't get
+    /// it. `message` is the owner's text for the people watching (`playback.shutdown_message`);
+    /// `None`: the client says it its own way.
+    #[serde(rename_all = "camelCase")]
+    ServerStopping {
+        restart: bool,
+        message: Option<String>,
+    },
 }
 
 #[cfg(test)]

@@ -322,7 +322,9 @@ export interface paths {
          *     * `server`: an [`Event`] from the server's event bus. Everyone gets their own watch
          *       state and account changes (from any device), changes to their own role, and changes to
          *       libraries they can see. `manage_users` adds every account's, role's and playback's
-         *       events; `manage_libraries` adds scan starts, item updates and metadata refreshes;
+         *       events; `manage_libraries` adds scan starts, item updates and metadata refreshes.
+         *       `playback_message` goes to the playback's viewer only. When the server begins to stop or
+         *       restart, every stream gets `server_stopping` as its last message;
          *     * `lagged`: some events were dropped (`{"missed": n}`); refetch;
          *     * `activity` (`manage_libraries`): the library worker's state, as
          *       `GET /libraries/activity`, when it changes;
@@ -1251,6 +1253,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/playback/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a message to everyone watching: every playback in progress, as
+         *     `POST /playback/{session}/message` does for one. Answers how many playbacks got it.
+         *     Needs the `manage_users` permission.
+         */
+        post: operations["message_everyone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/playback/{session}": {
         parameters: {
             query?: never;
@@ -1290,6 +1313,50 @@ export interface paths {
         get: operations["master"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playback/{session}/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a message to a playback's viewer. The player shows it over the picture and keeps
+         *     playing; it arrives with the player's next progress report (`messages`), and the viewer's
+         *     live feed gets `playback_message` so the player reports at once. A playback keeps the
+         *     newest few messages until then. Needs the `manage_users` permission.
+         */
+        post: operations["send_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playback/{session}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stops anyone's playback session, optionally with a message its viewer sees with the
+         *     "stopped" notice. Needs the `manage_users` permission. Like `DELETE /playback/{session}`,
+         *     an HLS session's encoders stop and a direct-play URL stops answering; the player learns
+         *     so from its next progress report (`stopReason: stopped`, `stopMessage`).
+         */
+        post: operations["stop_with_message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2595,6 +2662,17 @@ export interface components {
             type: "watch_history_cleared";
             /** Format: int64 */
             userId: number;
+        } | {
+            sessionId: string;
+            /** @enum {string} */
+            type: "playback_message";
+            /** Format: int64 */
+            userId: number;
+        } | {
+            message?: string | null;
+            restart: boolean;
+            /** @enum {string} */
+            type: "server_stopping";
         };
         ExternalId: {
             provider: string;
@@ -3139,6 +3217,16 @@ export interface components {
             size?: number | null;
             streams: components["schemas"]["StreamDto"][];
         };
+        /** @description A message to send to a player. */
+        MessageRequest: {
+            /** @description 1 to 500 characters, once spaces at either end are trimmed. */
+            text: string;
+        };
+        /** @description How many playbacks a message to everyone watching reached. */
+        MessageSent: {
+            /** Format: int32 */
+            sent: number;
+        };
         /** @description The password was right; finish signing in with one of `methods`. */
         MfaChallenge: {
             methods: components["schemas"]["MfaMethod"][];
@@ -3333,6 +3421,22 @@ export interface components {
          * @enum {string}
          */
         PlaybackState: "playing" | "paused" | "buffering";
+        /** @description A message to a playback's viewer from someone who manages users. */
+        PlayerMessage: {
+            /**
+             * Format: int64
+             * @description Unique while the server runs.
+             */
+            id: number;
+            /** @description The sender's display name. */
+            senderName: string;
+            /**
+             * Format: int64
+             * @description When it was sent, unix ms.
+             */
+            sentAt: number;
+            text: string;
+        };
         PluginDto: {
             author?: string | null;
             /** @description What this version asks for: approve exactly this to enable it. */
@@ -3426,6 +3530,11 @@ export interface components {
         };
         /** @description The watch state after a progress report. */
         ProgressDto: {
+            /**
+             * @description Messages for the viewer that arrived since the last report, oldest first. Each is
+             *     sent once.
+             */
+            messages: components["schemas"]["PlayerMessage"][];
             played: boolean;
             /** Format: int64 */
             positionMs: number;
@@ -3439,6 +3548,8 @@ export interface components {
              *     carrying on by itself; the viewer can start it again.
              */
             sessionStopped: boolean;
+            stopMessage?: components["schemas"]["PlayerMessage"] | null;
+            stopReason?: components["schemas"]["StopReason"] | null;
         };
         ProgressRequest: {
             /**
@@ -3789,6 +3900,19 @@ export interface components {
             playedMs: number;
             /** Format: int64 */
             plays: number;
+        };
+        /**
+         * @description Why the server ended a playback its player still names.
+         * @enum {string}
+         */
+        StopReason: "stopped" | "paused_timeout";
+        /** @description Stopping a playback, optionally with a message to its viewer. */
+        StopRequest: {
+            /**
+             * @description Shown to the viewer with the "stopped" notice: 1 to 500 characters, once spaces at
+             *     either end are trimmed. Empty or missing: none.
+             */
+            message?: string | null;
         };
         /**
          * @description A stream of a file. For a caller whose role hides file details, only what a player needs
@@ -6910,6 +7034,46 @@ export interface operations {
             };
         };
     };
+    message_everyone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageSent"];
+                };
+            };
+            /** @description The text is empty after trimming or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     session_info: {
         parameters: {
             query?: never;
@@ -6988,6 +7152,106 @@ export interface operations {
                 };
                 content: {
                     "application/vnd.apple.mpegurl": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    send_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playback session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageRequest"];
+            };
+        };
+        responses: {
+            /** @description Sent */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The text is empty after trimming or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    stop_with_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playback session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopRequest"];
+            };
+        };
+        responses: {
+            /** @description Ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The message is empty after trimming or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
             404: {

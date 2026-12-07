@@ -237,7 +237,8 @@ function useHighlight(field: string | null, page: string | undefined) {
     const started = performance.now();
     const attempt = () => {
       const el = document.getElementById(`setting-${field}`);
-      if (!el || el.offsetParent === null) {
+      // A field whose control is still loading (`aria-busy`) has nothing to focus yet.
+      if (!el || el.offsetParent === null || el.getAttribute("aria-busy") === "true") {
         if (performance.now() - started < 3000) frame = requestAnimationFrame(attempt);
         return;
       }

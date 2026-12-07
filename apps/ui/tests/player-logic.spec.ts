@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { BRIDGE_VERSION, MIN_BRIDGE_VERSION, resolveBridge } from "../src/platform/bridge";
 import type { Player } from "../src/player/types";
 import { chapterAt, chapterTickPositions, neighborChapterStartSec } from "../src/lib/playerMedia";
+import { MAX_SHOWN, queueMessages } from "../src/lib/playerMessages";
 import { shouldRetry } from "../src/lib/retry";
 import { clampOffset, formatOffset, MAX_OFFSET_MS, shiftSubtitleCues } from "../src/lib/subtitleOffset";
 import { STALL_LONG_MS, STALL_WINDOW_MS, StallWatch } from "../src/player/stalls";
@@ -151,4 +152,21 @@ test("shell bridge: version window and feature detection", () => {
   const newer = resolveBridge({ version: BRIDGE_VERSION + 1, name: "new", tv: true });
   expect(newer?.tv).toBe(true);
   expect(newer?.createPlayer).toBeUndefined();
+});
+
+test("messages to the viewer queue once each, in the order they were sent, up to a limit", () => {
+  const message = (id: number, sentAt = id * 1000) => ({ id, text: `m${id}`, sentAt, senderName: "Sam" });
+  const showing = [message(1)];
+  // A report that brings nothing new changes nothing (same array: no re-render).
+  expect(queueMessages(showing, [])).toBe(showing);
+  expect(queueMessages(showing, [message(1)])).toBe(showing);
+  // New ones go behind what's showing; one answer carrying a message twice adds it once.
+  expect(queueMessages(showing, [message(2), message(3), message(2)]).map((m) => m.id)).toEqual([1, 2, 3]);
+  // Answers that crossed on the way: still in sending order.
+  expect(queueMessages([message(1), message(3)], [message(2)]).map((m) => m.id)).toEqual([1, 2, 3]);
+  // A viewer away from the screen keeps the newest few.
+  const many = Array.from({ length: MAX_SHOWN + 3 }, (_, i) => message(i + 1));
+  const kept = queueMessages([], many);
+  expect(kept).toHaveLength(MAX_SHOWN);
+  expect(kept[0]!.id).toBe(4);
 });

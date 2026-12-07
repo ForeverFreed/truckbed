@@ -583,7 +583,7 @@ function SettingRow({
   }
 
   return (
-    <div id={`setting-${f.id}`} className={cx(s.setting, shared.highlight)}>
+    <div id={`setting-${f.id}`} className={cx(s.setting, shared.highlight)} aria-busy={card === "loading" || undefined}>
       {control}
       <div className={s.meta}>
         {f.fromEnv ? (

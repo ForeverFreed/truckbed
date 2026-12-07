@@ -168,7 +168,9 @@ pub struct EventParams {
 /// * `server`: an [`Event`] from the server's event bus. Everyone gets their own watch
 ///   state and account changes (from any device), changes to their own role, and changes to
 ///   libraries they can see. `manage_users` adds every account's, role's and playback's
-///   events; `manage_libraries` adds scan starts, item updates and metadata refreshes;
+///   events; `manage_libraries` adds scan starts, item updates and metadata refreshes.
+///   `playback_message` goes to the playback's viewer only. When the server begins to stop or
+///   restart, every stream gets `server_stopping` as its last message;
 /// * `lagged`: some events were dropped (`{"missed": n}`); refetch;
 /// * `activity` (`manage_libraries`): the library worker's state, as
 ///   `GET /libraries/activity`, when it changes;
@@ -261,7 +263,18 @@ async fn pump(
     loop {
         let out = tokio::select! {
             () = tx.closed() => return,
-            () = state.lifecycle.shutting_down() => return,
+            () = state.lifecycle.shutting_down() => {
+                // The last message before the stream ends. `try_send`: a full channel means a
+                // client that stopped reading, and the server doesn't wait for anyone.
+                let stopping = Event::ServerStopping {
+                    restart: state.lifecycle.restart_requested(),
+                    message: state.playbacks.shutdown_message(),
+                };
+                if let Some(m) = message("server", &stopping) {
+                    let _ = tx.try_send(m);
+                }
+                return;
+            }
             _ = recheck.tick() => {
                 if !still_entitled(&state, &user, session_id).await {
                     return;
@@ -339,8 +352,9 @@ fn about_user(event: &Event, user: &User) -> bool {
 }
 
 /// Which bus events a user may see: their own watch state, account and role, changes to the
-/// libraries they can access, and a change of the theme they may be wearing. `manage_users` adds everyone's accounts, roles and
-/// playbacks; `manage_libraries` adds what the library workers do.
+/// libraries they can access, and a change of the theme they may be wearing. `manage_users`
+/// adds everyone's accounts, roles and playbacks, but a message to a player goes to its
+/// viewer only; `manage_libraries` adds what the library workers do.
 pub fn visible(user: &User, event: &Event) -> bool {
     let users = user.can(Permission::ManageUsers);
     match event {
@@ -352,8 +366,9 @@ pub fn visible(user: &User, event: &Event) -> bool {
         | Event::PlaybackStopped { user_id, .. }
         | Event::WatchHistoryCleared { user_id }
         | Event::UserUpdated { user_id } => users || *user_id == user.id,
+        Event::PlaybackMessage { user_id, .. } => *user_id == user.id,
         Event::UserCreated { .. } | Event::UserDeleted { .. } => users,
-        Event::AppearanceChanged => true,
+        Event::AppearanceChanged | Event::ServerStopping { .. } => true,
         Event::RoleCreated { role_id }
         | Event::RoleUpdated { role_id }
         | Event::RoleDeleted { role_id } => users || *role_id == user.role_id,

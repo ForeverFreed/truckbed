@@ -941,6 +941,10 @@ mod tests {
                 started_at: 0,
             },
             Event::WatchHistoryCleared { user_id: 1 },
+            Event::PlaybackMessage {
+                session_id: "s".into(),
+                user_id: 1,
+            },
         ];
         let kinds: Vec<String> = events.iter().map(event_kind).collect();
         assert_eq!(kinds, manifest::EVENT_KINDS);

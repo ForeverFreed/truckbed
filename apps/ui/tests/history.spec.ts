@@ -104,7 +104,9 @@ test("a playback shows up in My settings → History; Remove and Clear history s
 });
 
 test("Server → Statistics is for managing users: absent without it, most played and a user's page with it", async ({ page }, info) => {
-  const username = unique(info, "stats");
+  // The users table is virtualized and sorted by name: a name that sorts first is in its first rows,
+  // however many accounts the other specs have made.
+  const username = unique(info, "0-stats");
   const id = await makeViewer(page, username);
   try {
     // Without `manage_users`: no Server area at all for this viewer, and their own history page.
