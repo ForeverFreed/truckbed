@@ -312,8 +312,13 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-06*
 
 - **Decision:** the UI gets at least ten built-in themes *(planned)*, from the current look to animated ones, with dark, light and grey variants, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
-- **Motion:** an animated theme may animate more than opacity and transform. On TVs and with reduced motion it falls back to a still variant.
-- **Rejected:** requiring animated themes to run on Chromium 85 TVs, and themes limited to colours, fonts and shapes.
+- **The ten:** TruckBed Dark (the look so far), Light, Graphite, Midnight, Paper, Fjord and Forest are still; Aurora, Ember and Starfield are animated.
+- **Motion:** an animated theme moves the background behind the page and nothing else: cards, panels and text stay still. It may animate more than opacity and transform. On TVs and with reduced motion it falls back to a still variant.
+- **Custom themes** change colours only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with `manage_settings` makes them; they are server-wide and can be offered to roles like built-in ones.
+- **Match device:** the server's theme, and a user's, is either one theme or a pair, one dark and one light, that follows the device's light or dark setting.
+- **Per role:** whether its users choose their own theme, and which themes they may pick. The server's theme is what everyone else sees, signed-out pages included.
+- **Stored in the database, not `truckbed.toml`:** the server's theme names custom themes, which are database rows, and changes without a restart.
+- **Rejected:** requiring animated themes to run on Chromium 85 TVs; themes limited to colours, fonts and shapes; users making private themes; radius and font choices in the configurator; animation on controls or page transitions.
 - **Consequences:** `DESIGN.md` §4.2 and §4.7 change when themes are built; until then they stand. Pixel baselines are kept for the default theme, and each other theme needs its own contrast check.
 
 ### Size budgets are report-only
