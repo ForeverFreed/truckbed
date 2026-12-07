@@ -42,7 +42,7 @@
             },
             {
               "const": "admins",
-              "description": "Admins.",
+              "description": "Everyone whose role manages the server.",
               "type": "string"
             },
             {
@@ -80,8 +80,8 @@
         },
         "signup_all_libraries": {
           "default": false,
-          "description": "For accounts made through open sign-up. Off: they see no library until you give them access. Invite links say which libraries they give.",
-          "title": "New accounts see every library",
+          "description": "For accounts made through open sign-up, which get the default role. Off: they see no library until you give them access. Invite links say which role and libraries they give.",
+          "title": "New accounts see the default role's libraries",
           "type": "boolean",
           "x-advanced": true,
           "x-category": "users",

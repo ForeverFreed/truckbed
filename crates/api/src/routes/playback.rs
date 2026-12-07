@@ -9,7 +9,7 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use truckbed_core::model::StreamKind;
+use truckbed_core::model::{Permission, StreamKind};
 use truckbed_db::items;
 use truckbed_transcode::decision::{
     self, AudioPlan, BurnSource, ClientCapabilities, PlayMode, Reason, VideoPlan,
@@ -22,7 +22,7 @@ use super::items::{serve_file, visible_item};
 use crate::dto::ChapterDto;
 use crate::error::{ApiError, ApiResult};
 use crate::playbacks::{NewPlayback, Playback, Playbacks};
-use crate::state::{AdminUser, AppState, CurrentUser};
+use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
 
 #[cfg(test)]
 mod subtitle_offset_tests {
@@ -386,16 +386,16 @@ fn own_session(
     state
         .transcoder
         .get(id)
-        .filter(|s| s.user_id == current.user.id || current.user.is_admin())
+        .filter(|s| s.user_id == current.user.id || current.user.can(Permission::ManageUsers))
         .ok_or_else(|| ApiError::not_found("playback session"))
 }
 
-/// The caller's own playback, or anyone's for an admin.
+/// The caller's own playback, or anyone's for someone who manages users.
 fn own_playback(state: &AppState, current: &CurrentUser, id: &str) -> ApiResult<Playback> {
     state
         .playbacks
         .get(id)
-        .filter(|p| p.user_id == current.user.id || current.user.is_admin())
+        .filter(|p| p.user_id == current.user.id || current.user.can(Permission::ManageUsers))
         .ok_or_else(|| ApiError::not_found("playback session"))
 }
 
@@ -517,7 +517,8 @@ pub async fn session_info(
     Ok(Json(stream_info(&state, &playback).await))
 }
 
-/// Ends a playback session: its own for the player, anyone's for an admin. An HLS session's
+/// Ends a playback session: its own for the player, anyone's with the `manage_users`
+/// permission. An HLS session's
 /// encoders stop and its files are deleted; a direct-play session's file URL stops answering.
 #[utoipa::path(delete, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
@@ -645,13 +646,14 @@ pub async fn subtitle(
     Ok(response)
 }
 
-/// Every playback in progress (admins), direct play included, with who is watching what,
-/// on which device and from where. Stop one with `DELETE /playback/{session}`.
+/// Every playback in progress, direct play included, with who is watching what, on which
+/// device and from where. Stop one with `DELETE /playback/{session}`. Needs the
+/// `manage_users` permission.
 #[utoipa::path(get, path = "/playback", tag = "playback",
     responses((status = 200, body = [crate::dto::ActiveSession]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn list_sessions(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageUsers,
 ) -> Json<Vec<crate::dto::ActiveSession>> {
     Json(active_sessions(&state).await)
 }
@@ -706,7 +708,8 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
     }
     out
 }
-/// The transcoding hardware in use (admins): encoder, GPU and what it can do.
+/// The transcoding hardware in use: encoder, GPU and what it can do. Needs the
+/// `manage_settings` permission.
 #[utoipa::path(get, path = "/system/transcoding", tag = "system",
     responses(
         (status = 200, body = truckbed_transcode::HardwareInfo),
@@ -714,7 +717,7 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
     ))]
 pub async fn hardware(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageSettings,
 ) -> Json<truckbed_transcode::HardwareInfo> {
     Json(state.hardware.clone())
 }

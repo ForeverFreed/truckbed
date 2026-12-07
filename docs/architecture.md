@@ -77,18 +77,18 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 ### Library and metadata
 
 - **Scanning:** a scanner plus a file watcher (`notify`), with periodic rescans as the fallback. A scan walks the folders, stores the titles and fetches their metadata; it doesn't open the files, so a new library fills in quickly.
-- **Library index:** a second worker reads the files while scans go on: ffprobe for every file's audio and subtitle streams and chapters, then each video's keyframes (a read of the whole file). An admin can pause and resume it on the Activity page; a pause stops the read in flight and survives a restart. Playback analyses a file on the spot if the index hasn't reached it.
+- **Library index:** a second worker reads the files while scans go on: ffprobe for every file's audio and subtitle streams and chapters, then each video's keyframes (a read of the whole file). Someone who manages libraries can pause and resume it on the Activity page; a pause stops the read in flight and survives a restart. Playback analyses a file on the spot if the index hasn't reached it.
 - **Metadata providers,** in order: local files (Kodi-style NFO, sidecar artwork), then TMDB with the project's bundled key ([decision](decisions.md#bundled-tmdb-key)), then metadata plugins, which fill only empty fields. Other sources (Wikidata, TheTVDB, …) come as plugins. A subtitle provider such as OpenSubtitles *(planned)* would be a plugin too.
 - **Tracks:** external `.srt`, `.ass` and `.vtt` files are picked up by file name. Text subtitles are converted to WebVTT once per track and cached. Image subtitles (PGS, VobSub) and styled ASS are burned in only when the client can't draw them. Audio and subtitle choices are remembered per user per series; per-user language preferences *(planned)*.
 
 ### Accounts and sign-in
 
 - **Passwords** are hashed with argon2id. Sessions are opaque tokens stored hashed in the database, listed per user as devices and revocable.
-- **Owner toggles,** all off by default: open sign-up, email confirmation, password reset (needs SMTP) and required two-step sign-in (`off`, `admins`, `everyone`). Invite links always work; quick connect is on by default.
+- **Owner toggles,** all off by default: open sign-up, email confirmation, password reset (needs SMTP) and required two-step sign-in (`off`, `admins`: every role with a permission, `everyone`). Invite links always work; quick connect is on by default.
 - **Two-step sign-in:** TOTP with recovery codes, or passkeys (`webauthn-rs`), which can also sign in without a password.
 - **Email** through `lettre` over SMTP, configured in the dashboard with a "Send test email" button.
 - **Quick connect:** a TV shows a code, and someone signed in approves it on another device. Typing passwords with a remote is miserable.
-- **Roles:** admin and user, with per-library access. A restricted (kids) role *(planned)*.
+- **Roles:** named and configurable ([decision](decisions.md#roles-and-permissions)). A role holds its accounts' library access, whether they see file details, and four permissions (`manage_users`, `manage_libraries`, `manage_settings`, `manage_plugins`) that the API checks per route. The built-in Admin role has everything; new accounts get the built-in default role. The web UI for roles is *(planned)*.
 - **Behind a proxy:** `X-Forwarded-For` is believed only from `server.trusted_proxies`.
 
 ### Settings registry and dashboard

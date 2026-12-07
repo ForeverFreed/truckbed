@@ -116,6 +116,7 @@ Subscribing to an event means it's delivered to `on-event` with its kind and a J
 | Kind | Fields |
 |---|---|
 | `user_created`, `user_updated`, `user_deleted` | `userId` |
+| `role_created`, `role_updated`, `role_deleted` | `roleId` |
 | `library_created` | `libraryId`, `kind` |
 | `library_updated`, `library_deleted`, `library_scan_started` | `libraryId` |
 | `library_scan_finished` | `libraryId`, `added`, `updated`, `removed`, `failed` |

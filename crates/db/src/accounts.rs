@@ -3,7 +3,10 @@
 
 use sqlx::{AssertSqlSafe, FromRow};
 
-use crate::{Db, Result, now_ms};
+use truckbed_core::model::{LibraryAccess, Permissions};
+
+use crate::roles::{self, RoleRef};
+use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
 
 // ---------------------------------------------------------------------------------------
 // Invites
@@ -14,7 +17,11 @@ pub struct Invite {
     pub created_by: Option<i64>,
     pub email: Option<String>,
     pub note: String,
-    pub all_libraries: bool,
+    /// The role its accounts get.
+    pub role_id: i64,
+    /// Where its accounts' libraries come from.
+    pub library_access: LibraryAccess,
+    /// The library list its accounts get as their own.
     pub library_ids: Vec<i64>,
     pub max_uses: i64,
     pub uses: i64,
@@ -34,7 +41,8 @@ pub struct NewInvite<'a> {
     pub created_by: i64,
     pub email: Option<&'a str>,
     pub note: &'a str,
-    pub all_libraries: bool,
+    pub role: RoleRef,
+    pub library_access: LibraryAccess,
     pub library_ids: &'a [i64],
     pub max_uses: i64,
     pub expires_at: i64,
@@ -46,7 +54,8 @@ struct InviteRow {
     created_by: Option<i64>,
     email: Option<String>,
     note: String,
-    all_libraries: bool,
+    role_id: i64,
+    library_access: String,
     library_ids: String,
     max_uses: i64,
     uses: i64,
@@ -54,43 +63,66 @@ struct InviteRow {
     expires_at: i64,
 }
 
-impl From<InviteRow> for Invite {
-    fn from(r: InviteRow) -> Self {
-        Self {
+impl TryFrom<InviteRow> for Invite {
+    type Error = DbError;
+
+    fn try_from(r: InviteRow) -> Result<Self> {
+        Ok(Self {
             id: r.id,
             created_by: r.created_by,
             email: r.email,
             note: r.note,
-            all_libraries: r.all_libraries,
+            role_id: r.role_id,
+            library_access: parse_enum(&r.library_access)?,
             library_ids: serde_json::from_str(&r.library_ids).unwrap_or_default(),
             max_uses: r.max_uses,
             uses: r.uses,
             created_at: r.created_at,
             expires_at: r.expires_at,
-        }
+        })
     }
 }
 
-const INVITE_COLUMNS: &str = "id, created_by, email, note, all_libraries, library_ids, max_uses,
-    uses, created_at, expires_at";
+const INVITE_COLUMNS: &str = "id, created_by, email, note, role_id, library_access, library_ids,
+    max_uses, uses, created_at, expires_at";
 
-pub async fn create_invite(db: &Db, new: &NewInvite<'_>) -> Result<i64> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO invites (token_hash, created_by, email, note, all_libraries, library_ids,
-             max_uses, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+/// Creates an invite for someone whose role holds `cap`. Refused when the invite's role
+/// doesn't exist or has a permission beyond `cap`, when a library isn't one, and when it
+/// gives a library list to a role that always sees every library.
+pub async fn create_invite(db: &Db, new: &NewInvite<'_>, cap: Permissions) -> Result<i64> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let role = roles::resolve(&mut tx, new.role)
+        .await?
+        .ok_or(Refusal::RoleNotFound)?;
+    if !cap.covers(role.permissions()) {
+        return Err(Refusal::Escalation(
+            "you can't invite into a role with a permission your own role doesn't have",
+        )
+        .into());
+    }
+    if role.full_library_access()? && new.library_access != LibraryAccess::Role {
+        return Err(Refusal::FullAccessRole.into());
+    }
+    roles::check_libraries(&mut tx, new.library_ids).await?;
+    let id = sqlx::query_scalar(
+        "INSERT INTO invites (token_hash, created_by, email, note, role_id, library_access,
+             library_ids, max_uses, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(new.token_hash)
     .bind(new.created_by)
     .bind(new.email)
     .bind(new.note)
-    .bind(new.all_libraries)
+    .bind(role.id)
+    .bind(new.library_access.as_str())
     .bind(serde_json::to_string(new.library_ids).unwrap_or_else(|_| "[]".into()))
     .bind(new.max_uses)
     .bind(now_ms())
     .bind(new.expires_at)
-    .fetch_one(db.pool())
-    .await?)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// Every invite, newest first (used up and expired ones too, until deleted).
@@ -100,7 +132,7 @@ pub async fn list_invites(db: &Db) -> Result<Vec<Invite>> {
     )))
     .fetch_all(db.pool())
     .await?;
-    Ok(rows.into_iter().map(Into::into).collect())
+    rows.into_iter().map(TryInto::try_into).collect()
 }
 
 pub async fn get_invite(db: &Db, id: i64) -> Result<Option<Invite>> {
@@ -110,7 +142,7 @@ pub async fn get_invite(db: &Db, id: i64) -> Result<Option<Invite>> {
     .bind(id)
     .fetch_optional(db.pool())
     .await?;
-    Ok(row.map(Into::into))
+    row.map(TryInto::try_into).transpose()
 }
 
 /// The invite for a link token, usable or not.
@@ -121,7 +153,7 @@ pub async fn find_invite(db: &Db, token_hash: &[u8]) -> Result<Option<Invite>> {
     .bind(token_hash)
     .fetch_optional(db.pool())
     .await?;
-    Ok(row.map(Into::into))
+    row.map(TryInto::try_into).transpose()
 }
 
 /// Counts one use of an invite, if it's still usable. `false` when it isn't (used up,
@@ -494,12 +526,16 @@ mod tests {
     use super::*;
     use crate::test_support;
     use crate::users;
-    use truckbed_core::model::Role;
+    use truckbed_core::model::{BuiltinRole, LibraryKind, Role};
 
     #[tokio::test]
     async fn invites_are_used_up_and_expire() {
         let db = test_support::db().await;
         let admin = test_support::user(&db, "admin", Role::Admin).await;
+        test_support::user(&db, "owner", Role::Admin).await;
+        let films = test_support::library(&db, LibraryKind::Movies).await;
+        let shows = test_support::library(&db, LibraryKind::Shows).await;
+        let default_role = roles::builtin(&db, BuiltinRole::Default).await.unwrap().id;
         let id = create_invite(
             &db,
             &NewInvite {
@@ -507,16 +543,20 @@ mod tests {
                 created_by: admin,
                 email: Some("friend@example.com"),
                 note: "for Sam",
-                all_libraries: false,
-                library_ids: &[3, 4],
+                role: BuiltinRole::Default.into(),
+                library_access: LibraryAccess::Own,
+                library_ids: &[films, shows],
                 max_uses: 2,
                 expires_at: now_ms() + 60_000,
             },
+            Permissions::ALL,
         )
         .await
         .unwrap();
         let invite = find_invite(&db, b"tok").await.unwrap().unwrap();
-        assert_eq!(invite.library_ids, [3, 4]);
+        assert_eq!(invite.library_ids, [films, shows]);
+        assert_eq!(invite.library_access, LibraryAccess::Own);
+        assert_eq!(invite.role_id, default_role);
         assert!(invite.usable());
         assert!(use_invite(&db, id).await.unwrap());
         assert!(use_invite(&db, id).await.unwrap());
@@ -531,15 +571,75 @@ mod tests {
                 created_by: admin,
                 email: None,
                 note: "",
-                all_libraries: true,
+                role: RoleRef::Id(default_role),
+                library_access: LibraryAccess::Role,
                 library_ids: &[],
                 max_uses: 1,
                 expires_at: now_ms() - 1,
             },
+            Permissions::ALL,
         )
         .await
         .unwrap();
         assert!(!use_invite(&db, old).await.unwrap(), "expired");
+
+        // An invite can't name a missing role or library, reach past the cap, or give the
+        // Admin role a library list.
+        let attempt = |role: RoleRef, access: LibraryAccess, libraries: &'static [i64], cap| {
+            let db = db.clone();
+            async move {
+                let e = create_invite(
+                    &db,
+                    &NewInvite {
+                        token_hash: b"no",
+                        created_by: admin,
+                        email: None,
+                        note: "",
+                        role,
+                        library_access: access,
+                        library_ids: libraries,
+                        max_uses: 1,
+                        expires_at: now_ms() + 60_000,
+                    },
+                    cap,
+                )
+                .await
+                .unwrap_err();
+                match e {
+                    DbError::Refused(r) => r,
+                    other => panic!("expected a refusal, got {other}"),
+                }
+            }
+        };
+        let all = Permissions::ALL;
+        assert_eq!(
+            attempt(RoleRef::Id(9999), LibraryAccess::Role, &[], all).await,
+            Refusal::RoleNotFound
+        );
+        assert_eq!(
+            attempt(
+                BuiltinRole::Default.into(),
+                LibraryAccess::Own,
+                &[9999],
+                all
+            )
+            .await,
+            Refusal::UnknownLibrary(9999)
+        );
+        assert!(matches!(
+            attempt(
+                BuiltinRole::Admin.into(),
+                LibraryAccess::Role,
+                &[],
+                Permissions::NONE
+            )
+            .await,
+            Refusal::Escalation(_)
+        ));
+        assert_eq!(
+            attempt(BuiltinRole::Admin.into(), LibraryAccess::Own, &[], all).await,
+            Refusal::FullAccessRole
+        );
         assert_eq!(list_invites(&db).await.unwrap().len(), 2);
         users::delete(&db, admin).await.unwrap();
         assert_eq!(

@@ -279,7 +279,7 @@ mod tests {
             "characters, not bytes"
         );
     }
-    use truckbed_core::model::Role;
+    use truckbed_core::model::{LibraryAccess, Role};
     use truckbed_db::users::NewUser;
 
     #[tokio::test]
@@ -336,8 +336,8 @@ mod tests {
                 username: "eve".into(),
                 display_name: "Eve".into(),
                 password_hash: "x".into(),
-                role: Role::User,
-                all_libraries: true,
+                role: Role::User.into(),
+                library_access: LibraryAccess::Role,
                 library_ids: vec![],
                 email: None,
                 email_verified: false,

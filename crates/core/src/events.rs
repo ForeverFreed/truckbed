@@ -21,6 +21,14 @@ pub enum Event {
     #[serde(rename_all = "camelCase")]
     UserDeleted { user_id: i64 },
     #[serde(rename_all = "camelCase")]
+    RoleCreated { role_id: i64 },
+    /// A role's name, permissions, file details or libraries changed: what its accounts may
+    /// see and do changed with it.
+    #[serde(rename_all = "camelCase")]
+    RoleUpdated { role_id: i64 },
+    #[serde(rename_all = "camelCase")]
+    RoleDeleted { role_id: i64 },
+    #[serde(rename_all = "camelCase")]
     LibraryCreated { library_id: i64, kind: LibraryKind },
     #[serde(rename_all = "camelCase")]
     LibraryUpdated { library_id: i64 },

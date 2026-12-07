@@ -1,5 +1,5 @@
-//! Server operation for admins: the live log, server-wide problems, and the live event
-//! stream every client follows.
+//! Server operation: the live log and server-wide problems (the `manage_settings`
+//! permission), and the live event stream every client follows.
 
 use std::convert::Infallible;
 use std::time::Duration;
@@ -13,6 +13,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use truckbed_core::events::Event;
 use truckbed_core::logs::{LogLevel, LogLine};
+use truckbed_core::model::Permission;
 use truckbed_db::sessions;
 use truckbed_db::users::{self, User};
 use utoipa::IntoParams;
@@ -20,14 +21,15 @@ use utoipa::IntoParams;
 use crate::dto::{LogParams, Problem, Severity};
 use crate::error::ApiResult;
 use crate::routes::{libraries, playback};
-use crate::state::{AdminUser, AppState, CurrentUser};
+use crate::state::{AppState, CurrentUser, ManageSettings};
 
 /// Recent server log lines, oldest first (the server keeps the last few thousand in memory).
+/// Needs the `manage_settings` permission.
 #[utoipa::path(get, path = "/system/logs", tag = "system", params(LogParams),
     responses((status = 200, body = [LogLine]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn logs(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageSettings,
     Query(params): Query<LogParams>,
 ) -> Json<Vec<LogLine>> {
     Json(state.logs.recent(
@@ -38,12 +40,13 @@ pub async fn logs(
     ))
 }
 
-/// Server-wide problems an admin can act on, worst first. Empty when all is well.
+/// Server-wide problems to act on, worst first. Empty when all is well. Needs the
+/// `manage_settings` permission.
 #[utoipa::path(get, path = "/system/problems", tag = "system",
     responses((status = 200, body = [Problem]), (status = 403, body = truckbed_core::ApiErrorBody)))]
 pub async fn problems(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    _manager: ManageSettings,
 ) -> ApiResult<Json<Vec<Problem>>> {
     let mut out = state.startup_problems.clone();
 
@@ -152,7 +155,8 @@ pub async fn problems(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct EventParams {
-    /// Admins: also stream new log lines (`log` events).
+    /// Also stream new log lines (`log` events). Ignored without the `manage_settings`
+    /// permission.
     #[serde(default)]
     pub logs: bool,
 }
@@ -161,16 +165,19 @@ pub struct EventParams {
 ///
 /// * `ready`: the stream is open (`{}`); refetch anything that may have changed while
 ///   disconnected;
-/// * `server`: an [`Event`] from the server's event bus. Users get their own watch-state
-///   changes (from any device) and changes to libraries they can see; admins get everything;
+/// * `server`: an [`Event`] from the server's event bus. Everyone gets their own watch
+///   state and account changes (from any device), changes to their own role, and changes to
+///   libraries they can see. `manage_users` adds every account's, role's and playback's
+///   events; `manage_libraries` adds scan starts, item updates and metadata refreshes;
 /// * `lagged`: some events were dropped (`{"missed": n}`); refetch;
-/// * `activity` (admins): the library worker's state, as `GET /libraries/activity`, when it
-///   changes;
-/// * `sessions` (admins): active playbacks, as `GET /playback`, when they change;
-/// * `log` (admins, with `?logs=true`): a new [`LogLine`].
+/// * `activity` (`manage_libraries`): the library worker's state, as
+///   `GET /libraries/activity`, when it changes;
+/// * `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;
+/// * `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].
 ///
 /// The stream ends when its sign-in does (signed out, expired, account disabled or deleted)
-/// and when the account's role or libraries change; reconnect to get the new view.
+/// and when what the account may see changes: its role, the role's permissions or file
+/// details, or its libraries. Reconnect to get the new view.
 #[utoipa::path(get, path = "/events", tag = "system", params(EventParams),
     responses(
         (status = 200, description = "An event stream", content_type = "text/event-stream"),
@@ -204,8 +211,8 @@ fn message(name: &str, data: &impl serde::Serialize) -> Option<SseEvent> {
 const RECHECK: Duration = Duration::from_secs(5);
 
 /// Whether the sign-in a stream was opened with still stands and still shows the same
-/// things: the session wasn't signed out and hasn't expired, and the account wasn't deleted,
-/// disabled, or given another role or other libraries.
+/// things: the session wasn't signed out and hasn't expired, the account wasn't deleted,
+/// disabled or given another role or other libraries, and its role still allows the same.
 async fn still_entitled(state: &AppState, user: &User, session_id: i64) -> bool {
     if !matches!(sessions::is_valid(&state.db, session_id).await, Ok(true)) {
         return false;
@@ -213,16 +220,18 @@ async fn still_entitled(state: &AppState, user: &User, session_id: i64) -> bool 
     let Ok(Some(now)) = users::get(&state.db, user.id).await else {
         return false;
     };
-    let libraries = |u: &User| {
-        let mut ids = u.library_ids.clone();
-        ids.sort_unstable();
-        ids
-    };
-    !now.disabled
-        && !now.awaiting_email
-        && now.role == user.role
-        && now.all_libraries == user.all_libraries
-        && libraries(&now) == libraries(user)
+    !now.disabled && !now.awaiting_email && same_view(&now, user)
+}
+
+/// Whether two readings of an account get the same stream: the same role with the same
+/// permissions and file details, and the same libraries (both lists are sorted).
+fn same_view(a: &User, b: &User) -> bool {
+    a.role_id == b.role_id
+        && a.builtin == b.builtin
+        && a.permissions == b.permissions
+        && a.file_details == b.file_details
+        && a.all_libraries == b.all_libraries
+        && a.library_ids == b.library_ids
 }
 
 /// Feeds one client's stream until it disconnects or loses the right to it.
@@ -233,11 +242,14 @@ async fn pump(
     logs: bool,
     tx: mpsc::Sender<SseEvent>,
 ) {
-    let admin = user.is_admin();
+    let (sees_activity, sees_sessions) = (
+        user.can(Permission::ManageLibraries),
+        user.can(Permission::ManageUsers),
+    );
     let mut recheck = tokio::time::interval(RECHECK);
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut bus = state.bus.subscribe();
-    let mut log_rx = (admin && logs).then(|| state.logs.subscribe());
+    let mut log_rx = (logs && user.can(Permission::ManageSettings)).then(|| state.logs.subscribe());
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (mut last_activity, mut last_sessions, mut ticks) = (String::new(), String::new(), 0u64);
@@ -257,7 +269,7 @@ async fn pump(
                 None
             }
             event = bus.recv() => match event {
-                Ok(event) if about_user(&event, user.id)
+                Ok(event) if about_user(&event, &user)
                     && !still_entitled(&state, &user, session_id).await => return,
                 Ok(event) if visible(&user, &event) => message("server", &*event),
                 Ok(_) => None,
@@ -269,10 +281,12 @@ async fn pump(
                 Err(RecvError::Lagged(missed)) => message("lagged", &serde_json::json!({ "missed": missed })),
                 Err(RecvError::Closed) => return,
             },
-            _ = tick.tick(), if admin => {
+            _ = tick.tick(), if sees_activity || sees_sessions => {
                 ticks += 1;
                 // A failed read of the index counters skips this tick; the next one retries.
-                if let Ok(activity) = libraries::activity_now(&state).await {
+                if sees_activity
+                    && let Ok(activity) = libraries::activity_now(&state).await
+                {
                     let json = serde_json::to_string(&activity).unwrap_or_default();
                     if json != last_activity {
                         last_activity = json;
@@ -283,7 +297,7 @@ async fn pump(
                         }
                     }
                 }
-                if ticks % 2 == 0 {
+                if sees_sessions && ticks % 2 == 0 {
                     let sessions = playback::active_sessions(&state).await;
                     let json = serde_json::to_string(&sessions).unwrap_or_default();
                     if json != last_sessions {
@@ -315,17 +329,20 @@ async fn next_log(
     }
 }
 
-/// Whether an event says this account changed or went away.
-fn about_user(event: &Event, id: i64) -> bool {
-    matches!(event, Event::UserUpdated { user_id } | Event::UserDeleted { user_id } if *user_id == id)
+/// Whether an event says this account, or the role it is in, changed or went away.
+fn about_user(event: &Event, user: &User) -> bool {
+    match event {
+        Event::UserUpdated { user_id } | Event::UserDeleted { user_id } => *user_id == user.id,
+        Event::RoleUpdated { role_id } | Event::RoleDeleted { role_id } => *role_id == user.role_id,
+        _ => false,
+    }
 }
 
-/// Which bus events a user may see: their own watch state and account, and changes to the
-/// libraries they can access. Admins see everything.
+/// Which bus events a user may see: their own watch state, account and role, and changes to
+/// the libraries they can access. `manage_users` adds everyone's accounts, roles and
+/// playbacks; `manage_libraries` adds what the library workers do.
 pub fn visible(user: &User, event: &Event) -> bool {
-    if user.is_admin() {
-        return true;
-    }
+    let users = user.can(Permission::ManageUsers);
     match event {
         Event::PlaybackProgress { user_id, .. }
         | Event::ItemPlayed { user_id, .. }
@@ -333,13 +350,19 @@ pub fn visible(user: &User, event: &Event) -> bool {
         | Event::PlaybackPaused { user_id, .. }
         | Event::PlaybackResumed { user_id, .. }
         | Event::PlaybackStopped { user_id, .. }
-        | Event::UserUpdated { user_id } => *user_id == user.id,
+        | Event::UserUpdated { user_id } => users || *user_id == user.id,
+        Event::UserCreated { .. } | Event::UserDeleted { .. } => users,
+        Event::RoleCreated { role_id }
+        | Event::RoleUpdated { role_id }
+        | Event::RoleDeleted { role_id } => users || *role_id == user.role_id,
         Event::LibraryCreated { library_id, .. }
         | Event::LibraryUpdated { library_id }
         | Event::LibraryDeleted { library_id }
         | Event::LibraryScanFinished { library_id, .. }
         | Event::ItemAdded { library_id, .. }
         | Event::ItemRemoved { library_id, .. } => user.can_access_library(*library_id),
-        _ => false,
+        Event::LibraryScanStarted { .. }
+        | Event::ItemUpdated { .. }
+        | Event::MetadataRefreshed { .. } => user.can(Permission::ManageLibraries),
     }
 }

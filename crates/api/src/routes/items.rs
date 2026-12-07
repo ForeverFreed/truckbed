@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
-use truckbed_core::model::{ImageKind, ItemKind};
+use truckbed_core::model::{ImageKind, ItemKind, Permission};
 use truckbed_db::items::{self, ListQuery, SortBy};
 use truckbed_db::user_data;
 
@@ -21,7 +21,7 @@ use crate::dto::{
     Resolution, SearchParams, SortField, SortOrder, StreamParams, UserDataDto,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState, CurrentUser};
+use crate::state::{AppState, CurrentUser, ManageLibraries};
 
 /// Loads an item the user may see, or 404 (also for items in libraries they can't access,
 /// so ids don't leak).
@@ -212,14 +212,15 @@ pub async fn get_item(
         .await?
         .ok_or_else(|| ApiError::not_found("item"))?;
     let data = user_data::get(&state.db, current.user.id, id).await?;
-    let admin = current.user.is_admin();
+    // A file's location on the server is for people who manage the libraries.
+    let paths = current.user.can(Permission::ManageLibraries);
 
     let mut files = Vec::new();
     for file in items::files_for_item(&state.db, id).await? {
         let streams = items::streams(&state.db, file.id).await?;
         let subs = items::external_subtitles(&state.db, file.id).await?;
         let chapters = items::chapters(&state.db, file.id).await?;
-        files.push(MediaFileDto::new(file, streams, subs, chapters, admin));
+        files.push(MediaFileDto::new(file, streams, subs, chapters, paths));
     }
     let parents = items::ancestors(&state.db, id)
         .await?
@@ -605,28 +606,29 @@ pub async fn mark_unplayed(
     set_played(&state, &current, id, false).await
 }
 
-/// Re-fetches metadata for an item and everything below it.
+/// Re-fetches metadata for an item and everything below it. Needs the `manage_libraries`
+/// permission.
 #[utoipa::path(post, path = "/items/{id}/refresh", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
     responses((status = 202, description = "Refresh queued"), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn refresh(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageLibraries(manager): ManageLibraries,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    let ids = refresh_ids(&state, &admin, id).await?;
+    let ids = refresh_ids(&state, &manager, id).await?;
     state.library.queue_refresh(ids);
     Ok(StatusCode::ACCEPTED)
 }
 
 /// The item and everything below it, marked for a metadata refresh.
-async fn refresh_ids(state: &AppState, admin: &CurrentUser, id: i64) -> ApiResult<Vec<i64>> {
-    let item = visible_item(state, admin, id).await?;
+async fn refresh_ids(state: &AppState, current: &CurrentUser, id: i64) -> ApiResult<Vec<i64>> {
+    let item = visible_item(state, current, id).await?;
     let mut ids = vec![item.id];
     if matches!(item.kind, ItemKind::Series | ItemKind::Season) {
         let mut frontier = vec![item.id];
         while let Some(parent) = frontier.pop() {
-            for child in items::children(&state.db, parent, admin.user.id).await? {
+            for child in items::children(&state.db, parent, current.user.id).await? {
                 ids.push(child.summary.id);
                 frontier.push(child.summary.id);
             }
@@ -676,19 +678,20 @@ pub async fn bulk_played(
     Ok(Json(result))
 }
 
-/// Re-fetches metadata for many items (admins). Carries on past items that fail.
+/// Re-fetches metadata for many items. Carries on past items that fail. Needs the
+/// `manage_libraries` permission.
 #[utoipa::path(post, path = "/items/bulk/refresh", tag = "items", request_body = BulkIdsRequest,
     responses((status = 200, body = BulkResult), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn bulk_refresh(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageLibraries(manager): ManageLibraries,
     Json(req): Json<BulkIdsRequest>,
 ) -> ApiResult<Json<BulkResult>> {
     bulk_limit(&req.ids)?;
     let mut result = BulkResult::default();
     let mut queue = Vec::new();
     for id in req.ids {
-        match refresh_ids(&state, &admin, id).await {
+        match refresh_ids(&state, &manager, id).await {
             Ok(ids) => {
                 queue.extend(ids);
                 result.succeeded.push(id);

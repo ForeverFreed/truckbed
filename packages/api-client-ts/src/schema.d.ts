@@ -294,16 +294,19 @@ export interface paths {
          * Live updates, as Server-Sent Events. Each message's `event` is one of:
          * @description * `ready`: the stream is open (`{}`); refetch anything that may have changed while
          *       disconnected;
-         *     * `server`: an [`Event`] from the server's event bus. Users get their own watch-state
-         *       changes (from any device) and changes to libraries they can see; admins get everything;
+         *     * `server`: an [`Event`] from the server's event bus. Everyone gets their own watch
+         *       state and account changes (from any device), changes to their own role, and changes to
+         *       libraries they can see. `manage_users` adds every account's, role's and playback's
+         *       events; `manage_libraries` adds scan starts, item updates and metadata refreshes;
          *     * `lagged`: some events were dropped (`{"missed": n}`); refetch;
-         *     * `activity` (admins): the library worker's state, as `GET /libraries/activity`, when it
-         *       changes;
-         *     * `sessions` (admins): active playbacks, as `GET /playback`, when they change;
-         *     * `log` (admins, with `?logs=true`): a new [`LogLine`].
+         *     * `activity` (`manage_libraries`): the library worker's state, as
+         *       `GET /libraries/activity`, when it changes;
+         *     * `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;
+         *     * `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].
          *
          *     The stream ends when its sign-in does (signed out, expired, account disabled or deleted)
-         *     and when the account's role or libraries change; reconnect to get the new view.
+         *     and when what the account may see changes: its role, the role's permissions or file
+         *     details, or its libraries. Reconnect to get the new view.
          */
         get: operations["events"];
         put?: never;
@@ -375,7 +378,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Re-fetches metadata for many items (admins). Carries on past items that fail. */
+        /**
+         * Re-fetches metadata for many items. Carries on past items that fail. Needs the
+         *     `manage_libraries` permission.
+         */
         post: operations["bulk_refresh"];
         delete?: never;
         options?: never;
@@ -577,7 +583,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Re-fetches metadata for an item and everything below it. */
+        /**
+         * Re-fetches metadata for an item and everything below it. Needs the `manage_libraries`
+         *     permission.
+         */
         post: operations["refresh"];
         delete?: never;
         options?: never;
@@ -1135,8 +1144,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every playback in progress (admins), direct play included, with who is watching what,
-         *     on which device and from where. Stop one with `DELETE /playback/{session}`.
+         * Every playback in progress, direct play included, with who is watching what, on which
+         *     device and from where. Stop one with `DELETE /playback/{session}`. Needs the
+         *     `manage_users` permission.
          */
         get: operations["list_sessions"];
         put?: never;
@@ -1163,7 +1173,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Ends a playback session: its own for the player, anyone's for an admin. An HLS session's
+         * Ends a playback session: its own for the player, anyone's with the `manage_users`
+         *     permission. An HLS session's
          *     encoders stop and its files are deleted; a direct-play session's file URL stops answering.
          */
         delete: operations["stop_playback"];
@@ -1348,6 +1359,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every role: the built-in Admin role, the default role, then the others by name. */
+        get: operations["list_roles"];
+        put?: never;
+        /** Creates a role. */
+        post: operations["create_role"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/roles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a role nobody is in. Move its accounts to another role, and revoke the invites
+         *     that name it, first.
+         */
+        delete: operations["delete_role"];
+        options?: never;
+        head?: never;
+        /**
+         * Changes a role. Its accounts see and may do the new things at once; their open event
+         *     streams end, so clients reconnect and refetch.
+         */
+        patch: operations["update_role"];
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -1513,7 +1566,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sends a test email with the saved email settings (admins). */
+        /** Sends a test email with the saved email settings. Needs the `manage_settings` permission. */
         post: operations["test_email"];
         delete?: never;
         options?: never;
@@ -1548,7 +1601,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Recent server log lines, oldest first (the server keeps the last few thousand in memory). */
+        /**
+         * Recent server log lines, oldest first (the server keeps the last few thousand in memory).
+         *     Needs the `manage_settings` permission.
+         */
         get: operations["logs"];
         put?: never;
         post?: never;
@@ -1565,7 +1621,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Server-wide problems an admin can act on, worst first. Empty when all is well. */
+        /**
+         * Server-wide problems to act on, worst first. Empty when all is well. Needs the
+         *     `manage_settings` permission.
+         */
         get: operations["problems"];
         put?: never;
         post?: never;
@@ -1602,7 +1661,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The transcoding hardware in use (admins): encoder, GPU and what it can do. */
+        /**
+         * The transcoding hardware in use: encoder, GPU and what it can do. Needs the
+         *     `manage_settings` permission.
+         */
         get: operations["hardware"];
         put?: never;
         post?: never;
@@ -1680,7 +1742,8 @@ export interface paths {
         post?: never;
         /**
          * Removes a user's authenticator app, recovery codes and passkeys, for someone who lost
-         *     their phone (admins). They sign in with just their password again.
+         *     their phone. They sign in with just their password again. Needs the `manage_users`
+         *     permission, and every permission the user's role holds.
          */
         delete: operations["reset_user_mfa"];
         options?: never;
@@ -1695,11 +1758,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A user's signed-in devices (admins). */
+        /** A user's signed-in devices. Needs the `manage_users` permission. */
         get: operations["user_devices"];
         put?: never;
         post?: never;
-        /** Signs a user out on every device (admins). Your own current device stays signed in. */
+        /**
+         * Signs a user out on every device. Your own current device stays signed in. Needs the
+         *     `manage_users` permission, and every permission the user's role holds.
+         */
         delete: operations["sign_out_user"];
         options?: never;
         head?: never;
@@ -1823,6 +1889,11 @@ export interface components {
             error: string;
             file: string;
         };
+        /**
+         * @description The roles every server has. They can't be deleted.
+         * @enum {string}
+         */
+        BuiltinRole: "admin" | "default";
         /** @description One item a bulk action couldn't handle. */
         BulkFailure: {
             /** @description Same codes as single-item errors, e.g. `not_found`. */
@@ -1943,9 +2014,13 @@ export interface components {
             bitDepth: number;
             codec: string;
         };
+        /** @description A new invite. Its role must be one whose permissions the person creating it holds. */
         CreateInviteRequest: {
-            /** @description Access to every library, including ones added later. Default: true. */
-            allLibraries?: boolean;
+            /**
+             * @description From before roles were configurable, and ignored when `libraryAccess` is sent:
+             *     `true` (the default) is `libraryAccess: "role"`, `false` is `"own"`.
+             */
+            allLibraries?: boolean | null;
             /**
              * @description Email the link to this address (needs email set up). The account's address counts as
              *     confirmed when it signs up with it.
@@ -1956,6 +2031,8 @@ export interface components {
              * @description Days it works: 1-90. Default: 7.
              */
             expiresInDays?: number;
+            libraryAccess?: components["schemas"]["LibraryAccess"] | null;
+            /** @description The library list its accounts get as their own, used by `role_plus` and `own`. */
             libraryIds?: number[];
             /**
              * Format: int64
@@ -1964,6 +2041,11 @@ export interface components {
             maxUses?: number;
             /** @description For you, and quoted in the email: "for Sam". */
             note?: string;
+            /**
+             * Format: int64
+             * @description The role its accounts get. Default: the default role.
+             */
+            roleId?: number | null;
         };
         CreateLibraryRequest: {
             kind: components["schemas"]["LibraryKind"];
@@ -1971,14 +2053,42 @@ export interface components {
             /** @description Absolute folder paths as seen by the server (inside the container, if any). */
             paths: string[];
         };
-        CreateUserRequest: {
+        /** @description A new role. A role can only be given permissions the person creating it holds. */
+        CreateRoleRequest: {
+            /**
+             * @description Every library, including ones added later. Default: true. Must be true for a role
+             *     with `manage_libraries`.
+             */
             allLibraries?: boolean;
+            /** @description Show file details (size, bitrate, codecs). Default: true. */
+            fileDetails?: boolean;
+            /** @description The role's libraries, for `allLibraries: false`. */
+            libraryIds?: number[];
+            /** @description 1-64 characters, unique whatever the case. */
+            name: string;
+            /** @description Default: none. */
+            permissions?: components["schemas"]["Permission"][];
+        };
+        /** @description A new account. Its role must be one whose permissions the person creating it holds. */
+        CreateUserRequest: {
+            /**
+             * @description From before roles were configurable, and ignored when `libraryAccess` is sent:
+             *     `true` (the default) is `libraryAccess: "role"`, `false` is `"own"`.
+             */
+            allLibraries?: boolean | null;
             displayName?: string | null;
-            /** @description Counts as confirmed: the admin vouches for it. */
+            /** @description Counts as confirmed: the person creating the account vouches for it. */
             email?: string | null;
+            libraryAccess?: components["schemas"]["LibraryAccess"] | null;
+            /** @description The account's own library list, used by `role_plus` and `own`. */
             libraryIds?: number[];
             password: string;
-            role?: components["schemas"]["Role"];
+            role?: components["schemas"]["Role"] | null;
+            /**
+             * Format: int64
+             * @description The account's role. Default: the default role.
+             */
+            roleId?: number | null;
             username: string;
         };
         /** @enum {string} */
@@ -2026,6 +2136,21 @@ export interface components {
             type: "user_deleted";
             /** Format: int64 */
             userId: number;
+        } | {
+            /** Format: int64 */
+            roleId: number;
+            /** @enum {string} */
+            type: "role_created";
+        } | {
+            /** Format: int64 */
+            roleId: number;
+            /** @enum {string} */
+            type: "role_updated";
+        } | {
+            /** Format: int64 */
+            roleId: number;
+            /** @enum {string} */
+            type: "role_deleted";
         } | {
             kind: components["schemas"]["LibraryKind"];
             /** Format: int64 */
@@ -2299,6 +2424,10 @@ export interface components {
             token: string;
         };
         InviteDto: {
+            /**
+             * @description What an account made with it would see now, after combining the role with
+             *     `libraryAccess`: `true` for every library, including ones added later.
+             */
             allLibraries: boolean;
             /** Format: int64 */
             createdAt: number;
@@ -2313,10 +2442,24 @@ export interface components {
             expiresAt: number;
             /** Format: int64 */
             id: number;
+            /**
+             * @description Where its accounts' libraries come from: the role (`role`), the role plus
+             *     `ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`).
+             */
+            libraryAccess: components["schemas"]["LibraryAccess"];
+            /** @description The libraries such an account would see when `allLibraries` is `false`. */
             libraryIds: number[];
             /** Format: int64 */
             maxUses: number;
             note: string;
+            /** @description The library list its accounts get as their own. */
+            ownLibraryIds: number[];
+            /**
+             * Format: int64
+             * @description The role its accounts get (`GET /roles`).
+             */
+            roleId: number;
+            roleName: string;
             /** @description Can still create an account (not used up, not expired). */
             usable: boolean;
             /** Format: int64 */
@@ -2404,6 +2547,11 @@ export interface components {
             /** Format: int32 */
             year?: number | null;
         };
+        /**
+         * @description Where an account's libraries come from.
+         * @enum {string}
+         */
+        LibraryAccess: "role" | "role_plus" | "own";
         LibraryActivity: {
             /** @description The full index of the files, which runs beside scans. */
             index: components["schemas"]["IndexActivity"];
@@ -2420,7 +2568,7 @@ export interface components {
             /** Format: int64 */
             lastScanAt?: number | null;
             name: string;
-            /** @description Folders on the server. Only included for admins. */
+            /** @description Folders on the server. Only included with the `manage_libraries` permission. */
             paths?: string[] | null;
         };
         /** @description What a library's filter menus can offer: only values that occur in it. */
@@ -2544,7 +2692,7 @@ export interface components {
             fileName: string;
             /** Format: int64 */
             id: number;
-            /** @description Full path on the server. Only included for admins. */
+            /** @description Full path on the server. Only included with the `manage_libraries` permission. */
             path?: string | null;
             /** @description Set when ffprobe couldn't read the file. */
             probeError?: string | null;
@@ -2621,6 +2769,11 @@ export interface components {
             /** @description Your current password: changes to how you sign in need it. */
             password: string;
         };
+        /**
+         * @description A part of running the server that a role can be allowed to do.
+         * @enum {string}
+         */
+        Permission: "manage_users" | "manage_libraries" | "manage_settings" | "manage_plugins";
         /**
          * @description How a file reaches the player.
          * @enum {string}
@@ -2916,10 +3069,38 @@ export interface components {
          */
         Resolution: "sd" | "hd" | "fhd" | "uhd";
         /**
-         * @description Account role.
+         * @description The two-value role of the API's `role` fields, from before roles were configurable:
+         *     whether an account is in the built-in Admin role.
          * @enum {string}
          */
         Role: "admin" | "user";
+        /** @description A role: what its accounts can see and manage. Every account has exactly one. */
+        RoleDto: {
+            /**
+             * @description The role's accounts see every library, including ones added later. Always `true` for
+             *     a role that holds `manage_libraries`.
+             */
+            allLibraries: boolean;
+            builtin?: components["schemas"]["BuiltinRole"] | null;
+            /**
+             * @description The role's accounts see file details (size, bitrate, codecs) in the library and on
+             *     details pages.
+             */
+            fileDetails: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description The role's libraries, when `allLibraries` is `false`. */
+            libraryIds: number[];
+            /** @description Unique, whatever the case. */
+            name: string;
+            /** @description What the role's accounts may manage. */
+            permissions: components["schemas"]["Permission"][];
+            /**
+             * Format: int64
+             * @description Accounts in the role. A role with accounts (or invites) can't be deleted.
+             */
+            userCount: number;
+        };
         /** @description What a smart view shows: a library view's sort, search, chips and filter-builder rules. */
         SavedQuery: {
             /** @default null */
@@ -3224,29 +3405,70 @@ export interface components {
              */
             email?: string | null;
         };
+        /**
+         * @description Changes to a role; fields left out stay as they are. A field sent with the value it
+         *     already has changes nothing, so a whole role can be sent back.
+         */
+        UpdateRoleRequest: {
+            allLibraries?: boolean | null;
+            fileDetails?: boolean | null;
+            /** @description Replaces the role's library list. */
+            libraryIds?: number[] | null;
+            name?: string | null;
+            /** @description Replaces the role's permissions. */
+            permissions?: components["schemas"]["Permission"][] | null;
+        };
+        /**
+         * @description Changes to an account; fields left out stay as they are.
+         *
+         *     The fields from before roles were configurable (`role`, `allLibraries`) change something
+         *     only when they differ from what the account's `role`, `allLibraries` and `libraryIds`
+         *     say now, so a client that sends back the account as it read it changes nothing.
+         */
         UpdateUserRequest: {
+            /**
+             * @description Ignored when `libraryAccess` is sent. `true` sets `libraryAccess: "role"` for an
+             *     account that doesn't see every library now. `false` sets `"own"` with `libraryIds`
+             *     (left out: the libraries it sees now), unless that is what it sees already.
+             */
             allLibraries?: boolean | null;
             disabled?: boolean | null;
             displayName?: string | null;
-            /** @description A new address (confirmed, since an admin set it); `""` removes it. */
+            /** @description A new address (confirmed, since someone who manages users set it); `""` removes it. */
             email?: string | null;
             /**
              * @description `true` confirms the address by hand, and lets an account that's waiting for its
              *     email confirmation sign in.
              */
             emailVerified?: boolean | null;
+            libraryAccess?: components["schemas"]["LibraryAccess"] | null;
+            /** @description Replaces the account's own library list (`ownLibraryIds`). */
             libraryIds?: number[] | null;
-            /** @description Sets a new password (admin reset). Logs the user out everywhere. */
+            /** @description Sets a new password. Logs the user out everywhere. */
             password?: string | null;
             role?: components["schemas"]["Role"] | null;
+            /**
+             * Format: int64
+             * @description Moves the account to this role. Nobody but a member of the built-in Admin role can
+             *     change their own role.
+             */
+            roleId?: number | null;
         };
         UserDataDto: {
             played: boolean;
             /** Format: int64 */
             positionMs: number;
         };
+        /**
+         * @description An account. `GET /auth/me` and the sign-in answers return the signed-in user's own, so a
+         *     client can decide from `permissions` and `fileDetails` what to show.
+         */
         UserDto: {
-            /** @description Access to every library, including ones added later. */
+            /**
+             * @description What the account can see, after combining the role with `libraryAccess`: `true` for
+             *     every library, including ones added later. Always `true` for a role with full
+             *     library access (the built-in Admin role, or one that holds `manage_libraries`).
+             */
             allLibraries: boolean;
             /** @description The profile picture, when there is one. Changes whenever the picture does. */
             avatarUrl?: string | null;
@@ -3258,23 +3480,50 @@ export interface components {
             displayName: string;
             /** @description Address for password resets and invitations. */
             email?: string | null;
-            /** @description The address's owner confirmed it (or an admin set it). */
+            /** @description The address's owner confirmed it (or someone who manages users set it). */
             emailVerified: boolean;
+            /**
+             * @description The role shows file details (size, bitrate, codecs). When `false`, the server leaves
+             *     them out of what it sends this account and refuses sorting and filtering by them.
+             */
+            fileDetails: boolean;
             /** Format: int64 */
             id: number;
-            /** @description Explicit library grants (ignored when `allLibraries` or admin). */
+            /**
+             * @description Where the account's libraries come from: the role (`role`), the role plus
+             *     `ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`).
+             */
+            libraryAccess: components["schemas"]["LibraryAccess"];
+            /**
+             * @description The libraries the account can see when `allLibraries` is `false` (the role's list,
+             *     the account's own, or both); empty when it is `true`.
+             */
             libraryIds: number[];
             /**
              * @description The server requires a second sign-in step this user hasn't set up yet; until then
              *     only setting one up works. Only reported for the signed-in user.
              */
             mfaSetupRequired: boolean;
+            /** @description The account's own library list. Kept, but not used, while `libraryAccess` is `role`. */
+            ownLibraryIds: number[];
             /**
              * Format: int64
              * @description Registered passkeys.
              */
             passkeys: number;
+            /** @description What the role lets the account manage. Empty for a role that only watches. */
+            permissions: components["schemas"]["Permission"][];
+            /**
+             * @description `admin` for an account in the built-in Admin role, `user` for every other role. From
+             *     before roles were configurable: read `roleId` and `permissions` instead.
+             */
             role: components["schemas"]["Role"];
+            /**
+             * Format: int64
+             * @description The account's role (`GET /roles`).
+             */
+            roleId: number;
+            roleName: string;
             /** @description An authenticator app is set up. */
             totpEnabled: boolean;
             username: string;
@@ -3935,7 +4184,10 @@ export interface operations {
     events: {
         parameters: {
             query?: {
-                /** @description Admins: also stream new log lines (`log` events). */
+                /**
+                 * @description Also stream new log lines (`log` events). Ignored without the `manage_settings`
+                 *     permission.
+                 */
                 logs?: boolean;
             };
             header?: never;
@@ -4012,6 +4264,15 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The role has a permission you don't hold */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6291,6 +6552,191 @@ export interface operations {
             };
         };
     };
+    list_roles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDto"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoleRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDto"];
+                };
+            };
+            /** @description A bad name, or a library that doesn't exist */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description It has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The name is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Role id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description A built-in role, or accounts or invites still use it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    update_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Role id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRoleRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDto"];
+                };
+            };
+            /** @description A bad name, or a library that doesn't exist */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description It has, or would get, a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The name is taken, or the built-in Admin role would change in more than its name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     search: {
         parameters: {
             query: {
@@ -6824,6 +7270,24 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
+            /** @description A role or library that doesn't exist, or a library list for a role with full library access */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The role has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             /** @description Username taken */
             409: {
                 headers: {
@@ -6854,6 +7318,16 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The account's role has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Your own account, or the last admin */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6888,7 +7362,34 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
+            /** @description A role or library that doesn't exist, or a library list for a role with full library access */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The account's role, or its new one, has a permission you don't hold; or it is your own role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description It would remove the last admin, or disable your own account */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6948,6 +7449,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The account's role has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7006,6 +7516,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The account's role has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
             };
             404: {
                 headers: {

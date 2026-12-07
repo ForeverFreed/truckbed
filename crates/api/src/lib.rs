@@ -32,7 +32,7 @@ pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use routes::{
-    account, auth, invites, items, libraries, playback, plugins, security, series, settings,
+    account, auth, invites, items, libraries, playback, plugins, roles, security, series, settings,
     system, users, views,
 };
 
@@ -46,18 +46,19 @@ use routes::{
     tags(
         (name = "system", description = "Server status and information"),
         (name = "auth", description = "Setup, sign-in and sessions"),
-        (name = "users", description = "User management (admins)"),
+        (name = "users", description = "Accounts, roles and invites (the `manage_users` permission), and your own profile"),
         (name = "libraries", description = "Libraries and scanning"),
         (name = "items", description = "Browsing movies and shows"),
         (name = "playback", description = "Streaming and watch state"),
-        (name = "settings", description = "Server settings (admins)"),
-        (name = "plugins", description = "Plugins (admins)"),
+        (name = "settings", description = "Server settings (the `manage_settings` permission)"),
+        (name = "plugins", description = "Plugins (the `manage_plugins` permission)"),
     ),
     // Types only referenced from parameters must be listed, or their $refs dangle.
     components(schemas(
         ApiErrorBody,
         truckbed_core::events::Event,
         truckbed_core::model::ImageKind,
+        truckbed_core::model::Permission,
         truckbed_core::logs::LogLevel,
         dto::LibraryActivity,
         dto::SortField,
@@ -123,6 +124,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(security::reset_user_mfa))
         .routes(routes!(invites::list_invites, invites::create_invite))
         .routes(routes!(invites::delete_invite))
+        .routes(routes!(roles::list_roles, roles::create_role))
+        .routes(routes!(roles::update_role, roles::delete_role))
         .routes(routes!(users::list_users, users::create_user))
         .routes(routes!(users::update_user, users::delete_user))
         .routes(routes!(users::get_preferences, users::put_preferences))

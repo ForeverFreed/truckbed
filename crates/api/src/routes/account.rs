@@ -17,8 +17,9 @@ use truckbed_auth::mail::{OutgoingEmail, check_email};
 use truckbed_auth::passkeys::prelude::{Passkey, PublicKeyCredential};
 use truckbed_auth::{check_password_policy, check_username, mfa};
 use truckbed_core::events::Event;
-use truckbed_core::model::Role;
+use truckbed_core::model::{BuiltinRole, LibraryAccess};
 use truckbed_db::accounts::{self, EmailPurpose};
+use truckbed_db::roles::{self, RoleRef};
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, UserUpdate};
 use utoipa::ToSchema;
@@ -27,7 +28,7 @@ use super::auth::{client_ip, device_name, sign_in};
 use crate::accounts::Pending;
 use crate::dto::LoginResponse;
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AdminUser, AppState, CurrentUser};
+use crate::state::{AppState, CurrentUser, ManageSettings};
 
 /// Quick-connect codes work this long.
 const QUICK_CONNECT_TTL: Duration = Duration::from_secs(10 * 60);
@@ -217,9 +218,23 @@ pub async fn signup(
         (Some(email), Some(sent_to)) => email.eq_ignore_ascii_case(sent_to),
         _ => false,
     };
-    let (all_libraries, library_ids) = match &invite {
-        Some(invite) => (invite.all_libraries, invite.library_ids.clone()),
-        None => (policy.signup_all_libraries, vec![]),
+    // An invite says which role and libraries its accounts get. Open sign-up gives the
+    // default role, with its libraries or (the setting's default) none.
+    let (role, library_access, library_ids) = match &invite {
+        Some(invite) => (
+            RoleRef::Id(invite.role_id),
+            invite.library_access,
+            invite.library_ids.clone(),
+        ),
+        None => {
+            let default_role = roles::builtin(&state.db, BuiltinRole::Default).await?;
+            let access = if policy.signup_all_libraries || default_role.full_library_access() {
+                LibraryAccess::Role
+            } else {
+                LibraryAccess::Own
+            };
+            (RoleRef::Id(default_role.id), access, vec![])
+        }
     };
     if let Some(invite) = &invite
         && !accounts::use_invite(&state.db, invite.id).await?
@@ -233,8 +248,8 @@ pub async fn signup(
             username: req.username,
             display_name,
             password_hash: hash,
-            role: Role::User,
-            all_libraries,
+            role,
+            library_access,
             library_ids,
             email: email.clone(),
             email_verified,
@@ -1043,7 +1058,7 @@ pub struct TestEmailRequest {
     pub to: Option<String>,
 }
 
-/// Sends a test email with the saved email settings (admins).
+/// Sends a test email with the saved email settings. Needs the `manage_settings` permission.
 #[utoipa::path(post, path = "/system/email/test", tag = "settings", request_body = TestEmailRequest,
     responses(
         (status = 204, description = "Sent"),
@@ -1053,7 +1068,7 @@ pub struct TestEmailRequest {
     ))]
 pub async fn test_email(
     State(state): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ManageSettings(admin): ManageSettings,
     Json(req): Json<TestEmailRequest>,
 ) -> ApiResult<StatusCode> {
     let to = match req.to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {

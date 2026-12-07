@@ -68,6 +68,7 @@ mod tests {
         assert_eq!(older[0].changes, "[1]");
 
         // Deleting the user keeps the entry and its name.
+        test_support::user(&db, "owner", Role::Admin).await;
         crate::users::delete(&db, user).await.unwrap();
         let kept = list(&db, 10, None).await.unwrap();
         assert_eq!(kept[0].user_id, None);

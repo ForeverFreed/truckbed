@@ -210,10 +210,23 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-06*
 
-- **Decision:** roles become named and configurable *(planned)*: a default role for new users, a built-in admin role with full access, and any others the admin creates. A role holds its users' permissions, limits and library access.
-- **Library access** comes from the role; a user can still get libraries of their own on top of, or instead of, the role's.
-- **Rejected:** roles with no per-user override, and roles for feature switches only with library access left per user.
-- **Offline downloads** are one of the permissions. There is no "download the original file" button in the browser; the permission covers only downloads in the apps *(planned)*.
+- **Decision:** roles are named and configurable. Every account has exactly one. Two are built in: **Admin** (full access; only its name can change) and a **default role** (new accounts get it; editable). Neither can be deleted. Any other role is one somebody made, a restricted (kids) role included.
+- **A role holds** what takes effect today: its library access (every library, or a list), whether its accounts see file details, and its permissions. Settings for features that don't exist yet join it when the feature is built.
+- **Four permissions** split the admin's power; any role can hold any of them. `manage_users`: accounts, roles, invites, other people's devices and playbacks. `manage_libraries`: libraries, scans, the index, metadata refreshes, server paths.
+- `manage_settings`: settings, restart, log, problems, hardware, test email. `manage_plugins`: every plugin route.
+- **Library access** comes from the role. Per account, a mode says where the libraries come from: the role's (`role`), the role's plus the account's own list (`role_plus`), or only that list (`own`).
+- **Full library access:** the Admin role and every role with `manage_libraries` see every library, and their accounts take no list of their own. Managing libraries you can't see would make scans and the activity feed name things you can't open.
+- **No reaching past yourself:** nobody creates, edits, deletes or hands out (to an account or an invite) a role with a permission they don't hold, or changes, deletes, signs out or resets an account whose role has one. Nobody outside the Admin role changes their own role.
+- **The last admin:** at least one enabled account stays in the Admin role. The check and the write are one database transaction, as are the role checks above.
+- **A role in use stays:** a role with accounts or invites can't be deleted; move them first.
+- **Required two-step sign-in** set to `admins` covers every role that holds a permission.
+- **Open sign-up** gives the default role. `auth.signup_all_libraries` still decides whether such an account starts with the role's libraries or with none (mode `own`, empty list), so turning sign-up on never opens libraries by itself.
+- **Older clients:** the API keeps `role` (`admin` for the Admin role, else `user`), `allLibraries` and `libraryIds` (what the account sees after combining role and mode), and still takes them in requests ([compatibility policy](#api-and-bridge-compatibility-policy)).
+- **Unchanged means unchanged:** on an update the older fields change something only when they differ from what the account shows, so a client that sends an account back as it read it doesn't move it out of its role.
+- **Upgrade:** old admins join the Admin role and everyone else the default role, which starts with every library, file details and no permission. An account that saw every library follows the role; a restricted one keeps its list as mode `own`. Invites are mapped the same way.
+- **Live streams** end when what their account may see changes, also when that comes from an edit to its role. Roles publish `role_created`, `role_updated` and `role_deleted` events.
+- **Rejected:** roles with no per-user override; roles for feature switches only with library access left per user; a built-in kids role; one event per member when a role changes.
+- **Offline downloads** are one of the permissions *(planned)*. There is no "download the original file" button in the browser; the permission covers only downloads in the apps *(planned)*.
 
 ### Account settings apply when saved
 

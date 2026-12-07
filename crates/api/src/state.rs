@@ -8,6 +8,7 @@ use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use axum::http::{Method, header};
 use truckbed_auth::LoginLimiter;
+use truckbed_core::model::Permission;
 use truckbed_db::Db;
 use truckbed_db::users::User;
 use truckbed_events::EventBus;
@@ -171,7 +172,7 @@ impl AppState {
 
     /// Library ids the user may see; `None` means all.
     pub fn library_filter(user: &User) -> Option<Vec<i64>> {
-        (!user.is_admin() && !user.all_libraries).then(|| user.library_ids.clone())
+        (!user.all_libraries).then(|| user.library_ids.clone())
     }
 }
 
@@ -201,9 +202,64 @@ fn allowed_before_mfa_setup(path: &str) -> bool {
         || path == "/me/preferences"
 }
 
-/// Like [`CurrentUser`], but the user must be an admin.
-#[derive(Debug, Clone)]
-pub struct AdminUser(pub CurrentUser);
+/// Declares an extractor that is [`CurrentUser`] plus one [`Permission`]: 403 `forbidden` for
+/// a signed-in user whose role doesn't hold it.
+macro_rules! permission_extractors {
+    ($($(#[$meta:meta])* $name:ident => $permission:ident),+ $(,)?) => {
+        $(
+            $(#[$meta])*
+            #[derive(Debug, Clone)]
+            pub struct $name(pub CurrentUser);
+
+            impl<S> FromRequestParts<S> for $name
+            where
+                S: Send + Sync,
+                AppState: FromRef<S>,
+            {
+                type Rejection = ApiError;
+
+                async fn from_request_parts(
+                    parts: &mut Parts,
+                    state: &S,
+                ) -> Result<Self, Self::Rejection> {
+                    let current = CurrentUser::from_request_parts(parts, state).await?;
+                    require(&current.user, Permission::$permission)?;
+                    Ok(Self(current))
+                }
+            }
+        )+
+
+        /// The extractor for each permission. A [`Permission`] without one doesn't compile.
+        #[cfg(test)]
+        fn extractor_of(permission: Permission) -> &'static str {
+            match permission {
+                $(Permission::$permission => stringify!($name),)+
+            }
+        }
+    };
+}
+
+permission_extractors! {
+    /// The signed-in user, who must hold `manage_users`.
+    ManageUsers => ManageUsers,
+    /// The signed-in user, who must hold `manage_libraries`.
+    ManageLibraries => ManageLibraries,
+    /// The signed-in user, who must hold `manage_settings`.
+    ManageSettings => ManageSettings,
+    /// The signed-in user, who must hold `manage_plugins`.
+    ManagePlugins => ManagePlugins,
+}
+
+/// 403 `forbidden` unless the user's role holds the permission.
+pub fn require(user: &User, permission: Permission) -> Result<(), ApiError> {
+    if user.can(permission) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(format!(
+            "your role doesn't allow this: it needs the `{permission}` permission"
+        )))
+    }
+}
 
 fn bearer(parts: &Parts) -> Option<String> {
     let value = parts.headers.get(header::AUTHORIZATION)?.to_str().ok()?;
@@ -327,18 +383,14 @@ where
     }
 }
 
-impl<S> FromRequestParts<S> for AdminUser
-where
-    S: Send + Sync,
-    AppState: FromRef<S>,
-{
-    type Rejection = ApiError;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let current = CurrentUser::from_request_parts(parts, state).await?;
-        if !current.user.is_admin() {
-            return Err(ApiError::forbidden("admin only"));
-        }
-        Ok(AdminUser(current))
+    #[test]
+    fn every_permission_has_its_own_extractor() {
+        let names: std::collections::BTreeSet<_> =
+            Permission::ALL.iter().map(|p| extractor_of(*p)).collect();
+        assert_eq!(names.len(), Permission::ALL.len());
     }
 }

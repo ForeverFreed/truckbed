@@ -24,6 +24,7 @@ pub mod items;
 pub mod libraries;
 pub mod meta;
 pub mod plugins;
+pub mod roles;
 pub mod series;
 pub mod sessions;
 pub mod user_data;
@@ -44,6 +45,36 @@ pub enum DbError {
     Corrupt(String),
     #[error("already exists: {0}")]
     Conflict(String),
+    #[error("{0}")]
+    Refused(#[from] Refusal),
+}
+
+/// A write the stored state doesn't allow. Nothing was changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    /// The role named for an account or an invite doesn't exist.
+    #[error("there is no such role")]
+    RoleNotFound,
+    #[error("there is no library {0}")]
+    UnknownLibrary(i64),
+    /// It would leave no enabled account in the built-in Admin role.
+    #[error("can't remove the last admin")]
+    LastAdmin,
+    /// It needs a permission the person asking doesn't hold. The text says which rule.
+    #[error("{0}")]
+    Escalation(&'static str),
+    #[error("a built-in role can't be deleted")]
+    BuiltinRole,
+    #[error("the built-in Admin role always has full access: only its name can change")]
+    AdminRoleFixed,
+    #[error("accounts or invites still use this role: move them to another role first")]
+    RoleInUse,
+    /// The role sees every library (the built-in Admin role, or one that manages libraries),
+    /// so its accounts can't carry a library list of their own.
+    #[error(
+        "accounts in this role always see every library: they can't have libraries of their own"
+    )]
+    FullAccessRole,
 }
 
 impl DbError {
@@ -138,24 +169,33 @@ fn to_json_list(values: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use truckbed_core::model::{LibraryKind, Role};
+    use truckbed_core::model::{BuiltinRole, LibraryAccess, LibraryKind, Role};
 
     pub async fn db() -> Db {
         Db::in_memory().await.unwrap()
     }
 
+    /// An account in the default role, seeing what the role sees.
+    pub fn new_user(name: &str) -> users::NewUser {
+        users::NewUser {
+            username: name.into(),
+            display_name: name.into(),
+            password_hash: "x".into(),
+            role: BuiltinRole::Default.into(),
+            library_access: LibraryAccess::Role,
+            library_ids: vec![],
+            email: None,
+            email_verified: false,
+        }
+    }
+
+    /// An account in the built-in Admin role (`Role::Admin`) or the default role.
     pub async fn user(db: &Db, name: &str, role: Role) -> i64 {
         users::create(
             db,
             &users::NewUser {
-                username: name.into(),
-                display_name: name.into(),
-                password_hash: "x".into(),
-                role,
-                all_libraries: true,
-                library_ids: vec![],
-                email: None,
-                email_verified: false,
+                role: role.into(),
+                ..new_user(name)
             },
         )
         .await
@@ -265,6 +305,149 @@ mod tests {
         .await
         .unwrap();
         assert_eq!((position, played), (5000, true));
+        db.close().await;
+    }
+
+    /// Creates the database file with the migrations before `version` applied.
+    async fn create_before(path: &Path, version: i64) -> SqlitePool {
+        let migrations: Vec<_> = MIGRATOR
+            .iter()
+            .filter(|m| m.version < version)
+            .cloned()
+            .collect();
+        assert!(!migrations.is_empty() && migrations.len() < MIGRATOR.iter().count());
+        let migrator = Migrator {
+            migrations: Cow::Owned(migrations),
+            ..Migrator::DEFAULT
+        };
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        migrator.run(&pool).await.unwrap();
+        pool
+    }
+
+    /// The roles migration (0013) turns the fixed `admin`/`user` roles and the per-user
+    /// `all_libraries` flag into roles and library modes, and nobody sees more or less.
+    #[tokio::test]
+    async fn accounts_from_before_roles_keep_their_access() {
+        use truckbed_core::model::{BuiltinRole, LibraryAccess, Permissions};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 13).await;
+        for statement in [
+            "INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES
+                (1, 'Films', 'movies', 1, 1), (2, 'Shows', 'shows', 1, 1), (3, 'Kids', 'movies', 1, 1)",
+            "INSERT INTO users (id, username, display_name, password_hash, role, all_libraries, created_at, updated_at) VALUES
+                (1, 'ada', 'Ada', 'hash', 'admin', 1, 1, 1),
+                (2, 'bob', 'Bob', 'hash', 'user', 1, 1, 1),
+                (3, 'kid', 'Kid', 'hash', 'user', 0, 1, 1),
+                (4, 'none', 'None', 'hash', 'user', 0, 1, 1),
+                (5, 'root', 'Root', 'hash', 'admin', 0, 1, 1)",
+            "INSERT INTO user_library_access (user_id, library_id) VALUES (3, 3), (3, 1), (5, 2)",
+            "INSERT INTO sessions (user_id, token_hash, device_name, client, created_at, last_seen_at, expires_at)
+             VALUES (3, x'01', 'TV', 'web', 1, 1, 9999999999999)",
+            "INSERT INTO invites (id, token_hash, created_by, all_libraries, library_ids, created_at, expires_at) VALUES
+                (1, x'0a', 1, 1, '[]', 1, 9999999999999),
+                (2, x'0b', 1, 0, '[2,3]', 1, 9999999999999)",
+        ] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let admin_role = roles::builtin(&db, BuiltinRole::Admin).await.unwrap();
+        let default_role = roles::builtin(&db, BuiltinRole::Default).await.unwrap();
+        assert_eq!(admin_role.user_count, 2);
+        assert_eq!(default_role.user_count, 3);
+        assert_eq!(roles::list(&db).await.unwrap().len(), 2);
+
+        let ada = users::get(&db, 1).await.unwrap().unwrap();
+        assert!(ada.is_admin());
+        assert_eq!(ada.role_id, admin_role.id);
+        assert_eq!(ada.permissions, Permissions::ALL);
+        assert_eq!(ada.library_access, LibraryAccess::Role);
+        assert!(ada.all_libraries);
+
+        let bob = users::get(&db, 2).await.unwrap().unwrap();
+        assert!(!bob.is_admin());
+        assert_eq!(bob.role_id, default_role.id);
+        assert_eq!(bob.role_name, "User");
+        assert_eq!(bob.permissions, Permissions::NONE);
+        assert!(bob.file_details);
+        assert_eq!(bob.library_access, LibraryAccess::Role);
+        assert!(
+            bob.all_libraries,
+            "an all-libraries user still sees everything"
+        );
+        assert!(bob.can_access_library(1) && bob.can_access_library(99));
+
+        let kid = users::get(&db, 3).await.unwrap().unwrap();
+        assert_eq!(kid.role_id, default_role.id);
+        assert_eq!(kid.library_access, LibraryAccess::Own);
+        assert!(!kid.all_libraries);
+        assert_eq!(
+            kid.library_ids,
+            [1, 3],
+            "a restricted user keeps their list"
+        );
+        assert_eq!(kid.own_library_ids, [1, 3]);
+        assert!(!kid.can_access_library(2));
+
+        let none = users::get(&db, 4).await.unwrap().unwrap();
+        assert_eq!(none.library_access, LibraryAccess::Own);
+        assert!(!none.all_libraries && none.library_ids.is_empty());
+
+        // An admin saw everything whatever the flag said.
+        let root = users::get(&db, 5).await.unwrap().unwrap();
+        assert!(root.is_admin() && root.all_libraries);
+        assert_eq!(root.library_access, LibraryAccess::Role);
+
+        // Rows that hang off `users` are still there.
+        let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = 3")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(sessions, 1);
+
+        let open = accounts::get_invite(&db, 1).await.unwrap().unwrap();
+        assert_eq!(open.role_id, default_role.id);
+        assert_eq!(open.library_access, LibraryAccess::Role);
+        let listed = accounts::get_invite(&db, 2).await.unwrap().unwrap();
+        assert_eq!(listed.role_id, default_role.id);
+        assert_eq!(listed.library_access, LibraryAccess::Own);
+        assert_eq!(listed.library_ids, [2, 3]);
+
+        // The old columns are gone: the role and the mode are the only source.
+        for (table, column) in [
+            ("users", "role"),
+            ("users", "all_libraries"),
+            ("invites", "all_libraries"),
+        ] {
+            let columns: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!(
+                "SELECT name FROM pragma_table_info('{table}')"
+            )))
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+            assert!(!columns.iter().any(|c| c == column), "{table}: {columns:?}");
+        }
+        // And an account can't be stored without a role.
+        let e = sqlx::query(
+            "INSERT INTO users (username, display_name, password_hash, created_at, updated_at)
+             VALUES ('x', 'x', 'x', 1, 1)",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains("role_id must be set"), "{e}");
         db.close().await;
     }
 
