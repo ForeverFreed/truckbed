@@ -219,6 +219,9 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **No reaching past yourself:** nobody creates, edits, deletes or hands out (to an account or an invite) a role with a permission they don't hold, or changes, deletes, signs out or resets an account whose role has one. Nobody outside the Admin role changes their own role.
 - **The last admin:** at least one enabled account stays in the Admin role. The check and the write are one database transaction, as are the role checks above.
 - **A role in use stays:** a role with accounts or invites can't be deleted; move them first.
+- **File details off is enforced by the server.** Such a caller gets no file name, path, size, container, bitrate or probe error, no codec, HDR or channel details, and no technical facts on cards. Filter menus list no such values.
+- **Sorting or filtering by a file detail** (size, resolution, codec, HDR) answers 403 for them: the order and the matches would tell what the fields don't.
+- **What the player needs stays:** file ids, durations, chapters, each stream's index, language, title and flags, a video stream's picture size (it labels versions and bounds the quality menu) and a subtitle's format. The playback answer is the same for everyone and names no file.
 - **Required two-step sign-in** set to `admins` covers every role that holds a permission.
 - **Open sign-up** gives the default role. `auth.signup_all_libraries` still decides whether such an account starts with the role's libraries or with none (mode `own`, empty list), so turning sign-up on never opens libraries by itself.
 - **Older clients:** the API keeps `role` (`admin` for the Admin role, else `user`), `allLibraries` and `libraryIds` (what the account sees after combining role and mode), and still takes them in requests ([compatibility policy](#api-and-bridge-compatibility-policy)).

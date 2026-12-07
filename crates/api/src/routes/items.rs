@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
-use truckbed_core::model::{ImageKind, ItemKind, Permission};
+use truckbed_core::model::{ImageKind, ItemKind};
 use truckbed_db::items::{self, ListQuery, SortBy};
 use truckbed_db::user_data;
 
@@ -18,7 +18,8 @@ use crate::dto::{
     BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ChildItemDto, ExternalId,
     FilterGroup, HomeParams, ImageParams, ItemDetailDto, ItemIds, ItemPage, ItemSummaryDto,
     LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressDto, ProgressRequest,
-    Resolution, SearchParams, SortField, SortOrder, StreamParams, UserDataDto,
+    Resolution, SearchParams, SortField, SortOrder, StreamParams, UserDataDto, file_details_hidden,
+    summaries,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
@@ -50,7 +51,7 @@ pub async fn list_items(
     let (rows, total) =
         items::list_top_level(&state.db, library_id, current.user.id, &query).await?;
     Ok(Json(ItemPage {
-        items: rows.into_iter().map(Into::into).collect(),
+        items: summaries(rows, &current.user),
         total,
         offset: query.offset,
         limit: query.limit,
@@ -88,6 +89,17 @@ async fn library_query(
     {
         return Err(ApiError::not_found("library"));
     }
+    // The order and the matches would tell what the hidden fields don't.
+    if !current.user.file_details
+        && (params.sort.is_file_detail()
+            || params.resolution.is_some()
+            || params.codec.is_some()
+            || params.hdr.is_some()
+            || params.min_size.is_some()
+            || params.max_size.is_some())
+    {
+        return Err(file_details_hidden());
+    }
     let list = |s: &Option<String>| -> Vec<String> {
         s.as_deref()
             .unwrap_or("")
@@ -113,6 +125,9 @@ async fn library_query(
         Some(json) => {
             let group: FilterGroup = serde_json::from_str(json)
                 .map_err(|e| ApiError::bad_request(format!("filter: {e}")))?;
+            if !current.user.file_details && group.uses_file_details() {
+                return Err(file_details_hidden());
+            }
             Some(group.to_db().map_err(ApiError::bad_request)?)
         }
         None => None,
@@ -162,12 +177,21 @@ pub async fn filter_options(
     {
         return Err(ApiError::not_found("library"));
     }
+    let genres = items::genres(&state.db, library_id).await?;
+    if !current.user.file_details {
+        return Ok(Json(LibraryFilterOptions {
+            resolutions: Vec::new(),
+            video_codecs: Vec::new(),
+            hdr: false,
+            genres,
+        }));
+    }
     let (video_codecs, resolutions, hdr) = items::filter_options(&state.db, library_id).await?;
     Ok(Json(LibraryFilterOptions {
         resolutions: resolutions.into_iter().map(Resolution::from_db).collect(),
         video_codecs,
         hdr,
-        genres: items::genres(&state.db, library_id).await?,
+        genres,
     }))
 }
 
@@ -183,19 +207,15 @@ pub async fn similar(
 ) -> ApiResult<Json<Vec<ItemSummaryDto>>> {
     visible_item(&state, &current, id).await?;
     let scope = library_scope(&current, params.library_id)?;
-    Ok(Json(
-        items::similar(
-            &state.db,
-            id,
-            current.user.id,
-            scope.as_deref(),
-            params.limit.unwrap_or(20),
-        )
-        .await?
-        .into_iter()
-        .map(Into::into)
-        .collect(),
-    ))
+    let rows = items::similar(
+        &state.db,
+        id,
+        current.user.id,
+        scope.as_deref(),
+        params.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(Json(summaries(rows, &current.user)))
 }
 
 /// Everything about one item, including its files and streams.
@@ -212,15 +232,18 @@ pub async fn get_item(
         .await?
         .ok_or_else(|| ApiError::not_found("item"))?;
     let data = user_data::get(&state.db, current.user.id, id).await?;
-    // A file's location on the server is for people who manage the libraries.
-    let paths = current.user.can(Permission::ManageLibraries);
-
     let mut files = Vec::new();
     for file in items::files_for_item(&state.db, id).await? {
         let streams = items::streams(&state.db, file.id).await?;
         let subs = items::external_subtitles(&state.db, file.id).await?;
         let chapters = items::chapters(&state.db, file.id).await?;
-        files.push(MediaFileDto::new(file, streams, subs, chapters, paths));
+        files.push(MediaFileDto::new(
+            file,
+            streams,
+            subs,
+            chapters,
+            &current.user,
+        ));
     }
     let parents = items::ancestors(&state.db, id)
         .await?
@@ -239,7 +262,7 @@ pub async fn get_item(
         .collect();
 
     Ok(Json(ItemDetailDto {
-        summary: summary.into(),
+        summary: ItemSummaryDto::for_user(summary, &current.user),
         original_title: item.original_title,
         overview: item.overview,
         tagline: item.tagline,
@@ -268,7 +291,7 @@ pub async fn children(
         items::children(&state.db, id, current.user.id)
             .await?
             .into_iter()
-            .map(Into::into)
+            .map(|child| ChildItemDto::for_user(child, &current.user))
             .collect(),
     ))
 }
@@ -297,7 +320,7 @@ pub async fn resume(
         params.limit.unwrap_or(20),
     )
     .await?;
-    Ok(Json(rows.into_iter().map(Into::into).collect()))
+    Ok(Json(summaries(rows, &current.user)))
 }
 
 /// Recently added movies and series.
@@ -316,7 +339,7 @@ pub async fn latest(
         params.limit.unwrap_or(20),
     )
     .await?;
-    Ok(Json(rows.into_iter().map(Into::into).collect()))
+    Ok(Json(summaries(rows, &current.user)))
 }
 
 /// Movies, series and episodes matching a title search, across the libraries the user can
@@ -337,7 +360,7 @@ pub async fn search(
         params.limit.unwrap_or(50),
     )
     .await?;
-    Ok(Json(rows.into_iter().map(Into::into).collect()))
+    Ok(Json(summaries(rows, &current.user)))
 }
 
 /// Widths images are scaled to, so the cache holds a handful of variants per image.

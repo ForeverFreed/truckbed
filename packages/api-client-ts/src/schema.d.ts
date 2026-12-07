@@ -2292,7 +2292,11 @@ export interface components {
             isHearingImpaired: boolean;
             language?: string | null;
         };
-        /** @enum {string} */
+        /**
+         * @description What a filter rule looks at. `resolution`, `codec`, `hdr` and `size` are file details:
+         *     a filter that uses one is refused (403) for a caller whose role hides them.
+         * @enum {string}
+         */
         FilterField: "title" | "genre" | "year" | "rating" | "runtime" | "resolution" | "codec" | "hdr" | "added" | "size" | "played" | "missingMetadata";
         /**
          * @description The filter builder's rules: every rule and nested group must match (`all`) or at least one
@@ -2530,7 +2534,10 @@ export interface components {
             kind: components["schemas"]["ItemKind"];
             /** Format: int64 */
             libraryId: number;
-            /** @description Technical facts for optional badges (DESIGN.md §6.2) and list columns. */
+            /**
+             * @description Technical facts for optional badges (DESIGN.md §6.2) and list columns. For a caller
+             *     whose role hides file details, everything in it but `missingMetadata` is `null`.
+             */
             media: components["schemas"]["MediaFacts"];
             /** Format: int64 */
             parentId?: number | null;
@@ -2571,7 +2578,11 @@ export interface components {
             /** @description Folders on the server. Only included with the `manage_libraries` permission. */
             paths?: string[] | null;
         };
-        /** @description What a library's filter menus can offer: only values that occur in it. */
+        /**
+         * @description What a library's filter menus can offer: only values that occur in it. For a caller
+         *     whose role hides file details, `resolutions` and `videoCodecs` are empty and `hdr` is
+         *     `false`.
+         */
         LibraryFilterOptions: {
             /** @description Genres of the library's titles (for the filter builder). */
             genres: string[];
@@ -2662,7 +2673,11 @@ export interface components {
             token: string;
             user: components["schemas"]["UserDto"];
         };
-        /** @description The largest video among an item's files (for a series, any episode's), and its size. */
+        /**
+         * @description The largest video among an item's files (for a series, any episode's), and its size.
+         *     File details: all `null` but `missingMetadata` for a caller whose role hides them
+         *     (`fileDetails: false` on their account).
+         */
         MediaFacts: {
             /** @description `hdr10` | `hlg` | `dolby_vision`. */
             hdr?: string | null;
@@ -2673,14 +2688,20 @@ export interface components {
             resolution?: components["schemas"]["Resolution"] | null;
             /**
              * Format: int64
-             * @description Bytes on disk (all files).
+             * @description Bytes on disk (all files). `null` for a caller whose role hides file details.
              */
-            size: number;
+            size?: number | null;
             /** @description ffprobe codec name, e.g. `hevc`. */
             videoCodec?: string | null;
             /** Format: int64 */
             width?: number | null;
         };
+        /**
+         * @description One file (version) of an item. For a caller whose role hides file details, `fileName`,
+         *     `path`, `size`, `container`, `bitrate` and `probeError` are left out (`null`), and the
+         *     streams carry less (see `StreamDto`); `id`, `durationMs`, the subtitles and the chapters
+         *     stay.
+         */
         MediaFileDto: {
             /** Format: int64 */
             bitrate?: number | null;
@@ -2689,15 +2710,22 @@ export interface components {
             /** Format: int64 */
             durationMs?: number | null;
             externalSubtitles: components["schemas"]["ExternalSubtitleDto"][];
-            fileName: string;
+            /** @description `null` for a caller whose role hides file details. */
+            fileName?: string | null;
             /** Format: int64 */
             id: number;
-            /** @description Full path on the server. Only included with the `manage_libraries` permission. */
+            /**
+             * @description Full path on the server. Only included with the `manage_libraries` permission (and
+             *     file details).
+             */
             path?: string | null;
             /** @description Set when ffprobe couldn't read the file. */
             probeError?: string | null;
-            /** Format: int64 */
-            size: number;
+            /**
+             * Format: int64
+             * @description Bytes. `null` for a caller whose role hides file details.
+             */
+            size?: number | null;
             streams: components["schemas"]["StreamDto"][];
         };
         /** @description The password was right; finish signing in with one of `methods`. */
@@ -3268,10 +3296,20 @@ export interface components {
             name: string;
             query: components["schemas"]["SavedQuery"];
         };
-        /** @enum {string} */
+        /**
+         * @description What a library view is sorted by. `size` is a file detail: refused (403) for a caller
+         *     whose role hides them.
+         * @enum {string}
+         */
         SortField: "title" | "date_added" | "year" | "rating" | "runtime" | "size";
         /** @enum {string} */
         SortOrder: "asc" | "desc";
+        /**
+         * @description A stream of a file. For a caller whose role hides file details, only what a player needs
+         *     to offer tracks and versions stays: `index`, `kind`, `language`, `title`, the `is...`
+         *     flags, a video stream's `width` and `height`, and a subtitle stream's `codec`. Every
+         *     other field is `null`.
+         */
         StreamDto: {
             /** Format: int32 */
             bitDepth?: number | null;
@@ -5160,7 +5198,11 @@ export interface operations {
                 search?: string;
                 /** @description `true`: watched only; `false`: not yet watched. */
                 played?: boolean;
-                /** @description Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. */
+                /**
+                 * @description Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,
+                 *     `codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller
+                 *     whose role hides them.
+                 */
                 resolution?: string;
                 /** @description Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches. */
                 codec?: string;
@@ -5215,7 +5257,11 @@ export interface operations {
                 search?: string;
                 /** @description `true`: watched only; `false`: not yet watched. */
                 played?: boolean;
-                /** @description Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. */
+                /**
+                 * @description Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,
+                 *     `codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller
+                 *     whose role hides them.
+                 */
                 resolution?: string;
                 /** @description Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches. */
                 codec?: string;

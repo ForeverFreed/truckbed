@@ -95,7 +95,7 @@ pub async fn next_episode(
     let episode = match id {
         Some(id) => items::summary(&state.db, id, current.user.id)
             .await?
-            .map(Into::into),
+            .map(|summary| ItemSummaryDto::for_user(summary, &current.user)),
         None => None,
     };
     Ok(Json(NextEpisodeResponse { episode }))

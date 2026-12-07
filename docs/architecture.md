@@ -88,7 +88,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 - **Two-step sign-in:** TOTP with recovery codes, or passkeys (`webauthn-rs`), which can also sign in without a password.
 - **Email** through `lettre` over SMTP, configured in the dashboard with a "Send test email" button.
 - **Quick connect:** a TV shows a code, and someone signed in approves it on another device. Typing passwords with a remote is miserable.
-- **Roles:** named and configurable ([decision](decisions.md#roles-and-permissions)). A role holds its accounts' library access, whether they see file details, and four permissions (`manage_users`, `manage_libraries`, `manage_settings`, `manage_plugins`) that the API checks per route. The built-in Admin role has everything; new accounts get the built-in default role. The web UI for roles is *(planned)*.
+- **Roles:** named and configurable ([decision](decisions.md#roles-and-permissions)). A role holds its accounts' library access, whether they see file details, and four permissions (`manage_users`, `manage_libraries`, `manage_settings`, `manage_plugins`) that the API checks per route. The built-in Admin role has everything; new accounts get the built-in default role. With file details off, the API leaves them out of its answers and refuses to sort or filter by them. The web UI for roles is *(planned)*.
 - **Behind a proxy:** `X-Forwarded-For` is believed only from `server.trusted_proxies`.
 
 ### Settings registry and dashboard

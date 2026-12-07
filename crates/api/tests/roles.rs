@@ -1786,3 +1786,367 @@ async fn required_two_step_sign_in_covers_every_managing_role() {
         }
     }
 }
+
+/// A role with file details off: the server leaves them out of everything it sends, and
+/// refuses to sort or filter by them. What a player needs stays.
+#[tokio::test]
+async fn file_details_off_hides_them_everywhere() {
+    use truckbed_core::model::StreamKind;
+    use truckbed_db::items::{self, MediaStream, ProbeResult};
+    use truckbed_db::sqlx;
+
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let db = h.state.db.pool();
+    // Straight into the database: a library made through the API is scanned at once, and
+    // the scan would remove items that have no folder.
+    let lib = truckbed_db::libraries::create(
+        &h.state.db,
+        "Films",
+        truckbed_core::model::LibraryKind::Movies,
+        &[h.media.path().to_string_lossy().into_owned()],
+    )
+    .await
+    .unwrap();
+    let insert_item = async |kind: &str,
+                             title: &str,
+                             parent: Option<i64>,
+                             index: Option<i64>|
+           -> i64 {
+        sqlx::query_scalar(
+            "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title, index_number, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0) RETURNING id",
+        )
+        .bind(lib)
+        .bind(parent)
+        .bind(kind)
+        .bind(format!("{kind}:{title}"))
+        .bind(title)
+        .bind(title.to_lowercase())
+        .bind(index)
+        .fetch_one(db)
+        .await
+        .unwrap()
+    };
+    let insert_file = async |item: i64, path: &str| -> i64 {
+        let file: i64 = sqlx::query_scalar(
+            "INSERT INTO media_files (item_id, path, size, mtime_ms, created_at, updated_at)
+             VALUES (?, ?, 123456789, 0, 0, 0) RETURNING id",
+        )
+        .bind(item)
+        .bind(path)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        items::set_probe(
+            &h.state.db,
+            file,
+            &ProbeResult {
+                container: Some("matroska,webm".into()),
+                duration_ms: Some(60_000),
+                bitrate: Some(8_000_000),
+                streams: vec![
+                    MediaStream {
+                        index: 0,
+                        kind: Some(StreamKind::Video),
+                        codec: Some("hevc".into()),
+                        profile: Some("Main 10".into()),
+                        width: Some(3840),
+                        height: Some(2160),
+                        frame_rate: Some(24.0),
+                        bit_depth: Some(10),
+                        hdr: Some("hdr10".into()),
+                        bitrate: Some(7_000_000),
+                        ..Default::default()
+                    },
+                    MediaStream {
+                        index: 1,
+                        kind: Some(StreamKind::Audio),
+                        codec: Some("eac3".into()),
+                        language: Some("eng".into()),
+                        title: Some("Surround".into()),
+                        is_default: true,
+                        channels: Some(6),
+                        channel_layout: Some("5.1".into()),
+                        sample_rate: Some(48_000),
+                        bitrate: Some(640_000),
+                        ..Default::default()
+                    },
+                    MediaStream {
+                        index: 2,
+                        kind: Some(StreamKind::Subtitle),
+                        codec: Some("subrip".into()),
+                        language: Some("deu".into()),
+                        is_forced: true,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        file
+    };
+    let movie = insert_item("movie", "Alien", None, None).await;
+    let file = insert_file(movie, "/media/films/Alien (1979)/Alien.2160p.mkv").await;
+    sqlx::query("INSERT INTO external_subtitles (file_id, path, codec, language) VALUES (?, '/media/films/Alien (1979)/Alien.en.srt', 'srt', 'eng')")
+        .bind(file)
+        .execute(db)
+        .await
+        .unwrap();
+    let series = insert_item("series", "Show", None, None).await;
+    let season = insert_item("season", "Season 1", Some(series), Some(1)).await;
+    let episode = insert_item("episode", "Pilot", Some(season), Some(1)).await;
+    insert_file(episode, "/media/shows/Show/S01E01.mkv").await;
+
+    let plain = role(&h, &admin, json!({"name": "Plain", "fileDetails": false})).await;
+    let (_, viewer) = user(&h, &admin, "viewer", json!({"roleId": plain})).await;
+    // Managing libraries shows server paths, but not with file details off.
+    let quiet = role(&h, &admin, json!({"name": "Quiet librarians", "fileDetails": false, "permissions": ["manage_libraries"]})).await;
+    let (_, librarian) = user(&h, &admin, "librarian", json!({"roleId": quiet})).await;
+    let me = h.get("/api/v1/auth/me", Some(&viewer)).await.json_ok();
+    assert_eq!(me["fileDetails"], false);
+    assert_eq!(
+        h.get("/api/v1/auth/me", Some(&admin)).await.json_ok()["fileDetails"],
+        true
+    );
+
+    // With file details (the admin): everything, as before.
+    let detail = h
+        .get(&format!("/api/v1/items/{movie}"), Some(&admin))
+        .await
+        .json_ok();
+    assert_eq!(
+        detail["media"],
+        json!({"resolution": "uhd", "width": 3840, "height": 2160, "videoCodec": "hevc", "hdr": "hdr10",
+               "size": 123456789, "missingMetadata": true})
+    );
+    let full = &detail["files"][0];
+    assert_eq!(full["fileName"], "Alien.2160p.mkv");
+    assert_eq!(full["path"], "/media/films/Alien (1979)/Alien.2160p.mkv");
+    assert_eq!(full["size"], 123456789);
+    assert_eq!(full["container"], "matroska,webm");
+    assert_eq!(full["bitrate"], 8_000_000);
+    assert_eq!(full["streams"][0]["codec"], "hevc");
+    assert_eq!(full["streams"][1]["channels"], 6);
+
+    // Without: the item's page.
+    let hidden_media = json!({"resolution": null, "width": null, "height": null, "videoCodec": null,
+                              "hdr": null, "size": null, "missingMetadata": true});
+    for token in [&viewer, &librarian] {
+        let detail = h
+            .get(&format!("/api/v1/items/{movie}"), Some(token))
+            .await
+            .json_ok();
+        assert_eq!(detail["title"], "Alien");
+        assert_eq!(detail["media"], hidden_media);
+        assert_eq!(
+            detail["files"],
+            json!([{
+                "id": file,
+                "fileName": null,
+                "size": null,
+                "container": null,
+                "durationMs": 60000,
+                "bitrate": null,
+                "probeError": null,
+                "streams": [
+                    {"index": 0, "kind": "video", "width": 3840, "height": 2160, "language": null, "title": null,
+                     "isDefault": false, "isForced": false, "isHearingImpaired": false, "isCommentary": false,
+                     "codec": null, "profile": null, "frameRate": null, "bitDepth": null, "hdr": null,
+                     "channels": null, "channelLayout": null, "sampleRate": null, "bitrate": null},
+                    {"index": 1, "kind": "audio", "language": "eng", "title": "Surround", "isDefault": true,
+                     "isForced": false, "isHearingImpaired": false, "isCommentary": false,
+                     "codec": null, "profile": null, "width": null, "height": null, "frameRate": null,
+                     "bitDepth": null, "hdr": null, "channels": null, "channelLayout": null,
+                     "sampleRate": null, "bitrate": null},
+                    {"index": 2, "kind": "subtitle", "language": "deu", "title": null, "isDefault": false,
+                     "isForced": true, "isHearingImpaired": false, "isCommentary": false,
+                     "codec": "subrip", "profile": null, "width": null, "height": null, "frameRate": null,
+                     "bitDepth": null, "hdr": null, "channels": null, "channelLayout": null,
+                     "sampleRate": null, "bitrate": null},
+                ],
+                "externalSubtitles": [{"id": 1, "codec": "srt", "language": "eng", "isForced": false, "isHearingImpaired": false}],
+                "chapters": [],
+            }]),
+            "the file as a player needs it, and nothing of where or how big it is"
+        );
+        let text = detail.to_string();
+        for secret in [
+            "Alien.2160p",
+            "/media/films",
+            "123456789",
+            "hevc",
+            "eac3",
+            "hdr10",
+            "matroska",
+            "8000000",
+        ] {
+            assert!(!text.contains(secret), "`{secret}` in {text}");
+        }
+    }
+
+    // Without: every list of items.
+    let lists = [
+        format!("/api/v1/libraries/{lib}/items"),
+        "/api/v1/items/latest".to_owned(),
+        "/api/v1/search?q=alien".to_owned(),
+        format!("/api/v1/items/{season}/children"),
+        format!("/api/v1/items/{series}/children"),
+    ];
+    for uri in &lists {
+        let with = h.get(uri, Some(&admin)).await.json_ok();
+        let without = h.get(uri, Some(&viewer)).await.json_ok();
+        let rows = |v: &Value| v.get("items").unwrap_or(v).as_array().unwrap().clone();
+        assert!(!rows(&with).is_empty(), "{uri} lists something");
+        assert_eq!(rows(&with).len(), rows(&without).len(), "{uri}");
+        assert!(
+            rows(&with)
+                .iter()
+                .any(|row| row["media"]["size"].as_i64().unwrap_or(0) > 0),
+            "{uri}: details for the admin: {with}"
+        );
+        for row in rows(&without) {
+            assert_eq!(row["media"], hidden_media, "{uri}: {}", row["title"]);
+        }
+    }
+    let next = h
+        .get(
+            &format!("/api/v1/items/{series}/next-episode"),
+            Some(&viewer),
+        )
+        .await
+        .json_ok();
+    assert_eq!(next["episode"]["id"], episode);
+    assert_eq!(next["episode"]["media"], hidden_media);
+    let next = h
+        .get(
+            &format!("/api/v1/items/{series}/next-episode"),
+            Some(&admin),
+        )
+        .await
+        .json_ok();
+    assert_eq!(next["episode"]["media"]["videoCodec"], "hevc");
+
+    // The filter menus offer no file-detail values; genres stay.
+    let options = h
+        .get(&format!("/api/v1/libraries/{lib}/filters"), Some(&admin))
+        .await
+        .json_ok();
+    assert_eq!(options["resolutions"], json!(["uhd"]));
+    assert_eq!(options["videoCodecs"], json!(["hevc"]));
+    assert_eq!(options["hdr"], true);
+    let options = h
+        .get(&format!("/api/v1/libraries/{lib}/filters"), Some(&viewer))
+        .await
+        .json_ok();
+    assert_eq!(
+        options,
+        json!({"resolutions": [], "videoCodecs": [], "hdr": false, "genres": []})
+    );
+
+    // Sorting and filtering by a file detail is refused: the order and the matches would
+    // tell. For the list and for its ids.
+    let filter = |field: &str, op: &str, value: Value| {
+        let group = json!({"match": "all", "rules": [], "groups": [
+            {"match": "any", "rules": [{"field": field, "op": op, "value": value}]}]});
+        let encoded: String = group
+            .to_string()
+            .bytes()
+            .map(|b| format!("%{b:02X}"))
+            .collect();
+        format!("filter={encoded}")
+    };
+    let refused = [
+        "sort=size".to_owned(),
+        "resolution=uhd".to_owned(),
+        "codec=hevc".to_owned(),
+        "hdr=true".to_owned(),
+        "minSize=1".to_owned(),
+        "maxSize=999999999999".to_owned(),
+        filter("resolution", "is", json!("uhd")),
+        filter("codec", "isNot", json!("h264")),
+        filter("hdr", "is", json!(true)),
+        filter("size", "gt", json!(1)),
+    ];
+    for query in &refused {
+        for path in ["items", "items/ids"] {
+            let uri = format!("/api/v1/libraries/{lib}/{path}?{query}");
+            let ok = h.get(&uri, Some(&admin)).await;
+            assert_eq!(
+                ok.status,
+                StatusCode::OK,
+                "{uri} for the admin: {}",
+                ok.text()
+            );
+            let r = h.get(&uri, Some(&viewer)).await;
+            assert_error(&r, StatusCode::FORBIDDEN, "forbidden", &uri);
+            assert!(
+                r.json()["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("file details"),
+                "{uri}"
+            );
+        }
+    }
+    // What isn't a file detail still sorts and filters.
+    for query in [
+        "sort=title&order=desc".to_owned(),
+        "sort=runtime".to_owned(),
+        "played=false&missingMetadata=true&addedWithinDays=99999".to_owned(),
+        filter("title", "contains", json!("ali")),
+        filter("year", "gt", json!(1900)),
+    ] {
+        let uri = format!("/api/v1/libraries/{lib}/items?{query}");
+        let r = h.get(&uri, Some(&viewer)).await;
+        assert_eq!(r.status, StatusCode::OK, "{uri}: {}", r.text());
+    }
+
+    // Playback still starts, and its answer is what it is for everyone: it names no file.
+    let request = json!({"capabilities": {"containers": ["mkv"], "videoCodecs": ["hevc"], "audioCodecs": ["eac3"]}});
+    let uri = format!("/api/v1/items/{movie}/playback");
+    let for_admin = h.post(&uri, Some(&admin), request.clone()).await.json_ok();
+    let for_viewer = h.post(&uri, Some(&viewer), request).await.json_ok();
+    let shape = |v: &Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
+    assert_eq!(shape(&for_admin), shape(&for_viewer));
+    assert_eq!(for_viewer["video"], for_admin["video"]);
+    assert_eq!(for_viewer["audio"], for_admin["audio"]);
+    assert_eq!(for_viewer["fileId"], file);
+    let text = for_viewer.to_string();
+    for secret in ["Alien.2160p", "/media/films", "123456789"] {
+        assert!(
+            !text.contains(secret),
+            "`{secret}` in the playback answer: {text}"
+        );
+    }
+
+    // Turning file details on for the role brings everything back.
+    let on = h
+        .patch(
+            &format!("/api/v1/roles/{plain}"),
+            Some(&admin),
+            json!({"fileDetails": true}),
+        )
+        .await;
+    assert_eq!(on.status, StatusCode::OK);
+    let detail = h
+        .get(&format!("/api/v1/items/{movie}"), Some(&viewer))
+        .await
+        .json_ok();
+    assert_eq!(detail["files"][0]["fileName"], "Alien.2160p.mkv");
+    assert_eq!(
+        detail["files"][0].get("path"),
+        None,
+        "paths are for people who manage libraries"
+    );
+    assert_eq!(detail["media"]["size"], 123456789);
+    let sorted = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?sort=size"),
+            Some(&viewer),
+        )
+        .await;
+    assert_eq!(sorted.status, StatusCode::OK);
+}

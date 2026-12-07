@@ -2065,7 +2065,7 @@
           {
             "name": "resolution",
             "in": "query",
-            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.",
+            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,\n`codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller\nwhose role hides them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2233,7 +2233,7 @@
           {
             "name": "resolution",
             "in": "query",
-            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.",
+            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,\n`codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller\nwhose role hides them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6631,6 +6631,7 @@
       },
       "FilterField": {
         "type": "string",
+        "description": "What a filter rule looks at. `resolution`, `codec`, `hdr` and `size` are file details:\na filter that uses one is refused (403) for a caller whose role hides them.",
         "enum": [
           "title",
           "genre",
@@ -7270,7 +7271,7 @@
           },
           "media": {
             "$ref": "#/components/schemas/MediaFacts",
-            "description": "Technical facts for optional badges (DESIGN.md §6.2) and list columns."
+            "description": "Technical facts for optional badges (DESIGN.md §6.2) and list columns. For a caller\nwhose role hides file details, everything in it but `missingMetadata` is `null`."
           },
           "parentId": {
             "type": [
@@ -7397,7 +7398,7 @@
       },
       "LibraryFilterOptions": {
         "type": "object",
-        "description": "What a library's filter menus can offer: only values that occur in it.",
+        "description": "What a library's filter menus can offer: only values that occur in it. For a caller\nwhose role hides file details, `resolutions` and `videoCodecs` are empty and `hdr` is\n`false`.",
         "required": [
           "resolutions",
           "videoCodecs",
@@ -7622,9 +7623,8 @@
       },
       "MediaFacts": {
         "type": "object",
-        "description": "The largest video among an item's files (for a series, any episode's), and its size.",
+        "description": "The largest video among an item's files (for a series, any episode's), and its size.\nFile details: all `null` but `missingMetadata` for a caller whose role hides them\n(`fileDetails: false` on their account).",
         "required": [
-          "size",
           "missingMetadata"
         ],
         "properties": {
@@ -7657,9 +7657,12 @@
             ]
           },
           "size": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "Bytes on disk (all files)."
+            "description": "Bytes on disk (all files). `null` for a caller whose role hides file details."
           },
           "videoCodec": {
             "type": [
@@ -7679,10 +7682,9 @@
       },
       "MediaFileDto": {
         "type": "object",
+        "description": "One file (version) of an item. For a caller whose role hides file details, `fileName`,\n`path`, `size`, `container`, `bitrate` and `probeError` are left out (`null`), and the\nstreams carry less (see `StreamDto`); `id`, `durationMs`, the subtitles and the chapters\nstay.",
         "required": [
           "id",
-          "fileName",
-          "size",
           "streams",
           "externalSubtitles",
           "chapters"
@@ -7721,7 +7723,11 @@
             }
           },
           "fileName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for a caller whose role hides file details."
           },
           "id": {
             "type": "integer",
@@ -7732,7 +7738,7 @@
               "string",
               "null"
             ],
-            "description": "Full path on the server. Only included with the `manage_libraries` permission."
+            "description": "Full path on the server. Only included with the `manage_libraries` permission (and\nfile details)."
           },
           "probeError": {
             "type": [
@@ -7742,8 +7748,12 @@
             "description": "Set when ffprobe couldn't read the file."
           },
           "size": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes. `null` for a caller whose role hides file details."
           },
           "streams": {
             "type": "array",
@@ -9189,6 +9199,7 @@
       },
       "SortField": {
         "type": "string",
+        "description": "What a library view is sorted by. `size` is a file detail: refused (403) for a caller\nwhose role hides them.",
         "enum": [
           "title",
           "date_added",
@@ -9207,6 +9218,7 @@
       },
       "StreamDto": {
         "type": "object",
+        "description": "A stream of a file. For a caller whose role hides file details, only what a player needs\nto offer tracks and versions stays: `index`, `kind`, `language`, `title`, the `is...`\nflags, a video stream's `width` and `height`, and a subtitle stream's `codec`. Every\nother field is `null`.",
         "required": [
           "index",
           "kind",

@@ -464,7 +464,8 @@ pub struct ItemSummaryDto {
     pub runtime_ms: Option<i64>,
     pub community_rating: Option<f64>,
     pub images: Vec<ImageRef>,
-    /// Technical facts for optional badges (DESIGN.md §6.2) and list columns.
+    /// Technical facts for optional badges (DESIGN.md §6.2) and list columns. For a caller
+    /// whose role hides file details, everything in it but `missingMetadata` is `null`.
     pub media: MediaFacts,
     pub child_count: i64,
     /// Unwatched episodes (series and seasons).
@@ -474,6 +475,8 @@ pub struct ItemSummaryDto {
 }
 
 /// The largest video among an item's files (for a series, any episode's), and its size.
+/// File details: all `null` but `missingMetadata` for a caller whose role hides them
+/// (`fileDetails: false` on their account).
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaFacts {
@@ -484,8 +487,8 @@ pub struct MediaFacts {
     pub video_codec: Option<String>,
     /// `hdr10` | `hlg` | `dolby_vision`.
     pub hdr: Option<String>,
-    /// Bytes on disk (all files).
-    pub size: i64,
+    /// Bytes on disk (all files). `null` for a caller whose role hides file details.
+    pub size: Option<i64>,
     /// No overview, or no poster (movies, series).
     pub missing_metadata: bool,
 }
@@ -543,6 +546,13 @@ impl Resolution {
     }
 }
 
+/// Summaries as this user may see them ([`ItemSummaryDto::for_user`]).
+pub fn summaries(rows: Vec<ItemSummary>, user: &User) -> Vec<ItemSummaryDto> {
+    rows.into_iter()
+        .map(|row| ItemSummaryDto::for_user(row, user))
+        .collect()
+}
+
 pub fn image_refs(images: [(ImageKind, Option<i64>, Option<String>); 4]) -> Vec<ImageRef> {
     images
         .into_iter()
@@ -557,8 +567,11 @@ pub fn image_refs(images: [(ImageKind, Option<i64>, Option<String>); 4]) -> Vec<
         .collect()
 }
 
-impl From<ItemSummary> for ItemSummaryDto {
-    fn from(s: ItemSummary) -> Self {
+impl ItemSummaryDto {
+    /// The summary as this user may see it: without the technical facts when their role
+    /// hides file details.
+    pub fn for_user(s: ItemSummary, user: &User) -> Self {
+        let details = user.file_details;
         Self {
             id: s.id,
             library_id: s.library_id,
@@ -578,12 +591,12 @@ impl From<ItemSummary> for ItemSummaryDto {
                 (ImageKind::Logo, s.logo_tag, None),
             ]),
             media: MediaFacts {
-                resolution: Resolution::of(s.video_width, s.video_height),
-                width: s.video_width,
-                height: s.video_height,
-                video_codec: s.video_codec,
-                hdr: s.hdr,
-                size: s.total_size,
+                resolution: Resolution::of(s.video_width, s.video_height).filter(|_| details),
+                width: s.video_width.filter(|_| details),
+                height: s.video_height.filter(|_| details),
+                video_codec: s.video_codec.filter(|_| details),
+                hdr: s.hdr.filter(|_| details),
+                size: details.then_some(s.total_size),
                 missing_metadata: s.missing_metadata,
             },
             child_count: s.child_count,
@@ -597,6 +610,8 @@ impl From<ItemSummary> for ItemSummaryDto {
     }
 }
 
+/// What a library view is sorted by. `size` is a file detail: refused (403) for a caller
+/// whose role hides them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SortField {
@@ -607,6 +622,24 @@ pub enum SortField {
     Rating,
     Runtime,
     Size,
+}
+
+impl SortField {
+    /// Sorting by it shows a file detail (size, bitrate, codecs).
+    pub fn is_file_detail(self) -> bool {
+        match self {
+            Self::Size => true,
+            Self::Title | Self::DateAdded | Self::Year | Self::Rating | Self::Runtime => false,
+        }
+    }
+}
+
+/// The 403 for sorting or filtering by a file detail when the caller's role hides them: the
+/// order and the matches would tell what the fields don't.
+pub fn file_details_hidden() -> crate::error::ApiError {
+    crate::error::ApiError::forbidden(
+        "your role doesn't show file details, so it can't sort or filter by them",
+    )
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -629,7 +662,9 @@ pub struct ListItemsParams {
     pub search: Option<String>,
     /// `true`: watched only; `false`: not yet watched.
     pub played: Option<bool>,
-    /// Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches.
+    /// Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,
+    /// `codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller
+    /// whose role hides them.
     pub resolution: Option<String>,
     /// Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches.
     pub codec: Option<String>,
@@ -650,7 +685,9 @@ pub struct ListItemsParams {
     pub offset: i64,
 }
 
-/// What a library's filter menus can offer: only values that occur in it.
+/// What a library's filter menus can offer: only values that occur in it. For a caller
+/// whose role hides file details, `resolutions` and `videoCodecs` are empty and `hdr` is
+/// `false`.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryFilterOptions {
@@ -707,6 +744,10 @@ pub struct ExternalId {
     pub value: String,
 }
 
+/// A stream of a file. For a caller whose role hides file details, only what a player needs
+/// to offer tracks and versions stays: `index`, `kind`, `language`, `title`, the `is...`
+/// flags, a video stream's `width` and `height`, and a subtitle stream's `codec`. Every
+/// other field is `null`.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamDto {
@@ -732,11 +773,39 @@ pub struct StreamDto {
     pub bitrate: Option<i64>,
 }
 
-impl From<MediaStream> for StreamDto {
-    fn from(s: MediaStream) -> Self {
+impl StreamDto {
+    /// The stream with (`details`) or without its file details.
+    pub fn new(s: MediaStream, details: bool) -> Self {
+        let kind = s.kind.unwrap_or(StreamKind::Data);
+        if !details {
+            // The picture size labels versions and bounds the quality menu; a subtitle's
+            // format says whether a player can draw it.
+            let video = kind == StreamKind::Video;
+            return Self {
+                index: s.index,
+                kind,
+                codec: s.codec.filter(|_| kind == StreamKind::Subtitle),
+                profile: None,
+                language: s.language,
+                title: s.title,
+                is_default: s.is_default,
+                is_forced: s.is_forced,
+                is_hearing_impaired: s.is_hearing_impaired,
+                is_commentary: s.is_commentary,
+                width: s.width.filter(|_| video),
+                height: s.height.filter(|_| video),
+                frame_rate: None,
+                bit_depth: None,
+                hdr: None,
+                channels: None,
+                channel_layout: None,
+                sample_rate: None,
+                bitrate: None,
+            };
+        }
         Self {
             index: s.index,
-            kind: s.kind.unwrap_or(StreamKind::Data),
+            kind,
             codec: s.codec,
             profile: s.profile,
             language: s.language,
@@ -798,15 +867,22 @@ impl From<Chapter> for ChapterDto {
     }
 }
 
+/// One file (version) of an item. For a caller whose role hides file details, `fileName`,
+/// `path`, `size`, `container`, `bitrate` and `probeError` are left out (`null`), and the
+/// streams carry less (see `StreamDto`); `id`, `durationMs`, the subtitles and the chapters
+/// stay.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaFileDto {
     pub id: i64,
-    pub file_name: String,
-    /// Full path on the server. Only included with the `manage_libraries` permission.
+    /// `null` for a caller whose role hides file details.
+    pub file_name: Option<String>,
+    /// Full path on the server. Only included with the `manage_libraries` permission (and
+    /// file details).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    pub size: i64,
+    /// Bytes. `null` for a caller whose role hides file details.
+    pub size: Option<i64>,
     pub container: Option<String>,
     pub duration_ms: Option<i64>,
     pub bitrate: Option<i64>,
@@ -823,22 +899,28 @@ impl MediaFileDto {
         streams: Vec<MediaStream>,
         subs: Vec<ExternalSubtitle>,
         chapters: Vec<Chapter>,
-        include_path: bool,
+        user: &User,
     ) -> Self {
+        let details = user.file_details;
         let file_name = std::path::Path::new(&f.path)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        // Where a file is on the server is for people who manage the libraries.
+        let include_path = details && user.can(Permission::ManageLibraries);
         Self {
             id: f.id,
-            file_name,
+            file_name: details.then_some(file_name),
             path: include_path.then_some(f.path),
-            size: f.size,
-            container: f.container,
+            size: details.then_some(f.size),
+            container: f.container.filter(|_| details),
             duration_ms: f.duration_ms,
-            bitrate: f.bitrate,
-            probe_error: f.probe_error,
-            streams: streams.into_iter().map(Into::into).collect(),
+            bitrate: f.bitrate.filter(|_| details),
+            probe_error: f.probe_error.filter(|_| details),
+            streams: streams
+                .into_iter()
+                .map(|s| StreamDto::new(s, details))
+                .collect(),
             external_subtitles: subs.into_iter().map(Into::into).collect(),
             chapters: chapters.into_iter().map(Into::into).collect(),
         }
@@ -854,10 +936,11 @@ pub struct ChildItemDto {
     pub overview: Option<String>,
 }
 
-impl From<ChildSummary> for ChildItemDto {
-    fn from(c: ChildSummary) -> Self {
+impl ChildItemDto {
+    /// See [`ItemSummaryDto::for_user`].
+    pub fn for_user(c: ChildSummary, user: &User) -> Self {
         Self {
-            summary: c.summary.into(),
+            summary: ItemSummaryDto::for_user(c.summary, user),
             overview: c.overview,
         }
     }
@@ -1111,6 +1194,8 @@ pub struct FilterRule {
     pub value: serde_json::Value,
 }
 
+/// What a filter rule looks at. `resolution`, `codec`, `hdr` and `size` are file details:
+/// a filter that uses one is refused (403) for a caller whose role hides them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FilterField {
@@ -1139,10 +1224,33 @@ pub enum FilterOp {
     Lt,
 }
 
+impl FilterField {
+    /// Filtering by it shows a file detail (size, bitrate, codecs).
+    pub fn is_file_detail(self) -> bool {
+        match self {
+            Self::Resolution | Self::Codec | Self::Hdr | Self::Size => true,
+            Self::Title
+            | Self::Genre
+            | Self::Year
+            | Self::Rating
+            | Self::Runtime
+            | Self::Added
+            | Self::Played
+            | Self::MissingMetadata => false,
+        }
+    }
+}
+
 const MAX_FILTER_RULES: usize = 50;
 const MAX_FILTER_DEPTH: usize = 3;
 
 impl FilterGroup {
+    /// A rule here, or in a nested group, looks at a file detail.
+    pub fn uses_file_details(&self) -> bool {
+        self.rules.iter().any(|r| r.field.is_file_detail())
+            || self.groups.iter().any(Self::uses_file_details)
+    }
+
     /// Checks the rules and turns them into the database's filter (a message on bad input).
     pub fn to_db(&self) -> Result<truckbed_db::items::FilterExpr, String> {
         let mut rules = 0;
