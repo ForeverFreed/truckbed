@@ -37,6 +37,8 @@
   --fade-to-bg: linear-gradient(to top, var(--bg), rgb(14 15 17 / 0%) 60%);
   /* Derived: a translucent hover fill for controls drawn over video or artwork. */
   --overlay-hover: rgb(255 255 255 / 14%);
+  /* The ink of touch press feedback, over any surface or artwork. */
+  --press: rgb(255 255 255 / 12%);
 
   /* §4.3 Typography: `font` shorthands, in rem so OS font scaling and TV mode (×1.5) apply. */
   --font-ui: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -165,6 +167,12 @@
   --dialog-w-wide: 720px;
   /* Pull-to-refresh (DESIGN.md §12.2): how far to pull before letting go refreshes. */
   --pull-distance: 64px;
+}
+
+/* A shell that draws the tab bar itself (ShellBridge.tabBar) ends the page above it, so the
+   page leaves no room for one. */
+html[data-shell-tabbar] {
+  --tabbar-h: 0px;
 }
 
 /* Phones: the tab bar sits at the bottom edge and covers the safe-area inset itself. */

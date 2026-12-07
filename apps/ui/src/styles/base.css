@@ -12,8 +12,11 @@
 }
 
 html {
-  /* The app's own pull-to-refresh replaces the browser's pull-to-reload (DESIGN.md §12.2). */
-  overscroll-behavior-y: contain;
+  /* The app's own pull-to-refresh replaces the browser's pull-to-reload, and the page doesn't
+     stretch when pulled past its end: fixed bars would stretch with it (DESIGN.md §12.2). */
+  overscroll-behavior-y: none;
+  /* Touch has its own press feedback (below) in place of the browser's tap flash. */
+  -webkit-tap-highlight-color: transparent;
   /* Focus moved by keys or a remote scrolls clear of the sticky top bar. */
   scroll-padding-block-start: calc(var(--sticky-top) + var(--space-3));
   font-size: 100%;
@@ -135,6 +138,48 @@ samp {
     transition-property: opacity, background-color, color, border-color !important;
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
+  }
+}
+
+/* Press feedback for touch (lib/pressFeedback.ts, DESIGN.md §12.2): one layer, laid over the
+   control under the finger, with ink growing from where the finger landed. Controls in the
+   scrolling page get it below the sticky bars they may be scrolled under. */
+.press-layer {
+  position: fixed;
+  z-index: calc(var(--z-sticky) - 1);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.press-layer[data-pinned] {
+  z-index: var(--z-tooltip);
+}
+
+.press-layer[data-on] {
+  opacity: 1;
+  transition: none;
+}
+
+.press-ink {
+  position: absolute;
+  border-radius: var(--radius-full);
+  background: var(--press);
+  transform: translate(-50%, -50%) scale(0.25);
+}
+
+.press-layer[data-on] .press-ink {
+  transform: translate(-50%, -50%) scale(1);
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+/* Reduced motion: the control is tinted whole, nothing grows. */
+@media (prefers-reduced-motion: reduce) {
+  .press-ink,
+  .press-layer[data-on] .press-ink {
+    transform: translate(-50%, -50%);
+    transition: none;
   }
 }
 

@@ -3,7 +3,7 @@ import { idle, settled } from "./wait";
 
 /**
  * Touch (DESIGN.md §12.2) on a phone (the xs tier: touch, coarse pointer): pull-to-refresh,
- * long-press menus as bottom sheets, and 44×44 touch targets on the main screens.
+ * press feedback, long-press menus as bottom sheets, and 44×44 touch targets on the main screens.
  */
 
 // eslint-disable-next-line no-empty-pattern
@@ -125,6 +125,50 @@ const smallTargets = (page: Page) =>
     }
     return out;
   });
+
+test("a finger on a control shows press feedback over it; a mouse doesn't", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/libraries");
+  const row = page.locator("main a[href^='/library/']").first();
+  await expect(row).toBeVisible();
+  await settled(page);
+  const layer = page.locator(".press-layer");
+  const box = (await row.boundingBox())!;
+
+  // A mouse press: hover and focus are its feedback.
+  await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  await page.mouse.down();
+  await idle(page);
+  await expect(page.locator(".press-layer[data-on]")).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+
+  // A finger resting on the row: the layer covers exactly that row, ink under the finger.
+  const cdp = await page.context().newCDPSession(page);
+  const point = { x: Math.round(box.x + 40), y: Math.round(box.y + box.height / 2) };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  await expect(layer).toHaveAttribute("data-on", "");
+  const over = (await layer.boundingBox())!;
+  for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(over[side] - box[side]), side).toBeLessThan(1);
+  expect(await layer.getAttribute("aria-hidden")).toBe("true");
+  // Lifting the finger is the tap: the feedback goes and the row opens.
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+  await expect(page).toHaveURL(/\/library\/\d+$/);
+  await expect(page.locator(".press-layer[data-on]")).toHaveCount(0);
+});
+
+test("a tap in the middle of a poster opens the title, not the Play button that focus brings up", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/library/1");
+  // A movie: its card has the centre Play button for hover and focus.
+  const card = page.locator("main a[href^='/item/']").first();
+  await expect(card).toBeVisible();
+  await settled(page);
+  const box = (await card.boundingBox())!;
+  await touch(page, { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) });
+  await expect(page).toHaveURL(/\/item\/\d+$/);
+});
 
 test("every player control is on screen at a phone's width", async ({ page }) => {
   await signIn(page);

@@ -2,6 +2,7 @@ package truckbed.shell
 
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.View
 import androidx.activity.OnBackPressedCallback
 import com.getcapacitor.BridgeActivity
 import com.getcapacitor.CapConfig
@@ -33,6 +34,8 @@ class MainActivity : BridgeActivity() {
             .create()
         super.onCreate(savedInstanceState)
         screen.install()
+        // Pulled past its end, a WebView stretches everything it shows, fixed bars included.
+        bridge.webView.overScrollMode = View.OVER_SCROLL_NEVER
 
         // Back walks the page's history (the UI's overlays and its player are history entries);
         // on the first page it puts the app in the background instead of closing it.

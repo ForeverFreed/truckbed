@@ -293,7 +293,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Builds are debug builds for sideloading** for now. Nothing proprietary goes in (no Google-only libraries such as the Cast SDK), so F-Droid stays possible. Which stores to publish to is decided later.
 - **The application ID is a placeholder** (`io.github.foreverfreed.truckbed.preview`, in `apps/capacitor/android/variables.gradle` and `apps/capacitor/capacitor.config.json`) until the first release ([open question](roadmap.md#open-questions)). The code's package (`truckbed.shell`) doesn't depend on it.
 - **Sign-in:** the WebView holds the session cookie; Media3 gets a stream token per playback, never the cookie.
-- **System bars:** Capacitor keeps the page clear of them. The UI doesn't draw edge to edge in the app *(planned, with `viewport-fit=cover` in the UI)*.
+- **System bars:** the app pads the page clear of them and of the camera cutout itself (`Screen.kt`), in place of Capacitor's handling, which can't let the video fill the screen. In full screen nothing is padded and the page gets the insets (`ShellBridge.safeArea`). Outside full screen the UI doesn't draw edge to edge *(planned)*.
+- **What is native:** the player and the phone tab bar (`ShellBridge.tabBar`) are the app's own views; every screen stays the server's UI, which answers touch like an app (press feedback, no overscroll stretch: DESIGN.md §12.2). Rejected: building the screens natively, a second UI to keep in step with every server version.
 - **Tooling:** `dev/android` builds the app and runs it on a headless emulator, in an image of its own on top of the dev image. `dev/truckbed check` type-checks the shell's JavaScript against the UI's bridge types and runs its tests, but doesn't build the APK.
 - **Testing:** the repository's tooling uses the emulator only. Real devices are tried by hand.
 

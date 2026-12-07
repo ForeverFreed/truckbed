@@ -3,7 +3,7 @@ import { resolveBridge, type PlatformFullscreen, type ShellBridge, type ShellEve
 /**
  * Where the UI runs (docs/decisions.md, "Player and Platform interfaces"): a plain browser, or a
  * native shell that injected a bridge (`./bridge.ts`). Everything that depends on the device goes
- * through here: TV detection, the remote's Back key, full screen, media keys, safe-area insets, the
+ * through here: TV detection, the remote's Back key, full screen, the tab bar, media keys, safe-area insets, the
  * server switcher, the picture-in-picture hint and the shell's events. Playback capabilities are in
  * `./capabilities.ts` (loaded with the pages that need them) and the player in `@/player`. The
  * browser's behaviour is the default; a shell overrides what it provides.
@@ -42,6 +42,8 @@ export const platform = {
   isBackKey: (e: KeyboardEvent) =>
     BACK_KEYS.includes(e.key) || BACK_CODES.includes(e.keyCode) || (e.key === "Backspace" && !isText(e.target as HTMLElement)) || shell?.isBackKey?.(e) === true,
   fullscreen: shell?.fullscreen ?? browserFullscreen,
+  /** The shell's own phone tab bar, or `null` where the UI draws it (`ShellBridge.tabBar`). */
+  tabBar: shell?.tabBar ?? null,
   /** The player claims the remote's media keys while it's open. */
   mediaKeys: (active: boolean) => shell?.mediaKeys?.(active),
   /** The shell's player needs a stream token in its URLs (`ShellBridge.streamToken`). */

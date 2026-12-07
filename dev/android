@@ -95,6 +95,8 @@ case "${1:-}" in
     emulator)
         [[ -e /dev/kvm ]] || { echo "the emulator needs /dev/kvm" >&2; exit 1; }
         docker rm -f truckbed-android-emulator >/dev/null 2>&1 || true
+        # That container held the AVD: a lock it left behind would stop the next start.
+        find "$STATE/android" -maxdepth 4 -path '*/truckbed.avd/*.lock' -exec rm -rf {} +
         docker run -d --name truckbed-android-emulator --init --network host --device /dev/kvm \
             --user "$(id -u):$(id -g)" -v "$REPO:/src" -v "$STATE:/state" \
             -e HOME=/state/android/home -e ANDROID_ADB_SERVER_PORT=$ADB_PORT "$EMU_IMAGE" sh -c "

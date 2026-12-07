@@ -137,6 +137,26 @@ test("phones: the top bar leads back from a library, a title and the settings pa
   await expect(page).toHaveURL(/\/settings$/);
 });
 
+test("phones: a tab's own tap goes to its first page, then to the top of it", async ({ page }) => {
+  test.skip(!isPhone(page), "the tab bar: phones");
+  await signIn(page);
+  const tab = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Libraries" });
+  await page.goto(await catalogPath(page));
+  await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
+  await tab.click();
+  await expect(page).toHaveURL(/\/libraries$/);
+  await expect(page.locator("main a[href^='/library/']").first()).toBeVisible();
+  // On the first page already: the same tap stays there, at the top. A short screen makes the list scroll.
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 320 });
+  await page.evaluate(() => window.scrollTo(0, 10_000));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const entries = await page.evaluate(() => history.length);
+  await tab.click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page).toHaveURL(/\/libraries$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+});
+
 test("a deep library page loads its items (virtualized paging)", async ({ page }) => {
   await signIn(page);
   await page.goto(await catalogPath(page));

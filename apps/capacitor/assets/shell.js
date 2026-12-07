@@ -17,7 +17,7 @@
   const plugin = () => window.Capacitor?.Plugins?.TruckBedShell;
 
   /**
-   * @param {"player" | "toggleFullscreen" | "pipHint" | "changeServer"} method
+   * @param {"player" | "toggleFullscreen" | "pipHint" | "changeServer" | "tabBar"} method
    * @param {Record<string, unknown>} [args]
    */
   function send(method, args) {
@@ -257,6 +257,17 @@
     });
   }
 
+  /** @type {Set<(id: string) => void>} */
+  const tabListeners = new Set();
+  let tabsSubscribed = false;
+  /** Taps on the app's tab bar (TabBar.kt), subscribed to at first use. */
+  function subscribeTabs() {
+    const p = plugin();
+    if (tabsSubscribed || !p) return;
+    tabsSubscribed = true;
+    void p.addListener("tab", ({ id }) => tabListeners.forEach((fn) => fn(id)));
+  }
+
   /** @type {ShellBridge} */
   const bridge = {
     version: 1,
@@ -274,6 +285,15 @@
       subscribeScreen();
       safeAreaListeners.add(fn);
       return () => void safeAreaListeners.delete(fn);
+    },
+    // The app draws the phone tab bar below the page.
+    tabBar: {
+      set: (state) => send("tabBar", state ?? { tabs: null }),
+      onSelect(fn) {
+        subscribeTabs();
+        tabListeners.add(fn);
+        return () => void tabListeners.delete(fn);
+      },
     },
     // The WebView has no element full screen: the shell hides the system bars and lets the
     // video fill the screen instead.

@@ -12,7 +12,7 @@ import {
   User as UserIcon,
   type LucideIcon,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
 import { useLibraries, usePlaybackSessions, usePreferences, useViews } from "@/api/queries";
@@ -23,6 +23,8 @@ import { hasPreviousEntry, isPreviousEntry } from "@/lib/historyTrail";
 import { useCurrentPage, usePageParent, type PageParent } from "@/lib/pageTitle";
 import { useIsAdmin } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { platform } from "@/platform";
+import type { ShellTab, ShellTabBar } from "@/platform/bridge";
 import { IconButton } from "./Button";
 import { Icon } from "./Icon";
 import s from "./AppShell.module.css";
@@ -47,7 +49,8 @@ const inSettings = (path: string) => path.startsWith("/settings") || path.starts
 
 /**
  * The app shell (DESIGN.md §5.1). `lg`+: persistent sidebar, collapsible to icons
- * (remembered). `md`: sidebar collapsed to icons by default. Below `md`: a bottom tab bar.
+ * (remembered). `md`: sidebar collapsed to icons by default. Below `md`: a bottom tab bar,
+ * the UI's own or the one a shell draws (`ShellBridge.tabBar`).
  * Top bar: breadcrumb (on phones a back link to the page above), search, active sessions
  * (admins), profile. Nothing else.
  */
@@ -84,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
-      {phone && <TabBar />}
+      {phone && (platform.tabBar ? <ShellTabs bar={platform.tabBar} /> : <TabBar />)}
       <Suspense fallback={null}>
         <LiveEvents />
         {overlay === "palette" && <CommandPalette onClose={closeOverlay} />}
@@ -281,36 +284,96 @@ function SessionsIndicator() {
   );
 }
 
+type Tab = { id: ShellTab["icon"]; to: string; icon: LucideIcon; label: string; match?: (path: string) => boolean };
+
+/** The phone tabs (DESIGN.md §5.1). */
+function useTabs(): Tab[] {
+  const { t } = useTranslation();
+  return [
+    { id: "home", to: "/", icon: House, label: t("nav.home") },
+    { id: "search", to: "/search", icon: Search, label: t("nav.search") },
+    { id: "libraries", to: "/libraries", icon: LibraryIcon, label: t("nav.libraries"), match: inLibraries },
+    { id: "profile", to: "/settings", icon: UserIcon, label: t("nav.profile"), match: inSettings },
+  ];
+}
+
+/** Whether the page at `path` is reached through `tab`. */
+const underTab = (tab: Tab, path: string) => (tab.match ? tab.match(path) : path === tab.to || (tab.to !== "/" && path.startsWith(`${tab.to}/`)));
+
+/** Whether the page showing is `tab`'s first page as the tab opens it (no query: Search with a query isn't). */
+const onFirstPage = (tab: Tab, { pathname, search }: { pathname: string; search: string }) => pathname === tab.to && !search;
+
+/**
+ * A tap on a tab: its first page, or the top of that page when it's the one showing. The
+ * address is read at the tap: a shell's tap can arrive while a navigation is still rendering.
+ */
+function useSelectTab() {
+  const navigate = useNavigate();
+  return (tab: Tab) => {
+    if (!onFirstPage(tab, window.location)) void navigate(tab.to);
+    else window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+}
+
 function TabBar() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const tabs: { to: string; icon: LucideIcon; label: string; end?: boolean; match?: (path: string) => boolean }[] = [
-    { to: "/", icon: House, label: t("nav.home"), end: true },
-    { to: "/search", icon: Search, label: t("nav.search") },
-    { to: "/libraries", icon: LibraryIcon, label: t("nav.libraries"), match: inLibraries },
-    { to: "/settings", icon: UserIcon, label: t("nav.profile"), match: inSettings },
-  ];
+  const tabs = useTabs();
+  const select = useSelectTab();
   return (
     <nav className={s.tabbar} aria-label={t("nav.main")}>
       <ul className={s.tabList}>
         {tabs.map((tab) => (
-          <li key={tab.to}>
-            {tab.match ? (
-              <Link to={tab.to} className={s.tab} aria-current={tab.match(pathname) ? "page" : undefined}>
-                <Icon icon={tab.icon} size="lg" />
-                <span className={s.tabLabel}>{tab.label}</span>
-              </Link>
-            ) : (
-              <NavLink to={tab.to} end={tab.end} className={s.tab}>
-                <Icon icon={tab.icon} size="lg" />
-                <span className={s.tabLabel}>{tab.label}</span>
-              </NavLink>
-            )}
+          <li key={tab.id}>
+            <Link
+              to={tab.to}
+              className={s.tab}
+              aria-current={underTab(tab, pathname) ? "page" : undefined}
+              onClick={(e) => {
+                // Already on the tab's first page: the link would open it again.
+                if (!onFirstPage(tab, window.location)) return;
+                e.preventDefault();
+                select(tab);
+              }}
+            >
+              <Icon icon={tab.icon} size="lg" />
+              <span className={s.tabLabel}>{tab.label}</span>
+            </Link>
           </li>
         ))}
       </ul>
     </nav>
   );
+}
+
+/**
+ * The tab bar in a shell that draws it itself (`ShellBridge.tabBar`): the shell is told the
+ * tabs and which is current, its taps are followed, and the page leaves no room for a bar
+ * (`data-shell-tabbar`, tokens.css). Renders nothing.
+ */
+function ShellTabs({ bar }: { bar: ShellTabBar }) {
+  const { pathname } = useLocation();
+  const tabs = useTabs();
+  const select = useSelectTab();
+  const current = tabs.find((tab) => underTab(tab, pathname))?.id ?? null;
+  const state = JSON.stringify({ tabs: tabs.map(({ id, label }) => ({ id, label, icon: id })), current });
+  useEffect(() => {
+    bar.set(JSON.parse(state) as Parameters<ShellTabBar["set"]>[0]);
+  }, [bar, state]);
+  const onSelect = useEffectEvent((id: string) => {
+    const tab = tabs.find((x) => x.id === id);
+    if (tab) select(tab);
+  });
+  useEffect(() => {
+    document.documentElement.setAttribute("data-shell-tabbar", "");
+    const off = bar.onSelect(onSelect);
+    return () => {
+      off();
+      bar.set(null);
+      document.documentElement.removeAttribute("data-shell-tabbar");
+    };
+  }, [bar]);
+  return null;
 }
 
 /** The link in <main> that had focus, so Back can put focus back on it (a card, a row link). */

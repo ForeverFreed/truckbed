@@ -64,6 +64,12 @@ export type ShellBridge = {
   pipHint?(eligible: boolean): void;
   /** Extra remote Back keys beyond the browser's (webOS 461, Tizen 10009, BrowserBack…). */
   isBackKey?(e: KeyboardEvent): boolean;
+  /**
+   * The shell draws the phone tab bar itself, outside the page, so it stays put whatever the
+   * page does and answers a finger the way the platform's own bars do. The UI then shows none
+   * of its own and leaves no room for one: the shell ends the page above its bar.
+   */
+  tabBar?: ShellTabBar;
   /** Full screen handled by the shell (e.g. the app window), instead of the element's. */
   fullscreen?: PlatformFullscreen;
   /** The player opened (`true`) or closed: claim or release the remote's media keys (Tizen `registerKey`). They arrive as `Media*` key events. */
@@ -84,6 +90,27 @@ export type ShellBridge = {
  *   fresh `playbackCapabilities()`.
  */
 export type ShellEvent = "safeArea" | "capabilities";
+
+/**
+ * One tab of the phone tab bar. `icon` names the picture: a shell that doesn't know a name
+ * (a tab added by a newer UI) shows a plain mark with the label.
+ */
+export type ShellTab = { id: string; label: string; icon: "home" | "search" | "libraries" | "profile" };
+
+export type ShellTabBar = {
+  /**
+   * Show these tabs, with `current` marked (`null`: the page is under none of them); or, with
+   * `null`, show no bar: the UI's shell isn't on screen (signed out, the player) or the layout
+   * has a sidebar instead. Called on every change.
+   */
+  set(state: { tabs: ShellTab[]; current: string | null } | null): void;
+  /**
+   * Calls `fn` with a tab's `id` when the viewer taps it, the current one included; returns
+   * the unsubscribe. The page does the navigating and answers with `set`; the shell may mark
+   * the tapped tab at once.
+   */
+  onSelect(fn: (id: string) => void): () => void;
+};
 
 /** CSS pixels from each edge of the viewport. */
 export type SafeAreaInsets = { top: number; right: number; bottom: number; left: number };

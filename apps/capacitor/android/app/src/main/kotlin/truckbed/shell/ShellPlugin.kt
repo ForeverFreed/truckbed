@@ -68,8 +68,11 @@ class ShellPlugin : Plugin() {
             override fun onPageStarted(webView: WebView) {
                 PlayerHost.stop()
                 screen.setPlayerOpen(false)
+                screen.tabBar?.set(null, null)
             }
         })
+        // `ShellBridge.tabBar`: the page hears a tap as the `tab` event.
+        screen.tabBar = TabBar(activity, web) { id -> notifyListeners("tab", JSObject().put("id", id)) }
         // Full screen belongs to the player screen: on a phone held sideways it starts with it.
         PlayerHost.onActive = { active -> screen.setPlayerOpen(active) }
         // `ShellBridge.fullscreen`'s state. Kept for a page that isn't listening yet.
@@ -109,6 +112,17 @@ class ShellPlugin : Plugin() {
     @PluginMethod
     fun toggleFullscreen(call: PluginCall) {
         activity.runOnUiThread { screen.toggleFullscreen(PlayerHost.landscapeVideo) }
+        call.resolve()
+    }
+
+    /** `ShellBridge.tabBar.set`: `{ tabs: [{ id, label, icon }], current }`, or `{ tabs: null }` for no bar. */
+    @PluginMethod
+    fun tabBar(call: PluginCall) {
+        val tabs = call.getArray("tabs", null)?.let { list ->
+            (0 until list.length()).map { list.getJSONObject(it) }.map { TabBar.Tab(it.getString("id"), it.getString("label"), it.optString("icon")) }
+        }
+        val current = call.getString("current")
+        activity.runOnUiThread { screen.tabBar?.set(tabs, current) }
         call.resolve()
     }
 

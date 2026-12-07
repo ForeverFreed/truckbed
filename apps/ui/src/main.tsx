@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./i18n";
 import "./styles/base.css";
 import { App } from "./App";
+import { initPressFeedback } from "./lib/pressFeedback";
 import { initSpatialNav } from "./lib/spatialNav";
 import { initTvLayout } from "./lib/tv";
 import { initShellSafeArea } from "./platform";
@@ -11,6 +12,7 @@ import { initShellSafeArea } from "./platform";
 initTvLayout();
 initSpatialNav();
 initShellSafeArea();
+initPressFeedback();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root missing from index.html");

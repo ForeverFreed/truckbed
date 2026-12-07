@@ -4,8 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
  * The optional members of shell bridge v1 (docs/decisions.md, "Player and Platform interfaces";
  * `src/platform/bridge.ts` and `src/player/types.ts`): capabilities that extend the browser's,
  * stream tokens, media metadata, a native surface under the page, the picture-in-picture hint,
- * controls visibility, safe-area insets, the shell's events, Switch server and native subtitle
- * formats. A fake shell is injected the way a real one would be (`window.truckbedShell`).
+ * controls visibility, safe-area insets, the shell's events, Switch server, native subtitle
+ * formats and the shell's own tab bar. A fake shell is injected the way a real one would be (`window.truckbedShell`).
  */
 
 /** What the fake shell is given (serialised into the page). */
@@ -14,6 +14,8 @@ type Options = {
   surface?: "page" | "under-page";
   safeArea?: { top: number; right: number; bottom: number; left: number };
   changeServer?: boolean;
+  /** The shell draws the phone tab bar. */
+  tabBar?: boolean;
   subtitleFormats?: string[];
   /** The engine has no `setSubtitleOffset`. */
   noOffset?: boolean;
@@ -33,6 +35,7 @@ type ShellLog = {
   pip: boolean[];
   controls: boolean[];
   changeServer: number;
+  tabs: ({ tabs: { id: string; label: string; icon: string }[]; current: string | null } | null)[];
 };
 
 type PlaybackBody = {
@@ -44,7 +47,7 @@ type PlaybackBody = {
 
 function installShell(opts: Options) {
   type Fn = () => void;
-  const log: ShellLog = { loads: [], detected: [], subtitles: [], pip: [], controls: [], changeServer: 0 };
+  const log: ShellLog = { loads: [], detected: [], subtitles: [], pip: [], controls: [], changeServer: 0, tabs: [] };
   const listeners: Record<string, Set<Fn>> = {};
   const emit = (e: string) => listeners[e]?.forEach((fn) => fn());
   const fake: Record<string, unknown> = {
@@ -129,6 +132,15 @@ function installShell(opts: Options) {
     safeArea: opts.safeArea ? () => w.__insets : undefined,
     changeServer: opts.changeServer ? () => log.changeServer++ : undefined,
     pipHint: (eligible: boolean) => log.pip.push(eligible),
+    tabBar: opts.tabBar
+      ? {
+          set: (state: ShellLog["tabs"][number]) => log.tabs.push(state),
+          onSelect(fn: (id: string) => void) {
+            w.__tabSelect = fn;
+            return () => (w.__tabSelect = undefined);
+          },
+        }
+      : undefined,
     on(event: string, fn: Fn) {
       (shellListeners[event] ??= new Set()).add(fn);
       return () => void shellListeners[event]!.delete(fn);
@@ -330,6 +342,42 @@ test("the shell's safe-area insets reach the layout and follow its event", async
     await shellEmit(page, "safeArea");
     await expect(page.getByRole("navigation", { name: "Main" }).last()).toHaveCSS("padding-bottom", "20px");
   }
+});
+
+test("a shell's own tab bar: the UI shows none, tells it the tabs and follows its taps", async ({ page }, info) => {
+  test.skip(info.project.name !== "xs", "the tab bar: phones");
+  await signIn(page, "bridge-tabs");
+  await page.addInitScript(installShell, { tabBar: true } satisfies Options);
+  const tap = (id: string) => page.evaluate((tab) => (window as unknown as { __tabSelect(id: string): void }).__tabSelect(tab), id);
+  await page.goto("/");
+  await expect.poll(async () => last((await shellLog(page)).tabs)?.current).toBe("home");
+  expect(last((await shellLog(page)).tabs)?.tabs).toEqual([
+    { id: "home", label: "Home", icon: "home" },
+    { id: "search", label: "Search", icon: "search" },
+    { id: "libraries", label: "Libraries", icon: "libraries" },
+    { id: "profile", label: "Profile", icon: "profile" },
+  ]);
+  // No bar of the UI's own, and no room left for one.
+  await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+  await expect(page.locator("#main").locator("..")).toHaveCSS("padding-bottom", "0px");
+
+  await tap("libraries");
+  await expect(page).toHaveURL(/\/libraries$/);
+  await expect.poll(async () => last((await shellLog(page)).tabs)?.current).toBe("libraries");
+  // A page under a tab keeps it current; the tab's own tap goes back to its first page.
+  await page.locator("main a[href^='/library/']").first().click();
+  await expect(page).toHaveURL(/\/library\/\d+$/);
+  expect(last((await shellLog(page)).tabs)?.current).toBe("libraries");
+  await tap("libraries");
+  await expect(page).toHaveURL(/\/libraries$/);
+
+  // Where the UI's shell isn't on screen, the bar goes.
+  await openPlayer(page, await movieId(page, "Test Pattern One"));
+  await expect.poll(async () => last((await shellLog(page)).tabs)).toBeNull();
+  // Back on a page with the shell, under none of the tabs.
+  await page.goBack();
+  await expect.poll(async () => last((await shellLog(page)).tabs)?.tabs.length).toBe(4);
+  expect(last((await shellLog(page)).tabs)?.current).toBeNull();
 });
 
 test("Switch server appears only in a shell that offers it", async ({ page }) => {

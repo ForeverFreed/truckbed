@@ -21,7 +21,8 @@ import androidx.core.view.WindowInsetsControllerCompat
  * are padded clear of the system bars and the camera cutout, so the page needs no insets of
  * its own. In full screen (`ShellBridge.fullscreen`) the bars hide and nothing is padded: the
  * video fills the whole screen, under the cutout too, and the page hears what its controls
- * must keep clear of through [onPageInsets] (`ShellBridge.safeArea`).
+ * must keep clear of through [onPageInsets] (`ShellBridge.safeArea`). The app's [tabBar]
+ * takes the bottom edge while it shows.
  *
  * On a phone, full screen follows the way the phone is held while the player is open:
  * sideways is always full screen, and the full screen button turns the screen instead (see
@@ -33,6 +34,9 @@ class Screen(private val activity: Activity) {
 
     /** The insets (in pixels) the page must keep clear of by itself: none outside full screen. */
     var onPageInsets: ((Insets) -> Unit)? = null
+
+    /** The app's tab bar, placed here with the other edges. */
+    var tabBar: TabBar? = null
 
     /** Full screen began or ended, by the button or by turning the phone. */
     var onFullscreen: ((Boolean) -> Unit)? = null
@@ -60,9 +64,13 @@ class Screen(private val activity: Activity) {
             val keyboard = if (insets.isVisible(WindowInsetsCompat.Type.ime())) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else null
             if (fullscreen) {
                 view.setPadding(0, 0, 0, keyboard ?: 0)
+                tabBar?.place(visible = false, bottomInset = 0)
                 report(if (keyboard == null) edges else Insets.of(edges.left, edges.top, edges.right, 0))
             } else {
-                view.setPadding(edges.left, edges.top, edges.right, keyboard ?: edges.bottom)
+                // The tab bar reaches the screen's bottom edge itself, and goes while the keyboard shows.
+                val bar = tabBar?.wanted == true && keyboard == null
+                view.setPadding(edges.left, edges.top, edges.right, if (bar) 0 else keyboard ?: edges.bottom)
+                tabBar?.place(visible = bar, bottomInset = edges.bottom)
                 report(Insets.NONE)
             }
             // The padding (or the page) has dealt with them: the WebView gets none, so its own

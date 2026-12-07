@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The page background and the accent of the web UI (apps/ui/src/styles/tokens.css). -->
+    <!-- Colours of the web UI (apps/ui/src/styles/tokens.css): the page background, the accent,
+         and what the tab bar is drawn with (the first raised surface, secondary text, the press ink). -->
     <color name="background">#0E0F11</color>
     <color name="accent">#E8A23A</color>
+    <color name="surface">#16181B</color>
+    <color name="text_secondary">#A1A4AA</color>
+    <color name="press">#1FFFFFFF</color>
     <color name="icon_background">#16181B</color>
 </resources>

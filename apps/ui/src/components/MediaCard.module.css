@@ -232,6 +232,23 @@ html[data-tv] .media {
   }
 }
 
+/* A finger: a tap focuses the card as well, and the focus must not bring Play or ⋯ up under
+   the finger, where they would take the tap (`data-touch` on <html>, lib/pressFeedback.ts). */
+html[data-touch] .card:not(.active) .media {
+  transform: none;
+}
+
+html[data-touch] .card .play,
+html[data-touch] .card:not(.active) .more {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html[data-touch] .card:not(.active) .check,
+html[data-touch] .card:not(.active) .count {
+  opacity: 1;
+}
+
 /* Multi-select (DESIGN.md §10): a checkbox in the top-left corner, shown on hover and focus,
    and on every card while anything is selected. Selected cards get an accent ring. */
 .selectBox {
@@ -298,4 +315,9 @@ html[data-tv] .media {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+html[data-touch] .card:not(.selecting) .selectBox {
+  opacity: 0;
+  pointer-events: none;
 }

@@ -54,11 +54,14 @@ declare global {
     toggleFullscreen(args: Record<string, unknown>): Promise<void>;
     pipHint(args: Record<string, unknown>): Promise<void>;
     changeServer(args: Record<string, unknown>): Promise<void>;
+    tabBar(args: Record<string, unknown>): Promise<void>;
     addListener(event: "player", fn: (msg: NativePlayerMessage) => void): Promise<unknown>;
     /** Screen.kt's insets for the page, in CSS pixels. */
     addListener(event: "safeArea", fn: (edges: SafeAreaInsets) => void): Promise<unknown>;
     /** Screen.kt's full screen state, on every change. */
     addListener(event: "fullscreen", fn: (state: { on: boolean }) => void): Promise<unknown>;
+    /** A tap on a tab of TabBar.kt's bar. */
+    addListener(event: "tab", fn: (tab: { id: string }) => void): Promise<unknown>;
   };
 
   interface Window {
