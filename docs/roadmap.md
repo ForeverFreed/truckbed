@@ -283,7 +283,7 @@ Waits for plugin UI extensions and custom routes ([Plugins](#plugins)), then is 
 - **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.
 - **Where the planned features sit.** Whether [Planned features](#planned-features) come before, after or between the client apps (Android, desktop, Android TV) and QSV isn't decided.
 - **Playlists:** private to their owner, or shareable with other users? Proposed: private first.
-- **Metrics and history retention.** Proposed defaults: metrics sampled every 10 s and kept 30 days; watch history kept until cleared.
+- **Metrics retention.** Proposed defaults: metrics sampled every 10 s and kept 30 days.
 - **Account JS budget class.** The budget script already reports it (40 KB: first-run setup, the signed-out pages besides sign-in, Security, the passkey helper). Decide with the other budgets before a release; budgets are [report-only](decisions.md#size-budgets-are-report-only) until then.
 
 ## Before going public

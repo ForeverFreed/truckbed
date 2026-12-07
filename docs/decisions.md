@@ -135,6 +135,21 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Who sees it** *(planned)*: admins see every user's history and statistics. A user sees their own in My settings.
 - **Clearing a user's watch history** removes the history and resets watched marks and resume positions. The user can do it for themselves, an admin for anyone.
 - **Rejected:** clearing only the history log, and asking each time which of the two to clear.
+- **What becomes an entry** *(planned)*: a playback with at least `playback.history_min_seconds` (default 60) of playing time. A change of quality, audio or subtitles stays one entry.
+- **Kept until cleared.** There is no retention setting. An entry outlives its title: it keeps the title's name when the title leaves the library.
+- **Removing one entry** *(planned)* also resets that title's watched mark and resume position, like clearing everything does for every title.
+- **Most played** *(planned)*: the top 10 movies and the top 10 series, ranked by number of entries, over 7, 30 or 90 days or all time. A series counts its episodes' entries. Only accounts with `manage_users` see it, on Server → Statistics.
+- **Rejected:** ranking by different viewers or by time watched; a "Most played" row on Home; a retention period.
+
+### Messages to players
+
+*2026-12-07*
+
+- **Decision** *(planned)*: an account with `manage_users` sends a text message to one playback (from its Activity row) or to everyone watching. The player shows it over the picture and keeps playing.
+- **Stop takes an optional message.** The viewer of a stopped playback sees it with the "stopped" notice.
+- **Paused too long:** `playback.paused_timeout_minutes` (default 0, off) ends a playback paused for longer, and the player says why.
+- **Shutdown message:** when the server stops or restarts it tells every player, with the owner's text if one is set. The server doesn't wait for it to be read; the message stays on the player until the server answers again.
+- **Rejected:** messages to accounts that aren't playing anything; a wait before shutdown, configurable or fixed.
 
 ## Streaming
 
@@ -159,7 +174,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Player reports** say playing, paused or buffering along with the position, every 10 s whether paused or not. A change to or from paused is an event.
 - **How a session ends:** the player ends it, an admin stops it, its HLS session goes (`transcoding.idle_timeout_seconds`), or, for direct play, 90 seconds pass without a report or a request for the file. A direct-play URL carries its session and stops answering when the session ends.
 - **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
-- **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications *(planned)*. Sessions live in memory, like HLS sessions; a stored watch history *(planned)* is built from the events.
+- **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications *(planned)*. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) *(planned)* is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
 - **A paused direct-play tab the browser has put to sleep** stops reporting and its session ends. The next report is told so (`sessionEnded`) and the player starts a session again at the same position.
 - **A session someone else stopped stays stopped.** The player's next report is told so (`sessionStopped`), and it shows a message with Try again instead of carrying on.
 
@@ -171,6 +186,15 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Consequences:** CI encodes in software only, so every hardware backend has a scripted manual test in `dev/hwtest`.
 - **VAAPI on another machine** is tested the way NVENC is: `dev/hwtest vaapi <ssh host>` builds the tests in the dev container and runs them on the machine with the card, in a container with the release image's ffmpeg and Mesa, so the result says what the image does on that card.
 - **NVENC floor:** Pascal (6th-generation NVENC): H.264 and 8/10-bit HEVC encode, no HEVC B-frames, no AV1. Ladders target H.264 or HEVC, and AV1 sources decode on the CPU. Segment alignment is tested there with a fixed GOP and forced IDR frames.
+
+### Hardware codec switches
+
+*2026-12-07*
+
+- **Decision** *(planned)*: the Transcoding page has a switch per codec for hardware decoding and one for hardware encoding. Every codec the startup probe found is on by default.
+- **Stored as what is off:** the settings list the codecs turned off, so a new GPU or a new codec starts on and a config file moves between machines.
+- **A codec the GPU can't do** is listed greyed out with the reason, not hidden.
+- **Decoding off** for a codec decodes it on the CPU and still encodes on the GPU. **Encoding off** for a codec encodes it in software.
 
 ### Scans are quick; the index is separate
 
@@ -238,6 +262,16 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** sign-up, email, two-step sign-in, quick connect, the public address and trusted proxies carry no `x-restart`. Saving them swaps the live sign-in policy.
 - **Consequences:** "restart required" compares only `x-restart` fields, so other settings can apply live the same way. Email links are built only from `server.public_url`, never from the request's `Host` (a forged header would send reset links elsewhere).
+
+### Default audio and subtitle languages
+
+*2026-12-07*
+
+- **Decision** *(planned)*: an account picks a default audio language, a default subtitle language and when subtitles show: never, always, or only when the audio isn't in the subtitle language.
+- **Order:** a choice remembered for a series wins, then the account's own defaults, then its role's, then the file's default track.
+- **Forced subtitles** in the audio's language show in every mode.
+- **Not offered:** "original language" for audio. The library doesn't store a title's original language; adding it needs a metadata refresh of every existing title.
+- **Rejected:** a plain on/off for subtitles; a role that locks its accounts' languages.
 
 ### Passkeys, TOTP and email libraries
 
