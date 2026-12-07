@@ -102,6 +102,16 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
           later(keys.resume);
           later(keys.item(ev.itemId));
           break;
+        case "playback_stopped":
+          // A playback that ended may have finished a history entry: yours, or anyone's
+          // on the Statistics page.
+          if (ev.userId === userId || users) later(keys.history);
+          break;
+        case "watch_history_cleared":
+          // Cleared on another device or by an admin: watched marks and positions went too.
+          if (ev.userId === userId) later(["items"]);
+          if (ev.userId === userId || users) later(keys.history);
+          break;
         case "item_added":
         case "item_updated":
         case "item_removed":

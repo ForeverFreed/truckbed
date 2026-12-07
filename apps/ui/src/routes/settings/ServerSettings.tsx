@@ -1,5 +1,5 @@
 import type { HardwareInfo } from "@truckbed/api-client";
-import { Activity, Cpu, FolderCog, Info, Network, Palette, Puzzle, ScrollText, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { Activity, ChartColumn, Cpu, FolderCog, Info, MonitorPlay, Network, Palette, Puzzle, ScrollText, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
 import { lazy, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
@@ -24,10 +24,12 @@ const ActivityPage = lazy(() => import("./Activity"));
 const LogsPage = lazy(() => import("./Logs"));
 const AboutPage = lazy(() => import("./About"));
 const PluginsPage = lazy(() => import("@/routes/admin/Plugins"));
+const StatisticsPage = lazy(() => import("@/routes/admin/Statistics"));
 
 /**
  * The Server area (DESIGN.md §11): one page per settings category, plus the pages that manage
- * things (themes, libraries, users, roles, plugins) and the operations pages (activity, logs, about).
+ * things (themes, libraries, users, roles, plugins) and the operations pages (activity, statistics,
+ * logs, about).
  * It shows the pages the user's permissions open (`serverPages`), each with the parts they
  * cover; a known page the role doesn't open says so. Categories the UI doesn't know yet get a
  * page of their own from the schema.
@@ -71,10 +73,13 @@ export default function ServerSettings() {
     },
     roles: { icon: ShieldCheck, content: <AdminRoles /> },
     transcoding: { icon: Cpu, content: <TranscodingPage /> },
+    playback: { icon: MonitorPlay, content: settingsPage("playback", t("server.playback")) },
     networking: { icon: Network, content: settingsPage("networking", t("server.networking")) },
     // The plugins and their settings; `/admin/plugins/:id` is a plugin's own page.
     plugins: can("manage_plugins") ? { icon: Puzzle, content: <PluginsPage />, subpages: true } : { icon: Puzzle, content: settingsPage("plugins", t("server.plugins")) },
     activity: { icon: Activity, content: <ActivityPage /> },
+    // Most played and each user's totals; `/admin/statistics/:id` is one user's history.
+    statistics: { icon: ChartColumn, content: <StatisticsPage />, subpages: true },
     logs: { icon: ScrollText, content: <LogsPage /> },
     about: { icon: Info, content: <AboutPage /> },
   };

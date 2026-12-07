@@ -2,8 +2,9 @@ import { i18n } from "./index";
 
 /**
  * English strings for the account pages a device opens once in a while: sign in with a code,
- * sign-up, password reset, email confirmation, My settings → Security and the forced two-step
- * setup (DESIGN.md §11, §11.1). They load with those pages instead of with every page; each of
+ * sign-up, password reset, email confirmation, My settings → Security, the forced two-step
+ * setup (DESIGN.md §11, §11.1) and a watch history with its statistics (My settings → History,
+ * a user's page on Server → Statistics). They load with those pages instead of with every page; each of
  * them imports this module, which merges the strings into the default namespace before the page
  * renders. The few Security strings other pages need (settings search, the invite dialog) stay
  * in `en.ts`. Keys are type-checked like the rest (see `i18next.d.ts`).
@@ -123,6 +124,49 @@ export const enAccount = {
     removed: "Removed passkey \u201c{{name}}\u201d",
     forcedTitle: "Set up two-step sign-in",
     forcedLead: "This server asks for a second step when you sign in: a code from an authenticator app on your phone, or a passkey. Set one up to continue.",
+  },
+  watchHistory: {
+    period: "Period",
+    days7: "Last 7 days",
+    days30: "Last 30 days",
+    days90: "Last 90 days",
+    allTime: "All time",
+    statistics: "Statistics",
+    plays: "Plays",
+    timeWatched: "Time watched",
+    buffering: "Times it stopped to load",
+    bitrate: "Average bitrate",
+    noTime: "0m",
+    underMinute: "Under 1m",
+    howTitle: "How it played",
+    devicesTitle: "Devices",
+    playsCount_one: "{{count}} play",
+    playsCount_other: "{{count}} plays",
+    playsAndTime: "{{plays}} · {{time}}",
+    direct: "Direct play",
+    remux: "Repackaged",
+    transcode: "Converted",
+    nothingTitle: "Nothing watched in this period",
+    nothingBody: "Titles count once they've played for a while.",
+    list: "Watch history",
+    emptyTitle: "No watch history",
+    emptyBody: "Titles show up here once they've played for a while.",
+    colTitle: "Title",
+    colWhen: "When",
+    colWatched: "Watched",
+    colDevice: "Device",
+    colHow: "How",
+    colRemove: "Remove",
+    remove: "Remove",
+    removeNamed: "Remove {{title}} from the history",
+    removeTitle: "Remove \u201c{{title}}\u201d from the history?",
+    removeBody: "Its watched mark and resume position are reset too, so it shows as not watched.",
+    removed: "Removed \u201c{{title}}\u201d from the history",
+    clear: "Clear history",
+    clearTitle: "Clear your watch history?",
+    clearTitleFor: "Clear {{name}}'s watch history?",
+    clearBody: "Every entry goes, and every watched mark and resume position is reset: Continue watching and Next up start over. This can't be undone.",
+    cleared: "Watch history cleared",
   },
 } as const;
 

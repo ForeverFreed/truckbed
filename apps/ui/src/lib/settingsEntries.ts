@@ -20,6 +20,7 @@ export const myPages = (t: TFunction) => [
   { id: "subtitles", label: t("me.subtitles") },
   { id: "display", label: t("me.display") },
   { id: "devices", label: t("me.devices") },
+  { id: "history", label: t("me.history") },
 ];
 
 /** `fileDetails`: whether the user's role shows them (the badges option is about them). */
@@ -43,6 +44,9 @@ export const myEntries = (t: TFunction, fileDetails: boolean): SearchEntry[] => 
   { page: "devices", id: "approve-device", title: t("me.approveTitle"), description: t("me.approveHelp"), terms: [t("auth.withCode")] },
   { page: "devices", id: "devices", title: t("me.devicesTitle"), description: t("me.devicesHelp") },
   { page: "devices", id: "signout-others", title: t("me.signOutOthers") },
+  { page: "history", id: "history-statistics", title: t("history.statisticsTitle"), description: t("history.statisticsHelp") },
+  { page: "history", id: "history-list", title: t("history.listTitle"), description: t("history.listHelp") },
+  { page: "history", id: "history-list-clear", title: t("history.clear"), description: t("history.clearHelp") },
 ];
 
 /**
@@ -57,9 +61,11 @@ const SERVER_PAGES = {
   users: ["manage_users", "manage_settings"],
   roles: ["manage_users"],
   transcoding: ["manage_settings"],
+  playback: ["manage_settings"],
   networking: ["manage_settings"],
   plugins: ["manage_plugins", "manage_settings"],
   activity: ["manage_libraries", "manage_users"],
+  statistics: ["manage_users"],
   logs: ["manage_settings"],
   about: ["manage_settings"],
 } as const satisfies Record<string, readonly Permission[]>;
@@ -78,9 +84,11 @@ export const serverPages = (t: TFunction, view: SettingsView | undefined, can: C
     users: t("server.users"),
     roles: t("server.roles"),
     transcoding: t("server.transcoding"),
+    playback: t("server.playback"),
     networking: t("server.networking"),
     plugins: t("server.plugins"),
     activity: t("server.activity"),
+    statistics: t("server.statistics"),
     logs: t("server.logs"),
     about: t("server.about"),
   };
@@ -110,6 +118,8 @@ export const serverEntries = (t: TFunction, view: SettingsView | undefined, can:
     { page: "plugins", id: "install-plugin", title: t("admin.plugins.install"), terms: [t("server.plugins")], needs: "manage_plugins" },
     { page: "activity", id: "scan-all", title: t("admin.libraries.scanAll"), terms: [t("activity.scans")], needs: "manage_libraries" },
     { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop")], needs: "manage_users" },
+    { page: "statistics", id: "most-played", title: t("history.mostPlayed"), description: t("history.mostPlayedHelp"), needs: "manage_users" },
+    { page: "statistics", id: "user-statistics", title: t("history.byUser"), description: t("history.byUserHelp"), terms: [t("history.listTitle")], needs: "manage_users" },
     { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")], needs: "manage_settings" },
     { page: "about", id: "restart", title: t("restart.now"), needs: "manage_settings" },
     { page: "about", id: "export", title: t("about.export"), needs: "manage_settings" },

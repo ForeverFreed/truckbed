@@ -163,7 +163,7 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 2. Every playback is a session the server knows
 
-**Built** ([decision](decisions.md#every-playback-is-a-session)): every playback, direct play included, is a session with a start, an end, the device, the client's address and the play method; the player reports playing, paused and buffering; `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped` are server events, for plugins and for [notifications](#11-notifications). Watch history, statistics, stream limits, notifications and admin messages build on it.
+**Built** ([decision](decisions.md#every-playback-is-a-session)): every playback, direct play included, is a session with a start, an end, the device, the client's address and the play method; the player reports playing, paused and buffering; `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped` are server events, for plugins and for [notifications](#11-notifications). [Watch history and statistics](#6-watch-history-and-statistics) are built on it; stream limits, notifications and admin messages will be.
 
 **Open:**
 - Not tried in the Android shell: its native engine's `play`, `pause` and `ready` events drive the reports.
@@ -200,13 +200,18 @@ Touches the playback decision, the ladder and the startup hardware probe.
 
 ### 6. Watch history and statistics
 
-New tables fed by the sessions of group 2. Clearing history writes to watch state, which Continue watching and Next up read.
+**Built** ([decision](decisions.md#watch-history-and-statistics)): a playback that played for at least `playback.history_min_seconds` (default 60, Server → Playback) becomes one watch history entry, across changes of quality, audio or subtitles. An entry says what was played (by name, so it outlives the title), when, for how long, on which device and from where, the heaviest play method, how often it ran out of data, and the average bitrate sent. It is written once the playing time reaches the threshold, again at most once a minute, and when the playback ends, also on a graceful shutdown.
 
-- **New:** a watch history per user: what was played, when, on which device, direct play or transcode.
-- **New:** per-user statistics: play method, bandwidth, how often streams buffered, devices.
-- **New:** top 10 most played movies and series.
-- **New:** clearing watch history, by a user for themselves or by an admin for anyone. It removes the history and resets watched marks and resume positions.
-- **Who sees it:** admins see everyone's. Users see their own history and statistics in My settings.
+- My settings → History: your statistics for 7, 30 or 90 days or all time (plays, time watched, play methods, devices, buffering, the bitrate when your role shows file details), then your history with Remove per entry and Clear history.
+- Server → Statistics (`manage_users`): the 10 most played movies and series and every user's totals; a user's page has their statistics and history with the same Remove and Clear.
+- Clearing a history resets every watched mark and resume position of that user; removing an entry resets its title's. Open clients hear of it (`watch_history_cleared`, `item_played`).
+
+**Open:**
+- Playing time counts from the player's reports while it says it's playing. A playback started at 0:00 reports nothing until its first 10-second report, so up to 10 seconds of it aren't counted.
+- The bitrate is what the server meant to send (the file's bitrate, or the encoder's targets for the best rendition), not what the player pulled: a player that switched to a lower rendition counts at the top one.
+- A history cleared while a playback runs doesn't get that playback back: its entry stays removed.
+- No end-to-end test plays long enough for the default threshold: the e2e server sets it to 0 (`dev/scripts/ui-e2e.sh`). The API tests cover the threshold with a test clock.
+- Not tried in the Android shell or on a TV.
 
 ### 7. Default audio and subtitle languages
 

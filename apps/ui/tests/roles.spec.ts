@@ -329,7 +329,7 @@ test("someone who manages users but isn't an admin can't reach past their own ro
 
     await page.goto("/admin");
     await expect(page).toHaveURL(/\/admin\/users$/);
-    await expect(serverNav(page).getByRole("link")).toHaveText(["Users", "Roles", "Activity"]);
+    await expect(serverNav(page).getByRole("link")).toHaveText(["Users", "Roles", "Activity", "Statistics"]);
     // The account settings below the users belong to whoever manages settings.
     await expect(row(page, user.username)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Account settings" })).toHaveCount(0);
