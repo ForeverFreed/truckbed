@@ -413,16 +413,6 @@ pub async fn delete(db: &Db, id: i64, cap: Permissions) -> Result<bool> {
     Ok(true)
 }
 
-/// Ids of the accounts in a role.
-pub async fn member_ids(db: &Db, id: i64) -> Result<Vec<i64>> {
-    Ok(
-        sqlx::query_scalar("SELECT id FROM users WHERE role_id = ? ORDER BY id")
-            .bind(id)
-            .fetch_all(db.pool())
-            .await?,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -584,7 +574,6 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(get(&db, id).await.unwrap().unwrap().user_count, 1);
-        assert_eq!(member_ids(&db, id).await.unwrap(), [user]);
         let in_use = delete(&db, id, Permissions::ALL).await.unwrap_err();
         assert_eq!(refusal(in_use), Refusal::RoleInUse);
         assert!(crate::users::delete(&db, user).await.unwrap());
