@@ -2268,6 +2268,30 @@ export interface components {
             codec: string;
         };
         /**
+         * @description A codec's hardware switch: what the GPU can do with it and whether the settings turn it
+         *     off.
+         */
+        CodecSwitch: {
+            /**
+             * Format: int32
+             * @description The highest bit depth the GPU decodes it at (decoding only).
+             */
+            bitDepth?: number | null;
+            /** @description ffprobe codec name (`h264`, `hevc`, ...). */
+            codec: string;
+            /**
+             * @description The running server's settings turn the GPU off for it
+             *     (`transcoding.hardware_decode_off` or `transcoding.hardware_encode_off`).
+             */
+            off: boolean;
+            unavailable?: components["schemas"]["CodecUnavailable"] | null;
+        };
+        /**
+         * @description Why a codec's hardware switch can't be turned on.
+         * @enum {string}
+         */
+        CodecUnavailable: "noGpu" | "unsupported";
+        /**
          * @description Whether a theme is dark or light.
          * @enum {string}
          */
@@ -2639,8 +2663,18 @@ export interface components {
         };
         /** @description The transcoding hardware in use, for the dashboard. */
         HardwareInfo: {
-            /** @description GPU device in use: a render node (VAAPI) or the card's model (NVENC). */
+            /**
+             * @description A decoding switch for every codec a GPU can be found to decode, whether this one can
+             *     or not.
+             */
+            decodeCodecs: components["schemas"]["CodecSwitch"][];
+            /**
+             * @description The GPU device: a render node (VAAPI) or the card's model (NVENC). It is in use unless
+             *     `encoder` is `software` (H.264 encoding on it turned off).
+             */
             device?: string | null;
+            /** @description An encoding switch for every codec the server encodes to (H.264). */
+            encodeCodecs: components["schemas"]["CodecSwitch"][];
             /** @description Encoder re-encoding video: `software`, `vaapi` or `nvenc`. */
             encoder: string;
             gpu?: components["schemas"]["GpuCaps"] | null;

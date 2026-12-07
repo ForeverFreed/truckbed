@@ -123,7 +123,7 @@ export function languageName(code: string | null | undefined): string {
 
 const CODEC_NAMES: Record<string, string> = {
   h264: "H.264", hevc: "HEVC", h265: "HEVC", av1: "AV1", vp9: "VP9", vp8: "VP8",
-  mpeg4: "MPEG-4", mpeg2video: "MPEG-2", aac: "AAC", ac3: "AC3", eac3: "E-AC3", dts: "DTS",
+  mpeg4: "MPEG-4", mpeg2video: "MPEG-2", vc1: "VC-1", aac: "AAC", ac3: "AC3", eac3: "E-AC3", dts: "DTS",
   truehd: "TrueHD", flac: "FLAC", opus: "Opus", vorbis: "Vorbis", mp3: "MP3",
   subrip: "SRT", srt: "SRT", ass: "ASS", ssa: "SSA", webvtt: "WebVTT", vtt: "WebVTT",
   hdmv_pgs_subtitle: "PGS", dvd_subtitle: "VobSub", mov_text: "MP4 text",

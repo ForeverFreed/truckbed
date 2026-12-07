@@ -473,6 +473,35 @@
   font: var(--text-h3);
 }
 
+/* A codec list setting as switches (DESIGN.md §11): label and help like a field's, then one
+   switch per codec, in columns where there's room. */
+.codecs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.codecsTitle {
+  padding: 0;
+  font-weight: 600;
+}
+
+.codecsHelp {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.codecList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-3) var(--space-5);
+  padding-block-start: var(--space-2);
+}
+
 /* The way back from a page's subpage (a plugin's page) to that page (DESIGN.md §11.2). */
 .backLink {
   display: inline-flex;

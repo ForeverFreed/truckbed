@@ -308,15 +308,55 @@ pub async fn start(
     Ok(Started { state, db })
 }
 
-/// The GPU encoder to use, per the settings and what actually works on this machine.
-/// `auto` prefers an NVIDIA card (through NVENC) when its driver is there, then VAAPI.
-async fn pick_gpu(
-    settings: &TranscodingSettings,
-    cache_dir: &std::path::Path,
-) -> (
+type Gpu = (
     Option<Arc<dyn truckbed_transcode::VideoEncoder>>,
     truckbed_transcode::HardwareInfo,
-) {
+);
+
+/// The GPU encoder to use, per the settings and what actually works on this machine, and the
+/// report of it.
+async fn pick_gpu(settings: &TranscodingSettings, cache_dir: &std::path::Path) -> Gpu {
+    let (gpu, info) = probe_gpu(settings, cache_dir).await;
+    apply_encode_switches(
+        gpu,
+        info,
+        &settings.hardware_decode_off,
+        &settings.hardware_encode_off,
+    )
+}
+
+/// Leaves the GPU out when H.264 encoding on it is turned off (`hardware_encode_off`): video
+/// is then converted in software from start to end. The report still describes the card, and
+/// gets its codec switches.
+fn apply_encode_switches(
+    gpu: Option<Arc<dyn truckbed_transcode::VideoEncoder>>,
+    mut info: truckbed_transcode::HardwareInfo,
+    decode_off: &[String],
+    encode_off: &[String],
+) -> Gpu {
+    let h264 = truckbed_transcode::VideoCodec::H264.name();
+    let gpu = match gpu {
+        Some(gpu) if encode_off.iter().any(|c| c == h264) => {
+            tracing::info!(
+                encoder = gpu.name(),
+                "H.264 encoding on the graphics card is off (transcoding.hardware_encode_off): transcoding on the CPU"
+            );
+            info.encoder = "software".into();
+            // HDR is tone-mapped by the software encoder too.
+            if let Some(caps) = &mut info.gpu {
+                caps.tonemap = false;
+            }
+            None
+        }
+        gpu => gpu,
+    };
+    info.set_codec_switches(decode_off, encode_off);
+    (gpu, info)
+}
+
+/// Probes the GPU the settings ask for. `auto` prefers an NVIDIA card (through NVENC) when
+/// its driver is there, then VAAPI.
+async fn probe_gpu(settings: &TranscodingSettings, cache_dir: &std::path::Path) -> Gpu {
     use crate::config::HardwareAcceleration as Hw;
     use truckbed_transcode::{HardwareInfo, nvenc, vaapi};
     let mut info = HardwareInfo {
@@ -348,6 +388,7 @@ async fn pick_gpu(
                     caps,
                     compute_cache: Some(compute_cache),
                     cpu_decode: false,
+                    decode_off: settings.hardware_decode_off.clone(),
                 };
                 return (Some(Arc::new(nvenc)), info);
             }
@@ -407,6 +448,7 @@ async fn pick_gpu(
                     device,
                     caps,
                     cpu_decode: false,
+                    decode_off: settings.hardware_decode_off.clone(),
                 })),
                 info,
             )
@@ -450,5 +492,82 @@ fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> 
     #[cfg(not(unix))]
     {
         std::fs::write(path, format!("{contents}\n"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use truckbed_transcode::hardware::CodecDepth;
+    use truckbed_transcode::{CodecUnavailable, GpuCaps, HardwareInfo, Vaapi, VideoEncoder};
+
+    fn found() -> Gpu {
+        let caps = GpuCaps {
+            driver: "Mesa".into(),
+            decode: vec![CodecDepth {
+                codec: "hevc".into(),
+                bit_depth: 10,
+            }],
+            encode: vec!["h264".into()],
+            tonemap: true,
+        };
+        let gpu: Arc<dyn VideoEncoder> = Arc::new(Vaapi {
+            device: "/dev/dri/renderD128".into(),
+            caps: caps.clone(),
+            cpu_decode: false,
+            decode_off: vec![],
+        });
+        let info = HardwareInfo {
+            encoder: "vaapi".into(),
+            device: Some("/dev/dri/renderD128".into()),
+            gpu: Some(caps),
+            ..Default::default()
+        };
+        (Some(gpu), info)
+    }
+
+    #[test]
+    fn encoding_off_uses_the_software_encoder() {
+        let (gpu, info) = found();
+        let (gpu, info) = apply_encode_switches(gpu, info, &["hevc".into()], &["h264".into()]);
+        assert!(gpu.is_none(), "the GPU still encodes");
+        assert_eq!(info.encoder, "software");
+        // The card is still described, with what it decodes.
+        assert_eq!(info.device.as_deref(), Some("/dev/dri/renderD128"));
+        let caps = info.gpu.as_ref().expect("the card is described");
+        assert!(caps.decodes("hevc", 10));
+        assert!(!caps.tonemap, "HDR is tone-mapped in software");
+        assert!(info.encode_codecs[0].off && info.encode_codecs[0].unavailable.is_none());
+        let hevc = info
+            .decode_codecs
+            .iter()
+            .find(|c| c.codec == "hevc")
+            .unwrap();
+        assert!(hevc.off && hevc.unavailable.is_none() && hevc.bit_depth == Some(10));
+        let h264 = info
+            .decode_codecs
+            .iter()
+            .find(|c| c.codec == "h264")
+            .unwrap();
+        assert_eq!(h264.unavailable, Some(CodecUnavailable::Unsupported));
+    }
+
+    #[test]
+    fn encoding_on_keeps_the_gpu() {
+        let (gpu, info) = found();
+        let (gpu, info) = apply_encode_switches(gpu, info, &[], &[]);
+        assert_eq!(gpu.map(|g| g.name()), Some("vaapi"));
+        assert_eq!(info.encoder, "vaapi");
+        assert!(info.gpu.unwrap().tonemap);
+        assert!(!info.encode_codecs[0].off);
+        // No card: every switch says so.
+        let (gpu, info) =
+            apply_encode_switches(None, HardwareInfo::default(), &[], &["h264".into()]);
+        assert!(gpu.is_none());
+        assert_eq!(
+            info.encode_codecs[0].unavailable,
+            Some(CodecUnavailable::NoGpu)
+        );
+        assert!(info.encode_codecs[0].off);
     }
 }

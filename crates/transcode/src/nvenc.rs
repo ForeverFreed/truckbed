@@ -26,7 +26,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::command::{EncodeTarget, Overlay, SOFTWARE_TONEMAP, VideoEncoder, burn_graph};
-use crate::hardware::{CodecDepth, GpuCaps, last_line, run};
+use crate::hardware::{CodecDepth, GpuCaps, VideoCodec, last_line, run};
 
 /// The device node every process using an NVIDIA card opens.
 const CONTROL_DEVICE: &str = "/dev/nvidiactl";
@@ -56,27 +56,27 @@ const OPENCL_ARGS: [&str; 4] = [
 const OPENCL_TONEMAP: &str = "hwupload,tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:r=tv:format=nv12,\
      hwdownload,format=nv12";
 
-/// A decoding test: (ffprobe codec name, bit depth, software encoder, its pixel format).
-/// Codecs without a software encoder in ffmpeg (VC-1) are decoded on the CPU.
-const DECODE_TESTS: [(&str, u32, &str, &str); 11] = [
-    ("h264", 8, "libx264", "yuv420p"),
-    ("hevc", 8, "libx265", "yuv420p"),
-    ("hevc", 10, "libx265", "yuv420p10le"),
-    ("hevc", 12, "libx265", "yuv420p12le"),
-    ("mpeg2video", 8, "mpeg2video", "yuv420p"),
-    ("mpeg4", 8, "mpeg4", "yuv420p"),
-    ("vp8", 8, "libvpx", "yuv420p"),
-    ("vp9", 8, "libvpx-vp9", "yuv420p"),
-    ("vp9", 10, "libvpx-vp9", "yuv420p10le"),
-    ("av1", 8, "libsvtav1", "yuv420p"),
-    ("av1", 10, "libsvtav1", "yuv420p10le"),
+/// A decoding test: (codec, bit depth, software encoder, its pixel format). Codecs without a
+/// software encoder in ffmpeg (VC-1) are decoded on the CPU.
+pub(crate) const DECODE_TESTS: [(VideoCodec, u32, &str, &str); 11] = [
+    (VideoCodec::H264, 8, "libx264", "yuv420p"),
+    (VideoCodec::Hevc, 8, "libx265", "yuv420p"),
+    (VideoCodec::Hevc, 10, "libx265", "yuv420p10le"),
+    (VideoCodec::Hevc, 12, "libx265", "yuv420p12le"),
+    (VideoCodec::Mpeg2, 8, "mpeg2video", "yuv420p"),
+    (VideoCodec::Mpeg4, 8, "mpeg4", "yuv420p"),
+    (VideoCodec::Vp8, 8, "libvpx", "yuv420p"),
+    (VideoCodec::Vp9, 8, "libvpx-vp9", "yuv420p"),
+    (VideoCodec::Vp9, 10, "libvpx-vp9", "yuv420p10le"),
+    (VideoCodec::Av1, 8, "libsvtav1", "yuv420p"),
+    (VideoCodec::Av1, 10, "libsvtav1", "yuv420p10le"),
 ];
 
 /// Encoders tried at startup, as (codec, ffmpeg encoder). Only H.264 is used.
-const ENCODE_TESTS: [(&str, &str); 3] = [
-    ("h264", "h264_nvenc"),
-    ("hevc", "hevc_nvenc"),
-    ("av1", "av1_nvenc"),
+pub(crate) const ENCODE_TESTS: [(VideoCodec, &str); 3] = [
+    (VideoCodec::H264, "h264_nvenc"),
+    (VideoCodec::Hevc, "hevc_nvenc"),
+    (VideoCodec::Av1, "av1_nvenc"),
 ];
 
 const TEST_CLIP: &str = "testsrc2=size=640x360:rate=25:duration=0.4";
@@ -258,7 +258,7 @@ pub async fn probe(ffmpeg: &str, compute_cache: Option<&Path>) -> Result<Probed,
         tests.spawn(async move {
             let _permit = permits.acquire().await.expect("semaphore open");
             let ok = encode_test(&tool, encoder).await.is_ok();
-            (false, index, codec, 0, ok)
+            (false, index, codec.name(), 0, ok)
         });
     }
     for (index, (codec, depth, encoder, pix_fmt)) in DECODE_TESTS.into_iter().enumerate() {
@@ -266,7 +266,7 @@ pub async fn probe(ffmpeg: &str, compute_cache: Option<&Path>) -> Result<Probed,
         tests.spawn(async move {
             let _permit = permits.acquire().await.expect("semaphore open");
             let ok = decode_test(&tool, encoder, pix_fmt).await;
-            (true, index, codec, depth, ok)
+            (true, index, codec.name(), depth, ok)
         });
     }
     // With the others, so it waits for a permit like them.
@@ -329,11 +329,21 @@ pub struct Nvenc {
     pub compute_cache: Option<PathBuf>,
     /// Decode everything on the CPU (see [`VideoEncoder::cpu_decode_fallback`]).
     pub cpu_decode: bool,
+    /// Codecs (ffprobe names) decoded on the CPU even though the card can decode them
+    /// (`transcoding.hardware_decode_off`).
+    pub decode_off: Vec<String>,
 }
 
 impl Nvenc {
     fn hw_decode(&self, t: &EncodeTarget) -> bool {
-        !self.cpu_decode && self.caps.decodes(&t.source_codec, t.source_bit_depth)
+        self.decodes(&t.source_codec, t.source_bit_depth)
+    }
+
+    /// Whether this decodes `codec` on the card.
+    fn decodes(&self, codec: &str, bit_depth: u32) -> bool {
+        !self.cpu_decode
+            && !self.decode_off.iter().any(|c| c == codec)
+            && self.caps.decodes(codec, bit_depth)
     }
 }
 
@@ -396,7 +406,7 @@ impl VideoEncoder for Nvenc {
         source_codec: &str,
         source_bit_depth: u32,
     ) -> Option<Arc<dyn VideoEncoder>> {
-        (!self.cpu_decode && self.caps.decodes(source_codec, source_bit_depth)).then(|| {
+        self.decodes(source_codec, source_bit_depth).then(|| {
             Arc::new(Self {
                 cpu_decode: true,
                 ..self.clone()
@@ -476,6 +486,7 @@ mod tests {
             },
             compute_cache: Some("/cache/cuda".into()),
             cpu_decode: false,
+            decode_off: Vec::new(),
         }
     }
 
@@ -600,5 +611,38 @@ mod tests {
             g.ends_with("overlay=eof_action=pass:repeatlast=0,format=nv12[vout]"),
             "{g}"
         );
+    }
+
+    #[test]
+    fn decoding_turned_off_for_a_codec() {
+        let mut n = pascal();
+        n.decode_off = vec!["hevc".into()];
+        // HEVC: decoded on the CPU, uploaded, scaled and encoded on the card.
+        let hevc = target("hevc", 10, false);
+        assert!(n.input_args(&hevc).is_empty());
+        assert_eq!(
+            n.filter_graph("[0:0]", None, &hevc),
+            "[0:0]format=nv12,hwupload_cuda,scale_cuda=w=1280:h=720:format=nv12[vout]"
+        );
+        assert!(n.encoder_args(&hevc).join(" ").contains("-c:v h264_nvenc"));
+        // The retry after a failure doesn't turn it back on: there's nothing to retry.
+        assert!(n.cpu_decode_fallback("hevc", 10).is_none());
+        // HDR is still tone-mapped through OpenCL.
+        let hdr = target("hevc", 10, true);
+        assert_eq!(n.input_args(&hdr).join(" "), OPENCL_ARGS.join(" "));
+        assert_eq!(
+            n.filter_graph("[0:0]", None, &hdr),
+            format!(
+                "[0:0]format=p010le,hwupload_cuda,scale_cuda=w=1280:h=720:format=p010le,hwdownload,format=p010le,{OPENCL_TONEMAP}[vout]"
+            )
+        );
+        // Other codecs still decode on the card, and still get the retry.
+        let h264 = target("h264", 8, false);
+        assert!(n.input_args(&h264).join(" ").contains("-hwaccel cuda"));
+        let retry = n
+            .cpu_decode_fallback("h264", 8)
+            .expect("h264 is GPU-decoded");
+        assert!(retry.input_args(&h264).is_empty());
+        assert!(retry.cpu_decode_fallback("hevc", 10).is_none());
     }
 }

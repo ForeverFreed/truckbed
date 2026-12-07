@@ -547,6 +547,32 @@
           "x-env": "TRUCKBED__TRANSCODING__HARDWARE_ACCELERATION",
           "x-restart": true
         },
+        "hardware_decode_off": {
+          "default": [],
+          "description": "Codecs the graphics card decodes. One turned off is decoded by the processor and still encoded on the card.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Decode on the graphics card",
+          "type": "array",
+          "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#codecs-on-the-graphics-card",
+          "x-env": "TRUCKBED__TRANSCODING__HARDWARE_DECODE_OFF",
+          "x-restart": true
+        },
+        "hardware_encode_off": {
+          "default": [],
+          "description": "Codecs the graphics card encodes. With one turned off, video converted to it is converted by the processor alone.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Encode on the graphics card",
+          "type": "array",
+          "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#codecs-on-the-graphics-card",
+          "x-env": "TRUCKBED__TRANSCODING__HARDWARE_ENCODE_OFF",
+          "x-restart": true
+        },
         "idle_timeout_seconds": {
           "default": 300,
           "description": "Seconds without requests (e.g. a paused player) before a playback is ended.",

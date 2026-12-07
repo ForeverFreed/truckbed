@@ -193,11 +193,12 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision** *(planned)*: the Transcoding page has a switch per codec for hardware decoding and one for hardware encoding. Every codec the startup probe found is on by default.
+- **Decision:** the Transcoding page has a switch per codec for hardware decoding and one for hardware encoding. Every codec the startup probe found is on by default.
 - **Stored as what is off:** the settings list the codecs turned off, so a new GPU or a new codec starts on and a config file moves between machines.
 - **A codec the GPU can't do** is listed greyed out with the reason, not hidden.
 - **Decoding off** for a codec decodes it on the CPU and still encodes on the GPU.
 - **Encoding** has a switch for each codec the server encodes to, which is H.264 only. Off, video is converted by the software encoder, which also decodes on the CPU.
+- **Consequences:** the settings take codec names from one list (`VideoCodec`) that the backends' tables are written in, and refuse any other name. The hardware report lists every codec in it with what the card can do, so the page draws the switches without knowing the backends. With encoding off, the report still describes the card and says HDR is tone-mapped on the processor.
 
 ### Scans are quick; the index is separate
 

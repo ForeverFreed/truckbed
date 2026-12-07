@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.36.
+> **Status:** Living document. Version 0.37.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -514,6 +514,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
   - *Reach:* a permission the signed-in user's own role lacks can't be ticked ("Your own role doesn't have this, so you can't give it."), and a role that holds one can't be edited or deleted ("This role can do more than yours, so you can't change it.").
   - *Live:* when a role changes, the accounts in it follow without a reload: their libraries, navigation and pages are refetched, and a Server page they lost is replaced by "You don't have access to this".
 - **List settings** (an array of strings, e.g. trusted proxies) are a mono text area, one entry per line ("One per line." after the description); blank lines are dropped.
+- **Codec switches** (Server → Transcoding): the transcoding hardware panel says which card converts video, its driver and where HDR is tone-mapped; the settings below it have **Decode on the graphics card** and **Encode on the graphics card**, each a group of switches, one per codec ("HEVC", with "Up to 10-bit" under a decoder), in columns where there's room. The settings store the codecs turned off, so the quiet line says "Default: every codec on". A codec the card can't do is a disabled switch with "This graphics card can't decode it."; with no card in use every switch is disabled with "No graphics card is in use." While H.264 encoding on the card is off (as edited), the decode group says the processor decodes every codec. The switches go through the page's save bar like any field, and a codec the setting names that this card doesn't list is kept.
 
 ### 11.1 Signed-out pages
 - One frame for all of them: logo, a title, one short form or a result, on the page background (no card). Sign-in stays small because every signed-out device, TVs included, downloads it; the others are lazy.
@@ -781,3 +782,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-06 | v0.34: §4.2 is Themes: ten built-in themes (dark, light, animated), custom themes that change colours only, how a theme is worn (`data-theme`, `data-scheme`, `data-on-media`), Match this device, theme pickers and the configurator; §3, §3.1, §4.1, §4.6, §4.7 and §13 follow; §11 adds Server → Appearance, the theme setting on Display and the theme fields of the role dialog; §19 adds a theme check | Owner decision: themes replace the single light theme that was planned ([decision](docs/decisions.md#themes)) |
 | 2026-12-07 | v0.35: §11 adds My settings → History (statistics for a period, the watch history with Remove and Clear history), Server → Statistics (most played, every user's totals, one user's page) and the Server → Playback settings page; §2.4 puts everyone's watch history and statistics under *manage users* | Watch history and statistics are built ([decision](docs/decisions.md#watch-history-and-statistics)) |
 | 2026-12-07 | v0.36: §8 says how the player picks the tracks a title starts with; §11 adds the default languages to My settings → Playback (with "My role's default (…)") and to the role dialog ("No default") | Default audio and subtitle languages ([decision](docs/decisions.md#default-audio-and-subtitle-languages)): a viewer who always wants another language than the file's default had to change it on every title |
+| 2026-12-07 | v0.37: §11 adds the codec switches on Server → Transcoding (decode and encode groups, one switch per codec, disabled with the reason when the card can't or no card is in use); the hardware panel drops its decode and encode lists | Hardware codec switches ([decision](docs/decisions.md#hardware-codec-switches)): a codec the card mishandles could only be avoided by turning the card off altogether |

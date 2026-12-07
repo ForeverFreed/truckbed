@@ -1,3 +1,4 @@
+import type { HardwareInfo } from "@truckbed/api-client";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -34,6 +35,7 @@ import shared from "@/styles/shared.module.css";
 
 /** A list of strings (e.g. trusted proxies), edited one per line. */
 const isList = (f: FieldSchema) => typesOf(f).includes("array");
+import { CodecDefault, codecList, CodecSwitches, isCodecSetting } from "./CodecSwitches";
 import s from "./Settings.module.css";
 
 /**
@@ -44,6 +46,8 @@ import s from "./Settings.module.css";
  */
 
 type Draft = Record<string, unknown>;
+/** The transcoding hardware report, for the codec switches; `"loading"` while it's on its way. */
+type Hardware = HardwareInfo | "loading";
 /** Radix Select can't use "" as a value. */
 const UNSET = "__unset__";
 
@@ -55,6 +59,7 @@ export function SettingsForm({
   page,
   title,
   renderNodes = [],
+  hardware,
   sectionActions,
 }: {
   category: string;
@@ -64,6 +69,8 @@ export function SettingsForm({
   title?: string;
   /** GPU device nodes the server sees (the Graphics card device picker). */
   renderNodes?: string[];
+  /** What the graphics card can do (the codec switches). Without it they are plain lists. */
+  hardware?: Hardware;
   /** Extra controls under a section's heading, by section key (e.g. "Send test email" for `email`). */
   sectionActions?: Record<string, ReactNode>;
 }) {
@@ -86,6 +93,7 @@ export function SettingsForm({
       fields={fields}
       page={page}
       renderNodes={renderNodes}
+      hardware={hardware}
       sectionActions={sectionActions}
       onReload={() => void settings.refetch()}
     />
@@ -129,6 +137,7 @@ export function SchemaForm({
   fields,
   page,
   renderNodes = [],
+  hardware,
   sectionActions,
   onReload,
 }: {
@@ -140,6 +149,7 @@ export function SchemaForm({
   fields: SettingField[];
   page: string;
   renderNodes?: string[];
+  hardware?: Hardware;
   sectionActions?: Record<string, ReactNode>;
   onReload: () => void;
 }) {
@@ -271,6 +281,10 @@ export function SchemaForm({
     else if (latest) toast({ title: latest.restartRequired ? t("settings.savedRestart") : (savedText ?? t("settings.saved")) });
   };
 
+  // With H.264 encoding on the card turned off, the processor decodes everything too.
+  const encodeOff = byId.get("transcoding.hardware_encode_off");
+  const cardEncodes = !encodeOff || !codecList(valueOf(encodeOff)).includes("h264");
+
   const common = fields.filter((f) => !f.advanced);
   const advanced = fields.filter((f) => f.advanced);
   const row = (f: SettingField) => (
@@ -283,6 +297,8 @@ export function SchemaForm({
       saved={savedOf(f)}
       error={errors[f.id]}
       renderNodes={renderNodes}
+      hardware={hardware}
+      cardEncodes={cardEncodes}
       onChange={(v) => set(f, v)}
       onBlur={() => blur(f)}
     />
@@ -410,6 +426,8 @@ function SettingRow({
   saved,
   error,
   renderNodes,
+  hardware,
+  cardEncodes,
   onChange,
   onBlur,
 }: {
@@ -420,6 +438,9 @@ function SettingRow({
   saved: unknown;
   error?: string;
   renderNodes: string[];
+  hardware?: Hardware;
+  /** H.264 encoding on the graphics card is on, as edited. */
+  cardEncodes: boolean;
   onChange: (v: unknown) => void;
   onBlur: () => void;
 }) {
@@ -433,8 +454,28 @@ function SettingRow({
   const atDefault = f.secret ? !secretSaved : sameValue(toValue(f, value), def);
   const description = schema.description;
 
+  // A codec list as switches, when the hardware report says which (a plain list without it).
+  const codecSetting = isCodecSetting(f.key) ? f.key : null;
+  const card = codecSetting ? hardware : undefined;
   let control: ReactNode;
-  if (types.includes("boolean")) {
+  if (card === "loading") {
+    control = <SkeletonText lines={3} />;
+  } else if (codecSetting && card) {
+    const decode = codecSetting === "hardware_decode_off";
+    control = (
+      <CodecSwitches
+        setting={codecSetting}
+        title={f.title}
+        description={description}
+        codecs={decode ? card.decodeCodecs : card.encodeCodecs}
+        value={value}
+        saved={saved}
+        disabled={disabled}
+        allOnCpu={decode && !cardEncodes && Boolean(card.gpu)}
+        onChange={onChange}
+      />
+    );
+  } else if (types.includes("boolean")) {
     control = <Switch label={f.title} description={description} checked={value === true} disabled={disabled} onCheckedChange={onChange} />;
   } else {
     control = (
@@ -548,7 +589,7 @@ function SettingRow({
         {f.fromEnv ? (
           <Badge tone="info">{t("settings.setBy", { env: schema["x-env"] ?? "" })}</Badge>
         ) : (
-          <span>{t("settings.default", { value: f.secret ? t("settings.notSet") : formatValue(def, t) })}</span>
+          card ? <CodecDefault /> : <span>{t("settings.default", { value: f.secret ? t("settings.notSet") : formatValue(def, t) })}</span>
         )}
         {f.restart && <span>{t("settings.appliesAfterRestart")}</span>}
         {f.rescan && <span>{t("settings.appliesAfterRefresh")}</span>}

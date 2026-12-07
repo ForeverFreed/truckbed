@@ -326,6 +326,7 @@ async fn abr_switching_every_segment_stays_on_the_timeline() {
             device,
             caps,
             cpu_decode: false,
+            decode_off: Vec::new(),
         }));
     }
     let compute_cache = tempfile::tempdir().unwrap();
@@ -336,6 +337,7 @@ async fn abr_switching_every_segment_stays_on_the_timeline() {
             caps,
             compute_cache: Some(cache.to_path_buf()),
             cpu_decode: false,
+            decode_off: Vec::new(),
         }));
     }
     for encoder in encoders {
@@ -620,6 +622,7 @@ async fn failing_gpu_falls_back_to_software() {
             "VAProfileH264Main : VAEntrypointVLD\nVAProfileH264Main : VAEntrypointEncSlice",
         ),
         cpu_decode: false,
+        decode_off: Vec::new(),
     });
     let work = tempfile::tempdir().unwrap();
     let m = manager_with(work.path(), broken, Some(software()));
@@ -645,11 +648,28 @@ async fn vaapi_transcodes_on_the_gpu() {
     let caps = vaapi::probe("ffmpeg", "vainfo", &device).await.unwrap();
     eprintln!("{caps:#?}");
     gpu_transcodes(Arc::new(Vaapi {
+        device: device.clone(),
+        caps: caps.clone(),
+        cpu_decode: false,
+        decode_off: Vec::new(),
+    }))
+    .await;
+    // Every codec's decoding turned off (`transcoding.hardware_decode_off`): the CPU decodes,
+    // the GPU still encodes, tone-maps and takes burned-in subtitles.
+    gpu_transcodes(Arc::new(Vaapi {
         device,
         caps,
         cpu_decode: false,
+        decode_off: every_codec(),
     }))
     .await;
+}
+
+fn every_codec() -> Vec<String> {
+    truckbed_transcode::VideoCodec::ALL
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect()
 }
 
 /// The NVENC backend on a real NVIDIA card. Needs `TRUCKBED_NVENC` (see `dev/hwtest`).
@@ -676,9 +696,18 @@ async fn nvenc_transcodes_on_the_gpu() {
         "the driver wrote nothing to its cache folder"
     );
     gpu_transcodes(Arc::new(Nvenc {
+        caps: caps.clone(),
+        compute_cache: Some(cache.to_path_buf()),
+        cpu_decode: false,
+        decode_off: Vec::new(),
+    }))
+    .await;
+    // Every codec's decoding turned off: the CPU decodes, the card still encodes.
+    gpu_transcodes(Arc::new(Nvenc {
         caps,
         compute_cache: Some(cache.to_path_buf()),
         cpu_decode: false,
+        decode_off: every_codec(),
     }))
     .await;
 }

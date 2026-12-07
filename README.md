@@ -47,7 +47,7 @@ What works today:
 **Playback**
 - Direct play when the device can, repackaging (remux) when only the container is wrong, and conversion (transcode) only when it must. The player's info overlay says which, and why.
 - **Adaptive bitrate streaming** (HLS, fMP4): a ladder of qualities per playback, where only the quality a player is actually pulling gets converted. All qualities share one segment timeline, so switching is seamless, and the server stops offering a quality its converter can't keep up with.
-- **GPU conversion** through VAAPI (AMD and Intel on Linux) and NVENC (NVIDIA), falling back to the processor automatically. HDR → SDR tone-mapping, and burned-in image (PGS/VobSub) or styled ASS subtitles when a device can't draw them itself.
+- **GPU conversion** through VAAPI (AMD and Intel on Linux) and NVENC (NVIDIA), falling back to the processor automatically, with a switch per codec for decoding and encoding on the card. HDR → SDR tone-mapping, and burned-in image (PGS/VobSub) or styled ASS subtitles when a device can't draw them itself.
 - A player that matches the app: audio, subtitle and quality menus with readable track names, subtitle timing and styling, chapter ticks, keyboard shortcuts, and casting where the browser supports it.
 
 **Accounts**

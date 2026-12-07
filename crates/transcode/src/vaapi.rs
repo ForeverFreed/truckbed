@@ -15,24 +15,33 @@ use std::time::Duration;
 use tokio::process::Command;
 
 use crate::command::{EncodeTarget, Overlay, SOFTWARE_TONEMAP, VideoEncoder, burn_graph};
-use crate::hardware::{CodecDepth, GpuCaps, last_line, run};
+use crate::hardware::{CodecDepth, GpuCaps, VideoCodec, last_line, run};
+
+/// VA profiles TruckBed knows, as (name after `VAProfile`, codec, bit depth). A name ending
+/// in `*` matches every profile it starts.
+pub(crate) const PROFILES: [(&str, VideoCodec, u32); 10] = [
+    ("H264*", VideoCodec::H264, 8),
+    ("HEVCMain", VideoCodec::Hevc, 8),
+    ("HEVCMain10", VideoCodec::Hevc, 10),
+    ("HEVCMain12", VideoCodec::Hevc, 12),
+    ("VP9Profile0", VideoCodec::Vp9, 8),
+    ("VP9Profile2", VideoCodec::Vp9, 10),
+    ("AV1Profile0", VideoCodec::Av1, 10),
+    ("MPEG2*", VideoCodec::Mpeg2, 8),
+    ("VC1*", VideoCodec::Vc1, 8),
+    ("VP8*", VideoCodec::Vp8, 8),
+];
 
 /// Maps a VA profile name to (ffprobe codec name, bit depth).
 fn profile_codec(profile: &str) -> Option<(&'static str, u32)> {
     let p = profile.strip_prefix("VAProfile")?;
-    Some(match p {
-        _ if p.starts_with("H264") => ("h264", 8),
-        "HEVCMain" => ("hevc", 8),
-        "HEVCMain10" => ("hevc", 10),
-        "HEVCMain12" => ("hevc", 12),
-        "VP9Profile0" => ("vp9", 8),
-        "VP9Profile2" => ("vp9", 10),
-        "AV1Profile0" => ("av1", 10),
-        _ if p.starts_with("MPEG2") => ("mpeg2video", 8),
-        _ if p.starts_with("VC1") => ("vc1", 8),
-        _ if p.starts_with("VP8") => ("vp8", 8),
-        _ => return None,
-    })
+    PROFILES
+        .iter()
+        .find(|(name, _, _)| match name.strip_suffix('*') {
+            Some(prefix) => p.starts_with(prefix),
+            None => p == *name,
+        })
+        .map(|&(_, codec, depth)| (codec.name(), depth))
 }
 
 /// Parses `vainfo` output (decode = `VAEntrypointVLD`, encode = `VAEntrypointEncSlice*`).
@@ -150,13 +159,23 @@ pub struct Vaapi {
     pub caps: GpuCaps,
     /// Decode everything on the CPU (see [`VideoEncoder::cpu_decode_fallback`]).
     pub cpu_decode: bool,
+    /// Codecs (ffprobe names) decoded on the CPU even though the GPU can decode them
+    /// (`transcoding.hardware_decode_off`).
+    pub decode_off: Vec<String>,
 }
 
 const HW_TONEMAP: &str = "tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709";
 
 impl Vaapi {
     fn hw_decode(&self, t: &EncodeTarget) -> bool {
-        !self.cpu_decode && self.caps.decodes(&t.source_codec, t.source_bit_depth)
+        self.decodes(&t.source_codec, t.source_bit_depth)
+    }
+
+    /// Whether this decodes `codec` on the GPU.
+    fn decodes(&self, codec: &str, bit_depth: u32) -> bool {
+        !self.cpu_decode
+            && !self.decode_off.iter().any(|c| c == codec)
+            && self.caps.decodes(codec, bit_depth)
     }
 }
 
@@ -235,7 +254,7 @@ impl VideoEncoder for Vaapi {
         source_codec: &str,
         source_bit_depth: u32,
     ) -> Option<Arc<dyn VideoEncoder>> {
-        (!self.cpu_decode && self.caps.decodes(source_codec, source_bit_depth)).then(|| {
+        self.decodes(source_codec, source_bit_depth).then(|| {
             Arc::new(Self {
                 cpu_decode: true,
                 ..self.clone()
@@ -314,6 +333,7 @@ vainfo: Supported profile and entrypoints
             device: "/dev/dri/renderD128".into(),
             caps: parse_vainfo(VAINFO),
             cpu_decode: false,
+            decode_off: Vec::new(),
         }
     }
 
@@ -400,5 +420,46 @@ vainfo: Supported profile and entrypoints
             g.ends_with("overlay=eof_action=pass:repeatlast=0,hwupload[vout]"),
             "{g}"
         );
+    }
+
+    #[test]
+    fn profile_names() {
+        assert_eq!(profile_codec("VAProfileH264High"), Some(("h264", 8)));
+        assert_eq!(profile_codec("VAProfileHEVCMain10"), Some(("hevc", 10)));
+        assert_eq!(profile_codec("VAProfileHEVCMain444"), None);
+        assert_eq!(profile_codec("VAProfileMPEG2Main"), Some(("mpeg2video", 8)));
+        assert_eq!(profile_codec("VAProfileJPEGBaseline"), None);
+        assert_eq!(profile_codec("H264High"), None);
+    }
+
+    #[test]
+    fn decoding_turned_off_for_a_codec() {
+        let mut v = amd();
+        v.decode_off = vec!["hevc".into()];
+        // HEVC: decoded on the CPU, uploaded, scaled and encoded on the GPU.
+        let hevc = target("hevc", 10, false);
+        assert!(!v.input_args(&hevc).join(" ").contains("-hwaccel"));
+        assert_eq!(
+            v.filter_graph("[0:0]", None, &hevc),
+            "[0:0]format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12[vout]"
+        );
+        assert!(v.encoder_args(&hevc).join(" ").contains("-c:v h264_vaapi"));
+        // The retry after a failure doesn't turn it back on: there's nothing to retry.
+        assert!(v.cpu_decode_fallback("hevc", 10).is_none());
+        // Tone-mapping and burn-in still work on CPU-decoded frames.
+        assert_eq!(
+            v.filter_graph("[0:0]", None, &target("hevc", 10, true)),
+            format!(
+                "[0:0]{SOFTWARE_TONEMAP},format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12[vout]"
+            )
+        );
+        // Other codecs still decode on the GPU, and still get the retry.
+        let h264 = target("h264", 8, false);
+        assert!(v.input_args(&h264).join(" ").contains("-hwaccel vaapi"));
+        let retry = v
+            .cpu_decode_fallback("h264", 8)
+            .expect("h264 is GPU-decoded");
+        assert!(!retry.input_args(&h264).join(" ").contains("-hwaccel"));
+        assert!(retry.cpu_decode_fallback("hevc", 10).is_none());
     }
 }
