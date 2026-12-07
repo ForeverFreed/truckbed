@@ -228,6 +228,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 ### Server (Rust crates and the plugin API)
 
 **Smaller**
+- **RUST-061** (`crates/server/src/startup.rs`). `start` awaits `state.sync_watcher()` before the server listens, and the watcher walks every library folder to set its watches. On a large library on a network share the server answers nothing for minutes after a start and its container reports unhealthy meanwhile. Listen first and set the watches up in the background.
 - **RUST-016** (`crates/db/src/items.rs`). Filter values from the client are multiplied unchecked in `crates/db/src/items.rs`: `AddedDays` and `added_within_days` (`days * 86_400_000`) and `RuntimeMinutes` (`m * 60_000`), so a huge value overflows. Use `saturating_mul` or clamp in the DTO, and test with `i64::MAX`.
 - **RUST-017** (`crates/auth/Cargo.toml`). `truckbed-auth` lists `serde` and `tracing` under `[dependencies]` but never uses them, and uses `serde_json` only in a test in `passkeys.rs`. Remove the first two and move `serde_json` to `[dev-dependencies]`.
 - **RUST-018** (`crates/transcode/src/command.rs`). No ffmpeg or ffprobe run on library input passes `-protocol_whitelist`, so a library file that is really a playlist can make ffmpeg open other local files or URLs. Pass `-protocol_whitelist file,pipe` in `command.rs`, `library/src/probe.rs`, `subtitles.rs` and the VAAPI probe.
