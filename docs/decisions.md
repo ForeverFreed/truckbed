@@ -161,6 +161,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
 - **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications *(planned)*. Sessions live in memory, like HLS sessions; a stored watch history *(planned)* is built from the events.
 - **A paused direct-play tab the browser has put to sleep** stops reporting and its session ends. The next report is told so (`sessionEnded`) and the player starts a session again at the same position.
+- **A session someone else stopped stays stopped.** The player's next report is told so (`sessionStopped`), and it shows a message with Try again instead of carrying on.
 
 ### GPU backends and test hardware
 

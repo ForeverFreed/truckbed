@@ -529,6 +529,7 @@ export const en = {
     cantPlay: "This video can't play on this device.",
     cantStart: "Couldn't start playback.",
     interrupted: "Playback stopped. The connection to the server was interrupted.",
+    stoppedByAdmin: "Playback was stopped by someone who manages this server.",
     reconnectingTitle: "Lost connection to the server",
     reconnectingTry: "Retrying, {{attempt}} of {{total}}…",
     tryLowerQuality: "Try a lower quality",
@@ -755,7 +756,7 @@ export const en = {
     stopForTitle: "Stop: {{title}}",
     stopFor: "Stop: {{title}} for {{user}}",
     stopTitle: "Stop {{title}} for {{user}}?",
-    stopConsequence: "Their player stops right away and says the playback ended. They can start it again.",
+    stopConsequence: "Their player stops within a few seconds and says so. They can start it again.",
     stopped: "Stopped {{title}}",
   },
   logs: {

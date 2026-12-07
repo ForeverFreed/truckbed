@@ -519,6 +519,8 @@ pub async fn session_info(
 
 /// Ends a playback session: its own for the player, anyone's for an admin. An HLS session's
 /// encoders stop and its files are deleted; a direct-play session's file URL stops answering.
+/// The player of a session someone else ended learns so from its next progress report
+/// (`sessionStopped`).
 #[utoipa::path(delete, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
     responses((status = 204, description = "Ended"), (status = 404, body = truckbed_core::ApiErrorBody)))]
@@ -529,6 +531,9 @@ pub async fn stop_playback(
 ) -> ApiResult<StatusCode> {
     let playback = own_playback(&state, &current, &session)?;
     if let Some(ended) = state.playbacks.end(&playback.id) {
+        if ended.user_id != current.user.id {
+            state.playbacks.mark_stopped(&ended.id, ended.user_id);
+        }
         state.bus.publish(ended.stopped());
     }
     state.transcoder.stop(&playback.id).await;

@@ -805,7 +805,12 @@ async fn hls_playback_end_to_end() {
         StatusCode::NOT_FOUND,
         "the replaced session's URL"
     );
-    assert_eq!(report(&direct, "playing").await["sessionEnded"], true);
+    let told = report(&direct, "playing").await;
+    assert_eq!(
+        (&told["sessionEnded"], &told["sessionStopped"]),
+        (&json!(true), &json!(false)),
+        "replaced, not stopped"
+    );
     // An admin stops it: the file stops answering and the player is told.
     let stop = h
         .send(
@@ -823,7 +828,12 @@ async fn hls_playback_end_to_end() {
             .status,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(report(&carried, "playing").await["sessionEnded"], true);
+    let told = report(&carried, "playing").await;
+    assert_eq!(
+        (&told["sessionEnded"], &told["sessionStopped"]),
+        (&json!(true), &json!(true)),
+        "stopped by someone else"
+    );
     let mut seen = Vec::new();
     while let Ok(event) = bus.try_recv() {
         let json = serde_json::to_value(&*event).unwrap();

@@ -26,6 +26,10 @@ pub const DIRECT_IDLE: Duration = Duration::from_secs(90);
 /// its old HLS session is already gone and the new one is still being set up.
 const HANDOVER: Duration = Duration::from_secs(60);
 
+/// How long the server remembers that someone else stopped a playback, so the player's next
+/// report can be told so.
+const STOPPED_MEMORY: Duration = Duration::from_secs(3600);
+
 /// How often the server looks for playbacks that ended by themselves.
 pub const REAP_EVERY: Duration = Duration::from_secs(5);
 
@@ -95,6 +99,8 @@ pub struct NewPlayback {
 #[derive(Debug, Default)]
 pub struct Playbacks {
     live: Mutex<HashMap<String, Playback>>,
+    /// Playbacks someone other than their viewer stopped: the viewer and when.
+    stopped: Mutex<HashMap<String, (i64, Instant)>>,
 }
 
 impl Playbacks {
@@ -236,10 +242,31 @@ impl Playbacks {
         self.live().remove(id)
     }
 
+    /// Remembers that someone else stopped `user_id`'s playback `id`.
+    pub fn mark_stopped(&self, id: &str, user_id: i64) {
+        self.stopped
+            .lock()
+            .expect("stopped playbacks lock")
+            .insert(id.to_owned(), (user_id, Instant::now()));
+    }
+
+    /// Whether `user_id`'s ended playback `id` was stopped by someone else.
+    pub fn was_stopped(&self, id: &str, user_id: i64) -> bool {
+        self.stopped
+            .lock()
+            .expect("stopped playbacks lock")
+            .get(id)
+            .is_some_and(|(user, _)| *user == user_id)
+    }
+
     /// Ends the playbacks that ended by themselves: direct play that went quiet for
     /// `direct_idle`, and HLS ones whose session `hls_alive` no longer knows.
     pub fn reap(&self, direct_idle: Duration, hls_alive: impl Fn(&str) -> bool) -> Vec<Playback> {
         let now = Instant::now();
+        self.stopped
+            .lock()
+            .expect("stopped playbacks lock")
+            .retain(|_, (_, at)| now.duration_since(*at) < STOPPED_MEMORY);
         let mut live = self.live();
         let ended: Vec<String> = live
             .values()
@@ -375,6 +402,10 @@ mod tests {
         assert_eq!(all.report("a", 1, None, 2_000), Some(None));
         assert_eq!(all.get("a").unwrap().position_ms, Some(2_000));
         assert!(all.report("nope", 1, None, 0).is_none());
+        // Only the viewer of a playback someone else stopped is told so.
+        all.mark_stopped("gone", 1);
+        assert!(all.was_stopped("gone", 1));
+        assert!(!all.was_stopped("gone", 2) && !all.was_stopped("a", 1));
         assert!(all.report("a", 2, None, 0).is_none());
     }
 

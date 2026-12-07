@@ -1,7 +1,7 @@
 import { i18n } from "./index";
 
 /**
- * English strings for the Server area's admin pages (libraries, users, invites, test email, the
+ * English strings for the Server area's admin pages (activity's session columns, libraries, users, invites, test email, the
  * transcoding hardware panel, plugins, About's credits) and the plugin problems of the problems indicator (admins
  * only too). They load with those lazy pages instead of with every page, like
  * `account.ts`: each page imports this module, which merges the strings into the default
@@ -20,6 +20,19 @@ export const enAdmin = {
       licencesServer: "Licences of the packages in the server",
       licenceAtkinson: "Licence of the Atkinson Hyperlegible Next font",
       licenceJetBrainsMono: "Licence of the JetBrains Mono font",
+    },
+    activity: {
+      colState: "State",
+      colDevice: "Device",
+      colAddress: "Address",
+      colStarted: "Started",
+      playing: "Playing",
+      paused: "Paused",
+      buffering: "Buffering",
+      unnamedDevice: "Unnamed device",
+      noAddress: "Unknown",
+      original: "Original",
+      notConverting: "Not converting",
     },
     libraries: {
       addAndScan: "Add and scan",

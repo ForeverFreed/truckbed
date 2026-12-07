@@ -779,6 +779,9 @@ pub struct ProgressDto {
     /// The report named a playback that isn't live any more (it went quiet, an admin
     /// stopped it, or the server restarted). Start playback again to carry on.
     pub session_ended: bool,
+    /// The session ended because someone else stopped it. The player says so instead of
+    /// carrying on by itself; the viewer can start it again.
+    pub session_stopped: bool,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

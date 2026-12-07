@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { hasCode } from "@/api/client";
 import { serverAnswers } from "@/api/connection";
-import { reportProgress, sessionInfo, startPlayback, stopPlayback } from "@/api/playback";
+import { reportProgress, sessionInfo, startPlayback, stopPlayback, type PlaybackState } from "@/api/playback";
 import { useItem, usePreferences } from "@/api/queries";
 import { useNextEpisode, useSeriesTrackPreferences, useSaveSeriesTrackPreferences } from "@/api/seriesPlayback";
 import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
@@ -30,8 +30,20 @@ import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel
 import { StallWatch } from "@/player/stalls";
 import s from "./Player.module.css";
 
-/** Progress is reported this often while playing (plus on pause, seek, end and page hide). */
+/**
+ * The position and state are reported this often, paused or not (plus on play, pause, seek,
+ * end and page hide): the reports are also what keeps a direct-play session alive.
+ */
 const REPORT_EVERY_MS = 10_000;
+
+/** The engine events the player screen acts on. */
+const ENGINE_EVENTS = ["ready", "pause", "play", "seeked", "seeking", "ended", "error"] as const satisfies readonly PlayerEvent[];
+
+/** What the engine is doing, as progress reports say it. A finished title counts as paused. */
+function playbackState(p: Engine): PlaybackState {
+  if (p.paused || p.ended) return "paused";
+  return p.loading ? "buffering" : "playing";
+}
 
 /**
  * A lost connection (DESIGN.md §8). Nothing is said while the buffer plays; once it's empty the
@@ -88,7 +100,7 @@ type Choice = {
   adaptive: boolean;
 };
 
-type Failure = { kind: "unsupported" | "network" | "server"; detail?: string };
+type Failure = { kind: "unsupported" | "network" | "server" | "stopped"; detail?: string };
 
 /** A URL with the playback's stream token (`ShellBridge.streamToken`), or as is without one. */
 function withToken(url: string, token: string | null | undefined): string {
@@ -251,7 +263,16 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const sessionRef = useRef<string | null>(null);
   /** The height cap the current session was started with (a quality pick), if any. */
   const sessionCap = useRef<{ id: string | null; maxHeight: number | null }>({ id: null, maxHeight: null });
-  const lastSent = useRef(-1);
+  /** The last report sent (`state: null`: none yet, the position is where the stream started), so events that change nothing don't send it again. */
+  const lastSent = useRef<{ positionMs: number; state: PlaybackState | null }>({ positionMs: -1, state: null });
+  /** The engine has the current stream's start position: before that its position says nothing. */
+  const streamReady = useRef(false);
+  /** A playback request is out: the session id is about to change. */
+  const starting = useRef(false);
+  /** The session the server said had ended, once acted on (`sessionGone`). */
+  const goneSession = useRef<string | null>(null);
+  /** That session ended while paused or finished: the next play carries on in a new one. */
+  const carryOnAtPlay = useRef<string | null>(null);
   const pendingSeek = useRef(0);
   const triedTranscode = useRef(false);
   const lastInput = useRef<"pointer" | "key">("pointer");
@@ -371,19 +392,24 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       // Only a shell's player that can't send the session cookie asks for a token.
       ...(platform.streamToken ? { streamToken: true } : {}),
     };
+    starting.current = true;
     void (async () => {
       let started: PlaybackInfo;
       try {
         started = await startPlayback(item.id, body);
       } catch (e) {
-        if (!cancelled) startFailed(e);
+        if (!cancelled) {
+          starting.current = false;
+          startFailed(e);
+        }
         return;
       }
       if (cancelled) {
         stopPlayback(started.sessionId);
         return;
       }
-      stopPlayback(sessionRef.current);
+      starting.current = false;
+      // The session this one replaced (`replacesSession`) is gone: the server carried it on.
       sessionRef.current = started.sessionId ?? null;
       sessionCap.current = { id: started.sessionId ?? null, maxHeight: quality.maxHeight };
       pendingSeek.current = startAt;
@@ -399,6 +425,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
         }
       }
       const token = started.streamToken;
+      streamReady.current = false;
       player.load({
         url: withToken(started.url, token),
         kind: started.mode === "direct" ? "file" : "hls",
@@ -469,9 +496,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     return () => window.clearInterval(timer);
   }, [showPlaybackInfo, player]);
 
-  // End the session when leaving the player.
-  useEffect(() => () => stopPlayback(sessionRef.current), []);
-
   // A native picture under a transparent page: everything behind the player screen goes
   // transparent too while it's open (`Player.surface`).
   const underPage = player?.surface === "under-page";
@@ -521,6 +545,12 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     setShowDetails(false);
   };
 
+  /** Start the stream again where playback is, as it was chosen. */
+  const startAgain = () => {
+    resume();
+    setAttempt((a) => a + 1);
+  };
+
   // Lost, but the buffer still plays: say nothing, keep asking the engine to carry on, and
   // watch for the buffer growing again (back) or running out (time to show the retries).
   useEffect(() => {
@@ -543,10 +573,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
 
   // A retry on show: start the stream again where it stopped. It worked when the new source is
   // ready (or the engine got going by itself); another failure or no answer is the next retry.
-  const retryStart = useEffectEvent(() => {
-    resume();
-    setAttempt((a) => a + 1);
-  });
+  const retryStart = useEffectEvent(() => startAgain());
   useEffect(() => {
     if (!reconnect || !player) return;
     const back = () => setReconnect(null);
@@ -619,42 +646,76 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
 
   // What the device plays changed (a shell's `capabilities` event): restart where playback
   // is, so the server decides again with fresh capabilities.
-  const onCapabilities = () => {
-    resume();
-    setAttempt((a) => a + 1);
-  };
-  const capabilitiesRef = useRef(onCapabilities);
-  useEffect(() => {
-    capabilitiesRef.current = onCapabilities;
-  });
-  useEffect(() => platform.on("capabilities", () => capabilitiesRef.current()), []);
+  const onCapabilities = useEffectEvent(startAgain);
+  useEffect(() => platform.on("capabilities", () => onCapabilities()), []);
 
-  const report = (keepalive = false, atEnd = false) => {
+  /**
+   * The server says session `id` isn't live any more. Stopped by someone else: playback stops
+   * and says so, and Retry starts it again. Ended by itself (it went quiet, e.g. a tab put to
+   * sleep; the server restarted): playback carries on in a new session at the same position,
+   * at once while playing, at the next play while paused or finished, so nothing reloads
+   * under a viewer who paused. Acts once per session.
+   */
+  const sessionGone = useEffectEvent((id: string, stopped: boolean) => {
+    // A start that is out brings a new session by itself; a later report asks again if not.
+    if (id !== sessionRef.current || goneSession.current === id || starting.current) return;
+    goneSession.current = id;
     const p = playerRef.current;
+    if (stopped) {
+      p?.pause();
+      setReconnect(null);
+      setFailure({ kind: "stopped" });
+      return;
+    }
+    // Retry and the reconnect attempts start a session themselves.
+    if (failure || reconnect !== null) return;
     if (!p) return;
+    if (p.paused || p.ended) carryOnAtPlay.current = id;
+    else startAgain();
+  });
+
+  /** Playing again after the session ended while paused: this is when the new one starts. */
+  const carryOn = () => {
+    const p = playerRef.current;
+    if (!carryOnAtPlay.current || !p || p.paused || p.ended) return;
+    const current = carryOnAtPlay.current === sessionRef.current && !starting.current;
+    carryOnAtPlay.current = null;
+    if (current) startAgain();
+  };
+
+  /**
+   * Tells the server where the player is and what it's doing. `always`: the timer's reports and
+   * a change of state go out even at an unchanged position; other callers skip a report that
+   * says nothing new.
+   */
+  const report = useEffectEvent(({ always = false, keepalive = false, atEnd = false } = {}) => {
+    const p = playerRef.current;
+    // Before the stream is ready the engine's position isn't the playback's: sending it could
+    // replace the position to resume at.
+    if (!p || !streamReady.current) return;
     const duration = durationMs ?? (p.duration ? Math.round(p.duration * 1000) : null);
     const positionMs = atEnd && duration ? duration : Math.round(p.currentTime * 1000);
-    if (positionMs <= 0 || Math.abs(positionMs - lastSent.current) < 1000) return;
-    lastSent.current = positionMs;
-    reportProgress(item.id, positionMs, duration, keepalive);
-  };
-  const reportRef = useRef(report);
-  useEffect(() => {
-    reportRef.current = report;
+    if (positionMs <= 0) return;
+    const state = playbackState(p);
+    if (!always && (lastSent.current.state === null || state === lastSent.current.state) && Math.abs(positionMs - lastSent.current.positionMs) < 1000) return;
+    lastSent.current = { positionMs, state };
+    const sessionId = sessionRef.current;
+    void reportProgress(item.id, { positionMs, durationMs: duration, sessionId, state }, keepalive).then((fate) => {
+      if (fate !== "live" && sessionId) sessionGone(sessionId, fate === "stopped");
+    });
   });
 
-  // Periodic reports, plus a final one when the page is hidden or the player unmounts.
+  // Periodic reports, plus a final one when the page is hidden or the player unmounts. The
+  // session ends with the player; a page that comes back from the browser's page cache
+  // learns so from its next report and carries on in a new one.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (playerRef.current && !playerRef.current.paused) reportRef.current();
-    }, REPORT_EVERY_MS);
+    const timer = window.setInterval(() => report({ always: true }), REPORT_EVERY_MS);
     const onPageHide = () => {
-      reportRef.current(true);
+      report({ keepalive: true });
       stopPlayback(sessionRef.current);
-      sessionRef.current = null;
     };
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") reportRef.current(true);
+      if (document.visibilityState === "hidden") report({ keepalive: true });
     };
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
@@ -662,7 +723,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       window.clearInterval(timer);
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
-      reportRef.current(true);
+      report({ keepalive: true });
+      stopPlayback(sessionRef.current);
     };
   }, []);
 
@@ -758,43 +820,49 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     setFailure({ kind: "unsupported", detail });
   };
 
-  // What the engine reports, handled with this render's state (`events` is long-lived).
-  const onEvent: Record<string, () => void> = {
-    ready: () => {
-      lastSent.current = pendingSeek.current;
-    },
-    pause: () => {
-      setIdle(false);
-      report();
-    },
-    play: () => {
-      setEnded(false);
-      setPromptCancelled(false);
-    },
-    seeked: () => report(),
-    seeking: () => {
-      // Seeking back from the end dismisses the next-episode prompt.
-      if (player && player.currentTime < player.duration - 0.5) setEnded(false);
-    },
-    ended: () => {
-      setEnded(true);
-      setIdle(false);
-      report(false, true);
-    },
-    error: () => {
-      const e = player?.error;
-      if (!e) return;
-      if (e.kind === "network") connectionLost(e.detail);
-      else unsupported(e.code === "no-picture" ? t("player.noPicture") : e.detail);
-    },
-  };
-  const events = useRef(onEvent);
-  useEffect(() => {
-    events.current = onEvent;
+  // What the engine reports, handled with this render's state (the subscription is long-lived).
+  const onEngineEvent = useEffectEvent((name: (typeof ENGINE_EVENTS)[number]) => {
+    switch (name) {
+      case "ready":
+        streamReady.current = true;
+        // The start position is where watching already was: only a move away from it is news.
+        lastSent.current = { positionMs: pendingSeek.current, state: null };
+        break;
+      case "pause":
+        setIdle(false);
+        report({ always: true });
+        break;
+      case "play":
+        setEnded(false);
+        setPromptCancelled(false);
+        report({ always: true });
+        carryOn();
+        break;
+      case "seeked":
+        report();
+        // Seeking back from the end plays on without a `play` event.
+        carryOn();
+        break;
+      case "seeking":
+        // Seeking back from the end dismisses the next-episode prompt.
+        if (player && player.currentTime < player.duration - 0.5) setEnded(false);
+        break;
+      case "ended":
+        setEnded(true);
+        setIdle(false);
+        report({ atEnd: true });
+        break;
+      case "error": {
+        const e = player?.error;
+        if (!e) return;
+        if (e.kind === "network") connectionLost(e.detail);
+        else unsupported(e.code === "no-picture" ? t("player.noPicture") : e.detail);
+      }
+    }
   });
   useEffect(() => {
     if (!player) return;
-    const offs = Object.keys(events.current).map((name) => player.on(name as PlayerEvent, () => events.current[name]?.()));
+    const offs = ENGINE_EVENTS.map((name) => player.on(name, () => onEngineEvent(name)));
     return () => offs.forEach((off) => off());
   }, [player]);
 
@@ -1078,7 +1146,13 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
         {failure && (
           <div className={s.failure} role="alert">
             <h2 className={s.failureTitle}>
-              {failure.kind === "unsupported" ? t("player.cantPlay") : failure.kind === "server" ? t("player.cantStart") : t("player.interrupted")}
+              {failure.kind === "unsupported"
+                ? t("player.cantPlay")
+                : failure.kind === "server"
+                  ? t("player.cantStart")
+                  : failure.kind === "stopped"
+                    ? t("player.stoppedByAdmin")
+                    : t("player.interrupted")}
             </h2>
             {failure.kind === "unsupported" && (
               <p className={s.failureBody}>
@@ -1089,10 +1163,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
               {failure.kind !== "unsupported" ? (
                 <Button
                   variant="primary"
-                  onClick={() => {
-                    resume();
-                    setAttempt((a) => a + 1);
-                  }}
+                  onClick={startAgain}
                   autoFocus
                 >
                   {t("common.retry")}

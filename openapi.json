@@ -3335,7 +3335,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Ends a playback session: its own for the player, anyone's for an admin. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.",
+        "summary": "Ends a playback session: its own for the player, anyone's for an admin. An HLS session's\nencoders stop and its files are deleted; a direct-play session's file URL stops answering.\nThe player of a session someone else ended learns so from its next progress report\n(`sessionStopped`).",
         "operationId": "stop_playback",
         "parameters": [
           {
@@ -7890,7 +7890,8 @@
         "required": [
           "positionMs",
           "played",
-          "sessionEnded"
+          "sessionEnded",
+          "sessionStopped"
         ],
         "properties": {
           "played": {
@@ -7903,6 +7904,10 @@
           "sessionEnded": {
             "type": "boolean",
             "description": "The report named a playback that isn't live any more (it went quiet, an admin\nstopped it, or the server restarted). Start playback again to carry on."
+          },
+          "sessionStopped": {
+            "type": "boolean",
+            "description": "The session ended because someone else stopped it. The player says so instead of\ncarrying on by itself; the viewer can start it again."
           }
         }
       },

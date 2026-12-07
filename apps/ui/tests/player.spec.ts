@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 /**
  * The player screen talks to its engine only through the `Player` interface (docs/decisions.md,
@@ -140,6 +140,17 @@ function installFakeShell(version: number) {
     createPlayer(video: HTMLVideoElement) {
       log.hadVideoElement = video instanceof HTMLVideoElement;
       return fake;
+    },
+    /** With `__fakeDirect` the engine takes the samples (MKV) as they are: the server plays them directly. */
+    playbackCapabilities(detected: { containers: string[]; videoCodecs: string[]; audioCodecs: string[] }) {
+      if (!w.__fakeDirect) return detected;
+      return {
+        ...detected,
+        containers: [...detected.containers, "mkv"],
+        videoCodecs: [...detected.videoCodecs, "h264"],
+        audioCodecs: [...detected.audioCodecs, "aac", "ac3", "eac3", "opus", "flac", "mp3"],
+        maxAudioChannels: 8,
+      };
     },
     mediaKeys: (active: boolean) => log.mediaKeys.push(active),
   };
@@ -486,5 +497,242 @@ test("a lower quality after a failure is a fixed pick among the renditions, and 
   await page.getByRole("menuitemradio", { name: /^Auto/ }).click();
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(4);
   expect(caps.map((c) => c.maxHeight ?? null)).toEqual([null, null, 480, null]);
+  await leavePlayer(page);
+});
+
+/** A fake engine that plays the samples as they are, so every playback is direct play. */
+async function installDirectShell(page: Page) {
+  await page.addInitScript(() => ((window as unknown as { __fakeDirect: boolean }).__fakeDirect = true));
+  await page.addInitScript(installFakeShell, 1);
+}
+
+/** The admin's API, beside the viewer's page. */
+async function asAdmin(request: APIRequestContext) {
+  const res = await request.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" } });
+  expect(res.status()).toBe(200);
+  return request;
+}
+
+type Listed = { id: string; mode: string; state: string; username: string | null; itemId: number; device: string; client: string; address: string | null; startedAt: number; positionMs: number | null };
+
+/** What the admin sees playing (`GET /api/v1/playback`). */
+async function playing(admin: APIRequestContext): Promise<Listed[]> {
+  const res = await admin.get("/api/v1/playback");
+  expect(res.status()).toBe(200);
+  return (await res.json()) as Listed[];
+}
+
+/** The session a direct-play URL carries. */
+const sessionOf = (url: string) => new URL(url, "http://truckbed.invalid").searchParams.get("session");
+
+type Report = { positionMs: number; sessionId?: string | null; state?: string | null };
+
+/** Records the body of every progress report the page sends. */
+function recordReports(page: Page) {
+  const reports: Report[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/api\/v1\/items\/\d+\/progress$/.test(r.url())) reports.push((r.postDataJSON() ?? {}) as Report);
+  });
+  return reports;
+}
+
+/** Opens the player on direct play, 12 s in (the fake engine only moves when told), and returns its session. */
+async function playDirect(page: Page, movie: number) {
+  await openPlayer(page, movie);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  const first = (await fakeLog(page)).loads[0]!;
+  expect(first.kind, "the fake engine's capabilities get direct play").toBe("file");
+  const session = sessionOf(first.url);
+  expect(session, `a direct-play URL names its session: ${first.url}`).toBeTruthy();
+  await page.keyboard.press("2");
+  await expect(page.getByText("0:12 / 1:00")).toBeVisible();
+  return session!;
+}
+
+test("the admin sees a direct play while it plays, and its state follows a pause and a resume", async ({ page, request }) => {
+  const movie = await setUp(page, "player-direct-listed");
+  const admin = await asAdmin(request);
+  await installDirectShell(page);
+  const session = await playDirect(page, movie);
+  const listed = async () => (await playing(admin)).find((x) => x.id === session);
+  const state = async () => (await listed())?.state ?? "not listed";
+
+  await expect.poll(state).toBe("playing");
+  const row = (await listed())!;
+  expect(row).toMatchObject({ mode: "direct", username: "player-direct-listed", itemId: movie, client: "playwright", positionMs: 12_000 });
+  expect(Math.abs(Date.now() - row.startedAt)).toBeLessThan(120_000);
+
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect.poll(state).toBe("paused");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(state).toBe("playing");
+
+  // Leaving the player ends a direct-play session too.
+  await leavePlayer(page);
+  await expect.poll(state).toBe("not listed");
+});
+
+test("progress reports name the session and say what the player is doing, also while paused", async ({ page }) => {
+  const movie = await setUp(page, "player-reports");
+  await installDirectShell(page);
+  const reports = recordReports(page);
+  const session = await playDirect(page, movie);
+  const sent = (state: string) => reports.filter((r) => r.state === state && r.sessionId === session && r.positionMs === 12_000).length;
+
+  await expect.poll(() => sent("playing"), { message: `a report while playing: ${JSON.stringify(reports)}` }).toBeGreaterThan(0);
+  // A pause is said at once, at the position already reported.
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect.poll(() => sent("paused"), { message: `a report of the pause: ${JSON.stringify(reports)}` }).toBeGreaterThan(0);
+  // And again by the 10 s timer, while still paused.
+  const before = sent("paused");
+  await expect.poll(() => sent("paused"), { timeout: 15_000, message: `a timed report while paused: ${JSON.stringify(reports)}` }).toBeGreaterThan(before);
+  expect(await page.evaluate(() => (window as unknown as { __fakePlayer: { paused: boolean } }).__fakePlayer.paused)).toBe(true);
+  // Every report names the session and a state.
+  expect(reports.filter((r) => !r.sessionId || !r.state)).toEqual([]);
+  await leavePlayer(page);
+});
+
+test("a session ended from outside carries on in a new session where it was", async ({ page, request }) => {
+  const movie = await setUp(page, "player-session-ended");
+  const admin = await asAdmin(request);
+  await installDirectShell(page);
+  const reports = recordReports(page);
+  const session = await playDirect(page, movie);
+  await expect.poll(async () => (await playing(admin)).some((x) => x.id === session)).toBe(true);
+
+  // It ends without the player's doing and without anyone stopping it (as when it went
+  // quiet or the server restarted): here through the viewer's own sign-in.
+  const stopped = await page.request.delete(`/api/v1/playback/${session}`);
+  expect(stopped.status()).toBe(204);
+  // The next timed report is told so, and the player starts again at the same position.
+  await expect.poll(async () => (await fakeLog(page)).loads.length, { timeout: 15_000, message: "a new stream after the session ended" }).toBe(2);
+  const second = (await fakeLog(page)).loads[1]!;
+  expect(second.startSec).toBe(12);
+  const carried = sessionOf(second.url);
+  expect(carried).toBeTruthy();
+  expect(carried).not.toBe(session);
+  await expect.poll(async () => (await playing(admin)).find((x) => x.id === carried)?.state ?? "not listed").toBe("playing");
+  // Once: the new session's own timed report doesn't start another.
+  await expect.poll(() => reports.filter((r) => r.sessionId === carried).length, { timeout: 15_000 }).toBeGreaterThan(1);
+  expect((await fakeLog(page)).loads).toHaveLength(2);
+  await leavePlayer(page);
+});
+
+test("a session ended while paused starts again at the next play, not under the viewer", async ({ page, request }) => {
+  const movie = await setUp(page, "player-session-ended-paused");
+  const admin = await asAdmin(request);
+  await installDirectShell(page);
+  const session = await playDirect(page, movie);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect.poll(async () => (await playing(admin)).find((x) => x.id === session)?.state ?? "not listed").toBe("paused");
+
+  // Which reports were told their session had ended.
+  let told = 0;
+  page.on("response", (r) => {
+    if (r.request().method() !== "POST" || !/\/api\/v1\/items\/\d+\/progress$/.test(r.url()) || r.status() !== 200) return;
+    void r.json().then(
+      (body: { sessionEnded?: boolean }) => {
+        if (body.sessionEnded) told++;
+      },
+      () => {},
+    );
+  });
+  const stopped = await page.request.delete(`/api/v1/playback/${session}`);
+  expect(stopped.status()).toBe(204);
+  await expect.poll(() => told, { timeout: 15_000, message: "a timed report while paused is told the session ended" }).toBeGreaterThan(0);
+  // A request made after that answer: once it is answered, a restart would have been asked for.
+  expect(await page.evaluate(() => fetch("/health").then((r) => r.ok))).toBe(true);
+  expect((await fakeLog(page)).loads, "nothing reloads under a paused viewer").toHaveLength(1);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length, { message: "a new stream at the next play" }).toBe(2);
+  const second = (await fakeLog(page)).loads[1]!;
+  expect(second.startSec).toBe(12);
+  const carried = sessionOf(second.url);
+  expect(carried).not.toBe(session);
+  await expect.poll(async () => (await playing(admin)).find((x) => x.id === carried)?.state ?? "not listed").toBe("playing");
+  await leavePlayer(page);
+});
+
+test("a session an admin stops stays stopped and says so, and Try again starts it again", async ({ page, request }) => {
+  const movie = await setUp(page, "player-session-stopped");
+  const admin = await asAdmin(request);
+  await installDirectShell(page);
+  const session = await playDirect(page, movie);
+  await expect.poll(async () => (await playing(admin)).some((x) => x.id === session)).toBe(true);
+
+  // Activity's Stop.
+  const stopped = await admin.delete(`/api/v1/playback/${session}`);
+  expect(stopped.status()).toBe(204);
+  const alert = page.getByRole("alert").filter({ hasText: "Playback was stopped by someone who manages this server." });
+  await expect(alert).toBeVisible({ timeout: 15_000 });
+  // A request made after the message: once it is answered, a restart would have been asked for.
+  expect(await page.evaluate(() => fetch("/health").then((r) => r.ok))).toBe(true);
+  expect((await fakeLog(page)).loads, "it doesn't start again by itself").toHaveLength(1);
+  expect((await playing(admin)).filter((x) => x.itemId === movie && x.username === "player-session-stopped")).toHaveLength(0);
+
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length, { message: "a new stream after Try again" }).toBe(2);
+  const second = (await fakeLog(page)).loads[1]!;
+  expect(second.startSec).toBe(12);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await leavePlayer(page);
+});
+
+test("the Activity table shows a direct play's state and device, and its address and start on request", async ({ page, browser }, info) => {
+  // A viewer per repeat: the row is found by its user.
+  const username = `player-activity-${info.repeatEachIndex}`;
+  const movie = await setUp(page, username);
+  // The device as the viewer's sign-in named it.
+  const signedIn = await page.request.post("/api/v1/auth/login", {
+    data: { username, password: process.env.E2E_PASSWORD, client: "playwright", deviceName: "Living room TV" },
+  });
+  expect(signedIn.status()).toBe(200);
+  await installDirectShell(page);
+  const session = await playDirect(page, movie);
+
+  const context = await browser.newContext();
+  try {
+    const adminPage = await context.newPage();
+    const admin = await asAdmin(adminPage.request);
+    await adminPage.goto("/admin/activity");
+    const table = adminPage.getByRole("table", { name: "Playing now" });
+    const row = table.getByRole("row").filter({ hasText: username });
+    await expect(table.getByRole("columnheader", { name: "State" })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "Device" })).toBeVisible();
+    // The newest playback is the last row, and with other tests' streams listed the table
+    // only renders the rows near the viewport.
+    await expect(async () => {
+      await adminPage.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect(row).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    await expect(row).toContainText("Playing");
+    await expect(row).toContainText("Living room TV · playwright");
+    // Direct play has no rendition and no converter: the cells say so.
+    await expect(row).toContainText("Direct");
+    await expect(row).toContainText("Original");
+    await expect(row).toContainText("Not converting");
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(row).toContainText("Paused");
+
+    // Address and Started are in the column chooser.
+    await expect(table.getByRole("columnheader", { name: "Address" })).toHaveCount(0);
+    await expect(table.getByRole("columnheader", { name: "Started" })).toHaveCount(0);
+    for (const name of ["Address", "Started"]) {
+      await expect(async () => {
+        const item = adminPage.getByRole("menuitemcheckbox", { name, exact: true });
+        if (!(await item.isVisible())) await table.getByRole("button", { name: "Columns" }).click();
+        await item.click({ timeout: 1000 });
+      }).toPass();
+      await expect(table.getByRole("columnheader", { name })).toBeVisible();
+    }
+    const listed = (await playing(admin)).find((x) => x.id === session);
+    expect(listed?.address, "the server knows the viewer's address").toBeTruthy();
+    await expect(row).toContainText(listed!.address!);
+    await expect(row).toContainText(/now|minutes? ago/);
+  } finally {
+    await context.close();
+  }
   await leavePlayer(page);
 });

@@ -1165,6 +1165,8 @@ export interface paths {
         /**
          * Ends a playback session: its own for the player, anyone's for an admin. An HLS session's
          *     encoders stop and its files are deleted; a direct-play session's file URL stops answering.
+         *     The player of a session someone else ended learns so from its next progress report
+         *     (`sessionStopped`).
          */
         delete: operations["stop_playback"];
         options?: never;
@@ -2827,6 +2829,11 @@ export interface components {
              *     stopped it, or the server restarted). Start playback again to carry on.
              */
             sessionEnded: boolean;
+            /**
+             * @description The session ended because someone else stopped it. The player says so instead of
+             *     carrying on by itself; the viewer can start it again.
+             */
+            sessionStopped: boolean;
         };
         ProgressRequest: {
             /**

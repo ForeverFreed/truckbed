@@ -26,11 +26,19 @@ import s from "./Ops.module.css";
 
 /**
  * Server → Activity (DESIGN.md §9 "long-running work", §10): library scans with determinate
- * progress, the full library index with Pause / Resume, and what's playing right now, with a way to stop a stream. Updates live (events),
- * polling as a fallback.
+ * progress, the full library index with Pause / Resume, and what's playing right now (direct
+ * play included): who, on which device, from where, since when and how, with a way to stop a
+ * stream. Updates live (events), polling as a fallback.
  */
 
 const GPU = /vaapi|nvenc|qsv|amf|videotoolbox|v4l2|cuda/i;
+
+/** What the player last said it was doing: the word and its badge tone. */
+const STATES = {
+  playing: { label: "admin.activity.playing", tone: "success" },
+  paused: { label: "admin.activity.paused", tone: "neutral" },
+  buffering: { label: "admin.activity.buffering", tone: "info" },
+} as const satisfies Record<ActiveSession["state"], unknown>;
 
 export function titleOf(x: ActiveSession): string {
   return x.seriesTitle ? joinMeta([x.seriesTitle, episodeLabel(x.seasonNumber, x.episodeNumber), x.itemTitle]) : (x.itemTitle ?? "");
@@ -45,7 +53,7 @@ export default function Activity() {
   const sessions = usePlaybackSessions(true);
   const stop = useStopSession();
   const [stopping, setStopping] = useState<ActiveSession | null>(null);
-  const [visible, setVisible] = useState(["what", "who", "how", "quality", "speed", "progress", "stop"]);
+  const [visible, setVisible] = useState(["what", "who", "state", "device", "how", "quality", "speed", "progress", "stop"]);
   const list = libraries.data ?? [];
   const nameOf = (id: number) => list.find((l) => l.id === id)?.name ?? "";
   const busy = Boolean(activity.data?.running || activity.data?.queued.length);
@@ -54,6 +62,35 @@ export default function Activity() {
   const columns: Column<ActiveSession>[] = [
     { id: "what", label: t("activity.colWhat"), width: 260, required: true, render: (x) => <span className={s.truncate} title={titleOf(x)}>{titleOf(x)}</span> },
     { id: "who", label: t("activity.colWho"), width: 130, render: (x) => x.username ?? "" },
+    { id: "state", label: t("admin.activity.colState"), width: 120, render: (x) => <Badge tone={STATES[x.state].tone}>{t(STATES[x.state].label)}</Badge> },
+    {
+      id: "device",
+      label: t("admin.activity.colDevice"),
+      width: 200,
+      render: (x) => {
+        const device = joinMeta([x.device || t("admin.activity.unnamedDevice"), x.client]);
+        return (
+          <span className={s.truncate} title={device}>
+            {device}
+          </span>
+        );
+      },
+    },
+    {
+      id: "address",
+      label: t("admin.activity.colAddress"),
+      width: 160,
+      mono: true,
+      render: (x) =>
+        x.address ? (
+          <span className={s.truncate} title={x.address}>
+            {x.address}
+          </span>
+        ) : (
+          <span className={shared.muted}>{t("admin.activity.noAddress")}</span>
+        ),
+    },
+    { id: "started", label: t("admin.activity.colStarted"), width: 150, render: (x) => <span title={new Date(x.startedAt).toLocaleString()}>{formatDate(x.startedAt)}</span> },
     {
       id: "how",
       label: t("activity.colHow"),
@@ -71,6 +108,8 @@ export default function Activity() {
       width: 90,
       align: "end",
       render: (x) => {
+        // The file as it is: no rendition to name.
+        if (x.mode === "direct") return t("admin.activity.original");
         const r = x.renditions.find((r) => r.id === x.rendition);
         return r?.height ? `${r.height}p` : "";
       },
@@ -81,7 +120,8 @@ export default function Activity() {
       width: 130,
       align: "end",
       render: (x) => {
-        if (x.mode === "direct" || x.speed === null || x.speed === undefined) return "";
+        if (x.mode === "direct") return <span className={shared.muted}>{t("admin.activity.notConverting")}</span>;
+        if (x.speed === null || x.speed === undefined) return "";
         const slow = x.renditions.find((r) => r.id === x.rendition)?.slow || (x.speed < 1 && !x.throttled);
         return (
           <span className={s.speed}>

@@ -521,6 +521,7 @@ pub async fn progress(
         ));
     }
     let duration = req.duration_ms.or(item.runtime_ms);
+    let was_played = user_data::get(&state.db, current.user.id, id).await?.played;
     let played = user_data::set_progress(
         &state.db,
         current.user.id,
@@ -529,20 +530,22 @@ pub async fn progress(
         duration,
     )
     .await?;
-    state.bus.publish(if played {
-        Event::ItemPlayed {
+    // Reports keep coming while a finished title sits paused: it became played once.
+    if played && !was_played {
+        state.bus.publish(Event::ItemPlayed {
             user_id: current.user.id,
             item_id: id,
             played: true,
-        }
-    } else {
-        Event::PlaybackProgress {
+        });
+    } else if !played {
+        state.bus.publish(Event::PlaybackProgress {
             user_id: current.user.id,
             item_id: id,
             position_ms: req.position_ms,
-        }
-    });
+        });
+    }
     let mut session_ended = false;
+    let mut session_stopped = false;
     if let Some(session) = &req.session_id {
         match state
             .playbacks
@@ -550,7 +553,10 @@ pub async fn progress(
         {
             Some(Some(event)) => state.bus.publish(event),
             Some(None) => {}
-            None => session_ended = true,
+            None => {
+                session_ended = true;
+                session_stopped = state.playbacks.was_stopped(session, current.user.id);
+            }
         }
     }
     let data = user_data::get(&state.db, current.user.id, id).await?;
@@ -558,6 +564,7 @@ pub async fn progress(
         position_ms: data.position_ms,
         played: data.played,
         session_ended,
+        session_stopped,
     }))
 }
 
