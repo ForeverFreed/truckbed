@@ -161,7 +161,7 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 2. Every playback is a session the server knows
 
-**Built** ([decision](decisions.md#every-playback-is-a-session)): every playback, direct play included, is a session with a start, an end, the device, the client's address and the play method; the player reports playing, paused and buffering; `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped` are server events, for plugins and for [notifications](#11-notifications). [Watch history and statistics](#6-watch-history-and-statistics) are built on it; stream limits, notifications and admin messages will be.
+**Built** ([decision](decisions.md#every-playback-is-a-session)): every playback, direct play included, is a session with a start, an end, the device, the client's address and the play method; the player reports playing, paused and buffering; `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped` are server events, for plugins and for [notifications](#11-notifications). [Watch history and statistics](#6-watch-history-and-statistics) and [messages to players](#8-session-control-and-messages) are built on it; stream limits and notifications will be.
 
 **Open:**
 - Not tried in the Android shell: its native engine's `play`, `pause` and `ready` events drive the reports.
@@ -224,12 +224,16 @@ Touches the playback decision, the ladder and the startup hardware probe.
 
 ### 8. Session control and messages
 
-Adds a message channel from an admin to a player. Needs group 2.
+**Built** ([decision](decisions.md#messages-to-players), `DESIGN.md` §8, §10): someone with `manage_users` sends a message to one playback (Server → Activity, **Message** on its row) or to everyone watching; the player shows it over the picture and keeps playing, queued until dismissed. Stop takes an optional message, shown with the player's stopped notice. `playback.paused_timeout_minutes` (Server → Playback, default off) ends a playback paused for longer, and the player says why. When the server stops or restarts, every live feed gets `server_stopping` last, with `playback.shutdown_message` if set, and the player shows it until the server answers again.
 
-- **New:** an admin sends a message to a user's player without stopping it.
-- **Changes:** the Activity page's Stop ends a stream without telling the viewer anything. It gains a message shown to that user.
-- **Changes:** `transcoding.idle_timeout_seconds` ends a playback after a time without requests. A separate setting ends sessions paused longer than a set time, and tells the viewer why.
-- **New:** a shutdown message, set by the admin, shown to everyone watching when the server stops or restarts.
+- API: `POST /playback/{session}/message`, `POST /playback/messages`, `POST /playback/{session}/stop` (with `message`); the progress answer carries `messages`, `stopReason` and `stopMessage`; the viewer's feed gets `playback_message`, which plugins can subscribe to.
+
+**Open:**
+- On HLS, `transcoding.idle_timeout_seconds` (5 minutes by default) still ends a paused playback when it's shorter than the paused timeout. That end is silent: the player carries on at the next play, without the "paused for a long time" notice.
+- Messages live in memory with the playback: a restart drops the ones not delivered yet.
+- The player opens a live feed of its own (the app shell's isn't mounted under it). A message sent while that feed reconnects comes with the next timed report, up to 10 seconds later.
+- No end-to-end test messages everyone watching or saves the two settings: the specs share one server. The API tests cover them; the e2e spec fakes the paused-timeout answer and the server's last event.
+- Not tried in the Android shell or on a TV with a remote.
 
 ### 9. Playlists
 

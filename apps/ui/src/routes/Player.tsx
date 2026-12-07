@@ -5,7 +5,8 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { hasCode } from "@/api/client";
 import { serverAnswers } from "@/api/connection";
-import { reportProgress, sessionInfo, startPlayback, stopPlayback, type PlaybackState } from "@/api/playback";
+import { reportProgress, sessionInfo, startPlayback, stopPlayback, type PlaybackState, type PlayerMessage, type SessionFate } from "@/api/playback";
+import { usePlayerEvents } from "@/api/playerEvents";
 import { useItem, usePreferences } from "@/api/queries";
 import { useNextEpisode, useSeriesTrackPreferences, useSaveSeriesTrackPreferences } from "@/api/seriesPlayback";
 import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
@@ -13,6 +14,7 @@ import { pickAudioTrack, pickSubtitleTrack, toAudioPreference, toSubtitlePrefere
 import { clampOffset, formatOffset, OFFSET_STEP_MS } from "@/lib/subtitleOffset";
 import { Button, IconButton } from "@/components/Button";
 import { Menu, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "@/components/Menu";
+import { PlayerNotices } from "@/components/PlayerNotices";
 import { handlePlayerKey, PlayerControls, togglePlay, type PlayerKeyActions } from "@/components/PlayerControls";
 import { PortalContainer } from "@/components/portal";
 import { ErrorState } from "@/components/States";
@@ -21,6 +23,7 @@ import { cx } from "@/lib/cx";
 import { errorDetail } from "@/lib/errors";
 import { channelsLabel, codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta, languageName } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
+import { queueMessages } from "@/lib/playerMessages";
 import { useUser } from "@/lib/session";
 import { arrowDir, closeOverlay, moveFocus } from "@/lib/spatialNav";
 import { isTv } from "@/lib/tv";
@@ -101,7 +104,12 @@ type Choice = {
   adaptive: boolean;
 };
 
-type Failure = { kind: "unsupported" | "network" | "server" | "stopped"; detail?: string };
+type Failure = {
+  kind: "unsupported" | "network" | "server" | "stopped" | "pausedTimeout";
+  detail?: string;
+  /** The message someone stopped the session with. */
+  message?: PlayerMessage | null;
+};
 
 /** A URL with the playback's stream token (`ShellBridge.streamToken`), or as is without one. */
 function withToken(url: string, token: string | null | undefined): string {
@@ -326,6 +334,9 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const [reconnect, setReconnect] = useState<number | null>(null);
   const lostDetail = useRef<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** Messages for the viewer, oldest first, until dismissed. */
+  const [messages, setMessages] = useState<readonly PlayerMessage[]>([]);
+  const dismissMessage = () => setMessages((m) => m.slice(1));
 
   const season = item.parents.find((p) => p.kind === "season");
   const series = item.parents.find((p) => p.kind === "series");
@@ -658,21 +669,22 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   useEffect(() => platform.on("capabilities", () => onCapabilities()), []);
 
   /**
-   * The server says session `id` isn't live any more. Stopped by someone else: playback stops
-   * and says so, and Retry starts it again. Ended by itself (it went quiet, e.g. a tab put to
-   * sleep; the server restarted): playback carries on in a new session at the same position,
-   * at once while playing, at the next play while paused or finished, so nothing reloads
-   * under a viewer who paused. Acts once per session.
+   * The server says session `id` isn't live any more. Stopped by someone else (with their
+   * message, if any) or paused for too long: playback stops and says so, and Retry starts it
+   * again. Ended by itself (it went quiet, e.g. a tab put to sleep; the server restarted):
+   * playback carries on in a new session at the same position, at once while playing, at the
+   * next play while paused or finished, so nothing reloads under a viewer who paused. Acts
+   * once per session.
    */
-  const sessionGone = useEffectEvent((id: string, stopped: boolean) => {
+  const sessionGone = useEffectEvent((id: string, fate: Exclude<SessionFate, "live">, message: PlayerMessage | null) => {
     // A start that is out brings a new session by itself; a later report asks again if not.
     if (id !== sessionRef.current || goneSession.current === id || starting.current) return;
     goneSession.current = id;
     const p = playerRef.current;
-    if (stopped) {
+    if (fate === "stopped" || fate === "paused_timeout") {
       p?.pause();
       setReconnect(null);
-      setFailure({ kind: "stopped" });
+      setFailure(fate === "stopped" ? { kind: "stopped", message } : { kind: "pausedTimeout" });
       return;
     }
     // Retry and the reconnect attempts start a session themselves.
@@ -708,10 +720,17 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     if (!always && (lastSent.current.state === null || state === lastSent.current.state) && Math.abs(positionMs - lastSent.current.positionMs) < 1000) return;
     lastSent.current = { positionMs, state };
     const sessionId = sessionRef.current;
-    void reportProgress(item.id, { positionMs, durationMs: duration, sessionId, state }, keepalive).then((fate) => {
-      if (fate !== "live" && sessionId) sessionGone(sessionId, fate === "stopped");
+    void reportProgress(item.id, { positionMs, durationMs: duration, sessionId, state }, keepalive).then((answer) => {
+      if (answer.messages.length) setMessages((queue) => queueMessages(queue, answer.messages));
+      if (answer.fate !== "live" && sessionId) sessionGone(sessionId, answer.fate, answer.stopMessage);
     });
   });
+
+  // A message for the viewer is waiting on the server: report now, and it comes with the answer.
+  const { stopping, messages: messagesWaiting } = usePlayerEvents(user.id);
+  useEffect(() => {
+    if (messagesWaiting) report({ always: true });
+  }, [messagesWaiting]);
 
   // Periodic reports, plus a final one when the page is hidden or the player unmounts. The
   // session ends with the player; a page that comes back from the browser's page cache
@@ -736,8 +755,10 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     };
   }, []);
 
-  // Esc (or a TV remote's Back) goes back; in full screen the browser leaves full screen
-  // first, and open menus close themselves. Other keys: `handlePlayerKey`.
+  // Esc (or a TV remote's Back) dismisses a message, then goes back; in full screen the
+  // browser leaves full screen first, and open menus close themselves. Other keys:
+  // `handlePlayerKey`.
+  const messageShowing = messages.length > 0;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       lastInput.current = "key";
@@ -752,6 +773,12 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       // A remote's Back (webOS, Tizen, Backspace) works like Esc, but also closes menus and
       // leaves full screen by leaving the player.
       if (e.key === "Escape" || platform.isBackKey(e)) {
+        // A message over the picture closes before anything else.
+        if (messageShowing) {
+          e.preventDefault();
+          setMessages((m) => m.slice(1));
+          return;
+        }
         if (showPlaybackInfo) {
           setShowPlaybackInfo(false);
           return;
@@ -776,7 +803,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onBack, menuOpen, showPlaybackInfo]);
+  }, [onBack, menuOpen, showPlaybackInfo, messageShowing]);
 
   // Hide the controls after 3 s without input while playing (DESIGN.md §8). Keyboard and
   // remote focus keeps them up; focus left behind by a mouse click doesn't.
@@ -1100,6 +1127,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           onDoubleClick={() => platform.fullscreen.toggle(rootRef.current)}
         />
         {topBar}
+        <PlayerNotices stopping={stopping} messages={messages} onDismiss={dismissMessage} />
         {!failure && (
           <PlayerControls
             hidden={idle}
@@ -1169,8 +1197,16 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
                   ? t("player.cantStart")
                   : failure.kind === "stopped"
                     ? t("player.stoppedByAdmin")
-                    : t("player.interrupted")}
+                    : failure.kind === "pausedTimeout"
+                      ? t("player.pausedTooLong")
+                      : t("player.interrupted")}
             </h2>
+            {failure.message && (
+              <div className={s.failureMessage}>
+                <p className={s.failureKicker}>{t("player.messageFrom", { name: failure.message.senderName })}</p>
+                <p className={s.failureText}>{failure.message.text}</p>
+              </div>
+            )}
             {failure.kind === "unsupported" && (
               <p className={s.failureBody}>
                 {joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), codecName(audios.find((a) => a.index === choice.audio)?.codec)])}

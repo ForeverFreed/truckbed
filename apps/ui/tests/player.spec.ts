@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { fakeLog, installDirectShell, installFakeShell, leavePlayer, openPlayer, playDirect, sessionOf } from "./fakePlayer";
 
 /**
  * The player screen talks to its engine only through the `Player` interface (docs/decisions.md,
@@ -26,137 +27,6 @@ async function setUp(page: Page, username: string) {
   expect(res.ok()).toBeTruthy();
   return movie!.id;
 }
-
-type FakeLog = {
-  loads: { url: string; kind: string; startSec: number; hasVideo: boolean; subtitles: { key: string }[] }[];
-  levels: number[];
-  caps: number[];
-  subtitles: (string | null)[];
-  mediaKeys: boolean[];
-  hadVideoElement: boolean;
-};
-
-/** Installs a shell bridge whose `createPlayer` returns a scripted fake engine. */
-function installFakeShell(version: number) {
-  type Fn = () => void;
-  const log: FakeLog = { loads: [], levels: [], caps: [], subtitles: [], mediaKeys: [], hadVideoElement: false };
-  const listeners: Record<string, Set<Fn>> = {};
-  const emit = (e: string) => listeners[e]?.forEach((fn) => fn());
-  const levels = [
-    { height: 360, bitrate: 800_000 },
-    { height: 720, bitrate: 2_500_000 },
-    { height: 1080, bitrate: 6_000_000 },
-  ];
-  const fake = {
-    engine: "fake",
-    currentTime: 0,
-    duration: 0,
-    paused: true,
-    ended: false,
-    loading: false,
-    bufferedEnd: 0,
-    muted: false,
-    volume: 1,
-    levels: [] as typeof levels,
-    level: -1,
-    playingLevel: -1,
-    error: null as { kind: string; detail?: string } | null,
-    load(source: FakeLog["loads"][number]) {
-      log.loads.push(source);
-      fake.error = null;
-      fake.currentTime = source.startSec;
-      fake.duration = 60;
-      fake.levels = (window as unknown as { __fakeNoLevels?: boolean }).__fakeNoLevels ? [] : levels;
-      fake.level = -1;
-      fake.loading = false;
-      fake.playingLevel = fake.levels.length ? fake.levels.length - 1 : -1;
-      emit("stream");
-      emit("ready");
-      fake.play();
-    },
-    play() {
-      fake.paused = false;
-      emit("play");
-      emit("state");
-    },
-    pause() {
-      fake.paused = true;
-      emit("pause");
-      emit("state");
-    },
-    seek(sec: number) {
-      fake.currentTime = sec;
-      fake.bufferedEnd = sec + 12;
-      emit("seeking");
-      emit("seeked");
-      emit("state");
-    },
-    setMuted(m: boolean) {
-      fake.muted = m;
-      emit("state");
-    },
-    setVolume(v: number) {
-      fake.volume = v;
-      emit("state");
-    },
-    setLevel(i: number) {
-      log.levels.push(i);
-      fake.level = i;
-      if (i >= 0) fake.playingLevel = i;
-      emit("stream");
-    },
-    setLevelCap(i: number) {
-      log.caps.push(i);
-    },
-    setSubtitle(key: string | null) {
-      log.subtitles.push(key);
-    },
-    setSubtitleOffset() {},
-    stats: () => ({ dropped: 1, decoded: 240, videoDecoder: { name: "fake.avc.decoder", hardware: true } }),
-    on(event: string, fn: Fn) {
-      (listeners[event] ??= new Set()).add(fn);
-      return () => void listeners[event]!.delete(fn);
-    },
-    destroy() {},
-    /** Carries on after a network failure; the buffer it has keeps playing. */
-    retry() {},
-    /** Test hook: the engine runs out of buffer while playing (`true`), or has the picture back. */
-    stall(on: boolean) {
-      fake.loading = on;
-      emit("state");
-    },
-    /** Test hook: the engine fails the way a native player would report it. */
-    fail(kind: string) {
-      fake.error = { kind, detail: "fake engine failure" };
-      emit("error");
-    },
-  };
-  const w = window as unknown as Record<string, unknown>;
-  w.__fakePlayer = fake;
-  w.__fakeLog = log;
-  w.truckbedShell = {
-    version,
-    name: "test-shell",
-    createPlayer(video: HTMLVideoElement) {
-      log.hadVideoElement = video instanceof HTMLVideoElement;
-      return fake;
-    },
-    /** With `__fakeDirect` the engine takes the samples (MKV) as they are: the server plays them directly. */
-    playbackCapabilities(detected: { containers: string[]; videoCodecs: string[]; audioCodecs: string[] }) {
-      if (!w.__fakeDirect) return detected;
-      return {
-        ...detected,
-        containers: [...detected.containers, "mkv"],
-        videoCodecs: [...detected.videoCodecs, "h264"],
-        audioCodecs: [...detected.audioCodecs, "aac", "ac3", "eac3", "opus", "flac", "mp3"],
-        maxAudioChannels: 8,
-      };
-    },
-    mediaKeys: (active: boolean) => log.mediaKeys.push(active),
-  };
-}
-
-const fakeLog = (page: Page) => page.evaluate(() => (window as unknown as { __fakeLog: FakeLog }).__fakeLog);
 
 test("a shell's player drives the player screen", async ({ page }) => {
   const movie = await setUp(page, "player-shell");
@@ -421,26 +291,6 @@ test("Back in a player opened from outside goes to the title's page, not out of 
   await expect(page).toHaveURL(new RegExp(`/item/${movie}$`));
 });
 
-/**
- * Leaves the player so its session ends now: the server converts at most `max_transcodes` (4)
- * streams at once, and an abandoned one lingers until its idle timeout.
- */
-async function leavePlayer(page: Page) {
-  // Escape closes an open menu first, then goes back to the details page, in the app, so the
-  // player's cleanup ends the session (a `keepalive` DELETE, sent as it unmounts).
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await expect(page).toHaveURL(/\/item\/\d+$/, { timeout: 500 });
-  }).toPass();
-}
-
-/** Opens the player from the details page, so leaving it has somewhere in the app to go back to. */
-async function openPlayer(page: Page, movie: number) {
-  await page.goto(`/item/${movie}`);
-  await page.getByRole("link", { name: "Play", exact: true }).click();
-  await expect(page).toHaveURL(/\/play\/\d+/);
-}
-
 test("Auto gives up on a stream it can't switch down from when it keeps stalling", async ({ page }) => {
   const movie = await setUp(page, "player-quality-stalls");
   await page.addInitScript(() => ((window as unknown as { __fakeNoLevels: boolean }).__fakeNoLevels = true));
@@ -533,12 +383,6 @@ test("a lower quality after a failure is a fixed pick among the renditions, and 
   await leavePlayer(page);
 });
 
-/** A fake engine that plays the samples as they are, so every playback is direct play. */
-async function installDirectShell(page: Page) {
-  await page.addInitScript(() => ((window as unknown as { __fakeDirect: boolean }).__fakeDirect = true));
-  await page.addInitScript(installFakeShell, 1);
-}
-
 /** The admin's API, beside the viewer's page. */
 async function asAdmin(request: APIRequestContext) {
   const res = await request.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" } });
@@ -555,9 +399,6 @@ async function playing(admin: APIRequestContext): Promise<Listed[]> {
   return (await res.json()) as Listed[];
 }
 
-/** The session a direct-play URL carries. */
-const sessionOf = (url: string) => new URL(url, "http://truckbed.invalid").searchParams.get("session");
-
 type Report = { positionMs: number; sessionId?: string | null; state?: string | null };
 
 /** Records the body of every progress report the page sends. */
@@ -567,19 +408,6 @@ function recordReports(page: Page) {
     if (r.method() === "POST" && /\/api\/v1\/items\/\d+\/progress$/.test(r.url())) reports.push((r.postDataJSON() ?? {}) as Report);
   });
   return reports;
-}
-
-/** Opens the player on direct play, 12 s in (the fake engine only moves when told), and returns its session. */
-async function playDirect(page: Page, movie: number) {
-  await openPlayer(page, movie);
-  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
-  const first = (await fakeLog(page)).loads[0]!;
-  expect(first.kind, "the fake engine's capabilities get direct play").toBe("file");
-  const session = sessionOf(first.url);
-  expect(session, `a direct-play URL names its session: ${first.url}`).toBeTruthy();
-  await page.keyboard.press("2");
-  await expect(page.getByText("0:12 / 1:00")).toBeVisible();
-  return session!;
 }
 
 test("the admin sees a direct play while it plays, and its state follows a pause and a resume", async ({ page, request }) => {

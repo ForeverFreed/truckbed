@@ -632,11 +632,34 @@ export function useLogs(level: LogLevel | undefined, q: string) {
 }
 
 /** Stop someone's playback (`manage_users`). */
+/** Stops and messages go to the same playbacks: one at a time, in order. */
+const SESSIONS_SCOPE = { id: "playback-sessions" };
+
+/** Stops anyone's playback (`manage_users`), with an optional message its viewer sees. */
 export function useStopSession() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (session: string) => call(api.DELETE("/api/v1/playback/{session}", { params: { path: { session } } })),
+    scope: SESSIONS_SCOPE,
+    mutationFn: ({ session, message }: { session: string; message: string | null }) =>
+      call(api.POST("/api/v1/playback/{session}/stop", { params: { path: { session } }, body: { message } })),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.sessions }),
+  });
+}
+
+/** A message to one playback's viewer (`manage_users`). */
+export function useSendMessage() {
+  return useMutation({
+    scope: SESSIONS_SCOPE,
+    mutationFn: ({ session, text }: { session: string; text: string }) =>
+      call(api.POST("/api/v1/playback/{session}/message", { params: { path: { session } }, body: { text } })),
+  });
+}
+
+/** A message to everyone watching (`manage_users`); resolves to how many playbacks got it. */
+export function useMessageEveryone() {
+  return useMutation({
+    scope: SESSIONS_SCOPE,
+    mutationFn: (text: string) => call(api.POST("/api/v1/playback/messages", { body: { text } })),
   });
 }
 

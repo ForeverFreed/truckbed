@@ -120,7 +120,7 @@ export const serverEntries = (t: TFunction, view: SettingsView | undefined, can:
     { page: "roles", id: "add-role", title: t("admin.roles.add"), description: t("admin.roles.addHelp"), needs: "manage_users" },
     { page: "plugins", id: "install-plugin", title: t("admin.plugins.install"), terms: [t("server.plugins")], needs: "manage_plugins" },
     { page: "activity", id: "scan-all", title: t("admin.libraries.scanAll"), terms: [t("activity.scans")], needs: "manage_libraries" },
-    { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop")], needs: "manage_users" },
+    { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop"), t("activity.message")], needs: "manage_users" },
     { page: "statistics", id: "most-played", title: t("history.mostPlayed"), description: t("history.mostPlayedHelp"), needs: "manage_users" },
     { page: "statistics", id: "user-statistics", title: t("history.byUser"), description: t("history.byUserHelp"), terms: [t("history.listTitle")], needs: "manage_users" },
     { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")], needs: "manage_settings" },

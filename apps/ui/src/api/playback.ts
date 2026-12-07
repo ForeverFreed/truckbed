@@ -25,20 +25,44 @@ export type ProgressReport = {
   state: PlaybackState;
 };
 
-/** What a report learned of its session: `ended` by itself (it went quiet, the server restarted), or `stopped` by someone else. */
-export type SessionFate = "live" | "ended" | "stopped";
+/**
+ * What a report learned of its session: `ended` by itself (it went quiet, the server
+ * restarted), `stopped` by someone else, or ended because it was paused too long.
+ */
+export type SessionFate = "live" | "ended" | "stopped" | "paused_timeout";
+
+/** A message to the viewer from someone who manages the server. */
+export type PlayerMessage = components["schemas"]["PlayerMessage"];
+
+export type ProgressAnswer = {
+  fate: SessionFate;
+  /** The message a stop came with. */
+  stopMessage: PlayerMessage | null;
+  /** Messages for the viewer that arrived since the last report, oldest first. */
+  messages: PlayerMessage[];
+};
+
+const NOTHING: ProgressAnswer = { fate: "live", stopMessage: null, messages: [] };
 
 /**
  * Reports where the player is and what it's doing. Resolves to what the server says of the
- * named session; a failed report resolves `live`.
+ * named session, and the messages waiting for the viewer; a failed report resolves `live`
+ * with none.
  */
-export async function reportProgress(itemId: number, report: ProgressReport, keepalive = false): Promise<SessionFate> {
+export async function reportProgress(itemId: number, report: ProgressReport, keepalive = false): Promise<ProgressAnswer> {
   try {
     const { data } = await api.POST("/api/v1/items/{id}/progress", { params: { path: { id: itemId } }, body: report, keepalive });
-    if (data?.sessionStopped) return "stopped";
-    return data?.sessionEnded ? "ended" : "live";
+    if (!data) return NOTHING;
+    const fate: SessionFate = data.sessionStopped
+      ? "stopped"
+      : data.stopReason === "paused_timeout"
+        ? "paused_timeout"
+        : data.sessionEnded
+          ? "ended"
+          : "live";
+    return { fate, stopMessage: data.stopMessage ?? null, messages: data.messages };
   } catch {
-    return "live";
+    return NOTHING;
   }
 }
 

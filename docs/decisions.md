@@ -145,8 +145,9 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision** *(planned)*: an account with `manage_users` sends a text message to one playback (from its Activity row) or to everyone watching. The player shows it over the picture and keeps playing.
-- **Messages reach the player in its progress answer.** They are kept with the playback, so a change of stream doesn't lose one; an event to the viewer makes the player report at once.
+- **Decision:** an account with `manage_users` sends a text message (1 to 500 characters) to one playback (from its Activity row) or to everyone watching. The player shows it over the picture and keeps playing.
+- **Who may:** the rule Stop follows: `manage_users` reaches anyone's playback, whatever their role holds.
+- **Messages reach the player in its progress answer.** They are kept with the playback (the newest five), so a change of stream doesn't lose one; an event to the viewer (`playback_message`, without the text) makes the player report at once.
 - **Stop takes an optional message.** The viewer of a stopped playback sees it with the "stopped" notice.
 - **Paused too long:** `playback.paused_timeout_minutes` (default 0, off) ends a playback paused for longer, and the player says why.
 - **The shutdown text** is the setting `playback.shutdown_message`; empty, players get a standard sentence.
@@ -174,7 +175,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Why:** a file played as-is had no session, so it couldn't be counted, limited, stopped or put in a history.
 - **A change of quality, audio or burned-in subtitles** (`replacesSession`) carries the same playback on under a new session id. It isn't a stop and a start.
 - **Player reports** say playing, paused or buffering along with the position, every 10 s whether paused or not. A change to or from paused is an event.
-- **How a session ends:** the player ends it, an admin stops it, its HLS session goes (`transcoding.idle_timeout_seconds`), or, for direct play, 90 seconds pass without a report or a request for the file. A direct-play URL carries its session and stops answering when the session ends.
+- **How a session ends:** the player ends it, an admin stops it, its HLS session goes (`transcoding.idle_timeout_seconds`), it stays paused longer than `playback.paused_timeout_minutes` (when set), or, for direct play, 90 seconds pass without a report or a request for the file. A direct-play URL carries its session and stops answering when the session ends.
 - **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
 - **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications *(planned)*. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
 - **A paused direct-play tab the browser has put to sleep** stops reporting and its session ends. The next report is told so (`sessionEnded`) and the player starts a session again at the same position.
