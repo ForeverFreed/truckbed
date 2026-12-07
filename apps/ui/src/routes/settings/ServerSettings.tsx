@@ -121,7 +121,12 @@ function TranscodingPage() {
   return (
     <ServerPage title={t("server.transcoding")}>
       {hardware.data && <HardwarePanel info={hardware.data} />}
-      <SettingsForm category="transcoding" page="transcoding" renderNodes={hardware.data?.renderNodes ?? []} />
+      <SettingsForm
+        category="transcoding"
+        page="transcoding"
+        renderNodes={hardware.data?.renderNodes ?? []}
+        hardware={hardware.data ?? (hardware.isPending ? "loading" : undefined)}
+      />
     </ServerPage>
   );
 }
@@ -144,12 +149,8 @@ function HardwarePanel({ info }: { info: HardwareInfo }) {
         <Facts mono>
           <dt>{t("admin.settings.driver")}</dt>
           <dd>{info.gpu.driver}</dd>
-          <dt>{t("admin.settings.decodes")}</dt>
-          <dd>{info.gpu.decode.map((c) => `${c.codec.toUpperCase()} ${c.bitDepth}-bit`).join(", ") || "—"}</dd>
-          <dt>{t("admin.settings.encodes")}</dt>
-          <dd>{info.gpu.encode.map((c) => c.toUpperCase()).join(", ")}</dd>
           <dt>{t("admin.settings.toneMapping")}</dt>
-          <dd>{info.gpu.tonemap ? t("admin.settings.toneMapGpu") : t("admin.settings.toneMapCpu")}</dd>
+          <dd>{info.gpu.tonemap ? t("admin.settings.toneMapGpu") : gpu ? t("admin.settings.toneMapCpu") : t("admin.settings.toneMapCpuOnly")}</dd>
         </Facts>
       )}
       {!gpu && info.renderNodes.length === 0 && <p className={shared.mutedSmall}>{t("admin.settings.noGpuHint")}</p>}

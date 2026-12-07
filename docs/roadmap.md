@@ -188,13 +188,15 @@ Touches the playback decision and the transcode slots ([decision](decisions.md#t
 - **New:** the per-role remote stream count is enforced, atomically like the transcode slots.
 - **Changes:** `transcoding.max_transcodes` is one number for every encoder. It splits into a cap for CPU transcodes and a cap for GPU transcodes. The per-user cap stays.
 
-### 5. Hardware codec options
+### 5. Hardware codec switches
 
-Touches the playback decision, the ladder and the startup hardware probe.
+**Built** ([decision](decisions.md#hardware-codec-switches), [settings](settings.md#codecs-on-the-graphics-card), `DESIGN.md` §11): `transcoding.hardware_decode_off` and `transcoding.hardware_encode_off` list the codecs the graphics card doesn't decode or encode, empty by default, applied at a restart. Server → Transcoding shows them as two groups of switches, one per codec, with the highest bit depth the card decodes; a codec the card can't do, or every codec while no card is in use, is a disabled switch with the reason. A codec whose decoding is off is decoded on the CPU and still encoded on the card. With H.264 encoding off, the software encoder converts video from start to end and the page still describes the card. The hardware report (`GET /system/transcoding`) lists every switch, what the card can do and why a codec is unavailable.
 
-- **New:** switches per codec for hardware decoding and for hardware encoding, on the Transcoding page.
-- **New:** a codec the startup probe found the GPU can't do is greyed out, with the reason.
-- **Changes:** the probe's result (`GpuCaps`) is shown read-only today; it becomes the list those switches come from.
+**Open:**
+- On an Intel card, HEVC or VP9 HDR whose decoding is off is tone-mapped on the CPU without the 4K cap the CPU chain gets elsewhere (the cap looks at the card's tone mapping, not the source's decoder).
+- The NVENC side is covered by argument tests only: `dev/hwtest nvenc` runs the decode-off pass, but nobody has run it on an NVIDIA card yet. The VAAPI pass ran on an AMD card.
+- No end-to-end test saves a switch through the real server: the specs share one server, and a saved transcoding setting would mark it "restart required" for all of them. The spec answers the save itself; the server tests cover the real one.
+- With every switch disabled (no card), settings search opens the page with nothing focused.
 
 ### 6. Watch history and statistics
 
