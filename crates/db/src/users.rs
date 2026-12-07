@@ -777,6 +777,7 @@ mod tests {
                 file_details: false,
                 permissions,
                 themes: Default::default(),
+                languages: Default::default(),
             },
             Permissions::ALL,
         )

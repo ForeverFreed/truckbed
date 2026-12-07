@@ -95,10 +95,12 @@ async fn role_crud_and_validation() {
             {"id": roles[0]["id"], "name": "Admin", "builtin": "admin", "allLibraries": true,
              "libraryIds": [], "fileDetails": true, "userCount": 1,
              "chooseTheme": true, "allThemes": true, "themeIds": [],
+             "languages": {"audioLanguage": null, "subtitleLanguage": null, "subtitleMode": null},
              "permissions": ["manage_users", "manage_libraries", "manage_settings", "manage_plugins"]},
             {"id": roles[1]["id"], "name": "User", "builtin": "default", "allLibraries": true,
              "libraryIds": [], "fileDetails": true, "userCount": 0, "permissions": [],
-             "chooseTheme": true, "allThemes": true, "themeIds": []},
+             "chooseTheme": true, "allThemes": true, "themeIds": [],
+             "languages": {"audioLanguage": null, "subtitleLanguage": null, "subtitleMode": null}},
         ])
     );
     let (admin_role, default_role) = builtin_roles(&h, &admin).await;

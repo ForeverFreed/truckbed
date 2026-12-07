@@ -314,56 +314,12 @@ pub fn parse_subtitle_tags(video_stem: &str, sub_stem: &str) -> Option<SubtitleT
     Some(tags)
 }
 
-/// ISO 639-2/B code for a 2/3-letter code or an English language name. Unknown → None.
+/// ISO 639-2/B code for a language code in any form (`de`, `deu`, `pt-BR`) or an English
+/// language name. Unknown → None.
 pub fn normalize_language(input: &str) -> Option<String> {
-    const TABLE: &[(&str, &str, &str)] = &[
-        ("en", "eng", "english"),
-        ("de", "ger", "german"),
-        ("fr", "fre", "french"),
-        ("es", "spa", "spanish"),
-        ("it", "ita", "italian"),
-        ("pt", "por", "portuguese"),
-        ("nl", "dut", "dutch"),
-        ("sv", "swe", "swedish"),
-        ("no", "nor", "norwegian"),
-        ("da", "dan", "danish"),
-        ("fi", "fin", "finnish"),
-        ("pl", "pol", "polish"),
-        ("cs", "cze", "czech"),
-        ("hu", "hun", "hungarian"),
-        ("ro", "rum", "romanian"),
-        ("el", "gre", "greek"),
-        ("tr", "tur", "turkish"),
-        ("ru", "rus", "russian"),
-        ("uk", "ukr", "ukrainian"),
-        ("ar", "ara", "arabic"),
-        ("he", "heb", "hebrew"),
-        ("hi", "hin", "hindi"),
-        ("ja", "jpn", "japanese"),
-        ("ko", "kor", "korean"),
-        ("zh", "chi", "chinese"),
-        ("th", "tha", "thai"),
-        ("vi", "vie", "vietnamese"),
-        ("id", "ind", "indonesian"),
-    ];
-    // Terminology (T) codes that differ from the bibliographic (B) ones used here.
-    const T_CODES: &[(&str, &str)] = &[
-        ("deu", "ger"),
-        ("fra", "fre"),
-        ("nld", "dut"),
-        ("ces", "cze"),
-        ("ron", "rum"),
-        ("ell", "gre"),
-        ("zho", "chi"),
-    ];
-    let lower = input.to_lowercase();
-    if let Some((_, b)) = T_CODES.iter().find(|(t, _)| *t == lower) {
-        return Some((*b).to_owned());
-    }
-    TABLE
-        .iter()
-        .find(|(two, three, name)| *two == lower || *three == lower || *name == lower)
-        .map(|(_, three, _)| (*three).to_owned())
+    truckbed_core::language::canonical(input)
+        .or_else(|| truckbed_core::language::by_english_name(input))
+        .map(str::to_owned)
 }
 
 #[cfg(test)]

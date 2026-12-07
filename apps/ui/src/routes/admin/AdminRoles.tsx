@@ -1,4 +1,4 @@
-import type { Library } from "@truckbed/api-client";
+import type { LanguageDefaults, Library } from "@truckbed/api-client";
 import type { TFunction } from "i18next";
 import { Plus, ShieldCheck } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
@@ -13,6 +13,7 @@ import { ConfirmDialog, Dialog } from "@/components/Dialog";
 import { Facts } from "@/components/Facts";
 import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { LanguageDefaultsFields, NO_LANGUAGES } from "@/components/LanguageDefaultsFields";
 import { Notice } from "@/components/Notice";
 import { Page } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
@@ -30,11 +31,12 @@ import { LibraryChecklist, withinReach } from "./RoleFields";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 import "@/i18n/themes";
+import "@/i18n/languages";
 
 /**
  * Server → Roles (DESIGN.md §11): what each kind of account sees and manages. A role holds its
- * accounts' libraries, whether they see file details, which themes they may pick, and up to four
- * permissions. The built-in
+ * accounts' libraries, whether they see file details, which themes they may pick, their default
+ * audio and subtitle languages, and up to four permissions. The built-in
  * Admin role only takes a new name; the default role (what new sign-ups get) can't be deleted,
  * and neither can a role that still has users. Nobody changes a role that holds a permission
  * their own role lacks, or gives such a permission out.
@@ -200,6 +202,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
   const [chooseTheme, setChooseTheme] = useState(role?.chooseTheme ?? true);
   const [themeAccess, setThemeAccess] = useState<"all" | "some">(role?.allThemes === false ? "some" : "all");
   const [themeIds, setThemeIds] = useState<string[]>(role?.themeIds ?? []);
+  const [languages, setLanguages] = useState<LanguageDefaults>(role?.languages ?? NO_LANGUAGES);
   const themes = useThemes().data?.themes ?? [];
   const [errors, setErrors] = useState<{ name?: string; form?: string }>({});
   const pending = create.isPending || update.isPending;
@@ -224,6 +227,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       chooseTheme,
       allThemes: themeAccess === "all",
       themeIds,
+      languages,
     };
     const failed = (err: unknown) =>
       setErrors(
@@ -273,6 +277,8 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
               <dd>{PERMISSIONS.map((p) => t(SHORT[p])).join(", ")}</dd>
               <dt>{t("admin.roles.themes")}</dt>
               <dd>{t("admin.roles.themesAny")}</dd>
+              <dt>{t("languages.title")}</dt>
+              <dd>{t("languages.none")}</dd>
             </Facts>
           </>
         ) : (
@@ -312,6 +318,11 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
                 ))}
               </div>
             )}
+            <fieldset className={s.paths} data-role-languages="">
+              <legend className={s.legend}>{t("languages.title")}</legend>
+              <p className={shared.mutedSmall}>{t("languages.roleHelp")}</p>
+              <LanguageDefaultsFields value={languages} onChange={setLanguages} />
+            </fieldset>
             <fieldset className={s.paths}>
               <legend className={s.legend}>{t("admin.roles.manageLabel")}</legend>
               <p className={shared.mutedSmall}>{t("admin.roles.manageHelp")}</p>

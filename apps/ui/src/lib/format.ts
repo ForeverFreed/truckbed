@@ -1,5 +1,6 @@
 import type { MediaStream } from "@truckbed/api-client";
 import { i18n } from "@/i18n";
+import { intlLanguageTag } from "./languages";
 
 /**
  * Display formatting (DESIGN.md §7.2, §14, §15): `Intl` with the UI's locale, digits for
@@ -97,21 +98,13 @@ export function formatCalendarDate(iso: string | null | undefined): string {
   );
 }
 
-/** ffprobe reports ISO 639-2 codes ("eng", "ger"); map the common ones to BCP 47 for Intl. */
-const ISO639_2: Record<string, string> = {
-  eng: "en", spa: "es", fre: "fr", fra: "fr", ger: "de", deu: "de", ita: "it", por: "pt",
-  jpn: "ja", kor: "ko", chi: "zh", zho: "zh", rus: "ru", dut: "nl", nld: "nl", swe: "sv",
-  nor: "no", nob: "nb", dan: "da", fin: "fi", pol: "pl", tur: "tr", ara: "ar", hin: "hi",
-  heb: "he", gre: "el", ell: "el", cze: "cs", ces: "cs", hun: "hu", tha: "th", ukr: "uk",
-  vie: "vi", ind: "id", rum: "ro", ron: "ro",
-};
-
 let displayNames: { lang: string; names: Intl.DisplayNames | null } | undefined;
 
 /** "English", "Deutsch" → in the UI language. Unknown codes: "Unknown language". */
 export function languageName(code: string | null | undefined): string {
   if (!code || code === "und") return i18n.t("format.unknownLanguage");
-  const tag = ISO639_2[code.toLowerCase()] ?? code;
+  // ffprobe reports ISO 639-2 codes ("eng", "ger"); Intl takes their two-letter form.
+  const tag = intlLanguageTag(code);
   if (displayNames?.lang !== locale()) {
     let names: Intl.DisplayNames | null = null;
     try {

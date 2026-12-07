@@ -460,6 +460,38 @@ mod tests {
         db.close().await;
     }
 
+    /// The default languages migration (0016) leaves every role without defaults.
+    #[tokio::test]
+    async fn roles_from_before_default_languages_have_none() {
+        use truckbed_core::language::LanguageDefaults;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 16).await;
+        sqlx::query(
+            "INSERT INTO roles (name, all_libraries, file_details, manage_users, manage_libraries,
+                 manage_settings, manage_plugins, choose_theme, all_themes, created_at, updated_at)
+             VALUES ('Kids', 0, 0, 0, 0, 0, 0, 0, 1, 1, 1)",
+        )
+        .execute(&old)
+        .await
+        .unwrap();
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let all = roles::list(&db).await.unwrap();
+        assert_eq!(all.len(), 3, "{all:?}");
+        for role in &all {
+            assert_eq!(role.languages, LanguageDefaults::default(), "{}", role.name);
+        }
+        let kids = all.iter().find(|r| r.name == "Kids").unwrap();
+        assert!(
+            !kids.themes.choose && !kids.file_details,
+            "the rest of the row stays"
+        );
+        db.close().await;
+    }
+
     /// Deleting a parent row makes SQLite look up its child rows by the foreign-key column,
     /// which scans the whole child table unless an index starts with that column.
     #[tokio::test]

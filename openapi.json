@@ -2886,7 +2886,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and\nthe role must let you choose at all (403).",
+        "summary": "Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and\nthe role must let you choose at all (403). A language that is no language code is a 400;\n`audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their\nsaved values (send `null` to clear one).",
         "operationId": "put_preferences",
         "requestBody": {
           "content": {
@@ -4192,7 +4192,7 @@
             }
           },
           "400": {
-            "description": "A bad name, or a library or theme that doesn't exist",
+            "description": "A bad name, a library or theme that doesn't exist, or a language that is no language code",
             "content": {
               "application/json": {
                 "schema": {
@@ -4282,7 +4282,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Changes a role. Its accounts see and may do the new things at once, and wear the theme\nthe role now allows; their open event\nstreams end, so clients reconnect and refetch.",
+        "summary": "Changes a role. Its accounts see and may do the new things at once, wear the theme the\nrole now allows, and get its default languages where they have none of their own; their\nopen event streams end, so clients reconnect and refetch.",
         "operationId": "update_role",
         "parameters": [
           {
@@ -4317,7 +4317,7 @@
             }
           },
           "400": {
-            "description": "A bad name, or a library or theme that doesn't exist",
+            "description": "A bad name, a library or theme that doesn't exist, or a language that is no language code",
             "content": {
               "application/json": {
                 "schema": {
@@ -6668,6 +6668,10 @@
             "type": "boolean",
             "description": "Show file details (size, bitrate, codecs). Default: true."
           },
+          "languages": {
+            "$ref": "#/components/schemas/LanguageDefaults",
+            "description": "Default audio and subtitle languages for its accounts. Default: none. A language is\nany form of an ISO 639 code (`de`, `ger`, `deu`, `de-AT`) and is stored as ISO 639-2/B."
+          },
           "libraryIds": {
             "type": "array",
             "items": {
@@ -8365,6 +8369,40 @@
           }
         }
       },
+      "LanguageDefaults": {
+        "type": "object",
+        "description": "Default audio and subtitle languages: an account's own, a role's, or what applies to\nthe signed-in account. Each field is `null` when unset.",
+        "properties": {
+          "audioLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The audio language to pick, as an ISO 639 code (stored as ISO 639-2/B: `eng`, `ger`).",
+            "default": null
+          },
+          "subtitleLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The subtitle language to pick, in the same form.",
+            "default": null
+          },
+          "subtitleMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleMode",
+                "description": "When subtitles show."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        }
+      },
       "LibraryAccess": {
         "type": "string",
         "description": "Where an account's libraries come from.",
@@ -9838,6 +9876,7 @@
           "chooseTheme",
           "allThemes",
           "themeIds",
+          "languages",
           "userCount"
         ],
         "properties": {
@@ -9871,6 +9910,10 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "languages": {
+            "$ref": "#/components/schemas/LanguageDefaults",
+            "description": "Default audio and subtitle languages for the role's accounts; an account's own\nsetting wins over each."
           },
           "libraryIds": {
             "type": "array",
@@ -10585,6 +10628,15 @@
           "image"
         ]
       },
+      "SubtitleMode": {
+        "type": "string",
+        "description": "When subtitles show at playback start, unless a choice remembered for the series says\notherwise (`docs/decisions.md`, \"Default audio and subtitle languages\").",
+        "enum": [
+          "off",
+          "always",
+          "audio_differs"
+        ]
+      },
       "SubtitlePreference": {
         "type": "object",
         "required": [
@@ -11070,6 +11122,17 @@
               "null"
             ]
           },
+          "languages": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LanguageDefaults",
+                "description": "Replaces all three default languages; a field sent as `null` (or left out) clears it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "libraryIds": {
             "type": [
               "array",
@@ -11304,6 +11367,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "languageDefaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LanguageDefaults",
+                "description": "The default audio and subtitle languages that apply to the signed-in user: each of\ntheir own (`PUT /me/preferences`), else their role's, else `null`. A choice the player\nremembered for a series wins over these. Only reported for the signed-in user; `null`\nfor anyone else."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "libraryAccess": {
             "$ref": "#/components/schemas/LibraryAccess",
             "description": "Where the account's libraries come from: the role (`role`), the role plus\n`ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`)."
@@ -11349,6 +11423,17 @@
             "format": "int64",
             "description": "The account's role (`GET /roles`)."
           },
+          "roleLanguageDefaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LanguageDefaults",
+                "description": "The role's default languages alone, for a settings page that offers \"use my role's\".\nOnly reported for the signed-in user; `null` for anyone else."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "roleName": {
             "type": "string"
           },
@@ -11363,8 +11448,16 @@
       },
       "UserPreferences": {
         "type": "object",
-        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. Missing fields take their defaults; unknown fields are dropped.",
+        "description": "Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user\nto every device. Missing fields take their defaults, except the three language fields,\nwhich keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.",
         "properties": {
+          "audioLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The audio language to pick at playback start, as an ISO 639 code (any form: `de`,\n`ger`, `deu`; stored as ISO 639-2/B). `null` for your role's.",
+            "default": null
+          },
           "autoplayNext": {
             "type": "boolean",
             "description": "Start the next episode automatically, after a countdown.",
@@ -11420,6 +11513,26 @@
             "$ref": "#/components/schemas/SubtitleEdge",
             "description": "Edge around subtitle letters, for contrast without (or with) the box.",
             "default": "outline"
+          },
+          "subtitleLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The subtitle language to pick, in the same form. `null` for your role's.",
+            "default": null
+          },
+          "subtitleMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitleMode",
+                "description": "When subtitles show. `null` for your role's."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "subtitleSize": {
             "$ref": "#/components/schemas/SubtitleSize",

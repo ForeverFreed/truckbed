@@ -1021,7 +1021,9 @@ export interface paths {
         get: operations["get_preferences"];
         /**
          * Replaces your UI preferences. A new `theme` must be one your role lets you pick (400), and
-         *     the role must let you choose at all (403).
+         *     the role must let you choose at all (403). A language that is no language code is a 400;
+         *     `audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their
+         *     saved values (send `null` to clear one).
          */
         put: operations["put_preferences"];
         post?: never;
@@ -1489,9 +1491,9 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Changes a role. Its accounts see and may do the new things at once, and wear the theme
-         *     the role now allows; their open event
-         *     streams end, so clients reconnect and refetch.
+         * Changes a role. Its accounts see and may do the new things at once, wear the theme the
+         *     role now allows, and get its default languages where they have none of their own; their
+         *     open event streams end, so clients reconnect and refetch.
          */
         patch: operations["update_role"];
         trace?: never;
@@ -2322,6 +2324,11 @@ export interface components {
             chooseTheme?: boolean;
             /** @description Show file details (size, bitrate, codecs). Default: true. */
             fileDetails?: boolean;
+            /**
+             * @description Default audio and subtitle languages for its accounts. Default: none. A language is
+             *     any form of an ISO 639 code (`de`, `ger`, `deu`, `de-AT`) and is stored as ISO 639-2/B.
+             */
+            languages?: components["schemas"]["LanguageDefaults"];
             /** @description The role's libraries, for `allLibraries: false`. */
             libraryIds?: number[];
             /** @description 1-64 characters, unique whatever the case. */
@@ -2905,6 +2912,24 @@ export interface components {
             userData: components["schemas"]["UserDataDto"];
             /** Format: int32 */
             year?: number | null;
+        };
+        /**
+         * @description Default audio and subtitle languages: an account's own, a role's, or what applies to
+         *     the signed-in account. Each field is `null` when unset.
+         */
+        LanguageDefaults: {
+            /**
+             * @description The audio language to pick, as an ISO 639 code (stored as ISO 639-2/B: `eng`, `ger`).
+             * @default null
+             */
+            audioLanguage: string | null;
+            /**
+             * @description The subtitle language to pick, in the same form.
+             * @default null
+             */
+            subtitleLanguage: string | null;
+            /** @default null */
+            subtitleMode: components["schemas"]["SubtitleMode"] | null;
         };
         /**
          * @description Where an account's libraries come from.
@@ -3507,6 +3532,11 @@ export interface components {
             fileDetails: boolean;
             /** Format: int64 */
             id: number;
+            /**
+             * @description Default audio and subtitle languages for the role's accounts; an account's own
+             *     setting wins over each.
+             */
+            languages: components["schemas"]["LanguageDefaults"];
             /** @description The role's libraries, when `allLibraries` is `false`. */
             libraryIds: number[];
             /** @description Unique, whatever the case. */
@@ -3779,6 +3809,12 @@ export interface components {
         SubtitleEdge: "none" | "outline" | "shadow" | "raised" | "depressed";
         /** @enum {string} */
         SubtitleFormat: "text" | "image";
+        /**
+         * @description When subtitles show at playback start, unless a choice remembered for the series says
+         *     otherwise (`docs/decisions.md`, "Default audio and subtitle languages").
+         * @enum {string}
+         */
+        SubtitleMode: "off" | "always" | "audio_differs";
         SubtitlePreference: {
             burn: boolean;
             isForced: boolean;
@@ -3963,6 +3999,7 @@ export interface components {
             allThemes?: boolean | null;
             chooseTheme?: boolean | null;
             fileDetails?: boolean | null;
+            languages?: components["schemas"]["LanguageDefaults"] | null;
             /** @description Replaces the role's library list. */
             libraryIds?: number[] | null;
             name?: string | null;
@@ -4047,6 +4084,7 @@ export interface components {
             fileDetails: boolean;
             /** Format: int64 */
             id: number;
+            languageDefaults?: components["schemas"]["LanguageDefaults"] | null;
             /**
              * @description Where the account's libraries come from: the role (`role`), the role plus
              *     `ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`).
@@ -4081,6 +4119,7 @@ export interface components {
              * @description The account's role (`GET /roles`).
              */
             roleId: number;
+            roleLanguageDefaults?: components["schemas"]["LanguageDefaults"] | null;
             roleName: string;
             /** @description An authenticator app is set up. */
             totpEnabled: boolean;
@@ -4088,9 +4127,16 @@ export interface components {
         };
         /**
          * @description Per-user UI preferences (DESIGN.md §10–11). Stored server-side so they follow the user
-         *     to every device. Missing fields take their defaults; unknown fields are dropped.
+         *     to every device. Missing fields take their defaults, except the three language fields,
+         *     which keep their saved values (see `PUT /me/preferences`); unknown fields are dropped.
          */
         UserPreferences: {
+            /**
+             * @description The audio language to pick at playback start, as an ISO 639 code (any form: `de`,
+             *     `ger`, `deu`; stored as ISO 639-2/B). `null` for your role's.
+             * @default null
+             */
+            audioLanguage: string | null;
             /**
              * @description Start the next episode automatically, after a countdown.
              * @default true
@@ -4137,6 +4183,13 @@ export interface components {
              * @default outline
              */
             subtitleEdge: components["schemas"]["SubtitleEdge"];
+            /**
+             * @description The subtitle language to pick, in the same form. `null` for your role's.
+             * @default null
+             */
+            subtitleLanguage: string | null;
+            /** @default null */
+            subtitleMode: components["schemas"]["SubtitleMode"] | null;
             /** @default medium */
             subtitleSize: components["schemas"]["SubtitleSize"];
             /** @default null */
@@ -7358,7 +7411,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoleDto"];
                 };
             };
-            /** @description A bad name, or a library or theme that doesn't exist */
+            /** @description A bad name, a library or theme that doesn't exist, or a language that is no language code */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7458,7 +7511,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoleDto"];
                 };
             };
-            /** @description A bad name, or a library or theme that doesn't exist */
+            /** @description A bad name, a library or theme that doesn't exist, or a language that is no language code */
             400: {
                 headers: {
                     [name: string]: unknown;

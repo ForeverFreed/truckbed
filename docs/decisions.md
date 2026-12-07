@@ -146,8 +146,10 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-07*
 
 - **Decision** *(planned)*: an account with `manage_users` sends a text message to one playback (from its Activity row) or to everyone watching. The player shows it over the picture and keeps playing.
+- **Messages reach the player in its progress answer.** They are kept with the playback, so a change of stream doesn't lose one; an event to the viewer makes the player report at once.
 - **Stop takes an optional message.** The viewer of a stopped playback sees it with the "stopped" notice.
 - **Paused too long:** `playback.paused_timeout_minutes` (default 0, off) ends a playback paused for longer, and the player says why.
+- **The shutdown text** is the setting `playback.shutdown_message`; empty, players get a standard sentence.
 - **Shutdown message:** when the server stops or restarts it tells every player, with the owner's text if one is set. The server doesn't wait for it to be read; the message stays on the player until the server answers again.
 - **Rejected:** messages to accounts that aren't playing anything; a wait before shutdown, configurable or fixed.
 
@@ -194,7 +196,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision** *(planned)*: the Transcoding page has a switch per codec for hardware decoding and one for hardware encoding. Every codec the startup probe found is on by default.
 - **Stored as what is off:** the settings list the codecs turned off, so a new GPU or a new codec starts on and a config file moves between machines.
 - **A codec the GPU can't do** is listed greyed out with the reason, not hidden.
-- **Decoding off** for a codec decodes it on the CPU and still encodes on the GPU. **Encoding off** for a codec encodes it in software.
+- **Decoding off** for a codec decodes it on the CPU and still encodes on the GPU.
+- **Encoding** has a switch for each codec the server encodes to, which is H.264 only. Off, video is converted by the software encoder, which also decodes on the CPU.
 
 ### Scans are quick; the index is separate
 
@@ -267,9 +270,11 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision** *(planned)*: an account picks a default audio language, a default subtitle language and when subtitles show: never, always, or only when the audio isn't in the subtitle language.
-- **Order:** a choice remembered for a series wins, then the account's own defaults, then its role's, then the file's default track.
-- **Forced subtitles** in the audio's language show in every mode.
+- **Decision:** an account picks a default audio language, a default subtitle language and when subtitles show: never, always, or only when the audio isn't in the subtitle language. A role sets the same three for its accounts; each may be unset.
+- **Order:** a choice remembered for a series wins, then the account's own defaults, then its role's, then the file's default track (for subtitles: none until picked). Each of the three falls back on its own.
+- **Forced subtitles** in the audio's language show in every mode where no full subtitle track is picked. With no mode set anywhere, subtitles stay off until picked, as before the setting existed.
+- **Languages** are stored as ISO 639-2/B (`ger`), and every form of a code (`de`, `deu`, `de-AT`) counts as that language, on the server and in the player.
+- **The built-in Admin role** keeps taking only a new name, so it has no default languages; its accounts set their own.
 - **Not offered:** "original language" for audio. The library doesn't store a title's original language; adding it needs a metadata refresh of every existing title.
 - **Rejected:** a plain on/off for subtitles; a role that locks its accounts' languages.
 

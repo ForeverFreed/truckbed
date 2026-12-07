@@ -57,6 +57,19 @@ impl std::fmt::Display for UnknownVariant {
 impl std::error::Error for UnknownVariant {}
 
 string_enum! {
+    /// When subtitles show at playback start, unless a choice remembered for the series says
+    /// otherwise (`docs/decisions.md`, "Default audio and subtitle languages").
+    SubtitleMode {
+        /// No subtitles; a forced track in the audio's language still shows.
+        Off => "off",
+        /// Subtitles in the subtitle language, or the file's default subtitle track without one.
+        Always => "always",
+        /// As `always` when the audio isn't in the subtitle language, else as `off`.
+        AudioDiffers => "audio_differs",
+    }
+}
+
+string_enum! {
     /// What a library contains. Decides how its folders are interpreted.
     LibraryKind {
         Movies => "movies",

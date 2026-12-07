@@ -109,12 +109,20 @@ pub(crate) fn device_name(headers: &HeaderMap, given: Option<String>) -> String 
 
 /// The user as the signed-in client sees themselves: with what the sign-in policy still
 /// asks of them.
-pub(crate) fn me_dto(state: &AppState, user: User) -> UserDto {
+pub(crate) async fn me_dto(state: &AppState, user: User) -> ApiResult<UserDto> {
     let setup = state.accounts.policy().mfa_setup_required(&user);
-    UserDto {
+    let own = super::users::stored_preferences(state, user.id)
+        .await?
+        .languages();
+    let role = truckbed_db::roles::languages(&state.db, user.role_id)
+        .await?
+        .unwrap_or_default();
+    Ok(UserDto {
         mfa_setup_required: setup,
+        language_defaults: Some(own.or(&role)),
+        role_language_defaults: Some(role),
         ..user.into()
-    }
+    })
 }
 
 /// Starts a session for a user who proved who they are: the token in the body and the
@@ -133,7 +141,7 @@ pub(crate) async fn sign_in(
     Ok(with_cookie(
         LoginResponse {
             token,
-            user: me_dto(state, user),
+            user: me_dto(state, user).await?,
         },
         cookie,
         status,
@@ -340,8 +348,8 @@ pub async fn logout(State(state): State<AppState>, current: CurrentUser) -> ApiR
 /// The signed-in user.
 #[utoipa::path(get, path = "/auth/me", tag = "auth",
     responses((status = 200, body = UserDto), (status = 401, body = truckbed_core::ApiErrorBody)))]
-pub async fn me(State(state): State<AppState>, current: CurrentUser) -> Json<UserDto> {
-    Json(me_dto(&state, current.user))
+pub async fn me(State(state): State<AppState>, current: CurrentUser) -> ApiResult<Json<UserDto>> {
+    Ok(Json(me_dto(&state, current.user).await?))
 }
 
 /// Changes your own password. Other sessions are signed out.

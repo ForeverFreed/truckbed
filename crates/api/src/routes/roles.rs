@@ -101,7 +101,7 @@ pub async fn list_roles(
 #[utoipa::path(post, path = "/roles", tag = "users", request_body = CreateRoleRequest,
     responses(
         (status = 201, body = RoleDto),
-        (status = 400, description = "A bad name, or a library or theme that doesn't exist", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "A bad name, a library or theme that doesn't exist, or a language that is no language code", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken", body = truckbed_core::ApiErrorBody),
     ))]
@@ -125,6 +125,7 @@ pub async fn create_role(
                 all: req.all_themes,
                 ids: theme_list(req.theme_ids)?,
             },
+            languages: req.languages.canonical().map_err(ApiError::bad_request)?,
         },
         actor.user.permissions,
     )
@@ -137,14 +138,14 @@ pub async fn create_role(
     Ok((StatusCode::CREATED, Json(role.into())))
 }
 
-/// Changes a role. Its accounts see and may do the new things at once, and wear the theme
-/// the role now allows; their open event
-/// streams end, so clients reconnect and refetch.
+/// Changes a role. Its accounts see and may do the new things at once, wear the theme the
+/// role now allows, and get its default languages where they have none of their own; their
+/// open event streams end, so clients reconnect and refetch.
 #[utoipa::path(patch, path = "/roles/{id}", tag = "users", request_body = UpdateRoleRequest,
     params(("id" = i64, Path, description = "Role id")),
     responses(
         (status = 200, body = RoleDto),
-        (status = 400, description = "A bad name, or a library or theme that doesn't exist", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "A bad name, a library or theme that doesn't exist, or a language that is no language code", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has, or would get, a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken, or the built-in Admin role would change in more than its name", body = truckbed_core::ApiErrorBody),
@@ -189,6 +190,11 @@ pub async fn update_role(
             None => existing.themes.ids.clone(),
         },
     };
+    let languages = match req.languages {
+        Some(languages) => Some(languages.canonical().map_err(ApiError::bad_request)?)
+            .filter(|l| *l != existing.languages),
+        None => None,
+    };
     let update = RoleUpdate {
         name,
         all_libraries,
@@ -196,6 +202,7 @@ pub async fn update_role(
         file_details: req.file_details.filter(|f| *f != existing.file_details),
         permissions,
         themes: Some(themes).filter(|t| *t != existing.themes),
+        languages,
     };
     if !roles::update(&state.db, id, &update, actor.user.permissions).await? {
         return Err(ApiError::not_found("role"));

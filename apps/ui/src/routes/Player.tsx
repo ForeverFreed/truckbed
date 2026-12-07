@@ -21,6 +21,7 @@ import { cx } from "@/lib/cx";
 import { errorDetail } from "@/lib/errors";
 import { channelsLabel, codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta, languageName } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
+import { useUser } from "@/lib/session";
 import { arrowDir, closeOverlay, moveFocus } from "@/lib/spatialNav";
 import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
@@ -283,7 +284,13 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const userPreferences = usePreferences();
   const savePreferences = useSaveSeriesTrackPreferences(item.parents.find((p) => p.kind === "series")?.id);
   const saved = useRef<SeriesTrackPreferences>(initialPreferences ?? { audio: null, subtitle: null });
-  const initialSubtitle = useRef(initialPreferences?.subtitle);
+  /** The first stream hasn't started yet: its subtitles are still to be picked. */
+  const subtitlePending = useRef(true);
+  /** A subtitle choice is remembered for the series (`saved.subtitle` means something). */
+  const subtitleRemembered = useRef(initialPreferences !== null);
+  // The default languages as playback starts; a change made meanwhile applies to the next title.
+  const user = useUser();
+  const [languageDefaults] = useState(() => user.languageDefaults ?? null);
   const [promptCancelled, setPromptCancelled] = useState(false);
   /** Subtitle timing (positive = later). WebVTT shifts at once; burn-in waits for the user to stop stepping. */
   const [subtitleOffsetMs, setSubtitleOffsetMs] = useState(0);
@@ -301,7 +308,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const durationMs = file?.durationMs ?? item.runtimeMs ?? null;
 
   const [choice, setChoice] = useState<Choice>({
-    audio: pickAudioTrack(initialPreferences?.audio, audios),
+    audio: pickAudioTrack(initialPreferences?.audio, audios, languageDefaults),
     quality: "auto",
     subtitle: null,
     burn: false,
@@ -414,9 +421,10 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       sessionCap.current = { id: started.sessionId ?? null, maxHeight: quality.maxHeight };
       pendingSeek.current = startAt;
       setInfo(started);
-      if (initialSubtitle.current !== undefined) {
-        const selected = pickSubtitleTrack(initialSubtitle.current, started.subtitles);
-        initialSubtitle.current = undefined;
+      if (subtitlePending.current) {
+        subtitlePending.current = false;
+        const audioLanguage = audios.find((a) => a.index === choice.audio)?.language;
+        const selected = pickSubtitleTrack(initialPreferences?.subtitle, started.subtitles, languageDefaults, audioLanguage);
         const track = started.subtitles.find((x) => x.key === selected.key);
         if (track) {
           // `burn` records only an explicit burn-in of a text track (the menu's "original styling").
@@ -877,6 +885,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     const track = info?.subtitles.find((x) => x.key === key);
     if (series) {
       saved.current = { ...saved.current, subtitle: track ? toSubtitlePreference(track, burn) : null };
+      subtitleRemembered.current = true;
       savePreferences.mutate(saved.current);
     }
     const willBurn = Boolean(track && burnsIn(track, burn));
@@ -889,7 +898,13 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const selectAudio = (index: number) => {
     const track = audios.find((a) => a.index === index);
     if (series && track) {
-      saved.current = { ...saved.current, audio: toAudioPreference(track) };
+      // One document holds both choices: with no subtitle choice in it yet, the subtitles on
+      // screen (none, or what the default languages picked) are remembered with the audio,
+      // rather than an empty one that would mean Off for the rest of the series.
+      const showing = info?.subtitles.find((x) => x.key === choice.subtitle);
+      const subtitle = subtitleRemembered.current ? saved.current.subtitle : showing ? toSubtitlePreference(showing, choice.burn) : null;
+      saved.current = { audio: toAudioPreference(track), subtitle };
+      subtitleRemembered.current = true;
       savePreferences.mutate(saved.current);
     }
     restart({ audio: index });
