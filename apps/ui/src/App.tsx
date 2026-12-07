@@ -10,7 +10,7 @@ import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/component
 import { TooltipProvider } from "@/components/Tooltip";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
-import { useIsAdmin, UserContext } from "@/lib/session";
+import { useCanAny, UserContext } from "@/lib/session";
 import { Login } from "@/routes/Login";
 import s from "./App.module.css";
 
@@ -178,7 +178,7 @@ function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]
           {/* My settings and Server (DESIGN.md §11); each picks its page from `:page`. */}
           <Route path="settings/:page?" element={<MySettings />} />
           <Route path="profile" element={<Navigate to="/settings" replace />} />
-          <Route path="admin" element={<AdminOnly />}>
+          <Route path="admin" element={<ServerArea />}>
             <Route path="settings" element={<Navigate to="/admin/general" replace />} />
             <Route path=":page?" element={<ServerSettings />} />
             <Route path=":page/:sub" element={<ServerSettings />} />
@@ -198,9 +198,12 @@ function Keyed({ children }: { children: (id: number) => ReactNode }) {
   return <>{children(n)}</>;
 }
 
-/** Admin pages are absent for everyone else; a deep link says so plainly (DESIGN.md §2.4, §17). */
-function AdminOnly() {
-  return useIsAdmin() ? <Outlet /> : <PermissionDenied />;
+/**
+ * The Server area exists for users whose role manages something; for everyone else a deep link
+ * says so plainly (DESIGN.md §2.4, §17). The area itself leaves out the pages a role doesn't open.
+ */
+function ServerArea() {
+  return useCanAny() ? <Outlet /> : <PermissionDenied />;
 }
 
 function PageNotFound() {

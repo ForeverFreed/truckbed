@@ -158,10 +158,14 @@ export function CapabilityList({ caps, granted }: { caps: Capabilities; granted?
   );
 }
 
+/** Every event kind a plugin can ask for (`EVENT_KINDS` in `crates/plugin-host/src/manifest.rs`). */
 const EVENTS = [
   "user_created",
   "user_updated",
   "user_deleted",
+  "role_created",
+  "role_updated",
+  "role_deleted",
   "library_created",
   "library_updated",
   "library_deleted",
@@ -173,6 +177,10 @@ const EVENTS = [
   "metadata_refreshed",
   "playback_progress",
   "item_played",
+  "playback_started",
+  "playback_paused",
+  "playback_resumed",
+  "playback_stopped",
 ] as const;
 
 function eventName(kind: string, t: TFunction): string {

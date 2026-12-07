@@ -99,7 +99,8 @@ export function RadioGroup<T extends string>({
 }: {
   value: T;
   onValueChange: (value: T) => void;
-  options: { value: T; label: ReactNode; description?: ReactNode }[];
+  /** `disabled`: an option that can't be picked here; its description should say why. */
+  options: { value: T; label: ReactNode; description?: ReactNode; disabled?: boolean }[];
   label: string;
   disabled?: boolean;
 }) {
@@ -110,14 +111,24 @@ export function RadioGroup<T extends string>({
       <RG.Root className={s.options} value={value} onValueChange={(v) => onValueChange(v as T)} disabled={disabled}>
         {options.map((o) => (
           <div key={o.value} className={s.row}>
-            <RG.Item id={`${id}-${o.value}`} value={o.value} className={s.radio}>
+            <RG.Item
+              id={`${id}-${o.value}`}
+              value={o.value}
+              className={s.radio}
+              disabled={o.disabled}
+              aria-describedby={o.description ? `${id}-${o.value}-d` : undefined}
+            >
               <RG.Indicator className={s.dot} />
             </RG.Item>
             <span className={s.labels}>
               <label htmlFor={`${id}-${o.value}`} className={s.label}>
                 {o.label}
               </label>
-              {o.description && <span className={s.description}>{o.description}</span>}
+              {o.description && (
+                <span id={`${id}-${o.value}-d`} className={s.description}>
+                  {o.description}
+                </span>
+              )}
             </span>
           </div>
         ))}

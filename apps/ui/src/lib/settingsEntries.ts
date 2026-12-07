@@ -1,5 +1,6 @@
 import type { SettingsView } from "@truckbed/api-client";
 import type { TFunction } from "i18next";
+import type { Permission } from "./session";
 import { extraCategories, settingFields } from "./settingsSchema";
 
 /**
@@ -7,6 +8,9 @@ import { extraCategories, settingFields } from "./settingsSchema";
  * every option and managed thing, by page. One list, so both always agree.
  */
 export type SearchEntry = { page: string; id: string; title: string; description?: string; terms?: string[] };
+
+/** Whether the signed-in user's role holds a permission (`usePermissions`). */
+type Can = (permission: Permission) => boolean;
 
 /** My settings pages, in sub-nav order. */
 export const myPages = (t: TFunction) => [
@@ -18,7 +22,8 @@ export const myPages = (t: TFunction) => [
   { id: "devices", label: t("me.devices") },
 ];
 
-export const myEntries = (t: TFunction): SearchEntry[] => [
+/** `fileDetails`: whether the user's role shows them (the badges option is about them). */
+export const myEntries = (t: TFunction, fileDetails: boolean): SearchEntry[] => [
   { page: "profile", id: "picture", title: t("me.picture"), terms: [t("me.pictureTerms")] },
   { page: "profile", id: "display-name", title: t("me.displayName"), description: t("me.displayNameHelpShort") },
   { page: "profile", id: "email", title: t("me.email"), description: t("me.emailHelp"), terms: [t("me.emailTerms")] },
@@ -32,46 +37,79 @@ export const myEntries = (t: TFunction): SearchEntry[] => [
   { page: "subtitles", id: "subtitle-color", title: t("me.subtitleColor"), terms: [t("me.subtitles")] },
   { page: "subtitles", id: "subtitle-edge", title: t("me.subtitleEdge"), description: t("me.subtitleEdgeTerms"), terms: [t("me.subtitles")] },
   { page: "display", id: "tv-layout", title: t("me.tvLayout"), description: t("me.tvLayoutHelp") },
-  { page: "display", id: "badges", title: t("profile.techBadges"), description: t("profile.techBadgesHelp") },
+  ...(fileDetails ? [{ page: "display", id: "badges", title: t("profile.techBadges"), description: t("profile.techBadgesHelp") }] : []),
   { page: "display", id: "shortcuts", title: t("profile.shortcuts"), description: t("profile.shortcutsHelp") },
   { page: "devices", id: "approve-device", title: t("me.approveTitle"), description: t("me.approveHelp"), terms: [t("auth.withCode")] },
   { page: "devices", id: "devices", title: t("me.devicesTitle"), description: t("me.devicesHelp") },
   { page: "devices", id: "signout-others", title: t("me.signOutOthers") },
 ];
 
-/** Server pages, in sub-nav order; categories the UI doesn't know follow. */
-export const serverPages = (t: TFunction, view: SettingsView | undefined) => [
-  { id: "general", label: t("server.general") },
-  { id: "libraries", label: t("server.libraries") },
-  { id: "users", label: t("server.users") },
-  { id: "transcoding", label: t("server.transcoding") },
-  { id: "networking", label: t("server.networking") },
-  { id: "plugins", label: t("server.plugins") },
-  { id: "activity", label: t("server.activity") },
-  { id: "logs", label: t("server.logs") },
-  { id: "about", label: t("server.about") },
-  ...extraCategories(view).map((c) => ({ id: c.id, label: c.title })),
-];
+/**
+ * Which permissions open each Server page: any one of them is enough. A page that manages
+ * things and also holds settings (libraries, users, plugins) opens for either, and shows the
+ * part the user's role covers. Categories the UI doesn't know are settings pages.
+ */
+const SERVER_PAGES = {
+  general: ["manage_settings"],
+  libraries: ["manage_libraries", "manage_settings"],
+  users: ["manage_users", "manage_settings"],
+  roles: ["manage_users"],
+  transcoding: ["manage_settings"],
+  networking: ["manage_settings"],
+  plugins: ["manage_plugins", "manage_settings"],
+  activity: ["manage_libraries", "manage_users"],
+  logs: ["manage_settings"],
+  about: ["manage_settings"],
+} as const satisfies Record<string, readonly Permission[]>;
 
-export const serverEntries = (t: TFunction, view: SettingsView | undefined): SearchEntry[] => [
-  ...(view
-    ? settingFields(view).map((f) => ({
-        page: f.category,
-        id: f.id,
-        title: f.title,
-        description: f.schema.description,
-        terms: [f.key, f.sectionTitle, f.schema["x-env"] ?? ""],
-      }))
-    : []),
-  { page: "libraries", id: "add-library", title: t("admin.libraries.add") },
-  { page: "users", id: "add-user", title: t("admin.users.add") },
-  { page: "users", id: "invite", title: t("admin.invites.create"), description: t("admin.invites.createBody"), terms: [t("admin.invites.title")] },
-  { page: "plugins", id: "install-plugin", title: t("admin.plugins.install"), terms: [t("server.plugins")] },
-  { page: "activity", id: "scan-all", title: t("admin.libraries.scanAll"), terms: [t("activity.scans")] },
-  { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop")] },
-  { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")] },
-  { page: "about", id: "restart", title: t("restart.now") },
-  { page: "about", id: "export", title: t("about.export") },
-  { page: "about", id: "import", title: t("about.import") },
-  { page: "about", id: "history", title: t("about.historyTitle") },
-];
+type ServerPageId = keyof typeof SERVER_PAGES;
+
+/** Whether `id` is a Server page the UI knows (one that some permission opens). */
+export const isServerPage = (id: string): id is ServerPageId => Object.prototype.hasOwnProperty.call(SERVER_PAGES, id);
+
+/** Server pages the user's role opens, in sub-nav order; categories the UI doesn't know follow. */
+export const serverPages = (t: TFunction, view: SettingsView | undefined, can: Can) => {
+  const labels: Record<ServerPageId, string> = {
+    general: t("server.general"),
+    libraries: t("server.libraries"),
+    users: t("server.users"),
+    roles: t("server.roles"),
+    transcoding: t("server.transcoding"),
+    networking: t("server.networking"),
+    plugins: t("server.plugins"),
+    activity: t("server.activity"),
+    logs: t("server.logs"),
+    about: t("server.about"),
+  };
+  const known = (Object.keys(SERVER_PAGES) as ServerPageId[]).filter((id) => SERVER_PAGES[id].some(can)).map((id) => ({ id: id as string, label: labels[id] }));
+  return [...known, ...(can("manage_settings") ? extraCategories(view).map((c) => ({ id: c.id, label: c.title })) : [])];
+};
+
+/** What the Server area's search finds for this user: each entry needs the permission its page part does. */
+export const serverEntries = (t: TFunction, view: SettingsView | undefined, can: Can): SearchEntry[] => {
+  const entries: (SearchEntry & { needs: Permission })[] = [
+    ...(view
+      ? settingFields(view).map((f) => ({
+          page: f.category,
+          id: f.id,
+          title: f.title,
+          description: f.schema.description,
+          terms: [f.key, f.sectionTitle, f.schema["x-env"] ?? ""],
+          needs: "manage_settings" as const,
+        }))
+      : []),
+    { page: "libraries", id: "add-library", title: t("admin.libraries.add"), needs: "manage_libraries" },
+    { page: "users", id: "add-user", title: t("admin.users.add"), needs: "manage_users" },
+    { page: "users", id: "invite", title: t("admin.invites.create"), description: t("admin.invites.createBody"), terms: [t("admin.invites.title")], needs: "manage_users" },
+    { page: "roles", id: "add-role", title: t("admin.roles.add"), description: t("admin.roles.addHelp"), needs: "manage_users" },
+    { page: "plugins", id: "install-plugin", title: t("admin.plugins.install"), terms: [t("server.plugins")], needs: "manage_plugins" },
+    { page: "activity", id: "scan-all", title: t("admin.libraries.scanAll"), terms: [t("activity.scans")], needs: "manage_libraries" },
+    { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop")], needs: "manage_users" },
+    { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")], needs: "manage_settings" },
+    { page: "about", id: "restart", title: t("restart.now"), needs: "manage_settings" },
+    { page: "about", id: "export", title: t("about.export"), needs: "manage_settings" },
+    { page: "about", id: "import", title: t("about.import"), needs: "manage_settings" },
+    { page: "about", id: "history", title: t("about.historyTitle"), needs: "manage_settings" },
+  ];
+  return entries.filter((e) => can(e.needs)).map((e) => ({ page: e.page, id: e.id, title: e.title, description: e.description, terms: e.terms }));
+};

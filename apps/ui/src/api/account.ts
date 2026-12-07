@@ -22,7 +22,7 @@ export const accountKeys = {
   invite: (token: string) => ["auth", "invite", token] as const,
   totp: ["me", "totp"] as const,
   passkeys: ["me", "passkeys"] as const,
-  invites: ["invites"] as const,
+  invites: keys.invites,
 };
 
 // ---- signed out ------------------------------------------------------------------------
@@ -214,7 +214,7 @@ export function useInviteMutations() {
   };
 }
 
-/** Admins: remove someone's authenticator app, recovery codes and passkeys. */
+/** `manage_users`: remove someone's authenticator app, recovery codes and passkeys. */
 export function useResetUserMfa() {
   const qc = useQueryClient();
   return useMutation({

@@ -38,9 +38,9 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Accounts and sign-in
 
-**Done:** first-run setup, roles and per-library access, open sign-up, invites, email confirmation and password reset over SMTP, two-step sign-in (TOTP with recovery codes, passkeys), passwordless passkey sign-in, quick connect, devices and session management.
+**Done:** first-run setup, configurable roles with permissions and per-library access, open sign-up, invites, email confirmation and password reset over SMTP, two-step sign-in (TOTP with recovery codes, passkeys), passwordless passkey sign-in, quick connect, devices and session management.
 
-**Not yet:** a restricted (kids) role, which becomes one of the [configurable roles](#1-roles-and-permissions).
+**Not yet:** the per-role settings that belong to unbuilt features ([roles](#1-roles-and-permissions)).
 
 ### Transcoding
 
@@ -143,32 +143,33 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 
 ## Planned features
 
-None of this is built. The groups are ordered by how much existing code each one touches, most first: a group near the top changes things other features rely on, so it lands before work that would have to be redone around it. Each group names what it needs from another.
+None of this is built, except where a group says so. The groups are ordered by how much existing code each one touches, most first: a group near the top changes things other features rely on, so it lands before work that would have to be redone around it. Each group names what it needs from another.
 
 In each group, **New** is something TruckBed doesn't have, and **Changes** alters something it has. Left out because they exist: Mark unwatched in the card and details menus, an admin setting a user's password, the server path of a file shown to admins only, and sorting by date added and by file size.
 
 ### 1. Roles and permissions
 
-Touches every permission check in the API, the users schema, the admin Users pages and the API contract ([decision](decisions.md#roles-and-permissions)).
+**Built**, except the per-role settings below ([decision](decisions.md#roles-and-permissions)): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
 
-- **Changes:** the two fixed roles (admin, user) become named roles an admin creates and edits. Every account has one. A built-in default role applies to new users; the built-in admin role keeps full access and can't be reduced.
-- **Changes:** library access moves to the role. A user can still be given libraries on top of, or instead of, the role's.
-- **New**, set per role:
+- **New**, set per role, each built with the feature it belongs to:
   - Playlists on or off.
   - Whether users pick their own theme, and which themes they may pick.
   - How many remote streams a user may run at once.
-  - Whether file details (size, bitrate, codecs) show in the library and on details pages. Playback info in the player always stays, without the file's location and size.
   - Offline downloads on or off (takes effect when [downloads](#later) exist).
   - Default audio and subtitle languages for the role's users.
-- **Changes:** the restricted (kids) role is built as one of these roles, not as a third fixed one.
+
+**Open:**
+- No end-to-end test signs in with a role that only manages settings or only manages plugins.
+- A role only invites use shows "0 users" with Delete enabled; the server then refuses the delete.
 
 ### 2. Every playback is a session the server knows
 
-Touches the playback API, the `Player` contract, progress reporting and the Android shell. Watch history, statistics, stream limits, notifications and admin messages all need it.
+**Built** ([decision](decisions.md#every-playback-is-a-session)): every playback, direct play included, is a session with a start, an end, the device, the client's address and the play method; the player reports playing, paused and buffering; `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped` are server events, for plugins and for [notifications](#11-notifications). Watch history, statistics, stream limits, notifications and admin messages build on it.
 
-- **Changes:** a direct-play stream has no session today, so the server can't count it, limit it, stop it or report on it. Every playback gets a session with a start, an end, the device, the client's address and the play method.
-- **Changes:** the player reports paused, playing and buffering, not just its position.
-- **New:** server events for playback started, paused, resumed and stopped, for plugins and for [notifications](#11-notifications).
+**Open:**
+- Not tried in the Android shell: its native engine's `play`, `pause` and `ready` events drive the reports.
+- With the real hls.js engine, the reports are covered only through the fake engine's tests.
+- A direct play paused at 0:00 sends no reports, so its session ends after 90 seconds and a new one starts at the next play.
 
 ### 3. Themes
 

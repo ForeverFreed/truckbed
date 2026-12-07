@@ -420,6 +420,7 @@ export const en = {
     resumeFrom: "Resume from {{time}}",
     playOptions: "More ways to play",
     version: "Version",
+    versionNumber: "Version {{n}}",
     bestVersion: "Best for this device",
     moreLikeThis: "More like this",
     fromBeginning: "Play from start",
@@ -549,8 +550,10 @@ export const en = {
     },
     users: {
       add: "Add user",
-      roleUser: "User",
-      roleAdmin: "Admin",
+    },
+    roles: {
+      add: "Add role",
+      addHelp: "A role says which libraries its users see, whether they see file details, and what they manage.",
     },
     invites: {
       title: "Invites",
@@ -721,6 +724,7 @@ export const en = {
     general: "General",
     libraries: "Libraries",
     users: "Users",
+    roles: "Roles",
     transcoding: "Transcoding",
     networking: "Networking",
     plugins: "Plugins",

@@ -17,6 +17,7 @@ import { toast } from "@/components/Toast";
 import "@/i18n/admin";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatClock, formatDate, joinMeta } from "@/lib/format";
+import { useCan } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { IndexProgress } from "@/routes/admin/IndexProgress";
 import { ScanProgress } from "@/routes/admin/ScanProgress";
@@ -26,9 +27,10 @@ import s from "./Ops.module.css";
 
 /**
  * Server → Activity (DESIGN.md §9 "long-running work", §10): library scans with determinate
- * progress, the full library index with Pause / Resume, and what's playing right now (direct
- * play included): who, on which device, from where, since when and how, with a way to stop a
- * stream. Updates live (events), polling as a fallback.
+ * progress and the full library index with Pause / Resume (for `manage_libraries`), and what's
+ * playing right now, direct play included (for `manage_users`): who, on which device, from
+ * where, since when and how, with a way to stop a stream. Updates live (events), polling as a
+ * fallback.
  */
 
 const GPU = /vaapi|nvenc|qsv|amf|videotoolbox|v4l2|cuda/i;
@@ -47,10 +49,13 @@ export function titleOf(x: ActiveSession): string {
 export default function Activity() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const activity = useActivity();
+  // Scans and the index are library work; what's playing belongs to whoever manages users.
+  const seesLibraryWork = useCan("manage_libraries");
+  const seesPlayback = useCan("manage_users");
+  const activity = useActivity(seesLibraryWork);
   const libraries = useLibraries();
   const lm = useLibraryMutations();
-  const sessions = usePlaybackSessions(true);
+  const sessions = usePlaybackSessions(seesPlayback);
   const stop = useStopSession();
   const [stopping, setStopping] = useState<ActiveSession | null>(null);
   const [visible, setVisible] = useState(["what", "who", "state", "device", "how", "quality", "speed", "progress", "stop"]);
@@ -171,6 +176,7 @@ export default function Activity() {
     <ServerPage
       title={t("server.activity")}
       actions={
+        seesLibraryWork &&
         list.length > 0 && (
           <span id="setting-scan-all">
             <Button onClick={() => settle(lm.scanAll.mutateAsync(), () => {}, (e) => toast({ title: errorText(e), tone: "error" }))} loading={lm.scanAll.isPending}>
@@ -180,43 +186,47 @@ export default function Activity() {
         )
       }
     >
-      <Section title={t("activity.scans")} id="activity-scans">
-        {activity.error && !activity.data ? (
-          <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />
-        ) : busy ? (
-          <ScanProgress activity={activity.data} nameOf={nameOf} />
-        ) : (
-          <p className={shared.mutedSmall}>{lastScan ? t("activity.idleSince", { when: formatDate(lastScan) }) : t("activity.idle")}</p>
-        )}
-      </Section>
-      {activity.data && (
+      {seesLibraryWork && (
+        <Section title={t("activity.scans")} id="activity-scans">
+          {activity.error && !activity.data ? (
+            <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />
+          ) : busy ? (
+            <ScanProgress activity={activity.data} nameOf={nameOf} />
+          ) : (
+            <p className={shared.mutedSmall}>{lastScan ? t("activity.idleSince", { when: formatDate(lastScan) }) : t("activity.idle")}</p>
+          )}
+        </Section>
+      )}
+      {seesLibraryWork && activity.data && (
         <Section title={t("admin.index.title")} id="activity-index">
           <IndexProgress index={activity.data.index} />
         </Section>
       )}
-      <Section title={t("activity.playbackTitle")} id="setting-playback">
-        {sessions.error && !sessions.data ? (
-          <ErrorState error={sessions.error} onRetry={() => void sessions.refetch()} />
-        ) : !sessions.data ? (
-          <Delayed>
-            <SkeletonText lines={3} />
-          </Delayed>
-        ) : sessions.data.length === 0 ? (
-          <EmptyState title={t("activity.nothingPlaying")}>{t("activity.nothingPlayingHelp")}</EmptyState>
-        ) : (
-          <DataTable
-            label={t("activity.playbackTitle")}
-            columns={columns}
-            visible={visible}
-            onVisibleChange={setVisible}
-            count={sessions.data.length}
-            rowAt={(i) => sessions.data[i]}
-            rowKey={(x) => x.id}
-            onRowOpen={(x) => void navigate(`/item/${x.itemId}`)}
-            storageKey="activity-sessions"
-          />
-        )}
-      </Section>
+      {seesPlayback && (
+        <Section title={t("activity.playbackTitle")} id="setting-playback">
+          {sessions.error && !sessions.data ? (
+            <ErrorState error={sessions.error} onRetry={() => void sessions.refetch()} />
+          ) : !sessions.data ? (
+            <Delayed>
+              <SkeletonText lines={3} />
+            </Delayed>
+          ) : sessions.data.length === 0 ? (
+            <EmptyState title={t("activity.nothingPlaying")}>{t("activity.nothingPlayingHelp")}</EmptyState>
+          ) : (
+            <DataTable
+              label={t("activity.playbackTitle")}
+              columns={columns}
+              visible={visible}
+              onVisibleChange={setVisible}
+              count={sessions.data.length}
+              rowAt={(i) => sessions.data[i]}
+              rowKey={(x) => x.id}
+              onRowOpen={(x) => void navigate(`/item/${x.itemId}`)}
+              storageKey="activity-sessions"
+            />
+          )}
+        </Section>
+      )}
       <ConfirmDialog
         open={stopping !== null}
         onOpenChange={(o) => {

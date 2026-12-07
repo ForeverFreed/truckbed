@@ -1,13 +1,29 @@
 import type { MediaFile } from "@truckbed/api-client";
+import { i18n } from "@/i18n";
 import { codecName, formatBytes, hdrLabel, joinMeta, resolutionLabel } from "./format";
 import { detectCapabilities } from "@/platform/capabilities";
 
 const videoOf = (f: MediaFile) => f.streams.find((s) => s.kind === "video");
 
 /** One line describing a version: "4K · HEVC · HDR10 · 42 GB". */
-export function versionLabel(f: MediaFile): string {
+function versionLabel(f: MediaFile): string {
   const v = videoOf(f);
   return joinMeta([resolutionLabel(v?.width, v?.height), codecName(v?.codec), hdrLabel(v?.hdr), formatBytes(f.size)]) || (f.fileName ?? "");
+}
+
+/**
+ * A label for each version, by file id. A role without file details gets only the picture
+ * size from the server, so a label that is empty or the same as another's is told apart by
+ * its place in the list: "1080p · Version 2".
+ */
+export function versionLabels(files: MediaFile[]): Record<number, string> {
+  const plain = files.map(versionLabel);
+  return Object.fromEntries(
+    files.map((f, i) => {
+      const unique = plain[i] !== "" && plain.indexOf(plain[i]!) === plain.lastIndexOf(plain[i]!);
+      return [f.id, unique ? plain[i]! : joinMeta([plain[i], i18n.t("item.versionNumber", { n: i + 1 })])];
+    }),
+  );
 }
 
 /**

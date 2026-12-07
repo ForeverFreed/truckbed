@@ -21,7 +21,7 @@ import { cx } from "@/lib/cx";
 import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalShortcuts";
 import { hasPreviousEntry, isPreviousEntry } from "@/lib/historyTrail";
 import { useCurrentPage, usePageParent, type PageParent } from "@/lib/pageTitle";
-import { useIsAdmin } from "@/lib/session";
+import { useCan } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { platform } from "@/platform";
 import type { ShellTab, ShellTabBar } from "@/platform/bridge";
@@ -34,7 +34,7 @@ import { Tooltip } from "./Tooltip";
 // Menus (Radix + floating-ui) load after first paint; the account menu is the shell's
 // only one. Its trigger appears as soon as this small chunk arrives.
 const ProfileMenu = lazy(() => import("./ProfileMenu").then((m) => ({ default: m.ProfileMenu })));
-// Admin-only and secondary to first paint: the problems indicator (Radix popover) and the
+// Secondary to first paint: the problems indicator (Radix popover, for `manage_settings`) and the
 // live event stream load after the shell.
 const ProblemsIndicator = lazy(() => import("./ProblemsIndicator").then((m) => ({ default: m.ProblemsIndicator })));
 const LiveEvents = lazy(() => import("./LiveEvents"));
@@ -51,8 +51,8 @@ const inSettings = (path: string) => path.startsWith("/settings") || path.starts
  * The app shell (DESIGN.md §5.1). `lg`+: persistent sidebar, collapsible to icons
  * (remembered). `md`: sidebar collapsed to icons by default. Below `md`: a bottom tab bar,
  * the UI's own or the one a shell draws (`ShellBridge.tabBar`).
- * Top bar: breadcrumb (on phones a back link to the page above), search, active sessions
- * (admins), profile. Nothing else.
+ * Top bar: breadcrumb (on phones a back link to the page above), server problems
+ * (`manage_settings`), active sessions (`manage_users`), search, profile. Nothing else.
  */
 const SIDEBAR_KEY = "truckbed.sidebar";
 
@@ -231,7 +231,9 @@ function TopBar({ phone }: { phone: boolean }) {
   const { t } = useTranslation();
   const { crumbs } = useCurrentPage();
   const parent = usePageParent();
-  const admin = useIsAdmin();
+  // The permissions the server asks for the problems list and the playback list.
+  const seesProblems = useCan("manage_settings");
+  const seesSessions = useCan("manage_users");
   const navigate = useNavigate();
   const back = phone && parent;
   return (
@@ -250,12 +252,12 @@ function TopBar({ phone }: { phone: boolean }) {
         )}
       </nav>
       <div className={s.topActions}>
-        {admin && (
+        {seesProblems && (
           <Suspense fallback={null}>
             <ProblemsIndicator />
           </Suspense>
         )}
-        {admin && <SessionsIndicator />}
+        {seesSessions && <SessionsIndicator />}
         {!phone && (
           <IconButton icon={Search} label={t("nav.search")} onClick={() => void navigate("/search")} />
         )}
@@ -269,7 +271,7 @@ function TopBar({ phone }: { phone: boolean }) {
   );
 }
 
-/** Admins: how many streams are playing right now, when any are. */
+/** For whoever manages users: how many streams are playing right now, when any are. */
 function SessionsIndicator() {
   const { t } = useTranslation();
   const sessions = usePlaybackSessions(true).data ?? [];

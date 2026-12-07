@@ -14,6 +14,7 @@ import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
+import { useCan } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { SettingsForm } from "@/routes/settings/SettingsForm";
 import shared from "@/styles/shared.module.css";
@@ -40,7 +41,9 @@ function PluginList() {
   const { t } = useTranslation();
   const plugins = usePlugins();
   const m = usePluginMutations();
-  const settings = useSettings();
+  // The server's own plugin settings sit below the plugins, for a role that manages settings too.
+  const managesSettings = useCan("manage_settings");
+  const settings = useSettings(managesSettings);
   const input = useRef<HTMLInputElement>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
@@ -151,7 +154,7 @@ function PluginList() {
           {view.broken.length > 0 && <Broken files={view.broken} />}
         </>
       )}
-      <SettingsForm category="plugins" page="plugins" title={t("admin.plugins.settingsTitle")} />
+      {managesSettings && <SettingsForm category="plugins" page="plugins" title={t("admin.plugins.settingsTitle")} />}
     </Page>
   );
 }

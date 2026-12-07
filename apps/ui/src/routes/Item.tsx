@@ -22,12 +22,12 @@ import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatCalendarDate, formatClock, formatRemaining, formatRuntime, joinMeta } from "@/lib/format";
 import { usePageBack, type Crumb } from "@/lib/pageTitle";
-import { useIsAdmin } from "@/lib/session";
+import { useCan, useFileDetails } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
-import { bestVersion, versionLabel } from "@/lib/versions";
+import { bestVersion, versionLabels } from "@/lib/versions";
 import s from "./Item.module.css";
 
 /** Details page (DESIGN.md §7.4): movie, series or episode. Seasons redirect to their series. */
@@ -121,22 +121,27 @@ function useWatchedKey(toggle: () => void) {
   });
 }
 
-/** Technical details, collapsed by default; open/closed is remembered (§7.4, §11). */
+/**
+ * Technical details, collapsed by default; open/closed is remembered (§7.4, §11). Absent for
+ * a role without file details: the server sends none.
+ */
 function RememberedTechDetails({ item }: { item: ItemDetail }) {
   const prefs = usePreferences().data;
   const update = useUpdatePreferences();
-  const admin = useIsAdmin();
+  const refreshes = useCan("manage_libraries");
+  const fileDetails = useFileDetails();
+  if (!fileDetails) return null;
   return (
     <TechDetails
       files={item.files}
       open={prefs?.disclosure.techDetails ?? false}
       onOpenChange={(open) => update.update((p) => ({ ...p, disclosure: { ...p.disclosure, techDetails: open } }))}
-      actions={admin ? <AdminActions item={item} /> : null}
+      actions={refreshes ? <RefreshAction item={item} /> : null}
     />
   );
 }
 
-function AdminActions({ item }: { item: ItemDetail }) {
+function RefreshAction({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
   const refresh = useRefreshItem();
   return (
@@ -191,6 +196,7 @@ function PlayButtons({ item }: { item: ItemDetail }) {
     return `/play/${item.id}${q ? `?${q}` : ""}`;
   };
   const more = resumeMs > 0 || item.files.length > 1;
+  const labels = versionLabels(item.files);
   return (
     <div className={s.split}>
       <Button asChild variant="primary" size="lg" className={more ? s.splitMain : undefined}>
@@ -213,7 +219,7 @@ function PlayButtons({ item }: { item: ItemDetail }) {
                 <MenuItem key={f.id} onSelect={() => setChosen(f.id)}>
                   <span className={s.versionItem}>
                     <span className={s.versionCheck}>{f.id === file.id && <Icon icon={Check} size="sm" />}</span>
-                    {versionLabel(f)}
+                    {labels[f.id]}
                     {f.id === best?.id && <span className={s.versionHint}>{t("item.bestVersion")}</span>}
                   </span>
                 </MenuItem>
@@ -259,9 +265,9 @@ function Synopsis({ text }: { text: string | null | undefined }) {
 
 function MoreMenu({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
-  const admin = useIsAdmin();
+  const refreshes = useCan("manage_libraries");
   const refresh = useRefreshItem();
-  if (!admin) return null;
+  if (!refreshes) return null;
   return (
     <Menu trigger={<IconButton icon={Ellipsis} label={t("common.moreActions")} variant="secondary" size="lg" />}>
       <MenuItem

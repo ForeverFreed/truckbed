@@ -8,7 +8,7 @@ import { i18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta } from "@/lib/format";
-import { useIsAdmin } from "@/lib/session";
+import { useCan, useFileDetails } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
 import { SelectionContext, useIsSelected, useSelecting } from "@/lib/selection";
@@ -66,7 +66,7 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
   );
 }
 
-/** Optional 4K / HDR badges, bottom left (DESIGN.md §6.2: only when the user enables them). */
+/** Optional 4K / HDR badges, bottom left (DESIGN.md §6.2: only when the user enables them and their role shows file details). */
 function TechBadges({ item }: { item: ItemSummary }) {
   const { media } = item;
   const res = media.resolution === "uhd" ? "4K" : null;
@@ -132,6 +132,7 @@ export function MediaCard({
   index?: number;
 }) {
   const prefs = usePreferences().data;
+  const fileDetails = useFileDetails();
   const [menuOpen, setMenuOpen] = useState(false);
   const press = useRef<number | null>(null);
   const linkRef = useRef<HTMLAnchorElement>(null);
@@ -240,7 +241,7 @@ export function MediaCard({
             <Artwork item={item} kind={imageKind} shape={shape} width={width} />
           </span>
           <WatchOverlay item={item} />
-          {prefs?.showTechBadges && <TechBadges item={item} />}
+          {prefs?.showTechBadges && fileDetails && <TechBadges item={item} />}
           <ProgressBar value={progressOf(item)} />
         </Link>
         {playable(item) && !playOnOpen && !selecting && <PlayButton item={item} />}
@@ -315,7 +316,7 @@ function CardMenu({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const admin = useIsAdmin();
+  const refreshes = useCan("manage_libraries");
   const refresh = useRefreshItem();
   const label = t("media.menuFor", { title: item.title });
   return (
@@ -346,7 +347,7 @@ function CardMenu({
       {item.kind === "episode" && item.parentId != null && (
         <MenuItem onSelect={() => void navigate(`/item/${item.parentId}`)}>{t("media.goToSeason")}</MenuItem>
       )}
-      {admin && (
+      {refreshes && (
         <>
           <MenuSeparator />
           <MenuItem

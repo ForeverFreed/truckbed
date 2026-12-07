@@ -8,6 +8,7 @@ import { FormError } from "@/components/Field";
 import { Notice } from "@/components/Notice";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
+import { useCan } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import s from "./Settings.module.css";
 
@@ -76,6 +77,8 @@ export function RefreshMetadataNotice() {
   const { t } = useTranslation();
   const view = useSettings().data;
   const { refreshAll } = useLibraryMutations();
+  // The refresh is library work: without that permission the notice only says what's needed.
+  const refreshes = useCan("manage_libraries");
   if (!view?.metadataRefreshSuggested) return null;
   const waiting = view.restartRequired;
   return (
@@ -85,7 +88,8 @@ export function RefreshMetadataNotice() {
       tone="info"
       className={s.areaNotice}
       action={
-        !waiting && (
+        !waiting &&
+        refreshes && (
           <Button
             icon={RefreshCw}
             loading={refreshAll.isPending}

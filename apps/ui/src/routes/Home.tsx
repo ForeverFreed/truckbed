@@ -9,12 +9,12 @@ import { PullToRefresh } from "@/components/PullToRefresh";
 import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
-import { useIsAdmin } from "@/lib/session";
+import { useCan } from "@/lib/session";
 import s from "./Home.module.css";
 
 export function Home() {
   const { t } = useTranslation();
-  const admin = useIsAdmin();
+  const addsLibraries = useCan("manage_libraries");
   const libraries = useLibraries();
   const resume = useResume();
 
@@ -38,14 +38,14 @@ export function Home() {
         <EmptyState
           title={t("home.noLibrariesTitle")}
           action={
-            admin && (
+            addsLibraries && (
               <Button asChild variant="primary">
                 <Link to="/admin/libraries?add=1">{t("home.addLibrary")}</Link>
               </Button>
             )
           }
         >
-          {admin ? t("home.noLibrariesAdmin") : t("home.noLibrariesUser")}
+          {addsLibraries ? t("home.noLibrariesAdmin") : t("home.noLibrariesUser")}
         </EmptyState>
       </Page>
     );

@@ -1,7 +1,8 @@
-import type { ActiveSession, LibraryActivity, LogLine, ServerEvent } from "@truckbed/api-client";
+import type { ActiveSession, LibraryActivity, LogLine, ServerEvent, User } from "@truckbed/api-client";
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { setLive, streamsPaused, subscribeStreams } from "./live";
+import { accessKey } from "@/lib/session";
 import { keys } from "./queries";
 
 /**
@@ -9,6 +10,11 @@ import { keys } from "./queries";
  * opened by the shell after first paint. EventSource reconnects by itself; every `ready`
  * after the first (a reconnect) and every `lagged` refetch what's on screen, because events
  * may have been missed in between.
+ *
+ * The server ends the stream when what the user may see changes (their role, its permissions,
+ * file details or libraries). So a reconnect first asks who the user is: when their access
+ * changed, the app re-renders for it (pages they lost go away) and only then is everything
+ * else refetched, so nothing asks for data the user may no longer have.
  */
 const URL_EVENTS = "/api/v1/events";
 
@@ -39,27 +45,54 @@ function parse<T>(e: MessageEvent): T | null {
 
 const usePaused = () => useSyncExternalStore(subscribeStreams, streamsPaused);
 
-export function useLiveEvents(userId: number, admin: boolean) {
+/** Every cached query but the signed-in user. */
+const notMe = (q: { queryKey: QueryKey }) => !(q.queryKey.length === 1 && q.queryKey[0] === keys.me[0]);
+
+/**
+ * `access` is the user's `accessKey`; `sees` says which of the server's extra feeds the
+ * user's permissions cover (accounts and playbacks, library work).
+ */
+export function useLiveEvents(userId: number, access: string, sees: { users: boolean; libraries: boolean }) {
   const qc = useQueryClient();
   const paused = usePaused();
+  const { users, libraries } = sees;
+  // The access the cached data was fetched with.
+  const shown = useRef(access);
+  useEffect(() => {
+    if (shown.current === access) return;
+    shown.current = access;
+    void qc.invalidateQueries({ predicate: notMe });
+  }, [access, qc]);
   useEffect(() => {
     if (paused || typeof EventSource === "undefined") return;
     const source = new EventSource(URL_EVENTS);
     const later = debouncer(qc, 1500);
     let first = true;
+    const resync = async () => {
+      await qc.refetchQueries({ queryKey: keys.me, exact: true });
+      const me = qc.getQueryData<User>(keys.me);
+      // Changed access: the effect above refetches once the app shows it.
+      if (me && accessKey(me) !== shown.current) return;
+      await qc.invalidateQueries({ predicate: notMe });
+    };
 
     source.addEventListener("ready", () => {
       setLive(true);
-      if (!first) void qc.invalidateQueries();
+      if (!first) void resync();
       first = false;
     });
-    source.addEventListener("lagged", () => void qc.invalidateQueries());
-    source.addEventListener("error", () => setLive(false));
+    source.addEventListener("lagged", () => void resync());
+    source.addEventListener("error", () => {
+      setLive(false);
+      // The server may have ended the stream because this user's access changed: ask at once,
+      // rather than keep showing what they lost until the stream is back.
+      if (!first) void qc.refetchQueries({ queryKey: keys.me, exact: true });
+    });
     source.addEventListener("server", (e) => {
       const ev = parse<ServerEvent>(e as MessageEvent);
       if (!ev) return;
       switch (ev.type) {
-        // Watch state is per user: admins get everyone's events, but only theirs show here.
+        // Watch state is per user: whoever manages users gets everyone's events, but only theirs show here.
         case "item_played":
           // Watched on another device: cards, rows and details everywhere.
           if (ev.userId === userId) later(["items"]);
@@ -87,32 +120,41 @@ export function useLiveEvents(userId: number, admin: boolean) {
         case "user_deleted":
           // Your own name or picture, changed on another device.
           if (ev.type === "user_updated" && ev.userId === userId) later(keys.me);
-          if (admin) later(keys.users);
+          if (users) later(keys.users);
+          break;
+        case "role_created":
+        case "role_updated":
+        case "role_deleted":
+          // A role's name and what it gives show on its accounts and invites too.
+          if (!users) break;
+          later(keys.roles);
+          later(keys.users);
+          later(keys.invites);
           break;
         default:
           break;
       }
     });
-    if (admin) {
+    if (libraries)
       source.addEventListener("activity", (e) => {
         const a = parse<LibraryActivity>(e as MessageEvent);
         if (a) qc.setQueryData(keys.activity, a);
       });
+    if (users)
       source.addEventListener("sessions", (e) => {
         const s = parse<ActiveSession[]>(e as MessageEvent);
         if (s) qc.setQueryData(keys.sessions, s);
       });
-    }
     return () => {
       later.cancel();
       source.close();
       setLive(false);
     };
-  }, [qc, userId, admin, paused]);
+  }, [qc, userId, users, libraries, paused]);
 }
 
 /**
- * The live server log (admins), while a log view is open: a second stream with `?logs=true`.
+ * The live server log (`manage_settings`), while a log view is open: a second stream with `?logs=true`.
  * `onLine` gets every new line; `onReconnect` is called when the stream reopens after a drop
  * (lines may have been missed: refetch).
  */

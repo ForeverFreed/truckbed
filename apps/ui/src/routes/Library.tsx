@@ -36,6 +36,8 @@ import {
   cleanFilter,
   defaultOrder,
   filterRuleCount,
+  isDetailColumn,
+  isDetailSort,
   parseView,
   RESOLUTIONS,
   sameQuery,
@@ -45,8 +47,10 @@ import {
   toSavedQuery,
   VIEW_KEYS,
   viewParams,
+  withoutFileDetails,
   type LibraryViewState,
 } from "@/lib/libraryView";
+import { useFileDetails } from "@/lib/session";
 import { createSelection, SelectionContext, useSelectedCount, useSelecting, type Selection } from "@/lib/selection";
 import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
@@ -82,9 +86,16 @@ function LibraryPage({ id }: { id: number }) {
   const prefs = usePreferences();
   const updatePrefs = useUpdatePreferences();
   const [params, setParams] = useSearchParams();
-  const view = parseView(params);
+  // A role without file details can't sort or filter by them (the server refuses), so a URL,
+  // remembered view or smart view that does opens without those parts.
+  const fileDetails = useFileDetails();
+  const asked = parseView(params);
+  const view = fileDetails ? asked : withoutFileDetails(asked);
   const remembered = prefs.data?.libraries[String(id)];
   const columns = remembered?.columns.length ? remembered.columns : DEFAULT_COLUMNS;
+  const sorts = SORTS.filter((x) => fileDetails || !isDetailSort(x.value));
+  /** The file-detail columns a role without them doesn't see stay remembered for when it does. */
+  const withHiddenColumns = (cols: string[]) => [...cols, ...columns.filter(isDetailColumn)];
   const filterOptions = useFilterOptions(id).data;
   const moreOpen = params.get("more") === "1";
   // The smart view this page shows, if any (DESIGN.md §10).
@@ -190,7 +201,7 @@ function LibraryPage({ id }: { id: number }) {
     size: t("library.sortSize"),
   };
 
-  const modified = smart ? !sameQuery(view, smart.query) : false;
+  const modified = smart ? !sameQuery(view, smart.query, fileDetails) : false;
   return (
     <Page
       title={smart ? smart.name : library.name}
@@ -249,10 +260,10 @@ function LibraryPage({ id }: { id: number }) {
               aria-label={t("library.sortBy")}
               value={view.sort}
               onValueChange={(v) => {
-                const sort = SORTS.find((x) => x.value === v)?.value ?? "title";
+                const sort = sorts.find((x) => x.value === v)?.value ?? "title";
                 change({ sort, order: defaultOrder(sort) });
               }}
-              options={SORTS.map((x) => ({ value: x.value, label: sortLabels[x.value] }))}
+              options={sorts.map((x) => ({ value: x.value, label: sortLabels[x.value] }))}
             />
           </div>
           <IconButton
@@ -297,8 +308,8 @@ function LibraryPage({ id }: { id: number }) {
         key={JSON.stringify([view.sort, view.order, view.q, view.filters, cleanFilter(view.filter)])}
         libraryId={id}
         view={view}
-        columns={columns}
-        onColumnsChange={(cols) => change({}, cols)}
+        columns={fileDetails ? columns : columns.filter((c) => !isDetailColumn(c))}
+        onColumnsChange={(cols) => change({}, fileDetails ? cols : withHiddenColumns(cols))}
         onSort={(field) => {
           const sort = field as SortField;
           change(sort === view.sort ? { order: view.order === "asc" ? "desc" : "asc" } : { sort, order: defaultOrder(sort) });
@@ -644,8 +655,9 @@ function ItemTable({
   const keys = useShortcutsEnabled();
   // Re-render the visible rows when the selection changes.
   const selecting = useSelectedCount(selection) > 0;
+  const fileDetails = useFileDetails();
   const resLabel: Record<Resolution, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
-  const all: Column<ItemSummary>[] = [
+  const every: Column<ItemSummary>[] = [
     { id: "title", label: t("library.colTitle"), width: 320, minWidth: 160, sortField: "title", required: true, render: (r) => <span className={s.cellTitle}>{r.title}</span> },
     { id: "year", label: t("library.colYear"), width: 80, align: "end", sortField: "year", render: (r) => r.year ?? "" },
     { id: "runtime", label: t("library.colRuntime"), width: 96, align: "end", sortField: "runtime", render: (r) => formatRuntime(r.runtimeMs) },
@@ -672,6 +684,7 @@ function ItemTable({
         ),
     },
   ];
+  const all = fileDetails ? every : every.filter((c) => !isDetailColumn(c.id));
   return (
     <DataTable
       label={t("library.listLabel")}

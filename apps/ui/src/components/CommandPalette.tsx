@@ -27,7 +27,7 @@ import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, joinMeta } from "@/lib/format";
 import { GO_KEYS, openOverlay } from "@/lib/globalShortcuts";
-import { useIsAdmin } from "@/lib/session";
+import { useFileDetails, usePermissions } from "@/lib/session";
 import { myEntries, myPages, serverEntries, serverPages } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
@@ -94,11 +94,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const container = usePortalContainer();
-  const admin = useIsAdmin();
+  const can = usePermissions();
+  const fileDetails = useFileDetails();
   const singleKeys = useShortcutsEnabled();
   const libraries = useLibraries().data ?? [];
-  const settings = useSettings(admin);
-  const plugins = usePlugins(admin);
+  const settings = useSettings(can("manage_settings"));
+  const plugins = usePlugins(can("manage_plugins"));
   const { scan, scanAll, refreshAll } = useLibraryMutations();
   const logout = useLogout();
   const [query, setQuery] = useState("");
@@ -122,6 +123,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       (e: unknown) => toast({ title: errorText(e), tone: "error" }),
     );
 
+  const server = serverPages(t, settings.data, can);
   const goTo: Command[] = [
     { id: "go:home", label: t("nav.home"), icon: House, to: "/", keys: goKey("/") },
     { id: "go:search", label: t("nav.search"), icon: Search, to: "/search", keys: key("/") },
@@ -129,23 +131,20 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     ...libraries.map((l) => ({ id: `go:library:${l.id}`, label: l.name, hint: t("nav.libraries"), icon: l.kind === "movies" ? Film : Tv, to: `/library/${l.id}` })),
     { id: "go:settings", label: t("nav.mySettings"), icon: Settings, to: "/settings", keys: goKey("/settings") },
     ...myPages(t).map((p) => ({ id: `go:settings:${p.id}`, label: p.label, hint: t("nav.mySettings"), icon: Settings, to: `/settings/${p.id}` })),
-    ...(admin
-      ? serverPages(t, settings.data).map((p) => ({
-          id: `go:admin:${p.id}`,
-          label: p.label,
-          hint: t("nav.serverSettings"),
-          icon: p.id === "activity" ? Activity : Server,
-          to: `/admin/${p.id}`,
-        }))
-      : []),
-    ...(admin
-      ? (plugins.data?.plugins ?? []).map((p) => ({ id: `go:plugin:${p.id}`, label: p.name, hint: t("server.plugins"), icon: Puzzle, to: `/admin/plugins/${encodeURIComponent(p.id)}` }))
-      : []),
+    // The Server pages this user's role opens (none without a permission).
+    ...server.map((p) => ({
+      id: `go:admin:${p.id}`,
+      label: p.label,
+      hint: t("nav.serverSettings"),
+      icon: p.id === "activity" ? Activity : Server,
+      to: `/admin/${p.id}`,
+    })),
+    ...(plugins.data?.plugins ?? []).map((p) => ({ id: `go:plugin:${p.id}`, label: p.name, hint: t("server.plugins"), icon: Puzzle, to: `/admin/plugins/${encodeURIComponent(p.id)}` })),
   ];
 
   const actions: Command[] = [
     { id: "do:shortcuts", label: t("palette.shortcuts"), icon: Keyboard, keys: key("?"), action: () => openOverlay("shortcuts") },
-    ...(admin
+    ...(can("manage_libraries")
       ? [
           {
             id: "do:scan-all",
@@ -165,15 +164,15 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
             icon: RefreshCw,
             action: () => void toastResult(refreshAll.mutateAsync(), t("palette.scanQueued")),
           },
-          // Restarting interrupts playback: it goes through About's confirmation.
-          { id: "do:restart", label: t("palette.restart"), icon: RotateCw, to: "/admin/about?field=restart" },
         ]
       : []),
+    // Restarting interrupts playback: it goes through About's confirmation.
+    ...(can("manage_settings") ? [{ id: "do:restart", label: t("palette.restart"), icon: RotateCw, to: "/admin/about?field=restart" }] : []),
     { id: "do:signout", label: t("profile.signOut"), icon: LogOut, action: () => logout.mutate() },
   ];
 
   const settingCommands: Command[] = [
-    ...myEntries(t).map((e) => ({
+    ...myEntries(t, fileDetails).map((e) => ({
       id: `set:me:${e.id}`,
       label: e.title,
       hint: t("palette.settingIn", { area: t("nav.mySettings"), page: myPages(t).find((p) => p.id === e.page)?.label ?? e.page }),
@@ -181,16 +180,14 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       terms: [e.description ?? "", ...(e.terms ?? [])],
       to: `/settings/${e.page}?field=${encodeURIComponent(e.id)}`,
     })),
-    ...(admin
-      ? serverEntries(t, settings.data).map((e) => ({
-          id: `set:server:${e.id}`,
-          label: e.title,
-          hint: t("palette.settingIn", { area: t("nav.server"), page: serverPages(t, settings.data).find((p) => p.id === e.page)?.label ?? e.page }),
-          icon: SlidersHorizontal,
-          terms: [e.description ?? "", ...(e.terms ?? [])],
-          to: `/admin/${e.page}?field=${encodeURIComponent(e.id)}`,
-        }))
-      : []),
+    ...serverEntries(t, settings.data, can).map((e) => ({
+      id: `set:server:${e.id}`,
+      label: e.title,
+      hint: t("palette.settingIn", { area: t("nav.server"), page: server.find((p) => p.id === e.page)?.label ?? e.page }),
+      icon: SlidersHorizontal,
+      terms: [e.description ?? "", ...(e.terms ?? [])],
+      to: `/admin/${e.page}?field=${encodeURIComponent(e.id)}`,
+    })),
   ];
 
   const kindLabel: Record<ItemSummary["kind"], string> = {

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useInviteMutations, useInvites, type Invite, type InviteCreated } from "@/api/account";
 import { isApiError } from "@/api/client";
 import { useLibraries } from "@/api/queries";
+import { useRoles, type LibraryAccess } from "@/api/roles";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
@@ -14,18 +15,20 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
-import { Checkbox, RadioGroup } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
+import { usePermissions } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import d from "@/components/Dialog.module.css";
 import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
+import { hasFullAccess, LibraryAccessFields, RoleField } from "./RoleFields";
 import "@/i18n/admin";
 
 /**
  * Invites (Server → Users, DESIGN.md §11): links that let people create their own account,
- * with the libraries it sees, how many accounts and for how long. The link is shown once.
+ * with the role it gets, the libraries it sees, how many accounts and for how long. The link
+ * is shown once.
  */
 export function InvitesSection() {
   const { t } = useTranslation();
@@ -81,6 +84,7 @@ export function InvitesSection() {
                       : inv.uses < inv.maxUses
                         ? t("admin.invites.expired", { when: formatDate(inv.expiresAt) })
                         : null,
+                    t("admin.invites.role", { role: inv.roleName }),
                     inv.allLibraries ? t("admin.users.allLibraries") : t("admin.users.libraryCount", { count: inv.libraryIds.length }),
                   ])}
                 </p>
@@ -144,11 +148,17 @@ const clampInt = (v: string, min: number, max: number) => {
 /** Make an invite, then show its link (only now) and whether the email went out. */
 function InviteDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
+  const can = usePermissions();
   const libraries = useLibraries().data ?? [];
+  const roles = useRoles().data;
   const { create } = useInviteMutations();
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
-  const [access, setAccess] = useState<"all" | "some">("all");
+  // The default role (what open sign-up gives too) until another is picked.
+  const [pickedRole, setPickedRole] = useState<number | undefined>(undefined);
+  const roleId = pickedRole ?? roles?.find((r) => r.builtin === "default")?.id;
+  const role = roles?.find((r) => r.id === roleId);
+  const [access, setAccess] = useState<LibraryAccess>("role");
   const [libraryIds, setLibraryIds] = useState<number[]>([]);
   const [maxUses, setMaxUses] = useState("1");
   const [days, setDays] = useState("7");
@@ -165,12 +175,15 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
     if (expires === null) errs.days = t("settings.between", { min: 1, max: 90 });
     setErrors(errs);
     if (Object.keys(errs).length || uses === null || expires === null) return;
+    // A role with full library access takes no list of the accounts' own.
+    const libraryAccess: LibraryAccess = role && hasFullAccess(role) ? "role" : access;
     create.mutate(
       {
         email: email.trim() || null,
         note: note.trim(),
-        allLibraries: access === "all",
-        libraryIds: access === "all" ? [] : libraryIds,
+        roleId,
+        libraryAccess,
+        libraryIds: libraryAccess === "role" ? [] : libraryIds,
         maxUses: uses,
         expiresInDays: expires,
       },
@@ -236,28 +249,8 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
             {(p) => <TextInput {...p} autoComplete="off" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />}
           </Field>
         </FieldRow>
-        <RadioGroup<"all" | "some">
-          label={t("admin.users.access")}
-          value={access}
-          onValueChange={setAccess}
-          options={[
-            { value: "all", label: t("admin.users.accessAll") },
-            { value: "some", label: t("admin.users.accessSome") },
-          ]}
-        />
-        {access === "some" && (
-          <div className={s.checklist}>
-            {libraries.length === 0 && <p className={shared.mutedSmall}>{t("admin.users.noLibraries")}</p>}
-            {libraries.map((lib) => (
-              <Checkbox
-                key={lib.id}
-                label={lib.name}
-                checked={libraryIds.includes(lib.id)}
-                onCheckedChange={(c) => setLibraryIds((ids) => (c ? [...ids, lib.id] : ids.filter((x) => x !== lib.id)))}
-              />
-            ))}
-          </div>
-        )}
+        <RoleField roles={roles} value={roleId} onChange={setPickedRole} can={can} />
+        <LibraryAccessFields role={role} libraries={libraries} mode={access} onModeChange={setAccess} ids={libraryIds} onIdsChange={setLibraryIds} />
         <FieldRow>
           <Field label={t("admin.invites.maxUses")} helper={t("admin.invites.maxUsesHelp")} error={errors.maxUses}>
             {(p) => (

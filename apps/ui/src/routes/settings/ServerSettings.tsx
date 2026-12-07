@@ -1,12 +1,12 @@
 import type { HardwareInfo } from "@truckbed/api-client";
-import { Activity, Cpu, FolderCog, Info, Network, Puzzle, ScrollText, SlidersHorizontal, Users } from "lucide-react";
-import { lazy } from "react";
+import { Activity, Cpu, FolderCog, Info, Network, Puzzle, ScrollText, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { lazy, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Facts } from "@/components/Facts";
-import { serverEntries } from "@/lib/settingsEntries";
-import { extraCategories } from "@/lib/settingsSchema";
+import { useCan, usePermissions } from "@/lib/session";
+import { isServerPage, serverEntries, serverPages } from "@/lib/settingsEntries";
 import { TestEmailButton } from "@/routes/admin/TestEmail";
 import shared from "@/styles/shared.module.css";
 import { RefreshMetadataNotice, RestartNotice } from "./Restart";
@@ -18,51 +18,93 @@ import "@/i18n/admin";
 
 const AdminLibraries = lazy(() => import("@/routes/admin/AdminLibraries"));
 const AdminUsers = lazy(() => import("@/routes/admin/AdminUsers"));
+const AdminRoles = lazy(() => import("@/routes/admin/AdminRoles"));
 const ActivityPage = lazy(() => import("./Activity"));
 const LogsPage = lazy(() => import("./Logs"));
 const AboutPage = lazy(() => import("./About"));
 const PluginsPage = lazy(() => import("@/routes/admin/Plugins"));
 
 /**
- * The Server area (DESIGN.md §11, admins only): one page per settings category, plus the
- * operations pages (plugins, activity, logs, about). Categories the UI doesn't know yet get a
+ * The Server area (DESIGN.md §11): one page per settings category, plus the pages that manage
+ * things (libraries, users, roles, plugins) and the operations pages (activity, logs, about).
+ * It shows the pages the user's permissions open (`serverPages`), each with the parts they
+ * cover; a known page the role doesn't open says so. Categories the UI doesn't know yet get a
  * page of their own from the schema.
  */
 export default function ServerSettings() {
   const { t } = useTranslation();
-  const settings = useSettings();
-  const pages: AreaPage[] = [
-    { id: "general", label: t("server.general"), icon: SlidersHorizontal, content: <ServerPage title={t("server.general")}><SettingsForm category="general" page="general" /></ServerPage> },
-    { id: "libraries", label: t("server.libraries"), icon: FolderCog, content: <AdminLibraries><SettingsForm category="libraries" page="libraries" title={t("server.librarySettings")} /></AdminLibraries> },
-    { id: "users", label: t("server.users"), icon: Users, content: <AdminUsers><SettingsForm category="users" page="users" title={t("server.userSettings")} sectionActions={{ email: <TestEmailButton /> }} /></AdminUsers> },
-    { id: "transcoding", label: t("server.transcoding"), icon: Cpu, content: <TranscodingPage /> },
-    { id: "networking", label: t("server.networking"), icon: Network, content: <ServerPage title={t("server.networking")}><SettingsForm category="networking" page="networking" /></ServerPage> },
-    // The plugins and their settings; `/admin/plugins/:id` is a plugin's own page.
-    { id: "plugins", label: t("server.plugins"), icon: Puzzle, content: <PluginsPage />, subpages: true },
-    { id: "activity", label: t("server.activity"), icon: Activity, content: <ActivityPage /> },
-    { id: "logs", label: t("server.logs"), icon: ScrollText, content: <LogsPage /> },
-    { id: "about", label: t("server.about"), icon: Info, content: <AboutPage /> },
-    ...extraCategories(settings.data).map((c) => ({
-      id: c.id,
-      label: c.title,
-      icon: Puzzle,
-      content: (
-        <ServerPage title={c.title}>
-          <SettingsForm category={c.id} page={c.id} />
+  const can = usePermissions();
+  const manageSettings = can("manage_settings");
+  const settings = useSettings(manageSettings);
+  /** A page that is its settings form and nothing else. */
+  const settingsPage = (id: string, title: string) => (
+    <ServerPage title={title}>
+      <CategorySettings category={id} />
+    </ServerPage>
+  );
+  const known: Record<string, Pick<AreaPage, "icon" | "content" | "subpages">> = {
+    general: { icon: SlidersHorizontal, content: settingsPage("general", t("server.general")) },
+    libraries: {
+      icon: FolderCog,
+      content: can("manage_libraries") ? (
+        <AdminLibraries>
+          <CategorySettings category="libraries" title={t("server.librarySettings")} />
+        </AdminLibraries>
+      ) : (
+        settingsPage("libraries", t("server.libraries"))
+      ),
+    },
+    users: {
+      icon: Users,
+      content: can("manage_users") ? (
+        <AdminUsers>
+          <CategorySettings category="users" title={t("server.userSettings")} sectionActions={{ email: <TestEmailButton /> }} />
+        </AdminUsers>
+      ) : (
+        <ServerPage title={t("server.users")}>
+          <CategorySettings category="users" sectionActions={{ email: <TestEmailButton /> }} />
         </ServerPage>
       ),
-    })),
-  ];
-  const entries = serverEntries(t, settings.data);
+    },
+    roles: { icon: ShieldCheck, content: <AdminRoles /> },
+    transcoding: { icon: Cpu, content: <TranscodingPage /> },
+    networking: { icon: Network, content: settingsPage("networking", t("server.networking")) },
+    // The plugins and their settings; `/admin/plugins/:id` is a plugin's own page.
+    plugins: can("manage_plugins") ? { icon: Puzzle, content: <PluginsPage />, subpages: true } : { icon: Puzzle, content: settingsPage("plugins", t("server.plugins")) },
+    activity: { icon: Activity, content: <ActivityPage /> },
+    logs: { icon: ScrollText, content: <LogsPage /> },
+    about: { icon: Info, content: <AboutPage /> },
+  };
+  const pages: AreaPage[] = serverPages(t, settings.data, can).map((p) => ({ ...p, ...(known[p.id] ?? { icon: Puzzle, content: settingsPage(p.id, p.label) }) }));
+  const entries = serverEntries(t, settings.data, can);
   return (
-    <SettingsArea title={t("nav.server")} backLabel={t("nav.serverSettings")} parent={{ to: "/settings", label: t("nav.mySettings") }} base="/admin" pages={pages} entries={entries} loading={settings.isLoading} notice={
-        <>
-          <RestartNotice />
-          <RefreshMetadataNotice />
-        </>
+    <SettingsArea
+      title={t("nav.server")}
+      backLabel={t("nav.serverSettings")}
+      parent={{ to: "/settings", label: t("nav.mySettings") }}
+      base="/admin"
+      pages={pages}
+      entries={entries}
+      loading={settings.isLoading}
+      denied={isServerPage}
+      notice={
+        manageSettings && (
+          <>
+            <RestartNotice />
+            <RefreshMetadataNotice />
+          </>
+        )
       }
     />
   );
+}
+
+/**
+ * A category's settings form, for a role that manages settings. On a page that also manages
+ * things, someone without that permission gets the rest of the page.
+ */
+function CategorySettings({ category, title, sectionActions }: { category: string; title?: string; sectionActions?: Record<string, ReactNode> }) {
+  return useCan("manage_settings") ? <SettingsForm category={category} page={category} title={title} sectionActions={sectionActions} /> : null;
 }
 
 function TranscodingPage() {

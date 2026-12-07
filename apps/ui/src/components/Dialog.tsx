@@ -6,7 +6,7 @@ import { useBackToClose } from "@/lib/useBackToClose";
 import { cx } from "@/lib/cx";
 import { Button } from "./Button";
 import { IconButton } from "./Button";
-import { usePortalContainer } from "./portal";
+import { InDialog, usePortalContainer } from "./portal";
 import s from "./Dialog.module.css";
 
 /**
@@ -71,8 +71,10 @@ export function Dialog({
           ) : (
             <D.Description className={s.srOnly}>{title}</D.Description>
           )}
-          {children && <div className={s.body}>{children}</div>}
-          {footer && <div className={s.footer}>{footer}</div>}
+          <InDialog.Provider value={true}>
+            {children && <div className={s.body}>{children}</div>}
+            {footer && <div className={s.footer}>{footer}</div>}
+          </InDialog.Provider>
         </D.Content>
       </D.Portal>
     </D.Root>

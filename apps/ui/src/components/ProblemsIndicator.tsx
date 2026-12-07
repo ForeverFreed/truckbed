@@ -6,15 +6,16 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useProblems } from "@/api/queries";
 import { cx } from "@/lib/cx";
+import { useCan } from "@/lib/session";
 import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import { Popover } from "./Popover";
 import s from "./ProblemsIndicator.module.css";
-// The plugin problems' strings live with the Server area's (admins only, like this indicator).
+// The plugin problems' strings live with the Server area's (like this indicator, not for everyone).
 import "@/i18n/admin";
 
 /**
- * Server-wide problems, for admins only (DESIGN.md §2.4): one unobtrusive top-bar control,
+ * Server-wide problems, for users who manage settings (DESIGN.md §2.4): one unobtrusive top-bar control,
  * shown only while there are problems, with the count and a severity icon (not colour alone).
  * It opens a list in plain words, each with the technical reason under "Details" and a link to
  * where it's fixed.
@@ -141,7 +142,10 @@ export function ProblemsIndicator() {
 
 function ProblemItem({ problem: p, onNavigate }: { problem: Problem; onNavigate: () => void }) {
   const { t } = useTranslation();
-  const known = isKnown(p.code) ? p.code : null;
+  const managesPlugins = useCan("manage_plugins");
+  const code = isKnown(p.code) ? p.code : null;
+  // A plugin's own problem is fixed on the plugin pages, which need their own permission.
+  const known = code && (managesPlugins || !code.startsWith("plugin_")) ? code : null;
   const text = problemText(p, t);
   return (
     <li className={s.item}>

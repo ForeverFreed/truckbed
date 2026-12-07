@@ -32,7 +32,7 @@ export function TechDetails({
   files: MediaFile[];
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Admin actions shown inside the panel (§7.4: "Refresh metadata"). */
+  /** Actions shown inside the panel (§7.4: "Refresh metadata", for `manage_libraries`). */
   actions?: ReactNode;
 }) {
   const { t } = useTranslation();

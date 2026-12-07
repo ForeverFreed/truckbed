@@ -40,6 +40,11 @@
   box-shadow: var(--shadow-float);
 }
 
+/* Opened from inside a dialog: above it (the list is added to the page after the dialog). */
+.overDialog {
+  z-index: var(--z-dialog);
+}
+
 .item {
   position: relative;
   display: flex;
@@ -54,6 +59,11 @@
   cursor: pointer;
   outline: none;
   user-select: none;
+}
+
+.item[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .item[data-highlighted] {

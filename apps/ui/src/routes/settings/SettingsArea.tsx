@@ -8,7 +8,7 @@ import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Page } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
-import { EmptyState, NotFound } from "@/components/States";
+import { EmptyState, NotFound, PermissionDenied } from "@/components/States";
 import type { SearchEntry } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
 import { usePageBack, usePageTitle, type Crumb } from "@/lib/pageTitle";
@@ -36,6 +36,7 @@ export function SettingsArea({
   pages,
   entries,
   loading,
+  denied,
   notice,
   phoneFooter,
 }: {
@@ -50,9 +51,11 @@ export function SettingsArea({
   entries: SearchEntry[];
   /** Pages may still be appearing (schema loading): don't call an unknown page missing yet. */
   loading?: boolean;
+  /** Whether a page that isn't in `pages` exists for other users: it says "no access", not "nothing here". */
+  denied?: (page: string) => boolean;
   /** Shown above every page (e.g. the restart notice). */
   notice?: ReactNode;
-  /** Extra links at the end of the phone list (e.g. the Server area for admins). */
+  /** Extra links at the end of the phone list (e.g. the Server area for a role that manages something). */
   phoneFooter?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -93,6 +96,8 @@ export function SettingsArea({
         <SkeletonText lines={6} />
       </div>
     </Delayed>
+  ) : !pages.some((p) => p.id === page) && denied?.(page) ? (
+    <PermissionDenied />
   ) : (
     <NotFound title={t("states.pageNotFoundTitle")} body={t("states.pageNotFoundBody")} />
   );

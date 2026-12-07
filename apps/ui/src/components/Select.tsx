@@ -1,10 +1,13 @@
 import { Check, ChevronDown } from "lucide-react";
 import { Select as S } from "radix-ui";
+import { useContext } from "react";
+import { cx } from "@/lib/cx";
 import { Icon } from "./Icon";
-import { usePortalContainer } from "./portal";
+import { InDialog, usePortalContainer } from "./portal";
 import s from "./Select.module.css";
 
-export type SelectOption = { value: string; label: string; description?: string };
+/** `disabled`: an option that can't be picked here; its description should say why. */
+export type SelectOption = { value: string; label: string; description?: string; disabled?: boolean };
 
 /**
  * A single choice from a list (Radix Select). Label it with `Field` (pass `id`) or
@@ -28,6 +31,7 @@ export function Select({
   "aria-describedby"?: string;
 }) {
   const container = usePortalContainer();
+  const inDialog = useContext(InDialog);
   return (
     <S.Root value={value} onValueChange={onValueChange} disabled={disabled}>
       <S.Trigger className={s.trigger} id={id} aria-label={ariaLabel} aria-describedby={describedBy}>
@@ -37,10 +41,10 @@ export function Select({
         </S.Icon>
       </S.Trigger>
       <S.Portal container={container}>
-        <S.Content className={s.content} position="popper" sideOffset={4} collisionPadding={8}>
+        <S.Content className={cx(s.content, inDialog && s.overDialog)} position="popper" sideOffset={4} collisionPadding={8}>
           <S.Viewport>
             {options.map((o) => (
-              <S.Item key={o.value} value={o.value} className={s.item}>
+              <S.Item key={o.value} value={o.value} className={s.item} disabled={o.disabled}>
                 <S.ItemIndicator className={s.indicator}>
                   <Icon icon={Check} size="sm" />
                 </S.ItemIndicator>

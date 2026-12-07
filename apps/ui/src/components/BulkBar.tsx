@@ -7,7 +7,7 @@ import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/format";
 import type { LibraryViewState } from "@/lib/libraryView";
 import { useSelectedCount, type Selection } from "@/lib/selection";
-import { useIsAdmin } from "@/lib/session";
+import { useCan } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./BulkBar.module.css";
 import { Button, IconButton } from "./Button";
@@ -39,7 +39,7 @@ export default function BulkBar({
 }) {
   const { t } = useTranslation();
   const count = useSelectedCount(selection);
-  const admin = useIsAdmin();
+  const refreshes = useCan("manage_libraries");
   const compact = !useMediaQuery("(min-width: 900px)");
   const bulk = useBulkActions();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -91,7 +91,7 @@ export default function BulkBar({
   const actions: { id: Action; label: string; icon: typeof Check }[] = [
     { id: "watched", label: t("select.markWatched"), icon: Check },
     { id: "unwatched", label: t("select.markUnwatched"), icon: EyeOff },
-    ...(admin ? [{ id: "refresh" as const, label: t("select.refresh"), icon: RefreshCw }] : []),
+    ...(refreshes ? [{ id: "refresh" as const, label: t("select.refresh"), icon: RefreshCw }] : []),
   ];
 
   return (

@@ -27,9 +27,9 @@ import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { RadioGroup, Switch } from "@/components/Toggle";
 import { errorText, tooManyText } from "@/lib/errors";
-import { formatDate } from "@/lib/format";
+import { formatDate, joinMeta } from "@/lib/format";
 import { openOverlay } from "@/lib/globalShortcuts";
-import { useIsAdmin, useUser } from "@/lib/session";
+import { useCanAny, useFileDetails, useUser } from "@/lib/session";
 import { cx } from "@/lib/cx";
 import { myEntries, myPages } from "@/lib/settingsEntries";
 import { settle } from "@/lib/settle";
@@ -49,7 +49,8 @@ const SecurityPage = lazy(() => import("./Security"));
  */
 export default function MySettings() {
   const { t } = useTranslation();
-  const admin = useIsAdmin();
+  const server = useCanAny();
+  const fileDetails = useFileDetails();
   const icons: Record<string, AreaPage["icon"]> = {
     profile: UserIcon,
     security: ShieldCheck,
@@ -67,7 +68,7 @@ export default function MySettings() {
     devices: <DevicesPage />,
   };
   const pages: AreaPage[] = myPages(t).map((p) => ({ ...p, icon: icons[p.id]!, content: content[p.id] }));
-  const entries = myEntries(t);
+  const entries = myEntries(t, fileDetails);
   return (
     <SettingsArea
       title={t("nav.mySettings")}
@@ -75,11 +76,11 @@ export default function MySettings() {
       pages={pages}
       entries={entries}
       phoneFooter={
-        (admin || platform.changeServer) && (
+        (server || platform.changeServer) && (
           <div className={s.footerGroup}>
             <p className={s.areaTitle}>{t("nav.server")}</p>
             <ul className={s.phoneList}>
-              {admin && (
+              {server && (
                 <li>
                   <NavLink to="/admin" className={s.phoneLink}>
                     <Icon icon={Server} size="md" />
@@ -174,7 +175,7 @@ function ProfilePage() {
       </div>
       <Section title={t("me.account")}>
         <p className={shared.mutedSmall}>
-          {t("profile.handle", { username: user.username })} · {user.role === "admin" ? t("admin.users.roleAdmin") : t("admin.users.roleUser")}
+          {joinMeta([t("profile.handle", { username: user.username }), user.roleName])}
         </p>
         <div className={s.actions}>
           <span id="setting-password">
@@ -495,19 +496,23 @@ function SubtitlesPage() {
 function DisplayPage() {
   const { t } = useTranslation();
   const { prefs, update, status } = usePrefs();
+  // The badges say what the files are: nothing to show for a role without file details.
+  const fileDetails = useFileDetails();
   return (
     <MyPage title={t("me.display")}>
       {prefs && (
         <div className={s.prefs}>
           <TvLayoutSetting />
-          <div id="setting-badges">
-            <Switch
-              label={t("profile.techBadges")}
-              description={t("profile.techBadgesHelp")}
-              checked={prefs.showTechBadges}
-              onCheckedChange={(v) => update((p) => ({ ...p, showTechBadges: v }))}
-            />
-          </div>
+          {fileDetails && (
+            <div id="setting-badges">
+              <Switch
+                label={t("profile.techBadges")}
+                description={t("profile.techBadgesHelp")}
+                checked={prefs.showTechBadges}
+                onCheckedChange={(v) => update((p) => ({ ...p, showTechBadges: v }))}
+              />
+            </div>
+          )}
           <div id="setting-shortcuts">
             <Switch
               label={t("profile.shortcuts")}

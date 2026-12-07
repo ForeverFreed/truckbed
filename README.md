@@ -54,7 +54,7 @@ What works today:
 - A player that matches the app: audio, subtitle and quality menus with readable track names, subtitle timing and styling, chapter ticks, keyboard shortcuts, and casting where the browser supports it.
 
 **Accounts**
-- First-run setup with a one-time token, roles and per-library access.
+- First-run setup with a one-time token. Roles you define: which libraries a role sees, whether it sees file details, and which parts of the server it manages.
 - Optional open sign-up, invite links, email confirmation and password reset over SMTP.
 - Two-step sign-in with an authenticator app (plus recovery codes) or passkeys, optionally required for admins or everyone. Passwordless sign-in with a passkey.
 - Quick connect: a TV shows a code, you approve it from your phone.

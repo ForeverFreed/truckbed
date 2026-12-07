@@ -1,4 +1,4 @@
-import type { FilterGroup, FilterRule, LibraryFilters, LibraryView, LibraryViewPrefs, Resolution, SavedQuery, SortField, SortOrder } from "@truckbed/api-client";
+import type { FilterField, FilterGroup, FilterRule, LibraryFilters, LibraryView, LibraryViewPrefs, Resolution, SavedQuery, SortField, SortOrder } from "@truckbed/api-client";
 
 /**
  * A library's view (sort, order, filters, grid/list) as it lives in the URL (DESIGN.md §5.2:
@@ -25,6 +25,39 @@ export const SORTS: { value: SortField; defaultOrder: SortOrder }[] = [
   { value: "runtime", defaultOrder: "desc" },
   { value: "size", defaultOrder: "desc" },
 ];
+
+/**
+ * What tells a file detail (size, resolution, codec, HDR). A role without file details gets
+ * none of them from the server, which also refuses to sort or filter by them: the order and
+ * the matches would tell what the fields don't.
+ */
+const DETAIL_SORTS: readonly SortField[] = ["size"];
+const DETAIL_FIELDS: readonly FilterField[] = ["resolution", "codec", "hdr", "size"];
+const DETAIL_COLUMNS: readonly string[] = ["resolution", "codec", "hdr", "size"];
+export const isDetailSort = (sort: SortField) => DETAIL_SORTS.includes(sort);
+export const isDetailField = (field: FilterField) => DETAIL_FIELDS.includes(field);
+export const isDetailColumn = (column: string) => DETAIL_COLUMNS.includes(column);
+
+const withoutDetailRules = (g: FilterGroup): FilterGroup => ({
+  match: g.match,
+  rules: (g.rules ?? []).filter((r) => !isDetailField(r.field)),
+  groups: (g.groups ?? []).map(withoutDetailRules),
+});
+
+/**
+ * The view a role without file details gets from a URL, a remembered view or a smart view
+ * that sorts or filters by one: the same view without those parts (title order instead).
+ */
+export function withoutFileDetails<V extends Pick<LibraryViewState, "sort" | "order" | "filters"> & { filter?: FilterGroup | null }>(v: V): V {
+  const sort = isDetailSort(v.sort) ? "title" : v.sort;
+  return {
+    ...v,
+    sort,
+    order: sort === v.sort ? v.order : defaultOrder(sort),
+    filters: { ...v.filters, resolutions: [], codecs: [], hdr: null },
+    filter: v.filter ? withoutDetailRules(v.filter) : null,
+  };
+}
 
 export const RESOLUTIONS: Resolution[] = ["uhd", "fhd", "hd", "sd"];
 export const ADDED_DAYS = [7, 30, 90] as const;
@@ -172,9 +205,12 @@ export function savedQueryParams(id: number, q: SavedQuery): URLSearchParams {
   return p;
 }
 
-/** Whether a view shows what a saved query does (so there's nothing to save). */
-export function sameQuery(v: LibraryViewState, q: SavedQuery): boolean {
-  return JSON.stringify(normalize(toSavedQuery(v))) === JSON.stringify(normalize(q));
+/**
+ * Whether a view shows what a saved query does (so there's nothing to save). Without file
+ * details the saved query counts as the part of it this user can open.
+ */
+export function sameQuery(v: LibraryViewState, q: SavedQuery, fileDetails = true): boolean {
+  return JSON.stringify(normalize(toSavedQuery(v))) === JSON.stringify(normalize(fileDetails ? q : withoutFileDetails(q)));
 }
 
 const normalize = (q: SavedQuery): SavedQuery => ({

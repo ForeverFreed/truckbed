@@ -3,7 +3,8 @@ import { Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { codecName } from "@/lib/format";
-import { RESOLUTIONS } from "@/lib/libraryView";
+import { isDetailField, RESOLUTIONS } from "@/lib/libraryView";
+import { useFileDetails } from "@/lib/session";
 import { useDraft } from "@/lib/useDraft";
 import { Button, IconButton } from "./Button";
 import { TextInput } from "./Field";
@@ -58,8 +59,10 @@ export default function FilterBuilder({
     const res: Record<string, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
     return RESOLUTIONS.map((r) => ({ value: r, label: res[r]! }));
   };
-  // Fields with nothing to choose from (no genres yet) aren't offered.
-  const fields = FIELDS.filter((f) => f.kind !== "choice" || choices(f.field).length > 0);
+  const fileDetails = useFileDetails();
+  // Fields with nothing to choose from (no genres yet) aren't offered, nor are file details
+  // to a role that doesn't see them.
+  const fields = FIELDS.filter((f) => (fileDetails || !isDetailField(f.field)) && (f.kind !== "choice" || choices(f.field).length > 0));
   const newRule = (field: FilterField = fields[0]?.field ?? "title"): FilterRule => {
     const sp = spec(field);
     const value = sp.kind === "bool" ? true : sp.kind === "choice" ? (choices(field)[0]?.value ?? "") : "";

@@ -1,12 +1,12 @@
 import { i18n } from "./index";
 
 /**
- * English strings for the Server area's admin pages (activity's session columns, libraries, users, invites, test email, the
- * transcoding hardware panel, plugins, About's credits) and the plugin problems of the problems indicator (admins
- * only too). They load with those lazy pages instead of with every page, like
+ * English strings for the Server area's pages (activity's session columns, libraries, users, roles, invites, test
+ * email, the transcoding hardware panel, plugins, About's credits) and the plugin problems of the problems
+ * indicator. They load with those lazy pages instead of with every page, like
  * `account.ts`: each page imports this module, which merges the strings into the default
- * namespace before it renders. Keys other pages also use (the settings search, the profile's role
- * name) stay in `en.ts`. Keys are type-checked like the rest (see `i18next.d.ts`).
+ * namespace before it renders. Keys other pages also use (the settings search) stay in `en.ts`.
+ * Keys are type-checked like the rest (see `i18next.d.ts`).
  */
 export const enAdmin = {
   admin: {
@@ -87,7 +87,6 @@ export const enAdmin = {
       createdToast: "Created {{name}}",
       saved: "Saved {{name}}",
       you: "You",
-      admin: "Admin",
       disabled: "Disabled",
       allLibraries: "All libraries",
       libraryCount_one: "{{count}} library",
@@ -101,15 +100,15 @@ export const enAdmin = {
       deleteConsequence: "Their account, sessions and watch history are removed. This can't be undone.",
       deleted: "Deleted {{name}}",
       cantDeleteLastAdmin: "You can't delete your own account or the last admin.",
+      lastAdmin: "This is the last enabled account in the Admin role. Give that role to another account first.",
+      beyondYou: "Their role can do more than yours, so you can't change this account.",
+      beyondYouSave: "Your own role doesn't allow this change.",
+      ownRole: "You can't change your own role.",
       usernameTaken: "That username is already taken.",
       resetPassword: "New password",
       resetPasswordHelp: "Leave empty to keep the current one. Setting a new one signs them out everywhere.",
       role: "Role",
-      roleUserHelp: "Watches what they're given access to.",
-      roleAdminHelp: "Manages the server, libraries and users.",
       access: "Library access",
-      accessAll: "All libraries, including future ones",
-      accessSome: "Only the libraries chosen below",
       noLibraries: "There are no libraries yet.",
       disable: "Disable this account",
       disableHelp: "They can't sign in until you enable it again.",
@@ -133,7 +132,81 @@ export const enAdmin = {
       resetTwoStepBody: "Their authenticator app, recovery codes and passkeys are removed, so they sign in with just their password until they set up a new one. Use this when they've lost their phone.",
       twoStepReset: "Reset two-step sign-in for {{name}}",
     },
+    access: {
+      role: "The role's libraries",
+      rolePlus: "The role's libraries, plus these",
+      own: "Only these",
+      cantAssign: "This role can do more than yours, so you can't give it.",
+      locked: "This role always sees every library, including ones added later.",
+      seesAll: "Sees every library, including ones added later.",
+      seesSome: "Sees: {{libraries}}.",
+      seesNone: "Sees no libraries.",
+    },
+    roles: {
+      intro: "Every account has one role. New accounts get the default role unless you pick another.",
+      builtIn: "Built in",
+      defaultRole: "Default for new users",
+      noLibraries: "No libraries",
+      detailsShown: "File details shown",
+      detailsHidden: "File details hidden",
+      manages: "Manages {{list}}",
+      managesNothing: "Manages nothing",
+      short: {
+        manage_users: "users",
+        manage_libraries: "libraries",
+        manage_settings: "settings",
+        manage_plugins: "plugins",
+      },
+      userCount_one: "{{count}} user",
+      userCount_other: "{{count}} users",
+      edit: "Edit",
+      editNamed: "Edit {{name}}",
+      editTitle: "Edit {{name}}",
+      create: "Create role",
+      created: "Created the role {{name}}",
+      saved: "Saved the role {{name}}",
+      delete: "Delete",
+      deleteNamed: "Delete {{name}}",
+      deleteTitle: "Delete the role \u201c{{name}}\u201d?",
+      deleteConsequence: "No account uses it. This can't be undone.",
+      deleted: "Deleted the role {{name}}",
+      cantDeleteBuiltIn: "Built-in roles can't be deleted.",
+      cantDeleteInUse_one: "{{count}} user has this role. Give them another role before deleting it.",
+      cantDeleteInUse_other: "{{count}} users have this role. Give them another role before deleting it.",
+      inUse: "This role still has users or invites. Give the users another role and remove the invites, then delete it.",
+      beyondYou: "This role can do more than yours, so you can't change it.",
+      beyondYouSave: "Your own role doesn't allow this change.",
+      name: "Name",
+      nameRequired: "Give the role a name.",
+      nameTooLong: "Use {{max}} characters or fewer.",
+      nameTaken: "Another role already has that name.",
+      rejected: "The server didn't accept this role: {{reason}}.",
+      adminNote: "This role always has full access: every library, file details and everything there is to manage. Only its name can change.",
+      libraries: "Libraries",
+      librariesAll: "All libraries, including ones added later",
+      librariesSome: "Only the libraries chosen below",
+      librariesLocked: "A role that manages libraries always sees every library.",
+      detailsLabel: "File details",
+      fileDetails: "Show file details (size, bitrate, codecs)",
+      fileDetailsHelp: "When off, its users don't see file names, sizes, bitrates or codecs, and can't sort or filter by them. Everything plays the same.",
+      manageLabel: "What this role manages",
+      manageHelp: "Leave all of these off for a role that only watches.",
+      perm: {
+        manage_users: "Manage users",
+        manage_libraries: "Manage libraries",
+        manage_settings: "Manage server settings",
+        manage_plugins: "Manage plugins",
+      },
+      permHelp: {
+        manage_users: "Accounts, roles and invites, and what everyone is playing (with the power to stop it).",
+        manage_libraries: "Adding, scanning and removing libraries, refreshing metadata, and where files are stored. This means every library, so the role sees all of them.",
+        manage_settings: "The server's settings, its logs and problems, and restarting it.",
+        manage_plugins: "Installing, approving, setting up and removing plugins.",
+      },
+      cantGrant: "Your own role doesn't have this, so you can't give it.",
+    },
     invites: {
+      role: "Role: {{role}}",
       createButton: "Create invite",
       empty: "No invites yet. Invite people to create their own account here.",
       untitled: "Invite",
@@ -301,6 +374,9 @@ export const enAdmin = {
         user_created: "New accounts are created",
         user_updated: "Accounts are changed",
         user_deleted: "Accounts are deleted",
+        role_created: "Roles are added",
+        role_updated: "Roles are changed",
+        role_deleted: "Roles are deleted",
         library_created: "Libraries are added",
         library_updated: "Libraries are changed",
         library_deleted: "Libraries are deleted",
@@ -312,6 +388,10 @@ export const enAdmin = {
         metadata_refreshed: "Metadata is refreshed",
         playback_progress: "Someone is watching something (with their progress)",
         item_played: "Someone finishes watching something",
+        playback_started: "Someone starts playing something",
+        playback_paused: "Someone pauses",
+        playback_resumed: "Someone carries on after a pause",
+        playback_stopped: "Someone stops playing",
       },
       eventUnknown: "Server event \u201c{{kind}}\u201d",
     },

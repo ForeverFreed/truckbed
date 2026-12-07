@@ -1,11 +1,12 @@
-import type { Role, User } from "@truckbed/api-client";
+import type { User } from "@truckbed/api-client";
 import { Check, Ellipsis, Plus } from "lucide-react";
 import type { TFunction } from "i18next";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useResetUserMfa } from "@/api/account";
 import { isApiError } from "@/api/client";
 import { useLibraries, useSignOutEverywhere, useUserMutations, useUsers } from "@/api/queries";
+import { useRoles, type LibraryAccess } from "@/api/roles";
 import { Badge } from "@/components/Badge";
 import { Button, IconButton } from "@/components/Button";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
@@ -16,20 +17,27 @@ import { Avatar } from "@/components/ProfileMenu";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
-import { Checkbox, RadioGroup } from "@/components/Toggle";
+import { Checkbox } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
-import { useUser } from "@/lib/session";
+import { usePermissions, useUser } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import shared from "@/styles/shared.module.css";
 import { InvitesSection } from "./Invites";
+import { hasFullAccess, LibraryAccessFields, RoleField, withinReach } from "./RoleFields";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 
-/** Server → Users: accounts, and (as `children`) the account settings. */
+/**
+ * Server → Users: accounts with their role, invites, and (as `children`) the account settings.
+ * An account whose role holds a permission the signed-in user lacks is listed, but can't be
+ * changed from here (the server refuses it).
+ */
 export default function AdminUsers({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const me = useUser();
+  const can = usePermissions();
+  const hintId = useId();
   const users = useUsers();
   const m = useUserMutations();
   const signOutAll = useSignOutEverywhere();
@@ -71,6 +79,7 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
             const name = u.displayName || u.username;
             const twoStep = u.totpEnabled || u.passkeys > 0;
             const unconfirmed = Boolean(u.email) && !u.emailVerified;
+            const reachable = withinReach(u.permissions, can);
             return (
               <li key={u.id} className={s.listItem}>
                 <Avatar name={name} src={u.avatarUrl} />
@@ -78,7 +87,7 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
                   <div className={s.listTitle}>
                     <h2 className={s.listName}>{name}</h2>
                     {u.id === me.id && <Badge>{t("admin.users.you")}</Badge>}
-                    {u.role === "admin" && <Badge>{t("admin.users.admin")}</Badge>}
+                    <Badge>{u.roleName}</Badge>
                     {u.disabled && <Badge tone="warning">{t("admin.users.disabled")}</Badge>}
                     {u.awaitingEmail ? (
                       <Badge tone="warning">{t("admin.users.awaitingEmail")}</Badge>
@@ -96,17 +105,32 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
                       `@${u.username}`,
                       u.email,
                       twoStep ? twoStepText(t, u) : t("admin.users.twoStepOff"),
-                      u.role === "admin" || u.allLibraries ? t("admin.users.allLibraries") : t("admin.users.libraryCount", { count: u.libraryIds.length }),
+                      u.allLibraries ? t("admin.users.allLibraries") : t("admin.users.libraryCount", { count: u.libraryIds.length }),
                       t("admin.users.created", { when: formatDate(u.createdAt) }),
                     ])}
                   </p>
+                  {!reachable && (
+                    <p id={`${hintId}-${u.id}`} className={shared.mutedSmall}>
+                      {t("admin.users.beyondYou")}
+                    </p>
+                  )}
                 </div>
                 <div className={s.listActions}>
-                  <Button size="sm" onClick={() => setEditing(u)}>
+                  <Button size="sm" disabled={!reachable} aria-describedby={reachable ? undefined : `${hintId}-${u.id}`} onClick={() => setEditing(u)}>
                     {t("admin.users.edit")}
                   </Button>
                   {u.id !== me.id && (
-                    <Menu trigger={<IconButton icon={Ellipsis} label={t("admin.users.moreFor", { name })} size="sm" />}>
+                    <Menu
+                      trigger={
+                        <IconButton
+                          icon={Ellipsis}
+                          label={t("admin.users.moreFor", { name })}
+                          size="sm"
+                          disabled={!reachable}
+                          aria-describedby={reachable ? undefined : `${hintId}-${u.id}`}
+                        />
+                      }
+                    >
                       <MenuItem onSelect={() => setEditing(u)}>{t("admin.users.edit")}</MenuItem>
                       {unconfirmed && <MenuItem onSelect={() => confirmEmail(u)}>{t("admin.users.confirmEmail")}</MenuItem>}
                       <MenuItem onSelect={() => setSigningOut(u)}>{t("admin.users.signOutEverywhere")}</MenuItem>
@@ -200,18 +224,27 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
 
 function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpenChange: (open: boolean) => void; user?: User; isSelf?: boolean }) {
   const { t } = useTranslation();
+  const me = useUser();
+  const can = usePermissions();
   const libraries = useLibraries().data ?? [];
+  const roles = useRoles().data;
   const m = useUserMutations();
   const [username, setUsername] = useState(user?.username ?? "");
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
-  const [role, setRole] = useState<Role>(user?.role ?? "user");
-  const [access, setAccess] = useState<"all" | "some">(user?.allLibraries === false ? "some" : "all");
-  const [libraryIds, setLibraryIds] = useState<number[]>(user?.libraryIds ?? []);
+  // A new account starts in the default role until another is picked.
+  const [pickedRole, setPickedRole] = useState<number | undefined>(user?.roleId);
+  const roleId = pickedRole ?? roles?.find((r) => r.builtin === "default")?.id;
+  const role = roles?.find((r) => r.id === roleId);
+  const [access, setAccess] = useState<LibraryAccess>(user?.libraryAccess ?? "role");
+  // The account's own list (not what it ends up seeing).
+  const [libraryIds, setLibraryIds] = useState<number[]>(user?.ownLibraryIds ?? []);
   const [disabled, setDisabled] = useState(user?.disabled ?? false);
   const [password, setPassword] = useState("");
   const [email, setEmail] = useState(user?.email ?? "");
   const [errors, setErrors] = useState<{ username?: string; email?: string; password?: string; form?: string }>({});
   const mutation = user ? m.update : m.create;
+  // The server lets only someone in the built-in Admin role change their own role.
+  const ownRoleLocked = Boolean(isSelf) && me.role !== "admin";
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -221,45 +254,49 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
     if (email.trim() && !/^[^\s@]+@[^\s@]+$/.test(email.trim())) errs.email = t("me.emailInvalid");
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    const allLibraries = access === "all";
+    // A role with full library access takes no list of the account's own.
+    const libraryAccess: LibraryAccess = role && hasFullAccess(role) ? "role" : access;
     // Sent only when changed: an admin-set address counts as confirmed.
     const emailChanged = email.trim() !== (user?.email ?? "");
-    const handlers = {
-      onSuccess: () => {
-        onOpenChange(false);
-        toast({ title: user ? t("admin.users.saved", { name: displayName || username }) : t("admin.users.createdToast", { name: displayName || username }) });
-      },
-      onError: (err: unknown) =>
-        setErrors(
-          isApiError(err, 409)
-            ? emailChanged && /email/i.test(err.message)
-              ? { email: t("me.emailTaken") }
-              : user
-                ? { form: errorText(err) }
-                : { username: t("admin.users.usernameTaken") }
-            : isApiError(err, 400) && emailChanged
-              ? { email: t("me.emailInvalid") }
-              : { form: errorText(err) },
-        ),
+    const shown = displayName || username;
+    const saved = () => {
+      onOpenChange(false);
+      toast({ title: user ? t("admin.users.saved", { name: shown }) : t("admin.users.createdToast", { name: shown }) });
     };
+    const failed = (err: unknown) =>
+      setErrors(
+        isApiError(err, 409)
+          ? emailChanged && /email/i.test(err.message)
+            ? { email: t("me.emailTaken") }
+            : user
+              ? { form: t("admin.users.lastAdmin") }
+              : { username: t("admin.users.usernameTaken") }
+          : isApiError(err, 400) && emailChanged
+            ? { email: t("me.emailInvalid") }
+            : isApiError(err, 403)
+              ? { form: t("admin.users.beyondYouSave") }
+              : { form: errorText(err) },
+      );
     if (user)
-      m.update.mutate(
-        {
+      settle(
+        m.update.mutateAsync({
           id: user.id,
           displayName: displayName.trim(),
-          role,
-          allLibraries,
+          roleId,
+          libraryAccess,
           libraryIds,
           disabled,
           password: password || null,
           ...(emailChanged ? { email: email.trim() } : {}),
-        },
-        handlers,
+        }),
+        saved,
+        failed,
       );
     else
-      m.create.mutate(
-        { username: username.trim(), password, displayName: displayName.trim() || null, email: email.trim() || null, role, allLibraries, libraryIds },
-        handlers,
+      settle(
+        m.create.mutateAsync({ username: username.trim(), password, displayName: displayName.trim() || null, email: email.trim() || null, roleId, libraryAccess, libraryIds }),
+        saved,
+        failed,
       );
   };
 
@@ -306,42 +343,14 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
         >
           {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
         </Field>
-        <RadioGroup<Role>
-          label={t("admin.users.role")}
-          value={role}
-          onValueChange={setRole}
-          disabled={isSelf}
-          options={[
-            { value: "user", label: t("admin.users.roleUser"), description: t("admin.users.roleUserHelp") },
-            { value: "admin", label: t("admin.users.roleAdmin"), description: t("admin.users.roleAdminHelp") },
-          ]}
+        <RoleField
+          roles={roles}
+          value={roleId}
+          onChange={setPickedRole}
+          can={can}
+          locked={ownRoleLocked ? t("admin.users.ownRole") : undefined}
         />
-        {role === "user" && (
-          <>
-            <RadioGroup<"all" | "some">
-              label={t("admin.users.access")}
-              value={access}
-              onValueChange={setAccess}
-              options={[
-                { value: "all", label: t("admin.users.accessAll") },
-                { value: "some", label: t("admin.users.accessSome") },
-              ]}
-            />
-            {access === "some" && (
-              <div className={s.checklist}>
-                {libraries.length === 0 && <p className={shared.mutedSmall}>{t("admin.users.noLibraries")}</p>}
-                {libraries.map((lib) => (
-                  <Checkbox
-                    key={lib.id}
-                    label={lib.name}
-                    checked={libraryIds.includes(lib.id)}
-                    onCheckedChange={(c) => setLibraryIds((ids) => (c ? [...ids, lib.id] : ids.filter((x) => x !== lib.id)))}
-                  />
-                ))}
-              </div>
-            )}
-          </>
-        )}
+        <LibraryAccessFields role={role} libraries={libraries} mode={access} onModeChange={setAccess} ids={libraryIds} onIdsChange={setLibraryIds} />
         {user && !isSelf && (
           <Checkbox label={t("admin.users.disable")} description={t("admin.users.disableHelp")} checked={disabled} onCheckedChange={setDisabled} />
         )}

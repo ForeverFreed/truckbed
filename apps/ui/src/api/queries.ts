@@ -1,4 +1,4 @@
-import type { BulkResult, components, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
+import type { BulkResult, components, CreateUserRequest, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call, callStatus } from "./client";
@@ -26,6 +26,8 @@ export const keys = {
   search: (q: string) => ["items", "search", q] as const,
   quickSearch: (q: string) => ["items", "search", "quick", q] as const,
   users: ["users"] as const,
+  roles: ["roles"] as const,
+  invites: ["invites"] as const,
   settings: ["settings"] as const,
   hardware: ["system", "transcoding"] as const,
   sessions: ["playback", "sessions"] as const,
@@ -325,7 +327,7 @@ async function inChunks(ids: number[], run: (chunk: number[]) => Promise<BulkRes
   return total;
 }
 
-/** Bulk actions for a selection: mark watched/unwatched, refresh metadata (admins). */
+/** Bulk actions for a selection: mark watched/unwatched, refresh metadata (`manage_libraries`). */
 export function useBulkActions() {
   const qc = useQueryClient();
   const done = () => qc.invalidateQueries({ queryKey: ["items"] });
@@ -414,11 +416,15 @@ export function useUpdatePreferences() {
 
 // ---- admin -----------------------------------------------------------------------------
 
-/** Scan and index activity: polled every 2 s while something runs or is queued, every 15 s otherwise. */
-export function useActivity() {
+/**
+ * Scan and index activity (`manage_libraries`): polled every 2 s while something runs or is
+ * queued, every 15 s otherwise.
+ */
+export function useActivity(enabled = true) {
   return useQuery({
     queryKey: keys.activity,
     queryFn: ({ signal }) => call(api.GET("/api/v1/libraries/activity", { signal })),
+    enabled,
     // Live events push changes while connected (api/events.ts); polling is the fallback.
     refetchInterval: (q) => (isLive() ? 60_000 : isBusy(q.state.data) ? 2000 : 15000),
   });
@@ -485,18 +491,11 @@ export function useUsers() {
 
 export function useUserMutations() {
   const qc = useQueryClient();
-  const changed = () => qc.invalidateQueries({ queryKey: keys.users });
+  // A role's row counts its users.
+  const changed = () => Promise.all([qc.invalidateQueries({ queryKey: keys.users }), qc.invalidateQueries({ queryKey: keys.roles })]);
   return {
     create: useMutation({
-      mutationFn: (body: {
-        username: string;
-        password: string;
-        displayName: string | null;
-        email?: string | null;
-        role: User["role"];
-        allLibraries: boolean;
-        libraryIds: number[];
-      }) => call(api.POST("/api/v1/users", { body })),
+      mutationFn: (body: CreateUserRequest) => call(api.POST("/api/v1/users", { body })),
       onSuccess: changed,
     }),
     update: useMutation({
@@ -578,7 +577,7 @@ export function useSystemInfo() {
   return useQuery({ queryKey: keys.info, queryFn: ({ signal }) => call(api.GET("/api/v1/system/info", { signal })) });
 }
 
-/** Server-wide problems (admins): refreshed every minute and when live events reconnect. */
+/** Server-wide problems (`manage_settings`): refreshed every minute and when live events reconnect. */
 export function useProblems() {
   return useQuery({
     queryKey: keys.problems,
@@ -599,7 +598,7 @@ export function useLogs(level: LogLevel | undefined, q: string) {
   });
 }
 
-/** Stop someone's playback (admins). */
+/** Stop someone's playback (`manage_users`). */
 export function useStopSession() {
   const qc = useQueryClient();
   return useMutation({
@@ -643,7 +642,7 @@ export function useApproveDevice() {
   });
 }
 
-/** Admins: sign a user out on every device. */
+/** `manage_users`: sign a user out on every device. */
 export function useSignOutEverywhere() {
   return useMutation({
     mutationFn: (id: number) => call(api.DELETE("/api/v1/users/{id}/sessions", { params: { path: { id } } })),
@@ -657,7 +656,7 @@ export function useHardware() {
   });
 }
 
-/** Active playback sessions (admins): the top bar's "watching now" indicator. */
+/** Active playback sessions (`manage_users`): the top bar's "watching now" indicator and Activity's table. */
 export function usePlaybackSessions(enabled: boolean) {
   return useQuery({
     queryKey: keys.sessions,
