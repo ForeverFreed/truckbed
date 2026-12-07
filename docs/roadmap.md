@@ -21,6 +21,7 @@ When work changes the status of an area, update this file in the same commit.
 | [TV apps](#tv-apps) | Android TV spike next; webOS and Tizen on hold |
 | [API compatibility](#api-compatibility) | Policy decided; tooling planned |
 | [Later](#later) | Planned |
+| [Planned features](#planned-features) | Planned; ordered by how much existing code each one touches |
 
 ### Foundations
 
@@ -31,7 +32,7 @@ When work changes the status of an area, update this file in the same commit.
 **Done:** movie and TV libraries on a generic `items` schema, the scanner and file watcher with periodic rescans, quick scans with a separate pausable index of the files ([decision](decisions.md#scans-are-quick-the-index-is-separate)), ffprobe with keyframe, chapter and commentary detection, local NFO and artwork, TMDB, watch state and resume, next episode, and audio and subtitle choices remembered per series.
 
 **Not yet:**
-- Per-user language preferences for default tracks.
+- Per-user language preferences for default tracks ([planned](#7-default-audio-and-subtitle-languages)).
 - People data (cast and crew pages, people in the command palette).
 - Collections and item deletion (and the bulk actions that need them).
 
@@ -39,7 +40,7 @@ When work changes the status of an area, update this file in the same commit.
 
 **Done:** first-run setup, roles and per-library access, open sign-up, invites, email confirmation and password reset over SMTP, two-step sign-in (TOTP with recovery codes, passkeys), passwordless passkey sign-in, quick connect, devices and session management.
 
-**Not yet:** a restricted (kids) role.
+**Not yet:** a restricted (kids) role, which becomes one of the [configurable roles](#1-roles-and-permissions).
 
 ### Transcoding
 
@@ -128,10 +129,9 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 
 ### Later
 
-- Light theme (`DESIGN.md` §4.2).
 - Intro and credit markers.
 - Trickplay (thumbnail previews on the scrub bar).
-- Offline downloads, including a cached UI build in the shells.
+- Offline downloads, including a cached UI build in the shells. A [role permission](#1-roles-and-permissions) turns them on or off.
 - Watch-together (SyncPlay-style).
 - Live TV and DVR.
 - Music (libraries, square cards and views) and books.
@@ -141,11 +141,148 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 - A pinned ffmpeg build with every hardware backend.
 - An optional Jellyfin compatibility layer.
 
+## Planned features
+
+None of this is built. The groups are ordered by how much existing code each one touches, most first: a group near the top changes things other features rely on, so it lands before work that would have to be redone around it. Each group names what it needs from another.
+
+In each group, **New** is something TruckBed doesn't have, and **Changes** alters something it has. Left out because they exist: Mark unwatched in the card and details menus, an admin setting a user's password, the server path of a file shown to admins only, and sorting by date added and by file size.
+
+### 1. Roles and permissions
+
+Touches every permission check in the API, the users schema, the admin Users pages and the API contract ([decision](decisions.md#roles-and-permissions)).
+
+- **Changes:** the two fixed roles (admin, user) become named roles an admin creates and edits. Every account has one. A built-in default role applies to new users; the built-in admin role keeps full access and can't be reduced.
+- **Changes:** library access moves to the role. A user can still be given libraries on top of, or instead of, the role's.
+- **New**, set per role:
+  - Playlists on or off.
+  - Whether users pick their own theme, and which themes they may pick.
+  - How many remote streams a user may run at once.
+  - Whether file details (size, bitrate, codecs) show in the library and on details pages. Playback info in the player always stays, without the file's location and size.
+  - Offline downloads on or off (takes effect when [downloads](#later) exist).
+  - Default audio and subtitle languages for the role's users.
+- **Changes:** the restricted (kids) role is built as one of these roles, not as a third fixed one.
+
+### 2. Every playback is a session the server knows
+
+Touches the playback API, the `Player` contract, progress reporting and the Android shell. Watch history, statistics, stream limits, notifications and admin messages all need it.
+
+- **Changes:** a direct-play stream has no session today, so the server can't count it, limit it, stop it or report on it. Every playback gets a session with a start, an end, the device, the client's address and the play method.
+- **Changes:** the player reports paused, playing and buffering, not just its position.
+- **New:** server events for playback started, paused, resumed and stopped, for plugins and for [notifications](#11-notifications).
+
+### 3. Themes
+
+Touches every colour and motion token, `DESIGN.md` §4, and the pixel baselines of every screen at every size ([decision](decisions.md#themes)).
+
+- **Changes:** the UI is dark only, with one accent. It gets at least ten built-in themes: the current look, light and grey variants, and livelier animated ones. This replaces the single light theme that was planned.
+- **New:** animated themes may animate more than opacity and transform. On TVs and with reduced motion each falls back to a still variant, so the Chromium 85 floor holds.
+- **New:** a theme configurator in the dashboard for making custom themes.
+- **New:** the admin sets the server's theme and, per [role](#1-roles-and-permissions), whether users choose their own.
+- Needs group 1 for the per-role choice; the themes themselves don't.
+
+### 4. Stream limits and transcode caps
+
+Touches the playback decision and the transcode slots ([decision](decisions.md#transcode-slots)). Needs groups 1 and 2.
+
+- **New:** a local-networks setting, private address ranges by default. A stream from any other address is remote ([decision](decisions.md#local-and-remote-networks)).
+- **New:** a bitrate limit for each remote stream.
+- **New:** the per-role remote stream count is enforced, atomically like the transcode slots.
+- **Changes:** `transcoding.max_transcodes` is one number for every encoder. It splits into a cap for CPU transcodes and a cap for GPU transcodes. The per-user cap stays.
+
+### 5. Hardware codec options
+
+Touches the playback decision, the ladder and the startup hardware probe.
+
+- **New:** switches per codec for hardware decoding and for hardware encoding, on the Transcoding page.
+- **New:** a codec the startup probe found the GPU can't do is greyed out, with the reason.
+- **Changes:** the probe's result (`GpuCaps`) is shown read-only today; it becomes the list those switches come from.
+
+### 6. Watch history and statistics
+
+New tables fed by the sessions of group 2. Clearing history writes to watch state, which Continue watching and Next up read.
+
+- **New:** a watch history per user: what was played, when, on which device, direct play or transcode.
+- **New:** per-user statistics: play method, bandwidth, how often streams buffered, devices.
+- **New:** top 10 most played movies and series.
+- **New:** clearing watch history, by a user for themselves or by an admin for anyone. It removes the history and resets watched marks and resume positions.
+- **Who sees it:** admins see everyone's. Users see their own history and statistics in My settings.
+
+### 7. Default audio and subtitle languages
+
+Touches track selection at playback start, which the per-series remembered choices also use.
+
+- **New:** users pick a default audio language, a default subtitle language and whether subtitles show by default.
+- **New:** a role sets the same defaults for its users (group 1); the user's own choice wins.
+- **Changes:** a choice remembered for a series still wins over both.
+
+### 8. Session control and messages
+
+Adds a message channel from an admin to a player. Needs group 2.
+
+- **New:** an admin sends a message to a user's player without stopping it.
+- **Changes:** the Activity page's Stop ends a stream without telling the viewer anything. It gains a message shown to that user.
+- **Changes:** `transcoding.idle_timeout_seconds` ends a playback after a time without requests. A separate setting ends sessions paused longer than a set time, and tells the viewer why.
+- **New:** a shutdown message, set by the admin, shown to everyone watching when the server stops or restarts.
+
+### 9. Playlists
+
+New tables, routes and screens, and a queue in the player. Little existing code changes.
+
+- **New:** users make playlists of movies and episodes and play them in order.
+- **New:** the per-role switch from group 1 hides them.
+- Shares its add-to menu and reordering with collections, which aren't built either ([Library and metadata](#library-and-metadata)).
+
+### 10. System metrics
+
+A new sampler and new pages; nothing existing changes.
+
+- **New:** CPU, GPU, memory and bandwidth use, as the server process sees them. In a container that is the container's view, not the host's.
+- **New:** graphs of them over time. The owner sets how often they're sampled and how long they're kept.
+
+### 11. Notifications
+
+Built into the server, with its own settings page ([decision](decisions.md#notifications-are-built-in)). Subscribes to the event bus; needs group 2's playback events.
+
+- **New:** destinations: Discord, ntfy, and others added as needed.
+- **New:** the first notification is "a user started playback". Which events notify is a setting.
+- The webhook example plugin stays as a plugin example.
+
+### 12. Library browsing and Continue watching
+
+Additions to the list query and the Home rows.
+
+- **New:** sort by resolution.
+- **Changes:** sort by year becomes sort by release date. The full date is already stored.
+- **New:** group a library by genre: a section per genre, the chosen sort inside each. A title appears under each of its genres.
+- **Changes:** Continue watching shows the 20 most recent unfinished titles, however old. Two settings: how many weeks back it looks, and how many titles it shows.
+
+### 13. User administration
+
+Additions to the Users pages.
+
+- **New:** a list of users who haven't been active for 3, 6 or 12 months, for pruning. Sessions already record when they were last seen.
+- **Changes:** an admin can set a user's password. A button also sends the password-reset email to the user's saved address, where email is set up.
+
+### 14. Branding
+
+- **Changes:** `server.name` exists and shows in emails, invites and authenticator apps, but the app shell shows "TruckBed". The shell and the signed-out pages show the server's name.
+- **New:** the owner uploads a logo that replaces TruckBed's in the same places.
+- The About page keeps TruckBed's name, licence notices and the TMDB notice.
+
+### 15. Seerr requests in search
+
+Waits for plugin UI extensions and custom routes ([Plugins](#plugins)), then is built as a plugin ([decision](decisions.md#seerr-is-a-plugin)).
+
+- **New:** search also shows Seerr's results, to request a title. A title already in the library isn't listed twice.
+
 ## Open questions
 
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
 - **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.
+- **Where the planned features sit.** Whether [Planned features](#planned-features) come before, after or between the client apps (Android, desktop, Android TV) and QSV isn't decided.
+- **Playlists:** private to their owner, or shareable with other users? Proposed: private first.
+- **Metrics and history retention.** Proposed defaults: metrics sampled every 10 s and kept 30 days; watch history kept until cleared.
 - **Account JS budget class.** The budget script already reports it (40 KB: first-run setup, the signed-out pages besides sign-in, Security, the passkey helper). Decide with the other budgets before a release; budgets are [report-only](decisions.md#size-budgets-are-report-only) until then.
 
 ## Before going public

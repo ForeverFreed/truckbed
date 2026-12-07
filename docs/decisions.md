@@ -112,6 +112,30 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Why:** a 429 for the account would tell an attacker which email address belongs to which username.
 - **Consequences:** someone whose account is being guessed at sees "wrong password" for up to a minute.
 
+### Notifications are built in
+
+*2026-12-06*
+
+- **Decision:** notifications to Discord, ntfy and similar services *(planned)* are part of the server, with their own settings page. They need no plugin.
+- **Rejected:** shipping them as bundled plugins on the event hooks, and a core system that plugins add destinations to.
+- **Consequences:** the webhook plugin stays as an example. The playback events notifications need are server events, so plugins get them too.
+
+### Local and remote networks
+
+*2026-12-06*
+
+- **Decision:** a local-networks setting *(planned)*, private address ranges by default, decides which streams are remote. Remote stream counts and the remote bitrate limit apply only to those.
+- **Rejected:** fixed private ranges (a VPN or a routed network couldn't be counted as local), and limits on every stream alike.
+- **Consequences:** the client's address comes from the same trusted-proxy handling as the sign-in throttle.
+
+### Watch history and statistics
+
+*2026-12-06*
+
+- **Who sees it** *(planned)*: admins see every user's history and statistics. A user sees their own in My settings.
+- **Clearing a user's watch history** removes the history and resets watched marks and resume positions. The user can do it for themselves, an admin for anyone.
+- **Rejected:** clearing only the history log, and asking each time which of the two to clear.
+
 ## Streaming
 
 ### Transcode slots
@@ -169,6 +193,15 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 ## Accounts
 
+### Roles and permissions
+
+*2026-12-06*
+
+- **Decision:** roles become named and configurable *(planned)*: a default role for new users, a built-in admin role with full access, and any others the admin creates. A role holds its users' permissions, limits and library access.
+- **Library access** comes from the role; a user can still get libraries of their own on top of, or instead of, the role's.
+- **Rejected:** roles with no per-user override, and roles for feature switches only with library access left per user.
+- **Offline downloads** are one of the permissions. There is no "download the original file" button in the browser; the permission covers only downloads in the apps *(planned)*.
+
 ### Account settings apply when saved
 
 *2026-12-01*
@@ -204,6 +237,13 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Ids** are `snake_case`, because they name the settings table (`[plugin.<id>]`) and env vars (`TRUCKBED__PLUGIN__<ID>__<KEY>`).
 - **Examples:** a webhook notifier, Wikidata metadata, and TheTVDB metadata with the owner's own key (a plugin setting). There is no project TVDB key.
 
+### Seerr is a plugin
+
+*2026-12-06*
+
+- **Decision:** Seerr requests in search *(planned)* are built as a plugin, once plugins can add UI and routes.
+- **Rejected:** a built-in integration, and building it in the core first to move it out later.
+
 ## UI
 
 ### Web-first TypeScript UI
@@ -233,9 +273,18 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-11-30*
 
 - **Decision:** [`DESIGN.md`](../DESIGN.md) decides the UI. Where another doc disagrees, it wins.
-- **Look:** dark only for v1, warm amber accent (`#E8A23A`), Atkinson Hyperlegible Next and JetBrains Mono (self-hosted), Lucide icons. A light theme comes after v1.
+- **Look:** dark only for v1, warm amber accent (`#E8A23A`), Atkinson Hyperlegible Next and JetBrains Mono (self-hosted), Lucide icons. [Themes](#themes) come after v1.
 - **Stack:** React Router, TanStack Query, react-i18next, Radix Primitives behind our own wrappers, and CSS Modules over one global token file.
 - **Scope:** desktop, tablet, phone and TV (10-foot) are all v1 requirements.
+
+### Themes
+
+*2026-12-06*
+
+- **Decision:** the UI gets at least ten built-in themes *(planned)*, from the current look to animated ones, with dark, light and grey variants, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
+- **Motion:** an animated theme may animate more than opacity and transform. On TVs and with reduced motion it falls back to a still variant.
+- **Rejected:** requiring animated themes to run on Chromium 85 TVs, and themes limited to colours, fonts and shapes.
+- **Consequences:** `DESIGN.md` §4.2 and §4.7 change when themes are built; until then they stand. Pixel baselines are kept for the default theme, and each other theme needs its own contrast check.
 
 ### Size budgets are report-only
 
