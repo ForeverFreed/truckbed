@@ -131,13 +131,17 @@ async fn load_saved(s: &SettingsAdmin) -> ApiResult<truckbed_settings::Settings>
         .map_err(invalid)
 }
 
-/// Puts settings that apply without a restart into effect (the sign-in policy).
+/// Puts settings that apply without a restart into effect (the sign-in policy, the
+/// playback settings).
 fn apply_live(state: &AppState, s: &SettingsAdmin, saved: &truckbed_settings::Settings) {
     if let Some(policy) = s.account_policy {
         match policy(saved) {
             Ok(policy) => state.accounts.set_policy(policy),
             Err(e) => tracing::error!("saved account settings can't be applied: {e}"),
         }
+    }
+    if let Some(policy) = s.playback_policy {
+        state.playbacks.set_policy(policy(saved));
     }
 }
 
