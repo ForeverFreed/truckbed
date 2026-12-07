@@ -1,8 +1,11 @@
 import type { components } from "@truckbed/api-client";
+import { sameLanguage } from "./languages";
 
 export type AudioPreference = components["schemas"]["AudioPreference"];
 export type SubtitlePreference = components["schemas"]["SubtitlePreference"];
 export type SeriesTrackPreferences = components["schemas"]["SeriesTrackPreferences"];
+/** The default languages that apply to the viewer (`User.languageDefaults`): their own, else their role's. */
+export type LanguageDefaults = components["schemas"]["LanguageDefaults"];
 
 export type AudioCandidate = {
   index: number;
@@ -10,6 +13,7 @@ export type AudioCandidate = {
   title?: string | null;
   channels?: number | null;
   isDefault?: boolean;
+  isCommentary?: boolean;
 };
 
 export type SubtitleCandidate = {
@@ -18,6 +22,8 @@ export type SubtitleCandidate = {
   title?: string | null;
   isForced: boolean;
   isHearingImpaired: boolean;
+  isDefault?: boolean;
+  isCommentary?: boolean;
   format: "text" | "image";
 };
 
@@ -37,48 +43,103 @@ export function toSubtitlePreference(track: SubtitleCandidate, burn: boolean): S
   };
 }
 
-/** Pick the stream that best matches a remembered audio choice, or fall back to default. */
-export function pickAudioTrack(pref: AudioPreference | null | undefined, tracks: AudioCandidate[]): number | null {
+/**
+ * The audio track to start with: the one matching a remembered choice for the series, else the
+ * first track in the default audio language that isn't a commentary (one flagged default
+ * first), else the file's default track.
+ */
+export function pickAudioTrack(pref: AudioPreference | null | undefined, tracks: AudioCandidate[], defaults?: LanguageDefaults | null): number | null {
   if (tracks.length === 0) return null;
   const fallback = tracks.find((t) => t.isDefault)?.index ?? tracks[0]!.index;
-  if (!pref) return fallback;
-  let best = -1;
-  let score = 0;
-  for (const t of tracks) {
-    let s = 0;
-    if (pref.language && norm(t.language) === norm(pref.language)) s += 4;
-    if (pref.title && norm(t.title) === norm(pref.title)) s += 2;
-    if (pref.channels != null && t.channels === pref.channels) s += 1;
-    if (s > score) {
-      score = s;
-      best = t.index;
+  if (pref) {
+    let best = -1;
+    let score = 0;
+    for (const t of tracks) {
+      let s = 0;
+      if (pref.language && norm(t.language) === norm(pref.language)) s += 4;
+      if (pref.title && norm(t.title) === norm(pref.title)) s += 2;
+      if (pref.channels != null && t.channels === pref.channels) s += 1;
+      if (s > score) {
+        score = s;
+        best = t.index;
+      }
     }
+    if (score >= 4) return best;
   }
-  return score >= 4 ? best : fallback;
+  const wanted = defaults?.audioLanguage;
+  if (wanted) {
+    const matches = tracks.filter((t) => !t.isCommentary && sameLanguage(t.language, wanted));
+    const pick = matches.find((t) => t.isDefault) ?? matches[0];
+    if (pick) return pick.index;
+  }
+  return fallback;
 }
 
-/** Match a remembered subtitle choice; `null` is an explicit Off, `undefined` means no memory. */
-export function pickSubtitleTrack(
-  pref: SubtitlePreference | null | undefined,
-  tracks: SubtitleCandidate[],
-): { key: string | null; burn: boolean } {
-  if (pref === null) return { key: null, burn: false };
-  if (pref === undefined || tracks.length === 0) return { key: null, burn: false };
+/** No subtitles. */
+const NONE = { key: null, burn: false } as const;
+
+const shown = (track: SubtitleCandidate) => ({ key: track.key, burn: track.format === "image" });
+
+/**
+ * The best full track in a language: not forced-only; a commentary last, then one for the
+ * hearing impaired, then an image format. `null` when the language has none.
+ */
+function fullTrackIn(tracks: SubtitleCandidate[], language: string): SubtitleCandidate | null {
   let best: SubtitleCandidate | null = null;
-  let score = 0;
+  let score = -1;
   for (const t of tracks) {
-    let s = 0;
-    if (pref.language && norm(t.language) === norm(pref.language)) s += 8;
-    if (t.isForced === pref.isForced) s += 2;
-    if (t.isHearingImpaired === pref.isHearingImpaired) s += 2;
-    if (pref.title && norm(t.title) === norm(pref.title)) s += 4;
+    if (t.isForced || !sameLanguage(t.language, language)) continue;
+    const s = (t.isCommentary ? 0 : 4) + (t.isHearingImpaired ? 0 : 2) + (t.format === "text" ? 1 : 0);
     if (s > score) {
       score = s;
       best = t;
     }
   }
-  if (!best || score < 8) return { key: null, burn: false };
-  return { key: best.key, burn: best.format === "image" || pref.burn };
+  return best;
+}
+
+/**
+ * The subtitles to start with. A remembered choice for the series wins: `null` is an explicit
+ * Off, `undefined` means there is none. Without one (or when it matches no track here), the
+ * default languages decide (docs/decisions.md, "Default audio and subtitle languages"); with no
+ * subtitle mode set there are no subtitles. `audioLanguage` is the language of the audio track
+ * that plays.
+ */
+export function pickSubtitleTrack(
+  pref: SubtitlePreference | null | undefined,
+  tracks: SubtitleCandidate[],
+  defaults?: LanguageDefaults | null,
+  audioLanguage?: string | null,
+): { key: string | null; burn: boolean } {
+  if (pref === null || tracks.length === 0) return NONE;
+  if (pref !== undefined) {
+    let best: SubtitleCandidate | null = null;
+    let score = 0;
+    for (const t of tracks) {
+      let s = 0;
+      if (pref.language && norm(t.language) === norm(pref.language)) s += 8;
+      if (t.isForced === pref.isForced) s += 2;
+      if (t.isHearingImpaired === pref.isHearingImpaired) s += 2;
+      if (pref.title && norm(t.title) === norm(pref.title)) s += 4;
+      if (s > score) {
+        score = s;
+        best = t;
+      }
+    }
+    if (best && score >= 8) return { key: best.key, burn: best.format === "image" || pref.burn };
+  }
+  const mode = defaults?.subtitleMode;
+  if (!mode) return NONE;
+  const language = defaults.subtitleLanguage;
+  // An untagged audio track counts as another language than the subtitles'.
+  const wanted = mode === "always" || (mode === "audio_differs" && Boolean(language) && !sameLanguage(audioLanguage, language));
+  if (wanted) {
+    const full = language ? fullTrackIn(tracks, language) : (tracks.find((t) => t.isDefault) ?? tracks[0]!);
+    if (full) return shown(full);
+  }
+  // No full subtitles: a forced track in the audio's language still shows.
+  const forced = tracks.find((t) => t.isForced && sameLanguage(t.language, audioLanguage));
+  return forced ? shown(forced) : NONE;
 }
 
 export function countdownPlan(autoplayNext: boolean, hasNext: boolean, seconds = 10) {

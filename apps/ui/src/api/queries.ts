@@ -415,6 +415,17 @@ export function useUpdatePreferences() {
     mutationFn: (body: UserPreferences) => call(api.PUT("/api/v1/me/preferences", { body })),
     onSuccess: (saved) => {
       if (isLatest()) qc.setQueryData(keys.preferences, saved);
+      // New default languages of one's own: the player reads what applies from the signed-in user.
+      const me = qc.getQueryData<User>(keys.me);
+      const role = me?.roleLanguageDefaults;
+      if (
+        me &&
+        role &&
+        ((saved.audioLanguage ?? role.audioLanguage) !== me.languageDefaults?.audioLanguage ||
+          (saved.subtitleLanguage ?? role.subtitleLanguage) !== me.languageDefaults?.subtitleLanguage ||
+          (saved.subtitleMode ?? role.subtitleMode) !== me.languageDefaults?.subtitleMode)
+      )
+        void qc.invalidateQueries({ queryKey: keys.me, exact: true });
       // A new theme of one's own: ask the server what to wear now.
       const worn = qc.getQueryData<Appearance>(keys.appearance);
       const own = worn?.source === "user" ? worn.choice : null;

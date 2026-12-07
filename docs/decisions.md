@@ -267,9 +267,11 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision** *(planned)*: an account picks a default audio language, a default subtitle language and when subtitles show: never, always, or only when the audio isn't in the subtitle language.
-- **Order:** a choice remembered for a series wins, then the account's own defaults, then its role's, then the file's default track.
-- **Forced subtitles** in the audio's language show in every mode.
+- **Decision:** an account picks a default audio language, a default subtitle language and when subtitles show: never, always, or only when the audio isn't in the subtitle language. A role sets the same three for its accounts; each may be unset.
+- **Order:** a choice remembered for a series wins, then the account's own defaults, then its role's, then the file's default track (for subtitles: none until picked). Each of the three falls back on its own.
+- **Forced subtitles** in the audio's language show in every mode where no full subtitle track is picked. With no mode set anywhere, subtitles stay off until picked, as before the setting existed.
+- **Languages** are stored as ISO 639-2/B (`ger`), and every form of a code (`de`, `deu`, `de-AT`) counts as that language, on the server and in the player.
+- **The built-in Admin role** keeps taking only a new name, so it has no default languages; its accounts set their own.
 - **Not offered:** "original language" for audio. The library doesn't store a title's original language; adding it needs a metadata refresh of every existing title.
 - **Rejected:** a plain on/off for subtitles; a role that locks its accounts' languages.
 

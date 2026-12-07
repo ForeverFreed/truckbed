@@ -220,5 +220,11 @@ export function intlLanguageTag(code: string): string {
   return entry ? entry[0] : code;
 }
 
-/** Every language's stored code, in table order. */
-export const LANGUAGE_CODES: readonly string[] = TABLE.map((entry) => entry[1]);
+/**
+ * The languages the settings offer as defaults (stored codes): the ones films and series are
+ * commonly dubbed or subtitled in. A short list reads better with a remote than all 183.
+ */
+export const OFFERED_LANGUAGES: readonly string[] = (
+  "eng spa fre ger ita por dut swe nor dan fin ice pol cze slo hun rum bul gre tur rus ukr srp hrv slv est lav lit " +
+  "ara heb per hin ben tam tel urd tha vie ind may tgl jpn kor chi cat baq glg wel gle afr swa"
+).split(" ");

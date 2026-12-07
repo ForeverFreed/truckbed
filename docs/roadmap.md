@@ -29,10 +29,9 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Library and metadata
 
-**Done:** movie and TV libraries on a generic `items` schema, the scanner and file watcher with periodic rescans, quick scans with a separate pausable index of the files ([decision](decisions.md#scans-are-quick-the-index-is-separate)), ffprobe with keyframe, chapter and commentary detection, local NFO and artwork, TMDB, watch state and resume, next episode, and audio and subtitle choices remembered per series.
+**Done:** movie and TV libraries on a generic `items` schema, the scanner and file watcher with periodic rescans, quick scans with a separate pausable index of the files ([decision](decisions.md#scans-are-quick-the-index-is-separate)), ffprobe with keyframe, chapter and commentary detection, local NFO and artwork, TMDB, watch state and resume, next episode, audio and subtitle choices remembered per series, and [default audio and subtitle languages](#7-default-audio-and-subtitle-languages) per account and role.
 
 **Not yet:**
-- Per-user language preferences for default tracks ([planned](#7-default-audio-and-subtitle-languages)).
 - People data (cast and crew pages, people in the command palette).
 - Collections and item deletion (and the bulk actions that need them).
 
@@ -149,13 +148,12 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 1. Roles and permissions
 
-**Built**, except the per-role settings below ([decision](decisions.md#roles-and-permissions)); the per-role theme rule is built with [themes](#3-themes): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
+**Built**, except the per-role settings below ([decision](decisions.md#roles-and-permissions)); the per-role theme rule is built with [themes](#3-themes), and the role's default languages with [group 7](#7-default-audio-and-subtitle-languages): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
 
 - **New**, set per role, each built with the feature it belongs to:
   - Playlists on or off.
   - How many remote streams a user may run at once.
   - Offline downloads on or off (takes effect when [downloads](#later) exist).
-  - Default audio and subtitle languages for the role's users.
 
 **Open:**
 - No end-to-end test signs in with a role that only manages settings or only manages plugins.
@@ -210,11 +208,14 @@ New tables fed by the sessions of group 2. Clearing history writes to watch stat
 
 ### 7. Default audio and subtitle languages
 
-Touches track selection at playback start, which the per-series remembered choices also use.
+**Built** ([decision](decisions.md#default-audio-and-subtitle-languages), `DESIGN.md` §8, §11): an account's default audio language, default subtitle language and when subtitles show (off, always, or only when the audio isn't in the subtitle language) on My settings → Playback, each unset or its own; a role's same three in the role dialog. A choice remembered for a series wins, then the account's own, then the role's, then the file's default track. The server validates languages and stores one form of each code; `GET /auth/me` carries what applies, so the player picks at the start without another request. A change to a role reaches its open clients without a reload.
 
-- **New:** users pick a default audio language, a default subtitle language and whether subtitles show by default.
-- **New:** a role sets the same defaults for its users (group 1); the user's own choice wins.
-- **Changes:** a choice remembered for a series still wins over both.
+**Open:**
+- The settings offer about 50 common languages; a file tagged with another one (`isl` is in, `fil` isn't) can't be asked for.
+- The subtitle mode "only when the audio isn't in the subtitle language" is decided once, at the start: changing the audio in the player doesn't turn subtitles on or off.
+- The player test covers one sample (German audio, Spanish sidecar subtitles); the samples have no forced or hearing-impaired tracks, so those rules are covered by the unit tests only.
+- An account's own change reaches its other open devices at their next load, not live.
+- Not tried in the Android shell's native player.
 
 ### 8. Session control and messages
 

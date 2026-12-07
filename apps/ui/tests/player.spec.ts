@@ -377,6 +377,39 @@ test("the browser's player shows text subtitles as tracks, at the chosen timing"
   await expect.poll(async () => (await showing()).showing.length).toBe(0);
 });
 
+test("a viewer's default languages pick the audio and subtitles a title starts with", async ({ page }) => {
+  const movie = await setUp(page, "player-languages");
+  // German audio and Spanish subtitles: neither is the file's default track.
+  const prefs = await page.request.get("/api/v1/me/preferences");
+  expect(prefs.status()).toBe(200);
+  const saved = await page.request.put("/api/v1/me/preferences", {
+    data: { ...((await prefs.json()) as object), audioLanguage: "de", subtitleLanguage: "es", subtitleMode: "always" },
+  });
+  expect(saved.status(), "save the default languages").toBe(200);
+  const detail = await page.request.get(`/api/v1/items/${movie}`);
+  expect(detail.status()).toBe(200);
+  const streams = ((await detail.json()) as { files: { streams: { index: number; kind: string; language?: string | null; isDefault: boolean }[] }[] }).files[0]!.streams;
+  const german = streams.find((x) => x.kind === "audio" && x.language === "ger");
+  expect(german, "a German audio track in the sample (dev/scripts/gen-media.sh)").toBeTruthy();
+  expect(german!.isDefault).toBe(false);
+
+  await page.addInitScript(installFakeShell, 1);
+  const bodies: { audioStreamIndex?: number | null }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/api\/v1\/items\/\d+\/playback$/.test(r.url())) bodies.push((r.postDataJSON() ?? {}) as { audioStreamIndex?: number | null });
+  });
+  await openPlayer(page, movie);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  expect(bodies.map((b) => b.audioStreamIndex)).toEqual([german!.index]);
+
+  await page.getByRole("button", { name: "Subtitles" }).click();
+  await expect(page.getByRole("menuitemradio", { name: /^Spanish/ })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Audio" }).click();
+  await expect(page.getByRole("menuitemradio", { name: /^German/ })).toHaveAttribute("aria-checked", "true");
+  await leavePlayer(page);
+});
+
 test("Back in a player opened from outside goes to the title's page, not out of TruckBed", async ({ page }) => {
   const movie = await setUp(page, "player-outside");
   await page.addInitScript(installFakeShell, 1);

@@ -19,6 +19,7 @@ import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/Dialog";
 import { Field, FormError, TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { LanguageDefaultsFields, NO_LANGUAGES } from "@/components/LanguageDefaultsFields";
 import { Page, Section } from "@/components/Page";
 import { Avatar } from "@/components/ProfileMenu";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
@@ -404,6 +405,7 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
 function PlaybackPage() {
   const { t } = useTranslation();
   const { prefs, update, status } = usePrefs();
+  const user = useUser();
   return (
     <MyPage title={t("me.playback")}>
       {prefs && (
@@ -416,6 +418,11 @@ function PlaybackPage() {
               onCheckedChange={(v) => update((p) => ({ ...p, autoplayNext: v }))}
             />
           </div>
+          <LanguageDefaultsFields
+            value={{ audioLanguage: prefs.audioLanguage, subtitleLanguage: prefs.subtitleLanguage, subtitleMode: prefs.subtitleMode }}
+            onChange={(languages) => update((p) => ({ ...p, ...languages }))}
+            role={user.roleLanguageDefaults ?? NO_LANGUAGES}
+          />
           {status}
         </div>
       )}
