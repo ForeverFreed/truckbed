@@ -179,6 +179,7 @@ impl HarnessBuilder {
             plugins,
             stream_tokens: Default::default(),
             playbacks: Default::default(),
+            metrics: Default::default(),
         }));
         Harness {
             app: truckbed_api::router(state.clone()),

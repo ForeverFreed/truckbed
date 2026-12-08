@@ -58,6 +58,24 @@ export function formatBitrate(bps: number | null | undefined): string {
   return `${nf(bps / 1000, 0)} kbps`;
 }
 
+/** "14:05", or with the date ("Mar 3, 14:05") for moments further back than a day. */
+export function formatTime(ms: number, withDate: boolean): string {
+  const options: Intl.DateTimeFormatOptions = withDate ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : { hour: "numeric", minute: "2-digit" };
+  return new Intl.DateTimeFormat(locale(), options).format(ms);
+}
+
+/** "12%", from a percentage (0–100). */
+export function formatPercent(percent: number): string {
+  return new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: percent < 10 ? 1 : 0 }).format(percent / 100);
+}
+
+/** A rate in bytes per second as bits: "12 Mbps", "640 kbps", "200 bps". */
+export function formatRate(bytesPerSecond: number): string {
+  const bps = bytesPerSecond * 8;
+  if (bps >= 1000) return formatBitrate(bps);
+  return `${new Intl.NumberFormat(locale(), { maximumFractionDigits: 0 }).format(bps)} bps`;
+}
+
 export function formatNumber(n: number): string {
   return new Intl.NumberFormat(locale()).format(n);
 }

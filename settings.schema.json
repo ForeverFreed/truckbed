@@ -346,6 +346,49 @@
       "type": "object",
       "x-category": "libraries"
     },
+    "metrics": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Measure the server's processor, memory, graphics card and network use for the graphs on this page. Off: nothing new is recorded, and what was recorded is still deleted once it's older than the time it is kept for.",
+          "title": "Record system metrics",
+          "type": "boolean",
+          "x-category": "metrics",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#system-metrics",
+          "x-env": "TRUCKBED__METRICS__ENABLED",
+          "x-restart": true
+        },
+        "retention_days": {
+          "default": 30,
+          "description": "Days measurements are kept. After a day they are averaged over 5 minutes.",
+          "format": "uint32",
+          "maximum": 365,
+          "minimum": 1,
+          "title": "Keep metrics for",
+          "type": "integer",
+          "x-category": "metrics",
+          "x-env": "TRUCKBED__METRICS__RETENTION_DAYS",
+          "x-restart": true
+        },
+        "sample_seconds": {
+          "default": 10,
+          "description": "Seconds between two measurements.",
+          "format": "uint32",
+          "maximum": 300,
+          "minimum": 5,
+          "title": "Measure every",
+          "type": "integer",
+          "x-advanced": true,
+          "x-category": "metrics",
+          "x-env": "TRUCKBED__METRICS__SAMPLE_SECONDS",
+          "x-restart": true
+        }
+      },
+      "title": "Metrics",
+      "type": "object",
+      "x-category": "metrics"
+    },
     "playback": {
       "additionalProperties": false,
       "properties": {

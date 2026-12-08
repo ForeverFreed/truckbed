@@ -1,5 +1,5 @@
 import type { HardwareInfo } from "@truckbed/api-client";
-import { Activity, ChartColumn, Cpu, FolderCog, Info, MonitorPlay, Network, Palette, Puzzle, ScrollText, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { Activity, ChartColumn, Cpu, FolderCog, Gauge, Info, MonitorPlay, Network, Palette, Puzzle, ScrollText, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
 import { lazy, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
@@ -25,11 +25,12 @@ const LogsPage = lazy(() => import("./Logs"));
 const AboutPage = lazy(() => import("./About"));
 const PluginsPage = lazy(() => import("@/routes/admin/Plugins"));
 const StatisticsPage = lazy(() => import("@/routes/admin/Statistics"));
+const MetricsPage = lazy(() => import("./Metrics"));
 
 /**
  * The Server area (DESIGN.md §11): one page per settings category, plus the pages that manage
  * things (themes, libraries, users, roles, plugins) and the operations pages (activity, statistics,
- * logs, about).
+ * metrics, logs, about).
  * It shows the pages the user's permissions open (`serverPages`), each with the parts they
  * cover; a known page the role doesn't open says so. Categories the UI doesn't know yet get a
  * page of their own from the schema.
@@ -80,6 +81,8 @@ export default function ServerSettings() {
     activity: { icon: Activity, content: <ActivityPage /> },
     // Most played and each user's totals; `/admin/statistics/:id` is one user's history.
     statistics: { icon: ChartColumn, content: <StatisticsPage />, subpages: true },
+    // CPU, memory, graphics card and network use over time, then the metrics settings.
+    metrics: { icon: Gauge, content: <MetricsPage /> },
     logs: { icon: ScrollText, content: <LogsPage /> },
     about: { icon: Info, content: <AboutPage /> },
   };

@@ -32,12 +32,22 @@ pub fn app(state: AppState, server: &ServerSettings) -> Router {
         }
         None => embedded_ui(),
     };
-    with_layers(truckbed_api::router(state).fallback_service(ui), server)
+    let counters = state.metrics.counters();
+    with_layers(
+        truckbed_api::router(state).fallback_service(ui),
+        server,
+        counters,
+    )
 }
 
-/// What every response goes through: compression of text, the security headers, and the
-/// request log.
-fn with_layers(router: Router, server: &ServerSettings) -> Router {
+/// What every response goes through: compression of text, the security headers, the request
+/// log, and the byte counters of the metrics (outermost, so they count what goes over the
+/// network).
+fn with_layers(
+    router: Router,
+    server: &ServerSettings,
+    counters: truckbed_metrics::ByteCounters,
+) -> Router {
     let compress = SizeAbove::default().and(
         |_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions| {
             headers
@@ -76,6 +86,10 @@ fn with_layers(router: Router, server: &ServerSettings) -> Router {
         // Links to other sites don't tell them this server's address.
         .layer(fixed(header::REFERRER_POLICY, "same-origin"))
         .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::from_fn_with_state(
+            counters,
+            truckbed_metrics::bandwidth::count,
+        ))
 }
 
 /// Whether a response of this type shrinks when compressed: text, JSON, playlists and the
@@ -336,6 +350,7 @@ mod tests {
     #[tokio::test]
     async fn media_keeps_its_length_and_every_response_gets_security_headers() {
         use axum::routing::get;
+        let counters = truckbed_metrics::ByteCounters::default();
         let body = || "x".repeat(64 * 1024);
         let router =
             with_layers(
@@ -351,6 +366,7 @@ mod tests {
                         }),
                     ),
                 &ServerSettings::default(),
+                counters.clone(),
             );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -361,9 +377,17 @@ mod tests {
         assert!(!segment.contains("content-encoding"), "{segment}");
         assert!(segment.contains("content-length: 65536"), "{segment}");
 
+        assert_eq!(counters.sent(), 64 * 1024, "the segment's body was counted");
+
         let list = head_of(addr, "/list").await;
         assert!(list.starts_with("http/1.1 200"), "{list}");
         assert!(list.contains("content-encoding: br"), "{list}");
+        // What went over the network: the compressed list.
+        let list_bytes = counters.sent() - 64 * 1024;
+        assert!(
+            list_bytes > 0 && list_bytes < 1024,
+            "{list_bytes} bytes counted for the compressed list"
+        );
 
         for head in [&segment, &list, &head_of(addr, "/missing").await] {
             assert!(head.contains("x-content-type-options: nosniff"), "{head}");
@@ -387,7 +411,13 @@ mod tests {
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(axum::serve(listener, with_layers(Router::new(), &server)).into_future());
+        tokio::spawn(
+            axum::serve(
+                listener,
+                with_layers(Router::new(), &server, Default::default()),
+            )
+            .into_future(),
+        );
         let head = head_of(addr, "/").await;
         assert!(
             head.contains(

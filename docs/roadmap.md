@@ -67,7 +67,7 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Dashboard and settings
 
-**Done:** schema-driven server settings with search, defaults, reset, restart flow, conflict detection, audit log and export/import; My settings; Activity, live logs, devices and the problems indicator; a live event stream.
+**Done:** schema-driven server settings with search, defaults, reset, restart flow, conflict detection, audit log and export/import; My settings; Activity, live logs, devices and the problems indicator; a live event stream; [system metrics](#10-system-metrics) over time.
 
 **Not yet:** localized setting descriptions (they're server English).
 
@@ -255,10 +255,16 @@ Touches the playback decision and the transcode slots ([decision](decisions.md#t
 
 ### 10. System metrics
 
-A new sampler and new pages; nothing existing changes.
+**Built** ([decision](decisions.md#system-metrics), [settings](settings.md#system-metrics), `DESIGN.md` §6 and §11): the server samples its processor, memory, graphics card and HTTP traffic every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30); `metrics.enabled` turns recording off. All three apply at a restart. Processor and memory are what the server's environment shows it (its cgroup in a container, the container's memory limit when one is set); the graphics card is the one transcoding found, AMD through its sysfs files and NVIDIA through NVML, which is loaded when the server starts and never linked; bandwidth is the request and response bodies the server itself sends and receives, counted as they flow. Samples are held in memory and written about once a minute and at shutdown; samples older than a day become 5-minute averages. `GET /system/metrics?range=hour|day|week|month` (`manage_settings`) returns at most about 360 points with what the server measures, and Server → Metrics draws one graph per measurement with the UI's own SVG, refetched at the sample interval.
 
-- **New:** CPU, GPU, memory and bandwidth use, as the server process sees them. In a container that is the container's view, not the host's.
-- **New:** graphs of them over time. The owner sets how often they're sampled and how long they're kept.
+**Open:**
+- Intel graphics cards aren't measured *(planned)*: the page says so instead of drawing a graph.
+- NVML is untested on an NVIDIA card: unit tests cover only how its figures become a sample. The AMD reader ran against a real card's sysfs files in the dev container.
+- Processor and memory are only measured on Linux; Windows and macOS report them as not measured. Under cgroup v1 the machine's figures are shown, not the container's.
+- On kernels whose amdgpu driver wakes the card to read `gpu_busy_percent`, sampling keeps a runtime-suspended card awake.
+- No end-to-end test saves a metrics setting through the real server (they need a restart, and the specs share one server); the server tests cover saving them.
+- A point's peak is the highest 5-minute average once samples are older than a day; shorter spikes are averaged away.
+- A page that refetches right as a batch is written can miss that batch's samples for one refetch.
 
 ### 11. Notifications
 

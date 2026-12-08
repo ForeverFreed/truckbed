@@ -101,6 +101,7 @@ const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void
   { name: "admin-playback", path: "/admin/playback", ready: (p) => expect(p.getByLabel("Watched for at least")).toBeVisible() },
   { name: "admin-activity", path: "/admin/activity", ready: (p) => expect(p.getByRole("heading", { name: "Playing now" })).toBeVisible() },
   { name: "admin-statistics", path: "/admin/statistics", ready: (p) => expect(p.getByRole("table", { name: "Users" })).toBeVisible() },
+  { name: "admin-metrics", path: "/admin/metrics", ready: (p) => expect(p.getByLabel("Record system metrics")).toBeVisible() },
   { name: "admin-logs", path: "/admin/logs", ready: (p) => expect(p.getByRole("region", { name: "Server log" }).getByRole("button").first()).toBeVisible() },
   { name: "admin-about", path: "/admin/about", ready: (p) => expect(p.getByRole("heading", { name: "Settings history" })).toBeVisible() },
   { name: "admin-search", path: "/admin/general?q=scan", ready: (p) => expect(p.getByRole("link", { name: /Scan every/ })).toBeVisible() },

@@ -64,6 +64,8 @@ pub struct AppStateInner {
     pub stream_tokens: crate::stream_tokens::StreamTokens,
     /// Every playback in progress, direct play included.
     pub playbacks: crate::playbacks::Playbacks,
+    /// CPU, memory, GPU and bandwidth sampling (Server → Metrics).
+    pub metrics: truckbed_metrics::Metrics,
 }
 
 /// Lets an admin restart the server from the dashboard. The binary's serve loop waits on

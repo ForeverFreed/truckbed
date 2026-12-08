@@ -174,10 +174,11 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision:** the server samples *(planned)* CPU, memory, GPU and bandwidth use every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30). Server → Metrics (`manage_settings`) graphs them over the last hour, day, week or 30 days.
+- **Decision:** the server samples CPU, memory, GPU and bandwidth use every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30). Server → Metrics (`manage_settings`) graphs them over the last hour, day, week or 30 days.
 - **What is measured:** CPU and memory as the server's environment reports them (in a container, the container's view and its memory limit). Bandwidth is the bytes the server itself sent and received over HTTP, not a network interface's counters.
 - **GPU:** AMD from the kernel's sysfs files, NVIDIA through NVML when the container runtime provides it. Intel *(planned)*. With no readable card the GPU graphs aren't shown.
 - **Storage:** samples are rows in the database, written in batches. Samples older than a day are averaged into 5-minute points, so the full retention stays small.
+- **Consequences:** the `[metrics]` settings (`enabled`, `sample_seconds` 5–300, `retention_days` 1–365) apply after a restart. NVML is loaded with `nvml-wrapper` when the server starts, so the server builds and runs without NVIDIA's libraries. Processor and memory come from Linux's files only; other systems report them as not measured.
 - **Rejected:** 7 days of retention, 30-second samples, and a charting library (the graphs are the UI's own SVG, for the size budget and Chromium 85).
 
 ### Library sorting, grouping and Continue watching

@@ -178,6 +178,8 @@
   --theme-swatch-h: 96px;
   /* Pull-to-refresh (DESIGN.md §12.2): how far to pull before letting go refreshes. */
   --pull-distance: 64px;
+  /* Server → Metrics (DESIGN.md §11): a graph's drawing. In rem, so 10-foot mode scales it. */
+  --graph-h: 7.5rem;
 }
 
 /* A shell that draws the tab bar itself (ShellBridge.tabBar) ends the page above it, so the

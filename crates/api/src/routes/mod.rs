@@ -4,6 +4,7 @@ pub mod history;
 pub mod invites;
 pub mod items;
 pub mod libraries;
+pub mod metrics;
 pub mod playback;
 pub mod playlists;
 pub mod plugins;

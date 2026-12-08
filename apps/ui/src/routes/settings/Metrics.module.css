@@ -1,0 +1,8 @@
+/* Server → Metrics (DESIGN.md §11): the graphs, two side by side where there's room. */
+
+.graphs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+}
