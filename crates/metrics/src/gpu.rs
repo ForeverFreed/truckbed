@@ -245,12 +245,14 @@ mod nvidia {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     fn write(root: &Path, file: &str, text: &str) {
         let path = root.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
     fn card(root: &Path, node: &str, vendor: &str) {
         write(
             root,
@@ -259,6 +261,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     fn amd(root: &Path, node: &str, busy: &str) {
         card(root, node, AMD);
         let dir = format!("sys/class/drm/{node}/device");

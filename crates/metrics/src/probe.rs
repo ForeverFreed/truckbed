@@ -320,6 +320,7 @@ fn ticks_percent(busy0: u64, total0: u64, busy1: u64, total1: u64) -> Option<f64
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     fn write(root: &Path, file: &str, text: &str) {
         let path = root.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
