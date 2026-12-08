@@ -55,6 +55,7 @@ pub struct HarnessBuilder {
     account_policy: AccountPolicy,
     settings: Option<SettingsRegistry>,
     plugins: bool,
+    plugin_limits: truckbed_plugin_host::Limits,
     restartable: bool,
 }
 
@@ -95,6 +96,13 @@ impl HarnessBuilder {
         self
     }
 
+    /// [`Self::plugins`], with these limits instead of the defaults.
+    pub fn plugin_limits(mut self, limits: truckbed_plugin_host::Limits) -> Self {
+        self.plugins = true;
+        self.plugin_limits = limits;
+        self
+    }
+
     /// A server that can restart itself (`Lifecycle::request_restart` works).
     pub fn restartable(mut self) -> Self {
         self.restartable = true;
@@ -116,7 +124,7 @@ impl HarnessBuilder {
                 db.clone(),
                 &bus,
                 dir.path().join("plugins"),
-                Default::default(),
+                self.plugin_limits,
                 Arc::new(move |id| {
                     source_registry
                         .table(Some(&source_file), "plugin", id)
@@ -265,6 +273,7 @@ impl Harness {
             account_policy: AccountPolicy::default(),
             settings: None,
             plugins: false,
+            plugin_limits: Default::default(),
             restartable: false,
         }
     }

@@ -1,4 +1,4 @@
-// TruckBed plugin interface, version 1.
+// TruckBed plugin interface, version 1.1.
 //
 // A TruckBed plugin is a WebAssembly component (WASI 0.2) that targets the `plugin` world
 // below. The server instantiates it in a sandbox: it can only reach the outside world
@@ -13,7 +13,7 @@
 // Licence: MIT OR Apache-2.0 (plugin-api/LICENSE-MIT, plugin-api/LICENSE-APACHE), so plugins
 // may use any licence. The server itself is GPL-3.0-or-later.
 
-package truckbed:plugin@1.0.0;
+package truckbed:plugin@1.1.0;
 
 /// What the server offers every plugin.
 interface host {
@@ -136,8 +136,52 @@ interface metadata {
     lookup: func(query: lookup-query) -> result<option<item-metadata>, string>;
 }
 
+/// HTTP routes (`provides: ["routes"]` in the manifest), added in 1.1. The server answers
+/// `/api/v1/plugins/<id>/http/<path>` for signed-in accounts by calling `handle`, but only
+/// for the methods and paths the manifest lists, and only once the caller holds the route's
+/// permission. The plugin never sees cookies or tokens.
+interface routes {
+    /// Who is calling.
+    record caller {
+        user-id: s64,
+        username: string,
+        display-name: string,
+        /// The caller's permissions (`manage_users`, `manage_libraries`, ...). New names can
+        /// appear in later versions.
+        permissions: list<string>,
+    }
+
+    record request {
+        /// `GET`, `POST`, `PUT`, `PATCH` or `DELETE`.
+        method: string,
+        /// The path below `/http`, starting with `/`, as sent (percent-encoded).
+        path: string,
+        /// The raw query string, without `?` (empty when there is none).
+        query: string,
+        /// Only `content-type`, `accept` and `accept-language` (names in lowercase).
+        headers: list<tuple<string, string>>,
+        /// At most 1 MiB.
+        body: list<u8>,
+        caller: caller,
+    }
+
+    record response {
+        /// 200-599, except redirects (3xx).
+        status: u16,
+        /// Only `content-type`, `cache-control`, `etag`, `last-modified`, `content-language`
+        /// and `content-disposition` are passed on; the server drops the rest.
+        headers: list<tuple<string, string>>,
+        /// At most 16 MiB.
+        body: list<u8>,
+    }
+
+    /// Answers one request. An error is sent to the caller as 502 `plugin_failed`.
+    handle: func(request: request) -> result<response, string>;
+}
+
 world truckbed-plugin {
     import host;
     export plugin;
     export metadata;
+    export routes;
 }

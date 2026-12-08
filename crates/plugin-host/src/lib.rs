@@ -7,8 +7,9 @@
 //! more, it stops until they're approved again.
 //!
 //! What plugins can do: receive server events, answer metadata lookups, run scheduled
-//! tasks. What they can reach: the hosts, storage and events they were allowed, nothing else
-//! (no files, no sockets, no environment).
+//! tasks, answer HTTP requests from signed-in accounts. What they can reach: the hosts,
+//! storage and events they were allowed, nothing else (no files, no sockets, no
+//! environment).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -25,11 +26,11 @@ pub mod manifest;
 pub mod runtime;
 pub mod settings;
 
-pub use manifest::{Capabilities, Manifest, TaskSpec};
+pub use manifest::{Capabilities, Manifest, RouteSpec, TaskSpec};
 use runtime::Sandbox;
 pub use runtime::{
     CallError, Image, ImageKind, ItemMetadata, Limits, LookupQuery, MediaKind, PluginContext,
-    Runtime,
+    RouteCaller, RouteRequest, RouteResponse, Runtime,
 };
 
 /// Largest plugin file accepted.
@@ -87,6 +88,23 @@ pub struct PluginInfo {
     pub updated_at: i64,
     /// Last run of each task (ms since the epoch).
     pub task_runs: BTreeMap<String, i64>,
+}
+
+/// Why an HTTP route call got no answer from the plugin.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum RouteError {
+    /// No such plugin, or it doesn't provide routes.
+    #[error("no plugin `{0}` with routes")]
+    NotFound(String),
+    /// Installed, but not running (off, waiting for approval, invalid settings).
+    #[error("the plugin isn't running")]
+    Unavailable(PluginState),
+    /// Busy with other calls for longer than [`Limits::route_wait`].
+    #[error("the plugin is busy")]
+    Busy,
+    /// It returned an error, or crashed (which counts towards turning it off).
+    #[error(transparent)]
+    Failed(CallError),
 }
 
 /// A plugin file that couldn't be loaded.
@@ -443,6 +461,58 @@ impl PluginHost {
             .any(|p| p.manifest.provides("metadata") && p.running())
     }
 
+    /// The routes a plugin's manifest lists, and the state it's in.
+    pub fn routes(&self, id: &str) -> Option<(Vec<RouteSpec>, PluginState)> {
+        let plugin = self.loaded(id)?;
+        Some((plugin.manifest.routes.clone(), plugin.state()))
+    }
+
+    /// Calls a plugin's `routes` export. The caller has already checked that the manifest
+    /// lists the route and that the caller may use it. The call runs in a task of its own,
+    /// so it finishes (and the sandbox stays consistent) even when the client goes away; it
+    /// waits at most [`Limits::route_wait`] for the plugin to be free.
+    pub async fn handle_http(
+        &self,
+        id: &str,
+        request: RouteRequest,
+    ) -> Result<RouteResponse, RouteError> {
+        let plugin = self
+            .loaded(id)
+            .ok_or_else(|| RouteError::NotFound(id.to_owned()))?;
+        if !plugin.manifest.provides("routes") {
+            return Err(RouteError::NotFound(id.to_owned()));
+        }
+        let state = plugin.state();
+        if state != PluginState::Enabled {
+            return Err(RouteError::Unavailable(state));
+        }
+        let (runtime, db) = (self.inner.runtime.clone(), self.inner.db.clone());
+        tokio::spawn(async move {
+            let wait = runtime.limits().route_wait;
+            let guard = tokio::time::timeout(wait, plugin.sandbox.lock())
+                .await
+                .map_err(|_| RouteError::Busy)?;
+            // It may have been turned off while this call waited.
+            let state = plugin.state();
+            if state != PluginState::Enabled {
+                return Err(RouteError::Unavailable(state));
+            }
+            // An error the plugin returns is its answer, not a failure of the plugin: it
+            // isn't recorded as the plugin's last error, and the sandbox stays.
+            let answer = call_locked(&runtime, &db, &plugin, guard, async |s| {
+                match s.handle(&request).await {
+                    Err(CallError::Plugin(message)) => Ok(Err(message)),
+                    other => other.map(Ok),
+                }
+            })
+            .await
+            .map_err(RouteError::Failed)?;
+            answer.map_err(|message| RouteError::Failed(CallError::Plugin(message)))
+        })
+        .await
+        .map_err(|e| RouteError::Failed(CallError::Trap(e.to_string())))?
+    }
+
     /// Downloads a URL a plugin suggested (artwork), within its network capability.
     pub async fn download(&self, id: &str, url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
         let plugin = self.loaded(id).ok_or_else(|| format!("no plugin `{id}`"))?;
@@ -549,6 +619,12 @@ impl Inner {
         let mut sandbox = self.runtime.instantiate(&component, ctx).await?;
         let json = sandbox.manifest().await?;
         let manifest = Manifest::parse(&json).map_err(PluginError::Invalid)?;
+        if manifest.provides("routes") && !sandbox.has_routes() {
+            return Err(PluginError::Invalid(
+                "the manifest lists routes, but the plugin doesn't export `routes` (interface 1.1)"
+                    .into(),
+            ));
+        }
         Ok((manifest, component))
     }
 
@@ -621,7 +697,18 @@ async fn call<R>(
     plugin: &Loaded,
     f: impl AsyncFnOnce(&mut Sandbox) -> Result<R, CallError>,
 ) -> Result<R, CallError> {
-    let mut guard = plugin.sandbox.lock().await;
+    let guard = plugin.sandbox.lock().await;
+    call_locked(runtime, db, plugin, guard, f).await
+}
+
+/// [`call`], for a caller that already holds the sandbox.
+async fn call_locked<R>(
+    runtime: &Arc<Runtime>,
+    db: &Db,
+    plugin: &Loaded,
+    mut guard: tokio::sync::MutexGuard<'_, Option<Sandbox>>,
+    f: impl AsyncFnOnce(&mut Sandbox) -> Result<R, CallError>,
+) -> Result<R, CallError> {
     if guard.is_none() {
         let ctx = plugin
             .context(db, runtime.limits())

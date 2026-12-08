@@ -1,20 +1,27 @@
 //! The sandbox: wasmtime with the component model, WASI 0.2 without files, sockets or
 //! environment, and the `host` interface from `plugin-api/wit`.
 //!
+//! The bindings are for the newest interface (1.1). A plugin built against an older 1.x
+//! still links: wasmtime matches its imports and exports by semver-compatible name
+//! (`truckbed:plugin/host@1.0.0` is served by `@1.1.0`). Exports added after 1.0 (`routes`)
+//! are looked up one by one and may be missing.
+//!
 //! Every plugin instance gets its own store with a memory cap, and every call into it a
 //! time budget (epoch interruption), so a plugin that loops or allocates forever traps
-//! instead of taking the server down. A trapped instance is thrown away; the next call
-//! starts a fresh one.
+//! instead of taking the server down. Running wasm yields to the async runtime at every
+//! epoch tick, so a plugin that computes for a long time doesn't hold one of the server's
+//! threads (and the tasks queued on it) for the whole budget. A trapped instance is thrown
+//! away; the next call starts a fresh one.
 
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use truckbed_db::{Db, plugins as db};
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, ResourceLimiter, Store};
+use wasmtime::component::{Component, HasSelf, Instance, Linker, ResourceTable};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, UpdateDeadline};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
@@ -32,9 +39,14 @@ mod bindings {
 pub use bindings::exports::truckbed::plugin::metadata::{
     Image, ImageKind, ItemMetadata, LookupQuery, MediaKind,
 };
+pub use bindings::exports::truckbed::plugin::routes::{
+    Caller as RouteCaller, Request as RouteRequest, Response as RouteResponse,
+};
+use bindings::exports::truckbed::plugin::{metadata, plugin, routes};
 use bindings::truckbed::plugin::host::{self, HttpRequest, HttpResponse, LogLevel};
 
-/// How often the epoch advances; call budgets are counted in these.
+/// How often the epoch advances: running wasm yields (and checks its call's budget) this
+/// often.
 const TICK: Duration = Duration::from_millis(10);
 /// Storage limits (also in the WIT docs).
 pub const MAX_KEY_BYTES: usize = 256;
@@ -55,6 +67,11 @@ pub struct Limits {
     pub event: Duration,
     pub lookup: Duration,
     pub task: Duration,
+    /// An HTTP route call.
+    pub route: Duration,
+    /// How long an HTTP route call waits for a plugin that is busy with another call
+    /// before the caller is told it's busy.
+    pub route_wait: Duration,
     /// Hosts every plugin may reach besides its own. For tests against a local mock server;
     /// always empty on a real server.
     pub extra_hosts: Vec<String>,
@@ -68,6 +85,8 @@ impl Default for Limits {
             event: Duration::from_secs(60),
             lookup: Duration::from_secs(60),
             task: Duration::from_secs(10 * 60),
+            route: Duration::from_secs(30),
+            route_wait: Duration::from_secs(10),
             extra_hosts: Vec::new(),
         }
     }
@@ -153,25 +172,43 @@ impl Runtime {
             table: ResourceTable::new(),
             limits: InstanceLimiter::new(self.limits.memory_bytes),
             ctx,
+            deadline: Instant::now() + self.limits.manifest,
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
-        store.set_epoch_deadline(ticks(self.limits.manifest));
-        store.epoch_deadline_trap();
-        let plugin =
-            bindings::TruckbedPlugin::instantiate_async(&mut store, component, &self.linker)
-                .await
-                .map_err(|e| CallError::Trap(format!("{e:#}")))?;
+        // At every tick: out of time traps, anything else lets the runtime's other tasks run.
+        store.epoch_deadline_callback(|store| {
+            Ok(if Instant::now() >= store.data().deadline {
+                UpdateDeadline::Interrupt
+            } else {
+                UpdateDeadline::YieldCustom(1, Box::pin(tokio::task::yield_now()))
+            })
+        });
+        store.set_epoch_deadline(1);
+        let failed = |e: wasmtime::Error| CallError::Trap(format!("{e:#}"));
+        let pre = self.linker.instantiate_pre(component).map_err(failed)?;
+        // Every 1.x plugin exports these.
+        let plugin_exports = plugin::GuestIndices::new(&pre).map_err(failed)?;
+        let metadata_exports = metadata::GuestIndices::new(&pre).map_err(failed)?;
+        // Added in 1.1: a plugin built against 1.0 doesn't have it.
+        let routes_exports = routes::GuestIndices::new(&pre).ok();
+        let instance: Instance = pre.instantiate_async(&mut store).await.map_err(failed)?;
+        let plugin = plugin_exports.load(&mut store, &instance).map_err(failed)?;
+        let metadata = metadata_exports
+            .load(&mut store, &instance)
+            .map_err(failed)?;
+        let routes = routes_exports
+            .map(|r| r.load(&mut store, &instance))
+            .transpose()
+            .map_err(failed)?;
         Ok(Sandbox {
             store,
             plugin,
+            metadata,
+            routes,
             runtime: self.clone(),
         })
     }
-}
-
-fn ticks(budget: Duration) -> u64 {
-    (budget.as_millis() / TICK.as_millis()).max(1) as u64
 }
 
 /// What one plugin instance may do, and where its host calls go.
@@ -300,6 +337,8 @@ pub(crate) struct State {
     table: ResourceTable,
     limits: InstanceLimiter,
     ctx: Arc<PluginContext>,
+    /// When the current call runs out of time.
+    deadline: Instant,
 }
 
 /// Holds one plugin instance to its memory budget. A component can have several linear
@@ -465,19 +504,22 @@ fn truncate(s: &str, max: usize) -> &str {
 /// A running plugin instance.
 pub struct Sandbox {
     store: Store<State>,
-    plugin: bindings::TruckbedPlugin,
+    plugin: plugin::Guest,
+    metadata: metadata::Guest,
+    /// `None` for a plugin built against interface 1.0.
+    routes: Option<routes::Guest>,
     runtime: Arc<Runtime>,
 }
 
 impl Sandbox {
     fn budget(&mut self, budget: Duration) {
-        self.store.set_epoch_deadline(ticks(budget));
+        self.store.data_mut().deadline = Instant::now() + budget;
+        self.store.set_epoch_deadline(1);
     }
 
     pub async fn manifest(&mut self) -> Result<String, CallError> {
         self.budget(self.runtime.limits.manifest);
         self.plugin
-            .truckbed_plugin_plugin()
             .call_manifest(&mut self.store)
             .await
             .map_err(trap)
@@ -486,7 +528,6 @@ impl Sandbox {
     pub async fn on_event(&mut self, kind: &str, payload: &str) -> Result<(), CallError> {
         self.budget(self.runtime.limits.event);
         self.plugin
-            .truckbed_plugin_plugin()
             .call_on_event(&mut self.store, kind, payload)
             .await
             .map_err(trap)?
@@ -496,7 +537,6 @@ impl Sandbox {
     pub async fn run_task(&mut self, name: &str) -> Result<(), CallError> {
         self.budget(self.runtime.limits.task);
         self.plugin
-            .truckbed_plugin_plugin()
             .call_run_task(&mut self.store, name)
             .await
             .map_err(trap)?
@@ -505,9 +545,28 @@ impl Sandbox {
 
     pub async fn lookup(&mut self, query: &LookupQuery) -> Result<Option<ItemMetadata>, CallError> {
         self.budget(self.runtime.limits.lookup);
-        self.plugin
-            .truckbed_plugin_metadata()
+        self.metadata
             .call_lookup(&mut self.store, query)
+            .await
+            .map_err(trap)?
+            .map_err(CallError::Plugin)
+    }
+
+    /// Whether it exports `routes` (built against interface 1.1 or later).
+    pub fn has_routes(&self) -> bool {
+        self.routes.is_some()
+    }
+
+    /// Answers an HTTP request (`routes` export).
+    pub async fn handle(&mut self, request: &RouteRequest) -> Result<RouteResponse, CallError> {
+        self.budget(self.runtime.limits.route);
+        let Some(routes) = &self.routes else {
+            return Err(CallError::Plugin(
+                "the plugin doesn't answer HTTP requests (built for interface 1.0)".into(),
+            ));
+        };
+        routes
+            .call_handle(&mut self.store, request)
             .await
             .map_err(trap)?
             .map_err(CallError::Plugin)

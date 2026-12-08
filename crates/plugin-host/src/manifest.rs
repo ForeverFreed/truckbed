@@ -45,7 +45,14 @@ pub const EVENT_KINDS: &[&str] = &[
 ];
 
 /// What a plugin can provide.
-pub const EXTENSION_POINTS: &[&str] = &["events", "metadata", "tasks"];
+pub const EXTENSION_POINTS: &[&str] = &["events", "metadata", "routes", "tasks"];
+
+/// Methods a route can answer.
+pub const ROUTE_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
+/// Most routes one plugin can list.
+pub const MAX_ROUTES: usize = 64;
+/// Longest route path.
+const MAX_ROUTE_PATH: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -65,13 +72,17 @@ pub struct Manifest {
     /// refuses the plugin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_server_version: Option<String>,
-    /// Extension points: `events`, `metadata`, `tasks`.
+    /// Extension points: `events`, `metadata`, `routes`, `tasks`.
     #[serde(default)]
     pub provides: BTreeSet<String>,
+    /// What it may do. `routes` isn't written in the manifest: it follows from [`Self::routes`].
     #[serde(default)]
     pub capabilities: Capabilities,
     #[serde(default)]
     pub tasks: Vec<TaskSpec>,
+    /// HTTP routes it answers under `/api/v1/plugins/<id>/http`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<RouteSpec>,
     /// JSON Schema of the plugin's settings (docs/plugins.md lists what's supported).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<Value>,
@@ -90,6 +101,9 @@ pub struct Capabilities {
     /// Events it receives.
     #[serde(default)]
     pub events: BTreeSet<String>,
+    /// Answering HTTP requests from signed-in accounts (its manifest lists `routes`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub routes: bool,
 }
 
 impl Capabilities {
@@ -98,6 +112,7 @@ impl Capabilities {
         (granted.network.contains("*") || self.network.is_subset(&granted.network))
             && (!self.storage || granted.storage)
             && self.events.is_subset(&granted.events)
+            && (!self.routes || granted.routes)
     }
 
     /// Whether a request to `host` is allowed.
@@ -106,7 +121,84 @@ impl Capabilities {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.network.is_empty() && !self.storage && self.events.is_empty()
+        self.network.is_empty() && !self.storage && self.events.is_empty() && !self.routes
+    }
+}
+
+/// One HTTP route a plugin answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RouteSpec {
+    /// `/search` (exactly that path), or `/items/*` (`/items` and every path below it).
+    pub path: String,
+    /// From [`ROUTE_METHODS`].
+    pub methods: BTreeSet<String>,
+    /// A permission the caller must hold (`manage_users`, ...); without one, every signed-in
+    /// account may call it.
+    #[serde(default)]
+    pub permission: Option<String>,
+}
+
+impl RouteSpec {
+    /// Whether `path` (below `/http`, as sent) is this route's.
+    pub fn matches_path(&self, path: &str) -> bool {
+        match self.path.strip_suffix("/*") {
+            // `/*`: every path.
+            Some("") => true,
+            Some(prefix) => {
+                path == prefix
+                    || path
+                        .strip_prefix(prefix)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            }
+            None => path == self.path,
+        }
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let path = &self.path;
+        let fixed = path.strip_suffix("/*").unwrap_or(path);
+        let segments_ok = fixed.is_empty() && path == "/*"
+            || fixed.starts_with('/')
+                && fixed[1..].split('/').all(|segment| {
+                    !segment.is_empty()
+                        && segment != "."
+                        && segment != ".."
+                        && segment.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~')
+                        })
+                });
+        if path.len() > MAX_ROUTE_PATH || !segments_ok {
+            return Err(format!(
+                "route `{path}`: a path is `/` and segments of letters, digits, `-`, `_`, `.` or `~` (at most {MAX_ROUTE_PATH} characters), optionally ending in `/*`"
+            ));
+        }
+        if self.methods.is_empty() {
+            return Err(format!("route `{path}` needs at least one method"));
+        }
+        for method in &self.methods {
+            if !ROUTE_METHODS.contains(&method.as_str()) {
+                return Err(format!(
+                    "route `{path}`: unknown method `{method}` (known: {})",
+                    ROUTE_METHODS.join(", ")
+                ));
+            }
+        }
+        if let Some(permission) = &self.permission
+            && permission
+                .parse::<truckbed_core::model::Permission>()
+                .is_err()
+        {
+            return Err(format!(
+                "route `{path}`: unknown permission `{permission}` (known: {})",
+                truckbed_core::model::Permission::ALL
+                    .iter()
+                    .map(|p| p.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -128,6 +220,12 @@ impl Manifest {
     pub fn parse(json: &str) -> Result<Self, String> {
         let mut manifest: Manifest =
             serde_json::from_str(json).map_err(|e| format!("invalid manifest: {e}"))?;
+        if manifest.capabilities.routes {
+            return Err(
+                "`capabilities.routes` isn't written by hand: list the routes in `routes`".into(),
+            );
+        }
+        manifest.capabilities.routes = !manifest.routes.is_empty();
         if let Some(Value::Object(schema)) = &mut manifest.settings {
             schema.remove("x-order");
         }
@@ -194,6 +292,19 @@ impl Manifest {
         if self.provides.contains("tasks") == self.tasks.is_empty() {
             return Err("a plugin that provides `tasks` must list at least one task, and only such a plugin may".into());
         }
+        if self.provides.contains("routes") == self.routes.is_empty() {
+            return Err("a plugin that provides `routes` must list at least one route, and only such a plugin may".into());
+        }
+        if self.routes.len() > MAX_ROUTES {
+            return Err(format!("at most {MAX_ROUTES} routes"));
+        }
+        let mut paths = BTreeSet::new();
+        for route in &self.routes {
+            route.validate()?;
+            if !paths.insert(&route.path) {
+                return Err(format!("route `{}` is listed twice", route.path));
+            }
+        }
         let mut names = BTreeSet::new();
         for task in &self.tasks {
             if !is_name(&task.name, 48) {
@@ -220,6 +331,14 @@ impl Manifest {
 
     pub fn provides(&self, point: &str) -> bool {
         self.provides.contains(point)
+    }
+
+    /// The route that answers `method` on `path`: the first listed one whose path matches
+    /// and that lists the method.
+    pub fn route(&self, method: &str, path: &str) -> Option<&RouteSpec> {
+        self.routes
+            .iter()
+            .find(|r| r.matches_path(path) && r.methods.contains(method))
     }
 }
 
@@ -399,6 +518,11 @@ mod tests {
                 "at least 1",
             ),
             ("unknownField", serde_json::json!(1), "unknown field"),
+            (
+                "routes",
+                serde_json::json!([{ "path": "/a", "methods": ["GET"] }]),
+                "provides `routes`",
+            ),
         ];
         for (field, value, expected) in cases {
             let mut m = base();
@@ -408,12 +532,123 @@ mod tests {
         }
     }
 
+    fn with_routes(routes: Value) -> Result<Manifest, String> {
+        let mut m = base();
+        m["provides"] = serde_json::json!(["events", "routes", "tasks"]);
+        m["routes"] = routes;
+        parse(&m)
+    }
+
+    #[test]
+    fn routes_are_checked() {
+        let m = with_routes(serde_json::json!([
+            { "path": "/search", "methods": ["GET"] },
+            { "path": "/requests/*", "methods": ["GET", "POST"], "permission": "manage_users" },
+        ]))
+        .unwrap();
+        assert!(m.capabilities.routes, "routes are a capability");
+        assert_eq!(m.routes[1].permission.as_deref(), Some("manage_users"));
+
+        // Every permission the server has can be named.
+        for p in truckbed_core::model::Permission::ALL {
+            with_routes(
+                serde_json::json!([{ "path": "/a", "methods": ["GET"], "permission": p.as_str() }]),
+            )
+            .unwrap();
+        }
+
+        let route =
+            |path: &str, methods: Value| serde_json::json!([{ "path": path, "methods": methods }]);
+        let cases: &[(Value, &str)] = &[
+            (serde_json::json!([]), "at least one route"),
+            (route("search", serde_json::json!(["GET"])), "a path is"),
+            (route("/", serde_json::json!(["GET"])), "a path is"),
+            (route("/a//b", serde_json::json!(["GET"])), "a path is"),
+            (route("/a/", serde_json::json!(["GET"])), "a path is"),
+            (route("/a/../b", serde_json::json!(["GET"])), "a path is"),
+            (route("/a/./b", serde_json::json!(["GET"])), "a path is"),
+            (route("/a b", serde_json::json!(["GET"])), "a path is"),
+            (route("/a%2F", serde_json::json!(["GET"])), "a path is"),
+            (route("/a?x=1", serde_json::json!(["GET"])), "a path is"),
+            (route("/a*", serde_json::json!(["GET"])), "a path is"),
+            (route("/*/a", serde_json::json!(["GET"])), "a path is"),
+            (
+                route(&format!("/{}", "a".repeat(200)), serde_json::json!(["GET"])),
+                "a path is",
+            ),
+            (route("/a", serde_json::json!([])), "at least one method"),
+            (route("/a", serde_json::json!(["get"])), "unknown method"),
+            (route("/a", serde_json::json!(["HEAD"])), "unknown method"),
+            (
+                route("/a", serde_json::json!(["OPTIONS"])),
+                "unknown method",
+            ),
+            (
+                serde_json::json!([{ "path": "/a", "methods": ["GET"], "permission": "admin" }]),
+                "unknown permission",
+            ),
+            (
+                serde_json::json!([{ "path": "/a", "methods": ["GET"] }, { "path": "/a", "methods": ["POST"] }]),
+                "listed twice",
+            ),
+            (
+                serde_json::json!([{ "path": "/a", "methods": ["GET"], "auth": false }]),
+                "unknown field",
+            ),
+            (
+                serde_json::Value::Array(
+                    (0..=MAX_ROUTES)
+                        .map(
+                            |i| serde_json::json!({ "path": format!("/r{i}"), "methods": ["GET"] }),
+                        )
+                        .collect(),
+                ),
+                "at most 64 routes",
+            ),
+        ];
+        for (routes, expected) in cases {
+            let err = with_routes(routes.clone()).unwrap_err();
+            assert!(err.contains(expected), "{routes}: {err}");
+        }
+
+        // `routes` isn't a capability to write by hand.
+        let mut m = base();
+        m["capabilities"]["routes"] = true.into();
+        let err = parse(&m).unwrap_err();
+        assert!(err.contains("capabilities.routes"), "{err}");
+    }
+
+    #[test]
+    fn routes_match_exact_paths_and_prefixes() {
+        let m = with_routes(serde_json::json!([
+            { "path": "/search", "methods": ["GET"] },
+            { "path": "/items/*", "methods": ["GET", "DELETE"], "permission": "manage_libraries" },
+        ]))
+        .unwrap();
+        let found = |method: &str, path: &str| m.route(method, path).map(|r| r.path.as_str());
+        assert_eq!(found("GET", "/search"), Some("/search"));
+        assert_eq!(found("POST", "/search"), None);
+        assert_eq!(found("GET", "/search/"), None);
+        assert_eq!(found("GET", "/searches"), None);
+        assert_eq!(found("GET", "/items"), Some("/items/*"));
+        assert_eq!(found("DELETE", "/items/1/2"), Some("/items/*"));
+        assert_eq!(found("GET", "/itemsx"), None);
+        assert_eq!(found("PUT", "/items/1"), None);
+        let all = RouteSpec {
+            path: "/*".into(),
+            methods: ["GET".to_owned()].into(),
+            permission: None,
+        };
+        assert!(all.matches_path("/") && all.matches_path("/anything/at/all"));
+    }
+
     #[test]
     fn capabilities_compare_against_what_was_granted() {
         let asked = Capabilities {
             network: ["a.example".to_owned()].into(),
             storage: true,
             events: ["item_added".to_owned()].into(),
+            routes: true,
         };
         assert!(asked.within(&asked));
         assert!(!asked.within(&Capabilities::default()));
@@ -425,6 +660,13 @@ mod tests {
             ..asked.clone()
         };
         assert!(more.within(&any));
+        // A version that starts to answer requests needs approval again.
+        let without_routes = Capabilities {
+            routes: false,
+            ..asked.clone()
+        };
+        assert!(!asked.within(&without_routes));
+        assert!(without_routes.within(&asked));
         assert!(asked.allows_host("A.Example") && !asked.allows_host("b.example"));
         assert!(any.allows_host("anything.example"));
     }

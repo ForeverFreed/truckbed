@@ -1,0 +1,18 @@
+[package]
+name = "truckbed-plugin-legacy"
+description = "Test plugin built against plugin interface 1.0.0 (its own frozen copy of the WIT), to show such plugins keep loading"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.64"
+
+[lints]
+workspace = true

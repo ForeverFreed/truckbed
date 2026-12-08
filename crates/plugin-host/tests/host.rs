@@ -1,5 +1,6 @@
-//! The plugin host against a real plugin: `plugin-api/testing/probe`, built for
-//! `wasm32-wasip2` by `dev/scripts/plugins.sh`. `TRUCKBED_TEST_PLUGINS` points at the folder with
+//! The plugin host against real plugins: `plugin-api/testing/probe`, and
+//! `plugin-api/testing/legacy` (built against interface 1.0), built for `wasm32-wasip2` by
+//! `dev/scripts/plugins.sh`. `TRUCKBED_TEST_PLUGINS` points at the folder with
 //! the built `.wasm` files. The tests are ignored by default; `dev/truckbed check` runs them.
 
 use std::path::PathBuf;
@@ -11,15 +12,20 @@ use truckbed_db::{Db, plugins as db};
 use truckbed_events::{Event, EventBus};
 use truckbed_plugin_host::{
     CallError, Capabilities, Limits, LookupQuery, MediaKind, PluginError, PluginHost, PluginState,
+    RouteCaller, RouteError, RouteRequest,
 };
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn probe() -> Vec<u8> {
+fn built(name: &str) -> Vec<u8> {
     let dir = std::env::var_os("TRUCKBED_TEST_PLUGINS")
         .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let file = PathBuf::from(dir).join("truckbed_plugin_probe.wasm");
+    let file = PathBuf::from(dir).join(format!("truckbed_plugin_{name}.wasm"));
     std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+fn probe() -> Vec<u8> {
+    built("probe")
 }
 
 struct Fixture {
@@ -42,7 +48,7 @@ async fn fixture(limits: Limits) -> Fixture {
         dir.path().join("plugins"),
         limits,
         Arc::new(move |id| {
-            assert_eq!(id, "probe");
+            assert!(id == "probe" || id == "legacy", "{id}");
             source.lock().unwrap().clone()
         }),
     )
@@ -62,6 +68,7 @@ fn asked() -> Capabilities {
         network: ["127.0.0.1".to_owned()].into(),
         storage: true,
         events: ["item_added".to_owned(), "library_scan_finished".to_owned()].into(),
+        routes: true,
     }
 }
 
@@ -126,6 +133,21 @@ async fn install_approve_enable_and_remove() {
     assert_eq!(
         f.host.info("probe").await.unwrap().state,
         PluginState::Enabled
+    );
+
+    // A version that starts to answer requests waits for approval.
+    let without_routes = serde_json::to_string(&Capabilities {
+        routes: false,
+        ..asked()
+    })
+    .unwrap();
+    db::set_enabled(&f.db, "probe", true, Some(&without_routes))
+        .await
+        .unwrap();
+    f.host.rescan().await.unwrap();
+    assert_eq!(
+        f.host.info("probe").await.unwrap().state,
+        PluginState::NeedsApproval
     );
 
     // A version that asks for more than was approved waits for approval.
@@ -415,4 +437,182 @@ async fn misbehaving_plugins_are_stopped() {
             .contains("Turned off after crashing 3 times")
     );
     assert!(!db::get(&f.db, "probe").await.unwrap().unwrap().enabled);
+}
+
+fn request(method: &str, path: &str) -> RouteRequest {
+    RouteRequest {
+        method: method.into(),
+        path: path.into(),
+        query: "q=1".into(),
+        headers: vec![("accept".into(), "application/json".into())],
+        body: b"hello".to_vec(),
+        caller: RouteCaller {
+            user_id: 7,
+            username: "ann".into(),
+            display_name: "Ann".into(),
+            permissions: vec!["manage_plugins".into()],
+        },
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn routes_answer_requests() {
+    let f = fixture(Limits {
+        route: Duration::from_millis(500),
+        ..Limits::default()
+    })
+    .await;
+    let info = f.host.install(probe()).await.unwrap();
+    assert!(info.manifest.capabilities.routes);
+    assert_eq!(info.manifest.routes.len(), 10);
+    let (routes, state) = f.host.routes("probe").unwrap();
+    assert_eq!(state, PluginState::Disabled);
+    assert_eq!(routes[2].permission.as_deref(), Some("manage_plugins"));
+    assert!(f.host.routes("nope").is_none());
+
+    // Off: not called.
+    let err = f.host.handle_http("probe", request("GET", "/echo")).await;
+    assert_eq!(
+        err.err(),
+        Some(RouteError::Unavailable(PluginState::Disabled))
+    );
+    assert_eq!(stored(&f, "http_calls").await, None);
+    let err = f.host.handle_http("nope", request("GET", "/echo")).await;
+    assert_eq!(err.err(), Some(RouteError::NotFound("nope".into())));
+
+    f.host.enable("probe", asked()).await.unwrap();
+    let answer = f
+        .host
+        .handle_http("probe", request("POST", "/echo"))
+        .await
+        .unwrap();
+    assert_eq!(answer.status, 200);
+    let echoed: Value = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(
+        echoed,
+        json!({
+            "method": "POST", "path": "/echo", "query": "q=1",
+            "headers": [["accept", "application/json"]], "body": "hello",
+            "caller": {"userId": 7, "username": "ann", "displayName": "Ann", "permissions": ["manage_plugins"]},
+        })
+    );
+    assert_eq!(stored(&f, "http_calls").await.as_deref(), Some("1"));
+
+    // An error is the plugin's answer: it isn't recorded as a failure and isn't a crash.
+    let err = f.host.handle_http("probe", request("GET", "/fail")).await;
+    assert_eq!(
+        err.err(),
+        Some(RouteError::Failed(CallError::Plugin(
+            "probe route failed".into()
+        )))
+    );
+    let info = f.host.info("probe").await.unwrap();
+    assert_eq!((info.state, info.error), (PluginState::Enabled, None));
+
+    // Out of time, and a panic: crashes, which count towards turning it off.
+    let err = f.host.handle_http("probe", request("GET", "/slow")).await;
+    assert!(
+        matches!(&err, Err(RouteError::Failed(CallError::Trap(m))) if m.contains("out of time")),
+        "{err:?}"
+    );
+    let mut events = f.bus.subscribe();
+    for _ in 0..2 {
+        let err = f.host.handle_http("probe", request("GET", "/panic")).await;
+        assert!(
+            matches!(&err, Err(RouteError::Failed(CallError::Trap(m))) if m.contains("panic")),
+            "{err:?}"
+        );
+    }
+    let info = f.host.info("probe").await.unwrap();
+    assert_eq!(info.state, PluginState::Disabled);
+    assert!(
+        info.error
+            .unwrap()
+            .contains("Turned off after crashing 3 times"),
+    );
+    assert!(matches!(
+        events.try_recv().map(|e| (*e).clone()),
+        Ok(Event::PluginStopped { .. })
+    ));
+    let err = f.host.handle_http("probe", request("GET", "/echo")).await;
+    assert_eq!(
+        err.err(),
+        Some(RouteError::Unavailable(PluginState::Disabled))
+    );
+}
+
+// One thread: wasm that spins must still let the rest of the server run.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_busy_plugin_turns_route_calls_away() {
+    let f = fixture(Limits {
+        route: Duration::from_secs(3),
+        route_wait: Duration::from_millis(100),
+        ..Limits::default()
+    })
+    .await;
+    f.host.install(probe()).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    let host = Arc::new(f.host);
+    let slow = tokio::spawn({
+        let host = host.clone();
+        async move { host.handle_http("probe", request("GET", "/slow")).await }
+    });
+    // The slow call counted itself before it started to spin: it holds the plugin now.
+    eventually(async || {
+        db::storage_get(&f.db, "probe", "http_calls")
+            .await
+            .unwrap()
+            .filter(|v| v == b"1")
+    })
+    .await;
+    let started = std::time::Instant::now();
+    let err = host.handle_http("probe", request("GET", "/echo")).await;
+    assert_eq!(err.err(), Some(RouteError::Busy));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    // The slow call runs out of time; then the plugin answers again.
+    assert!(matches!(
+        slow.await.unwrap(),
+        Err(RouteError::Failed(CallError::Trap(_)))
+    ));
+    let answer = host
+        .handle_http("probe", request("GET", "/echo"))
+        .await
+        .unwrap();
+    assert_eq!(answer.status, 200);
+}
+
+/// A plugin built against interface 1.0 (no `routes` export) loads and runs.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn plugins_built_for_interface_1_0_keep_working() {
+    let f = fixture(Limits::default()).await;
+    let info = f.host.install(built("legacy")).await.unwrap();
+    assert_eq!(info.manifest.id, "legacy");
+    assert!(info.manifest.routes.is_empty() && !info.manifest.capabilities.routes);
+    let caps = Capabilities {
+        storage: true,
+        ..Capabilities::default()
+    };
+    f.host.enable("legacy", caps).await.unwrap();
+    f.host.run_task("legacy", "store").await.unwrap();
+    let ran = db::storage_get(&f.db, "legacy", "ran").await.unwrap();
+    assert_eq!(ran.as_deref(), Some(&b"1.0"[..]));
+    // It has no routes to call.
+    assert_eq!(f.host.routes("legacy").unwrap().0, vec![]);
+    let err = f.host.handle_http("legacy", request("GET", "/echo")).await;
+    assert_eq!(err.err(), Some(RouteError::NotFound("legacy".into())));
+    // Both kinds side by side.
+    f.host.install(probe()).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    f.host.run_task("legacy", "store").await.unwrap();
+    assert_eq!(
+        f.host
+            .handle_http("probe", request("GET", "/echo"))
+            .await
+            .unwrap()
+            .status,
+        200
+    );
 }

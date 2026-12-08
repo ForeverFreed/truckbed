@@ -3,7 +3,7 @@
   "name": "Probe",
   "version": "1.2.3",
   "description": "Exercises every host function, for the plugin host's tests.",
-  "provides": ["events", "metadata", "tasks"],
+  "provides": ["events", "metadata", "routes", "tasks"],
   "capabilities": {
     "network": ["127.0.0.1"],
     "storage": true,
@@ -19,6 +19,18 @@
     { "name": "alloc", "title": "Allocate forever" },
     { "name": "panic", "title": "Panic" },
     { "name": "fail", "title": "Fail" }
+  ],
+  "routes": [
+    { "path": "/echo", "methods": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+    { "path": "/files/*", "methods": ["GET"] },
+    { "path": "/admin", "methods": ["GET"], "permission": "manage_plugins" },
+    { "path": "/slow", "methods": ["GET"] },
+    { "path": "/panic", "methods": ["GET"] },
+    { "path": "/fail", "methods": ["GET"] },
+    { "path": "/status", "methods": ["GET"] },
+    { "path": "/headers", "methods": ["GET"] },
+    { "path": "/page", "methods": ["GET"] },
+    { "path": "/huge", "methods": ["GET"] }
   ],
   "settings": {
     "type": "object",
