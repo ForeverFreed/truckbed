@@ -8,6 +8,7 @@ import {
   ListVideo,
   PanelLeftClose,
   PanelLeftOpen,
+  Puzzle,
   Search,
   Tv,
   User as UserIcon,
@@ -16,6 +17,7 @@ import {
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
+import { usePluginPages } from "@/api/extensions";
 import { useLibraries, usePlaybackSessions, usePreferences, useViews } from "@/api/queries";
 import { savedQueryParams } from "@/lib/libraryView";
 import { cx } from "@/lib/cx";
@@ -45,8 +47,9 @@ const LiveEvents = lazy(() => import("./LiveEvents"));
 const CommandPalette = lazy(() => import("./CommandPalette"));
 const ShortcutSheet = lazy(() => import("./ShortcutSheet"));
 
-/** The phone Libraries tab covers the libraries and playlists, which phones reach through it. */
-const inLibraries = (path: string) => path === "/libraries" || path.startsWith("/library/") || path === "/playlists" || path.startsWith("/playlist/");
+/** The phone Libraries tab covers the libraries, playlists and plugin pages, which phones reach through it. */
+const inLibraries = (path: string) =>
+  path === "/libraries" || path.startsWith("/library/") || path === "/playlists" || path.startsWith("/playlist/") || path.startsWith("/plugin/");
 /** The phone Profile tab covers both settings areas (DESIGN.md §5.1: overflow goes in Profile). */
 const inSettings = (path: string) => path.startsWith("/settings") || path.startsWith("/admin");
 
@@ -158,6 +161,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
   const libraries = useLibraries().data ?? [];
   const views = useViews().data ?? [];
   const playlists = usePlaylistsOn();
+  const pluginPages = usePluginPages();
   return (
     <aside className={s.sidebar} aria-label={t("nav.sidebar")}>
       <Brand collapsed={collapsed} />
@@ -203,6 +207,13 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
                 collapsed={collapsed}
                 match={(path, q) => path === `/library/${v.libraryId}` && q.get("sv") === String(v.id)}
               />
+            ))}
+          </ul>
+        )}
+        {pluginPages.length > 0 && (
+          <ul className={s.sideList} aria-label={t("nav.pluginPages")}>
+            {pluginPages.map((p) => (
+              <SideLink key={p.to} to={p.to} icon={Puzzle} label={p.title} collapsed={collapsed} />
             ))}
           </ul>
         )}

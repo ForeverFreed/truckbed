@@ -1,0 +1,23 @@
+/* A plugin page (routes/PluginPage.tsx): the frame fills what's left of the page under its title
+   (Page's `fill`) and scrolls inside itself. */
+.frame {
+  flex: 1;
+  display: block;
+  inline-size: 100%;
+  min-block-size: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.loading {
+  display: block;
+  block-size: 50vh;
+  margin: var(--space-5) var(--page-gutter);
+}
+
+.message {
+  max-inline-size: var(--measure);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}

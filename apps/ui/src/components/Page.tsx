@@ -15,6 +15,7 @@ export function Page({
   toolbar,
   children,
   wide,
+  fill,
 }: {
   title: string;
   /** The page draws its own <h1> (e.g. over artwork). */
@@ -26,10 +27,12 @@ export function Page({
   children: ReactNode;
   /** Edge to edge (artwork pages): no side padding. */
   wide?: boolean;
+  /** Exactly as tall as the screen leaves it, so its last child (a plugin page's frame) fills the rest. */
+  fill?: boolean;
 }) {
   usePageTitle(title, crumbs);
   return (
-    <div className={cx(s.page, wide && s.wide)}>
+    <div className={cx(s.page, wide && s.wide, fill && s.fill)}>
       {!hideTitle && (
         <header className={s.header}>
           <h1 className={s.title}>{title}</h1>

@@ -7,7 +7,8 @@ import { settled } from "./wait";
 /**
  * Server → Plugins (DESIGN.md §11.2) against the real plugin host: install
  * (a file that isn't a plugin, then the probe test plugin built by dev/scripts/plugins.sh),
- * turning it on through the approval dialog (what it adds to the app, the scripts warning), its page with settings (save, secret masked, the
+ * turning it on through the approval dialog (what it adds to the app, the scripts warning),
+ * what it adds to the app (its pages through their navigation entries), its page with settings (save, secret masked, the
  * server's error), tasks (Run now, a failure showing up), turning it off and removing it. The
  * flow runs on one tier (the tiers share one server); it checks every screen it passes through
  * at every tier on the way (axe, no sideways scrolling, screenshots in /state/screens/p6d).
@@ -38,7 +39,9 @@ function trackErrors(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
-    if (m.type() === "error" && !/40[0-9]/.test(m.text())) errors.push(m.text());
+    // The probe's page tries example.com on purpose: the browser reports the policy stopping it.
+    const blockedProbe = /example\.com/.test(m.text()) && /Content Security Policy/.test(m.text());
+    if (m.type() === "error" && !/40[0-9]/.test(m.text()) && !blockedProbe) errors.push(m.text());
   });
   return errors;
 }
@@ -108,7 +111,7 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   await file.setInputFiles({ name: "truckbed_plugin_probe.wasm", mimeType: "application/wasm", buffer: readFileSync(PROBE) });
   expect((await installed).ok()).toBeTruthy();
   await expect(page.getByRole("status").filter({ hasText: "Installed Probe 1.2.3" })).toBeVisible();
-  const row = page.getByRole("list", { name: "Installed plugins" }).getByRole("listitem").filter({ has: page.getByRole("link", { name: "Probe" }) });
+  const row = page.getByRole("list", { name: "Installed plugins" }).getByRole("listitem").filter({ has: page.getByRole("link", { name: "Probe", exact: true }) });
   await expect(row).toContainText("Off");
   await expect(row).toContainText("Exercises every host function");
   await expect(page.getByRole("alert").filter({ hasText: "Couldn't install" })).toHaveCount(0);
@@ -116,7 +119,7 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   expect((await page.request.put("/api/v1/plugins/probe/settings", { data: PROBE_DEFAULTS, headers: { "If-Match": "*" } })).ok()).toBeTruthy();
   expect((await probe())?.state).toBe("disabled");
 
-  const listed = (p: Page) => expect(p.getByRole("link", { name: "Probe" })).toBeVisible();
+  const listed = (p: Page) => expect(p.getByRole("link", { name: "Probe", exact: true })).toBeVisible();
   await everyTier(browser, "plugins-off", "/admin/plugins", listed);
   // The approval dialog at every tier (cancelled: nothing is approved).
   await everyTier(browser, "plugins-approve", "/admin/plugins", async (p) => {
@@ -163,7 +166,7 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   await everyTier(browser, "plugin-detail", "/admin/plugins/probe", (p) => expect(p.getByLabel("Count", { exact: true })).toBeVisible());
 
   // Its page: back link, what it can do, tasks, settings.
-  await row.getByRole("link", { name: "Probe" }).click();
+  await row.getByRole("link", { name: "Probe", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/plugins\/probe$/);
   await expect(page.getByRole("heading", { level: 1, name: "Probe" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Plugins", exact: true }).first()).toBeVisible();
@@ -175,6 +178,45 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   const added = extensions.plugins.find((p) => p.id === "probe");
   expect(added?.slots).toHaveLength(1);
   expect(added?.pages).toHaveLength(2);
+
+  // Its pages (docs/plugins.md, Pages): entries in the navigation, the permission-gated one
+  // included for an admin, and the real page using the bridge from its buttons.
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Probe admin", exact: true })).toBeVisible();
+  await nav.getByRole("link", { name: "Probe page", exact: true }).click();
+  await expect(page).toHaveURL("/plugin/probe/probe_page");
+  const probePage = page.frameLocator('iframe[title="Probe page"]');
+  await expect(probePage.getByText("Bridge: ready")).toBeVisible();
+  await expect(probePage.locator("#scheme")).toHaveText("dark");
+  await expect(probePage.getByRole("img", { name: "Probe poster" })).toHaveAttribute("src", /^blob:/);
+  await expect.poll(() => probePage.getByRole("img", { name: "Probe poster" }).evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(2);
+  await probePage.getByRole("button", { name: "Fetch /echo" }).click();
+  await expect(probePage.locator("#fetch-status")).toHaveText("fetch: 200 GET /echo x=1");
+  await probePage.getByRole("button", { name: "Fetch example.com directly" }).click();
+  await expect(probePage.locator("#direct-status")).toHaveText("direct: blocked");
+  await probePage.getByRole("button", { name: "Show a toast" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Hello from the probe" })).toBeVisible();
+  await expect(probePage.locator("#toast-status")).toHaveText("toast: shown");
+  await probePage.getByRole("button", { name: "Go to search" }).click();
+  await expect(page).toHaveURL("/search");
+  await nav.getByRole("link", { name: "Probe admin", exact: true }).click();
+  await expect(page.frameLocator('iframe[title="Probe admin"]').getByText("Probe admin page")).toBeVisible();
+  // The real page at every tier: axe (inside the frame too), no sideways scrolling, screenshots.
+  await everyTier(browser, "plugin-probe-page", "/plugin/probe/probe_page", (p) => expect(p.frameLocator('iframe[title="Probe page"]').getByText("Bridge: ready")).toBeVisible());
+  // An account without `manage_plugins` gets the page but not the admin one.
+  const viewer = await browser.newContext({ baseURL: process.env.E2E_BASE ?? "http://127.0.0.1:8431", viewport: { width: 1440, height: 900 }, locale: "en-US" });
+  const viewerPage = await viewer.newPage();
+  expect((await viewerPage.request.post("/api/v1/auth/login", { data: { username: "viewer-lg", password: process.env.E2E_PASSWORD, client: "playwright" } })).ok()).toBeTruthy();
+  await viewerPage.goto("/");
+  const viewerNav = viewerPage.getByRole("navigation", { name: "Main" });
+  await expect(viewerNav.getByRole("link", { name: "Probe page", exact: true })).toBeVisible();
+  await expect(viewerNav.getByRole("link", { name: "Probe admin", exact: true })).toHaveCount(0);
+  await viewerPage.goto("/plugin/probe/probe_admin");
+  await expect(viewerPage.getByRole("heading", { name: "There's nothing here" })).toBeVisible();
+  await viewer.close();
+
+  await page.goto("/admin/plugins/probe");
 
   const saveBar = page.getByRole("region", { name: "Unsaved changes" });
   const count = page.getByLabel("Count", { exact: true });

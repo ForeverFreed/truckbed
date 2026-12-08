@@ -22,7 +22,8 @@ type Dir = "left" | "right" | "up" | "down";
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 export const arrowDir = (key: string): Dir | undefined => DIRS[key];
 
-const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
+/** A frame (a plugin page) is one stop: focusing it puts focus in its document. */
+const FOCUSABLE = "a[href], button, input, select, textarea, iframe, [tabindex]";
 /** Widgets that move focus with arrows themselves. */
 const OWN_ARROWS = '[role="menu"], [role="menubar"], [role="listbox"], [role="tree"]';
 const REGION = "main, aside, header, [role=dialog], [role=alertdialog]";
@@ -229,17 +230,24 @@ export function closeOverlay() {
   at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
 }
 
-function onBack(e: KeyboardEvent) {
-  if (e.defaultPrevented || !platform.isBackKey(e) || document.querySelector("[data-nav-manual]")) return;
-  e.preventDefault();
-  // Menus, popovers and dialogs close first (dialogs also drop their history entry, see
-  // useBackToClose), so Back never leaves a page with an overlay open.
+/**
+ * What a remote's Back does on a page (DESIGN.md §12.4); a plugin page's frame asks for it too.
+ * Menus, popovers and dialogs close first (dialogs also drop their history entry, see
+ * useBackToClose), so Back never leaves a page with an overlay open.
+ */
+export function goBack() {
   if (document.querySelector(OVERLAY)) {
     closeOverlay();
     return;
   }
   // The router numbers its entries: at the first one there's nowhere in the app to go back to.
   if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) window.history.back();
+}
+
+function onBack(e: KeyboardEvent) {
+  if (e.defaultPrevented || !platform.isBackKey(e) || document.querySelector("[data-nav-manual]")) return;
+  e.preventDefault();
+  goBack();
 }
 
 /** Last focused element and where it was (page coordinates), for recovery. */

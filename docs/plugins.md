@@ -217,7 +217,7 @@ A plugin that provides `ui` names what it adds to the app in its manifest. Each 
 
 Each `route` is the exact path of a route the manifest lists (not one ending in `/*`). A slot's route lists `GET` and `POST`; a page's and a script's list `GET`. Titles have no control characters. A manifest that breaks any of this, has a `ui` section without providing `ui`, or provides `ui` with nothing in it isn't loaded.
 
-What the server does is in place: it checks the manifest, the admin approves what it adds, and [`GET /ui/extensions`](#who-sees-what) lists it. The app's side is *(planned)*: drawing slots, showing pages with their bridge, and loading scripts. Until then, a plugin's extensions don't show in the app.
+The server checks the manifest, the admin approves what it adds, and [`GET /ui/extensions`](#who-sees-what) lists it. The app shows [pages](#pages) with their bridge. Drawing slots and loading scripts are *(planned)*: until then a plugin's slots and scripts don't show in the app.
 
 Text from a plugin (titles, labels, messages) is shown as text, never as markup, and isn't translated by the app. The plugin gets the viewer's `Accept-Language` with every call.
 
@@ -256,9 +256,83 @@ At most 50 items are shown; fields the app doesn't know are ignored. An answer o
 
 ### Pages
 
-A page is one HTML document its route answers, under its own entry (`title`) in the navigation. The app fetches the document and shows it in a sandboxed frame without the app's origin, under a policy that allows inline scripts and styles only, so the page can't reach the network by itself. Pictures come from the plugin's approved hosts or its own routes.
+A page is one HTML document its route answers (`text/html`, UTF-8, at most 2 MiB), shown inside the app at `/plugin/<plugin id>/<page id>` under its own entry (`title`) in the navigation: in the sidebar after the app's own entries, on phones in the Libraries tab's list, and in the command palette. A page the account can't use (unknown, plugin off, a route permission it lacks) is the app's "nothing here" page.
 
-The page talks to the app through a bridge, `window.truckbed` *(planned)*: `fetch` to its own plugin's routes only, the theme (the app's colours and fonts as CSS variables), `navigate` to a place in the app, and `toast` to show a short message.
+**How the app frames it.** The app fetches the document itself, with the viewer's session, and shows it in `<iframe srcdoc>`. It never points the frame at the route: every route answer carries `Content-Security-Policy: sandbox`, and the page would need a looser one.
+
+- The frame: `sandbox="allow-scripts allow-forms"` and nothing else (no `allow-same-origin`, no navigating the app, no pop-ups, dialogs or downloads), `referrerpolicy="no-referrer"`, no `allow` features. Its origin is opaque: no cookies, no storage, nothing of the app's.
+- Before any of the page's markup the app puts a policy and the bridge's script. A document that starts with a doctype keeps it first; one without (a bare fragment, or `<html>` with none) gets `<!doctype html>`, so a page always renders in standards mode. The page's own `<html>`, `<head>` and their attributes follow as usual.
+- The policy, in a `<meta http-equiv="Content-Security-Policy">`:
+
+  ```text
+  default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https://<each approved host>; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'
+  ```
+
+  Inline scripts and styles only; no `fetch`, XHR, WebSocket, external script, style sheet, font or frame. Pictures can come over `https` from the plugin's approved hosts (a plugin approved for any host, `*`, gets none here) or from its own routes through `imageUrl`. A policy the page adds itself can only narrow this one.
+- The app's fonts aren't in the frame: `--font-ui` names them, and the device's own fonts stand in.
+- A page that navigates its frame elsewhere (a link without `target`, `location.href`) has left the policy and the bridge behind: the app replaces it with an error and **Try again**.
+- A route answer other than 2xx, over 2 MiB, not `text/html` or not UTF-8 shows the app's error state with **Try again**, and for a 502 or 503 the server's message. The app doesn't retry by itself: a crash counts towards turning the plugin off.
+
+**The bridge** is the page's only way to the server and the app: `window.truckbed`, put in place before the page's own scripts run. Version 1:
+
+| | |
+|---|---|
+| `truckbed.version` | `1`. |
+| `truckbed.ready` | A promise, resolved (with `truckbed`) once the app has answered with the theme. |
+| `truckbed.fetch(path, options?)` | Calls one of the plugin's own routes, with the viewer's session: `path` is the route's path (`/requests?page=2`, percent-encoded as in a URL); options: `method` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`), `query` (a string, an object or `URLSearchParams`, added to one in `path`), `headers` (only `content-type` is used), `body` (a string, an `ArrayBuffer` or a typed array, at most 1 MiB; a `DELETE` sends none). Resolves with `{ ok, status, contentType, text(), json(), arrayBuffer() }` for any status the route answers (answers up to 16 MiB); rejects when the app refuses or can't reach the server. |
+| `truckbed.imageUrl(path)` | Fetches a picture from one of the plugin's routes and resolves with a `blob:` URL for `<img src>`. Once per path. |
+| `<img data-truckbed-src="/path">` | The same, without code: such pictures get their `src` when the page loads and when they're added later. |
+| `truckbed.navigate(to)` | Opens a place in the app: a path starting with a single `/` (`/search?q=dune`). Anything else is refused. |
+| `truckbed.toast(message, kind?)` | Shows a short message (`kind`: `"info"`, or `"error"`), 1-200 characters, as text. At most 5 in 10 seconds; more are refused. |
+| `truckbed.back()` | Does what the remote's Back does: closes an open menu or dialog, else goes back. |
+| `truckbed.theme` | `{ colorScheme, tokens }`: `"dark"` or `"light"`, and the app's design tokens with the values it wears now (colours, type, spacing, radii: `--bg`, `--text-1`, `--accent`, `--text-body`, `--space-4`, `--radius-md`, …). |
+| `truckbed.onTheme(listener)` | Calls `listener(theme)` whenever the app's theme, its 10-foot mode or its language changes. Returns a function that stops it. |
+| `truckbed.locale`, `truckbed.tv` | The app's language (`en`) and whether its 10-foot mode is on. |
+
+The script also puts the tokens on the page's `<html>` as custom properties, with `color-scheme`, at the start and after every change, and in 10-foot mode makes the root font size 150% (the type tokens are in `rem`). A page styled with `var(--bg)`, `var(--text-1)`, `var(--text-body)` follows the app.
+
+Every method that asks the app returns a promise; a refusal rejects it with an `Error` saying why (`path: …`, `to: …`, `toast: …`).
+
+**Keys and focus.** Escape and a remote's Back pressed inside the page, when the page's own handlers didn't `preventDefault()` it, go back like Back anywhere in the app. The frame takes part in keyboard and remote navigation as one place: Tab goes from the app into the page's own controls and on out of them; on a TV the D-pad moves into the frame like into any other control. Once inside, every key belongs to the page, so arrows move only within it (the app's spatial navigation doesn't reach into a frame, and there's no way to hand focus back to the app from its edge): **Back leaves the page**. A page for TVs should make its own controls reachable with the arrows.
+
+**What goes over the wire.** The page and the app talk with `postMessage`; `window.truckbed` is the supported way, and the messages are what it sends. Each is an object `{ truckbed: 1, id?, type, … }`; the app takes only messages from its own frame of the page that match exactly, and answers a request that has an `id` with `{ truckbed: 1, id, type: "reply", … }` (`error: "<why>"` for a refusal):
+
+| Page to app | Fields | Reply |
+|---|---|---|
+| `ready` | | `init` (below) |
+| `fetch` | `method`, `path`, `query?` (without `?`), `contentType?`, `body?` (string or `ArrayBuffer`) | `ok`, `status`, `contentType`, `body` (`ArrayBuffer`) |
+| `navigate` | `to` | nothing more |
+| `toast` | `message`, `kind?` | nothing more |
+| `back` | | nothing more |
+
+The app sends `init` in answer to `ready` and `theme` whenever the theme changes, both with `tokens`, `colorScheme`, `locale`, `tv`, `plugin: { id }` and `page: { id }`. At most 6 of a page's requests run at once; the rest wait. When the viewer leaves the page, its frame and anything it still waits for are dropped.
+
+A small page:
+
+```html
+<!doctype html>
+<html lang="en">
+<style>
+  body { font: var(--text-body); background: var(--bg); color: var(--text-1); margin: var(--space-4); }
+  button { font: inherit; background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-md); padding: var(--space-2) var(--space-4); }
+</style>
+<h1>Requests</h1>
+<ul id="list"></ul>
+<button id="refresh" type="button">Refresh</button>
+<img data-truckbed-src="/files/logo.png" alt="" width="64" height="64">
+<script>
+  async function load() {
+    const r = await truckbed.fetch("/requests");
+    if (!r.ok) return truckbed.toast("Couldn't load the requests", "error");
+    const list = document.getElementById("list");
+    list.textContent = "";
+    for (const req of await r.json()) list.append(Object.assign(document.createElement("li"), { textContent: req.title }));
+  }
+  truckbed.ready.then(load);
+  document.getElementById("refresh").addEventListener("click", load);
+</script>
+</html>
+```
 
 ### Scripts
 
@@ -309,7 +383,7 @@ Other open clients see a plugin's new extensions at their next load or when they
 | Memory per plugin | 128 MiB |
 | Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 45 s (after waiting at most 10 s for the plugin to be free) |
 | Routes | 64 per plugin; requests up to 1 MiB, answers up to 16 MiB |
-| UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; 50 items per slot answer, 3 actions per item |
+| UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; 50 items per slot answer, 3 actions per item; a page's document up to 2 MiB; a page's requests through the bridge up to 1 MiB, answers up to 16 MiB, 6 at once; 5 toasts in 10 seconds |
 | HTTP | 30 s per request, 16 MiB per response, 5 redirects; `http`/`https` only |
 | Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |
 | Log lines | 4 KiB; `stdout` and `stderr` go to the server log too |

@@ -28,6 +28,7 @@ const Library = lazy(() => import("./routes/Library"));
 const Item = lazy(() => import("./routes/Item"));
 const Playlists = lazy(() => import("./routes/Playlists"));
 const Playlist = lazy(() => import("./routes/Playlist"));
+const PluginPage = lazy(() => import("./routes/PluginPage"));
 const Player = lazy(() => import("./routes/Player"));
 const MySettings = lazy(() => import("./routes/settings/MySettings"));
 const ServerSettings = lazy(() => import("./routes/settings/ServerSettings"));
@@ -188,6 +189,7 @@ function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]
           <Route path="item/:id" element={<Keyed>{(id) => <Item key={id} id={id} />}</Keyed>} />
           <Route path="playlists" element={<PlaylistsArea><Playlists /></PlaylistsArea>} />
           <Route path="playlist/:id" element={<PlaylistsArea><Keyed>{(id) => <Playlist key={id} id={id} />}</Keyed></PlaylistsArea>} />
+          <Route path="plugin/:pluginId/:pageId" element={<PluginPage />} />
           {/* My settings and Server (DESIGN.md §11); each picks its page from `:page`. */}
           <Route path="settings/:page?" element={<MySettings />} />
           <Route path="profile" element={<Navigate to="/settings" replace />} />

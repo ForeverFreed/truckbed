@@ -83,6 +83,12 @@ export const en = {
     watchingNow_one: "{{count}} stream playing now",
     watchingNow_other: "{{count}} streams playing now",
     playlists: "Playlists",
+    pluginPages: "Plugin pages",
+  },
+  pluginPages: {
+    from: "From {{plugin}}",
+    failed: "\u201c{{page}}\u201d didn't load",
+    left: "\u201c{{page}}\u201d tried to open another address, so it was stopped",
   },
   table: {
     columns: "Columns",
