@@ -1,0 +1,126 @@
+/* A plugin's section of results in search (DESIGN.md §6.11): rows with a small poster. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-block-start: var(--space-2);
+}
+
+.heading {
+  font: var(--text-h2);
+  overflow-wrap: anywhere;
+}
+
+.error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.errorText {
+  min-inline-size: 0;
+  color: var(--text-2);
+  font: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+/* Fluid columns of rows, never a fixed count (§4.9): one on phones, more as the page widens. */
+.list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--poster-min) * 2.5)), 1fr));
+  gap: var(--space-4);
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+/* Focus lands on the item itself only when its last action went away: show where it is. */
+.item[tabindex]:focus {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: var(--focus-ring);
+}
+
+.item[tabindex]:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.art,
+.skeletonArt {
+  flex: none;
+  inline-size: calc(var(--poster-min) / 2);
+}
+
+.skeletonArt {
+  padding-block-start: calc(var(--poster-min) * 0.75);
+  border-radius: var(--radius-md);
+}
+
+.info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+/* Text-shaped skeleton lines take the row's width. */
+.skeletonInfo {
+  align-items: stretch;
+}
+
+/* Two lines at most; the whole title is in the tooltip. */
+.title {
+  display: -webkit-box;
+  max-inline-size: 100%;
+  overflow: hidden;
+  font: var(--text-h3);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.subtitle {
+  display: -webkit-box;
+  max-inline-size: 100%;
+  overflow: hidden;
+  color: var(--text-2);
+  font: var(--text-small);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A plugin's status can be long: it wraps rather than running out of the row. */
+.info .status {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-inline-size: 100%;
+  margin-block-start: var(--space-2);
+}
+
+/* Labels come from the plugin: they wrap inside the row instead of pushing it wider (§15). */
+.actions .action {
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--control-sm);
+  padding-block-start: var(--space-1);
+  padding-block-end: var(--space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -123,6 +123,42 @@ async function main() {
     const results = await page.$$eval("a[href^='/item/']", (a) => a.length);
     check("search finds sample titles", results > 0, String(results));
 
+    // A plugin's section of results (DESIGN.md §6.11), faked: the answer is read from a stream
+    // and drawn as rows that stay inside the page, and an action replaces its item.
+    await page.setRequestInterception(true);
+    const fakePlugin = (r) => {
+      const url = new URL(r.url());
+      if (url.pathname === "/api/v1/ui/extensions") {
+        const plugins = [{ id: "c85", name: "C85", slots: [{ slot: "search_results", title: "From a plugin", route: "/search" }], pages: [], scripts: [], imageHosts: [] }];
+        return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ plugins }) });
+      }
+      if (url.pathname === "/api/v1/plugins/c85/http/search") {
+        const item = { id: "dune", title: "Dune from a plugin", subtitle: "2021 · Movie", status: r.method() === "POST" ? "Requested" : "Available" };
+        const body = r.method() === "POST" ? { message: "Requested", item } : { items: [{ ...item, actions: [{ id: "request", label: "Request" }] }] };
+        return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      }
+      return r.continue();
+    };
+    page.on("request", fakePlugin);
+    await page.goto(`${BASE}/search?q=test`, { waitUntil: "load" });
+    const slot = await page
+      .waitForFunction(() => [...document.querySelectorAll("main section li")].find((li) => /Dune from a plugin/.test(li.textContent)), { timeout: 10000 })
+      .catch(() => null);
+    const slotLayout = await page.evaluate(() => {
+      const li = [...document.querySelectorAll("main section li")].find((el) => /Dune from a plugin/.test(el.textContent));
+      const main = document.querySelector("main").getBoundingClientRect();
+      const r = li ? li.getBoundingClientRect() : null;
+      return r && { width: r.width, inside: r.left >= main.left && r.right <= main.right + 0.5 };
+    });
+    check("plugin section renders inside the page", Boolean(slot) && slotLayout && slotLayout.width > 100 && slotLayout.inside, JSON.stringify(slotLayout));
+    await page.evaluate(() => [...document.querySelectorAll("main section button")].find((b) => /Request/.test(b.textContent)).click());
+    const replaced = await page
+      .waitForFunction(() => [...document.querySelectorAll("main section li")].some((li) => /Requested/.test(li.textContent)), { timeout: 10000 })
+      .catch(() => null);
+    check("plugin action replaces its item", Boolean(replaced));
+    page.off("request", fakePlugin);
+    await page.setRequestInterception(false);
+
     // A playlist (DESIGN.md §6.4): its rows render, and dragging a row's handle, with pointer
     // events rather than the drag-and-drop API, reorders it on the server.
     const made = await page.evaluate(async () => {

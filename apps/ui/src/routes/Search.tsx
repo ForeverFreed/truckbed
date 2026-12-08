@@ -2,12 +2,15 @@ import { Search as SearchIcon, X } from "lucide-react";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
+import { useUiExtensions } from "@/api/extensions";
+import { asksPlugins, slotLoading, useSlotResults, type SlotSource } from "@/api/pluginSlots";
 import { useSearch } from "@/api/queries";
 import { IconButton } from "@/components/Button";
 import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { MediaCard } from "@/components/MediaCard";
 import { Page } from "@/components/Page";
+import { PluginSlotSection } from "@/components/PluginSlotSection";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
@@ -15,7 +18,10 @@ import { useDraft } from "@/lib/useDraft";
 import grid from "./Grid.module.css";
 import s from "./Search.module.css";
 
-/** Search across every library the user can see. The query lives in the URL (§5.2). */
+/**
+ * Search across every library the user can see, then a section per plugin that adds results
+ * to search (§6.11), each loading on its own. The query lives in the URL (§5.2).
+ */
 export default function Search() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
@@ -24,6 +30,15 @@ export default function Search() {
   const [input, setInput] = useDraft(q, (next) => setParams(next ? { q: next } : {}, { replace: true }), { delay: 250, trim: true });
   const inputRef = useRef<HTMLInputElement>(null);
   const results = useSearch(q);
+  const extensions = useUiExtensions(true);
+  const sources: SlotSource[] = (extensions.data?.plugins ?? []).flatMap((plugin) =>
+    plugin.slots.filter((slot) => slot.slot === "search_results").map((slot) => ({ plugin, slot })),
+  );
+  const slots = useSlotResults(sources, q);
+  const asking = asksPlugins(q);
+  // A plugin may still add results: the page's empty state waits for every section.
+  const pluginResults =
+    asking && ((extensions.isPending && extensions.isFetching) || slots.some((r) => slotLoading(r) || (r.data?.length ?? 0) > 0));
 
   return (
     <Page
@@ -69,7 +84,13 @@ export default function Search() {
           </div>
         </Delayed>
       ) : results.data.length === 0 ? (
-        <EmptyState title={t("search.noResults", { query: q })} />
+        pluginResults ? (
+          <p className={s.count} aria-live="polite">
+            {t("search.noLibraryResults", { query: q })}
+          </p>
+        ) : (
+          <EmptyState title={t("search.noResults", { query: q })} />
+        )
       ) : (
         <>
           <p className={s.count} aria-live="polite">
@@ -84,6 +105,11 @@ export default function Search() {
           </ul>
         </>
       )}
+      {asking &&
+        sources.map((source, i) => {
+          const result = slots[i];
+          return result && <PluginSlotSection key={`${source.plugin.id}:${source.slot.route}`} source={source} q={q} result={result} />;
+        })}
     </Page>
   );
 }
