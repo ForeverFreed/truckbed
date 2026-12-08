@@ -1033,7 +1033,7 @@
         "tags": [
           "items"
         ],
-        "summary": "Partially watched movies and episodes (\"Continue watching\").",
+        "summary": "Partially watched movies and episodes (\"Continue watching\"), most recently played first.\nThe server's `playback.continue_watching_count` and `playback.continue_watching_weeks`\nbound it: at most that many, played within that many weeks. `limit` can ask for fewer,\nnot more.",
         "operationId": "resume",
         "parameters": [
           {
@@ -2205,6 +2205,24 @@
             }
           },
           {
+            "name": "genre",
+            "in": "query",
+            "description": "Only titles with this genre (1–200 characters), compared without regard to the case of\nASCII letters: one section of a view grouped by genre.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "noGenre",
+            "in": "query",
+            "description": "`true`: only titles without a genre (the last section of a view grouped by genre). Not\ntogether with `genre`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "Page size, 1–500 (default 100).",
@@ -2230,6 +2248,210 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ItemPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries/{id}/items/genres": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "The genre sections of a library view (grouping by genre): one per genre with its number\nof titles, alphabetical, then the titles without a genre. Takes the same parameters as the\nitems list; the sort, `genre`, `noGenre`, `limit` and `offset` don't change the answer.",
+        "operationId": "genre_sections",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Library id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortField"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive title search.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "played",
+            "in": "query",
+            "description": "`true`: watched only; `false`: not yet watched.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "resolution",
+            "in": "query",
+            "description": "Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,\n`codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller\nwhose role hides them.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "codec",
+            "in": "query",
+            "description": "Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hdr",
+            "in": "query",
+            "description": "`true`: HDR only; `false`: SDR only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "addedWithinDays",
+            "in": "query",
+            "description": "Added in the last N days.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "minSize",
+            "in": "query",
+            "description": "Total size on disk, bytes.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "maxSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "missingMetadata",
+            "in": "query",
+            "description": "`true`: items missing an overview or poster.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "The filter builder's rules: a `FilterGroup` as JSON.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Only titles with this genre (1–200 characters), compared without regard to the case of\nASCII letters: one section of a view grouped by genre.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "noGenre",
+            "in": "query",
+            "description": "`true`: only titles without a genre (the last section of a view grouped by genre). Not\ntogether with `genre`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–500 (default 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenreSections"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -2370,6 +2592,24 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Only titles with this genre (1–200 characters), compared without regard to the case of\nASCII letters: one section of a view grouped by genre.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "noGenre",
+            "in": "query",
+            "description": "`true`: only titles without a genre (the last section of a view grouped by genre). Not\ntogether with `genre`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -8444,6 +8684,48 @@
           "value": {}
         }
       },
+      "GenreSectionDto": {
+        "type": "object",
+        "description": "One section of a library view grouped by genre.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Titles in it. A title with several genres is in each of their sections."
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The heading. Genres that differ only in the case of ASCII letters are one section,\nspelt as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over\n`sci-fi`). `null`: the titles without a genre, always the last section."
+          }
+        }
+      },
+      "GenreSections": {
+        "type": "object",
+        "description": "A library view's genre sections, alphabetical (`GET /libraries/{id}/items/genres`).",
+        "required": [
+          "sections",
+          "total"
+        ],
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenreSectionDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Titles in the view, each counted once."
+          }
+        }
+      },
       "GpuCaps": {
         "type": "object",
         "description": "What a GPU supports, as far as TruckBed cares.",
@@ -8518,6 +8800,14 @@
         "enum": [
           "amd",
           "nvidia"
+        ]
+      },
+      "GroupBy": {
+        "type": "string",
+        "description": "How a library view groups its titles.",
+        "enum": [
+          "none",
+          "genre"
         ]
       },
       "HardwareInfo": {
@@ -9486,6 +9776,10 @@
               "played": null,
               "resolutions": []
             }
+          },
+          "group": {
+            "$ref": "#/components/schemas/GroupBy",
+            "default": "none"
           },
           "order": {
             "$ref": "#/components/schemas/SortOrder",
@@ -11227,7 +11521,7 @@
       },
       "SavedQuery": {
         "type": "object",
-        "description": "What a smart view shows: a library view's sort, search, chips and filter-builder rules.",
+        "description": "What a smart view shows: a library view's sort, grouping, search, chips and filter-builder\nrules.",
         "properties": {
           "filter": {
             "oneOf": [
@@ -11250,6 +11544,10 @@
               "played": null,
               "resolutions": []
             }
+          },
+          "group": {
+            "$ref": "#/components/schemas/GroupBy",
+            "default": "none"
           },
           "order": {
             "$ref": "#/components/schemas/SortOrder",
@@ -11672,14 +11970,15 @@
       },
       "SortField": {
         "type": "string",
-        "description": "What a library view is sorted by. `size` is a file detail: refused (403) for a caller\nwhose role hides them.",
+        "description": "What a library view is sorted by. Titles without the value sort last in either direction\n(except by size, where they count as 0 bytes).\n- `release_date`: the premiere date; a title with only a year counts as that year's\n  1 January.\n- `resolution`: the largest picture among the title's files (a series: among its\n  episodes'): its class (SD, 720p, 1080p, 4K, as the resolution filter counts them), then\n  its width, then its height.\n\n`size` and `resolution` are file details: refused (403) for a caller whose role hides\nthem.",
         "enum": [
           "title",
           "date_added",
-          "year",
+          "release_date",
           "rating",
           "runtime",
-          "size"
+          "size",
+          "resolution"
         ]
       },
       "SortOrder": {

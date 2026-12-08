@@ -392,6 +392,28 @@
     "playback": {
       "additionalProperties": false,
       "properties": {
+        "continue_watching_count": {
+          "default": 20,
+          "description": "The most unfinished titles the Home page's Continue watching row shows, most recently played first, from 1 to 100.",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Titles in Continue watching",
+          "type": "integer",
+          "x-category": "playback",
+          "x-env": "TRUCKBED__PLAYBACK__CONTINUE_WATCHING_COUNT"
+        },
+        "continue_watching_weeks": {
+          "default": 0,
+          "description": "Weeks. A title last played longer ago than this isn't shown; its progress is kept, and playing it again brings it back. 0: however long ago.",
+          "format": "uint32",
+          "maximum": 520,
+          "minimum": 0,
+          "title": "Continue watching looks back",
+          "type": "integer",
+          "x-category": "playback",
+          "x-env": "TRUCKBED__PLAYBACK__CONTINUE_WATCHING_WEEKS"
+        },
         "history_min_seconds": {
           "default": 60,
           "description": "Seconds a playback must actually play before it goes into the watch history and the statistics. 0: every playback does.",

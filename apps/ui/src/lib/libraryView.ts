@@ -1,15 +1,16 @@
-import type { FilterField, FilterGroup, FilterRule, LibraryFilters, LibraryView, LibraryViewPrefs, Resolution, SavedQuery, SortField, SortOrder } from "@truckbed/api-client";
+import type { FilterField, FilterGroup, FilterRule, GroupBy, LibraryFilters, LibraryView, LibraryViewPrefs, Resolution, SavedQuery, SortField, SortOrder } from "@truckbed/api-client";
 
 /**
- * A library's view (sort, order, filters, grid/list) as it lives in the URL (DESIGN.md §5.2:
- * every filter and sort has a URL) and in the user's remembered preferences (§5.2 SHOULD).
- * URL keys: `sort`, `order`, `view`, `q`, `played` (1/0), `res` (comma list), `codec`
- * (comma list), `hdr` (1/0), `added` (days), `missing` (1), `where` (the "More filters"
- * rules, JSON) and `sv` (the smart view it was opened from).
+ * A library's view (sort, order, grouping, filters, grid/list) as it lives in the URL
+ * (DESIGN.md §5.2: every filter and sort has a URL) and in the user's remembered preferences
+ * (§5.2 SHOULD). URL keys: `sort`, `order`, `group` (`genre`), `view`, `q`, `played` (1/0),
+ * `res` (comma list), `codec` (comma list), `hdr` (1/0), `added` (days), `missing` (1),
+ * `where` (the "More filters" rules, JSON) and `sv` (the smart view it was opened from).
  */
 export type LibraryViewState = {
   sort: SortField;
   order: SortOrder;
+  group: GroupBy;
   view: LibraryView;
   q: string;
   filters: LibraryFilters;
@@ -20,18 +21,25 @@ export type LibraryViewState = {
 export const SORTS: { value: SortField; defaultOrder: SortOrder }[] = [
   { value: "title", defaultOrder: "asc" },
   { value: "date_added", defaultOrder: "desc" },
-  { value: "year", defaultOrder: "desc" },
+  { value: "release_date", defaultOrder: "desc" },
   { value: "rating", defaultOrder: "desc" },
   { value: "runtime", defaultOrder: "desc" },
   { value: "size", defaultOrder: "desc" },
+  { value: "resolution", defaultOrder: "desc" },
 ];
+
+/**
+ * Sort values from before the current API, as old URLs and bookmarks carry them: sort by year
+ * became sort by release date.
+ */
+const OLD_SORTS: Record<string, SortField> = { year: "release_date" };
 
 /**
  * What tells a file detail (size, resolution, codec, HDR). A role without file details gets
  * none of them from the server, which also refuses to sort or filter by them: the order and
  * the matches would tell what the fields don't.
  */
-const DETAIL_SORTS: readonly SortField[] = ["size"];
+const DETAIL_SORTS: readonly SortField[] = ["size", "resolution"];
 const DETAIL_FIELDS: readonly FilterField[] = ["resolution", "codec", "hdr", "size"];
 const DETAIL_COLUMNS: readonly string[] = ["resolution", "codec", "hdr", "size"];
 export const isDetailSort = (sort: SortField) => DETAIL_SORTS.includes(sort);
@@ -63,7 +71,7 @@ export const RESOLUTIONS: Resolution[] = ["uhd", "fhd", "hd", "sd"];
 export const ADDED_DAYS = [7, 30, 90] as const;
 
 /** URL keys that make up the view; if none is present, remembered preferences apply. */
-export const VIEW_KEYS = ["sort", "order", "view", "played", "res", "codec", "hdr", "added", "missing", "where", "sv"] as const;
+export const VIEW_KEYS = ["sort", "order", "group", "view", "played", "res", "codec", "hdr", "added", "missing", "where", "sv"] as const;
 
 const bool = (v: string | null) => (v === "1" ? true : v === "0" ? false : null);
 const list = (v: string | null) => (v ? v.split(",").filter(Boolean) : []);
@@ -73,14 +81,15 @@ export function defaultOrder(sort: SortField): SortOrder {
 }
 
 export function parseView(params: URLSearchParams): LibraryViewState {
-  const rawSort = params.get("sort");
-  const sort: SortField = SORTS.some((x) => x.value === rawSort) ? (rawSort as SortField) : "title";
+  const rawSort = params.get("sort") ?? "";
+  const sort: SortField = SORTS.find((x) => x.value === rawSort)?.value ?? OLD_SORTS[rawSort] ?? "title";
   const rawOrder = params.get("order");
   const order: SortOrder = rawOrder === "asc" || rawOrder === "desc" ? rawOrder : defaultOrder(sort);
   const added = Number(params.get("added"));
   return {
     sort,
     order,
+    group: params.get("group") === "genre" ? "genre" : "none",
     view: params.get("view") === "list" ? "list" : "grid",
     q: params.get("q") ?? "",
     filters: {
@@ -142,6 +151,7 @@ export function viewParams(v: Omit<LibraryViewState, "q" | "filter"> & { filter?
     where: v.filter && ((v.filter.rules ?? []).length || (v.filter.groups ?? []).length) ? JSON.stringify(v.filter) : null,
     sort: v.sort === "title" ? null : v.sort,
     order: v.order === defaultOrder(v.sort) ? null : v.order,
+    group: v.group === "none" ? null : v.group,
     view: v.view === "grid" ? null : v.view,
     played: f.played == null ? null : f.played ? "1" : "0",
     res: f.resolutions?.length ? f.resolutions.join(",") : null,
@@ -153,7 +163,7 @@ export function viewParams(v: Omit<LibraryViewState, "q" | "filter"> & { filter?
 }
 
 export function toPrefs(v: LibraryViewState, columns: string[]): LibraryViewPrefs {
-  return { view: v.view, sort: v.sort, order: v.order, filters: v.filters, columns };
+  return { view: v.view, sort: v.sort, order: v.order, group: v.group, filters: v.filters, columns };
 }
 
 /** Stable cache key for a view (everything that changes the server's answer). */
@@ -192,13 +202,13 @@ export function libraryQueryParams(v: LibraryViewState) {
 
 /** A smart view's saved query, from a library view. */
 export function toSavedQuery(v: LibraryViewState): SavedQuery {
-  return { sort: v.sort, order: v.order, search: v.q || null, filters: v.filters, filter: cleanFilter(v.filter) };
+  return { sort: v.sort, order: v.order, group: v.group, search: v.q || null, filters: v.filters, filter: cleanFilter(v.filter) };
 }
 
 /** URL params that open a smart view (its query, plus `sv` to name it). */
 export function savedQueryParams(id: number, q: SavedQuery): URLSearchParams {
   const p = new URLSearchParams();
-  const v = viewParams({ sort: q.sort, order: q.order, view: "grid", filters: q.filters, filter: q.filter ?? null });
+  const v = viewParams({ sort: q.sort, order: q.order, group: q.group, view: "grid", filters: q.filters, filter: q.filter ?? null });
   for (const [k, val] of Object.entries(v)) if (val !== null && k !== "view") p.set(k, val);
   if (q.search) p.set("q", q.search);
   p.set("sv", String(id));
@@ -216,6 +226,7 @@ export function sameQuery(v: LibraryViewState, q: SavedQuery, fileDetails = true
 const normalize = (q: SavedQuery): SavedQuery => ({
   sort: q.sort,
   order: q.order,
+  group: q.group,
   search: q.search || null,
   filters: {
     played: q.filters.played ?? null,

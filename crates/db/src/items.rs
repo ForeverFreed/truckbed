@@ -484,10 +484,25 @@ pub enum SortBy {
     #[default]
     Title,
     DateAdded,
-    Year,
+    /// The premiere date; a title with only a year counts as that year's 1 January.
+    ReleaseDate,
     Rating,
     Runtime,
     Size,
+    /// The picture size: the resolution class (as the filter chips and badges count it), then
+    /// the width, then the height, of the largest video among the title's files (a series:
+    /// among its episodes'). Ascending puts the smallest first.
+    Resolution,
+}
+
+/// Which titles of a library view a genre section shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GenreSection {
+    /// Titles with this genre, compared case-insensitively (ASCII letters, as SQLite's
+    /// `NOCASE` does).
+    Named(String),
+    /// Titles without any genre.
+    Without,
 }
 
 /// Resolution classes for filtering. Width counts too, so a 1920×800 scope film is 1080p.
@@ -536,6 +551,8 @@ pub struct ListQuery {
     pub missing_metadata: Option<bool>,
     /// The "More filters" builder's rules (DESIGN.md §10), on top of the chips above.
     pub expr: Option<FilterExpr>,
+    /// Only one genre section's titles (grouping by genre).
+    pub genre: Option<GenreSection>,
     pub limit: i64,
     pub offset: i64,
 }
@@ -766,10 +783,25 @@ impl ListQuery {
         let order = match self.sort {
             SortBy::Title => format!("q.sort_key {dir}"),
             SortBy::DateAdded => format!("q.created_at {dir}"),
-            SortBy::Year => format!("q.year IS NULL, q.year {dir}, q.premiere_date {dir}"),
+            SortBy::ReleaseDate => {
+                let date = "COALESCE(NULLIF(q.premiere_date, ''),
+                    CASE WHEN q.year IS NOT NULL THEN printf('%04d-01-01', q.year) END)";
+                format!("{date} IS NULL, {date} {dir}")
+            }
             SortBy::Rating => format!("q.community_rating IS NULL, q.community_rating {dir}"),
             SortBy::Runtime => format!("q.runtime_ms IS NULL, q.runtime_ms {dir}"),
             SortBy::Size => format!("q.total_size {dir}"),
+            SortBy::Resolution => {
+                // The class, 0 (SD) to 3 (4K), from the same thresholds as `Resolution`.
+                let (w, h) = ("COALESCE(q.video_width, 0)", "COALESCE(q.video_height, 0)");
+                let class = format!(
+                    "(({w} >= 3200 OR {h} >= 2000) + ({w} >= 1800 OR {h} >= 1000)
+                      + ({w} >= 1200 OR {h} >= 700))"
+                );
+                format!(
+                    "COALESCE(q.video_width, q.video_height) IS NULL, {class} {dir}, {w} {dir}, {h} {dir}"
+                )
+            }
         };
         format!(" ORDER BY {order}, q.sort_key, q.id")
     }
@@ -910,8 +942,78 @@ fn push_top_level(qb: &mut QueryBuilder<Sqlite>, library_id: i64, user_id: i64, 
             .push_bind(format!("%{}%", like_escape(s)))
             .push(" ESCAPE '\\'");
     }
+    match &query.genre {
+        Some(GenreSection::Named(genre)) => {
+            qb.push(" AND EXISTS (SELECT 1 FROM json_each(i.genres) g WHERE g.value = ")
+                .push_bind(genre.clone())
+                .push(" COLLATE NOCASE)");
+        }
+        Some(GenreSection::Without) => {
+            qb.push(" AND NOT EXISTS (SELECT 1 FROM json_each(i.genres))");
+        }
+        None => {}
+    }
     qb.push(") q WHERE 1 = 1");
     query.push_filters(qb);
+}
+
+/// A genre section of a library view: its heading and how many titles it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenreCount {
+    /// `None`: the titles without a genre.
+    pub genre: Option<String>,
+    pub count: i64,
+}
+
+/// The genre sections of a library view (its search and filters; `genre`, the sort and the
+/// paging ignored): one per genre, alphabetical, then the titles without a genre if there
+/// are any. Genres that differ only in case are one section, spelt as the variant that sorts
+/// first byte by byte (capitals before small letters: "Sci-Fi" over "sci-fi"). A title with
+/// several genres counts in each. Also returns the number of titles in the view.
+pub async fn genre_sections(
+    db: &Db,
+    library_id: i64,
+    user_id: i64,
+    query: &ListQuery,
+) -> Result<(Vec<GenreCount>, i64)> {
+    let all = ListQuery {
+        genre: None,
+        ..query.clone()
+    };
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT MIN(g.value) AS genre, COUNT(DISTINCT v.id) FROM (SELECT q.id FROM (",
+    );
+    push_top_level(&mut qb, library_id, user_id, &all);
+    qb.push(
+        ") v JOIN items gi ON gi.id = v.id, json_each(gi.genres) g
+         GROUP BY g.value COLLATE NOCASE ORDER BY genre COLLATE NOCASE, genre",
+    );
+    let rows: Vec<(String, i64)> = qb.build_query_as().fetch_all(db.pool()).await?;
+    let mut sections: Vec<GenreCount> = rows
+        .into_iter()
+        .map(|(genre, count)| GenreCount {
+            genre: Some(genre),
+            count,
+        })
+        .collect();
+
+    let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM (");
+    push_top_level(&mut count, library_id, user_id, &all);
+    let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
+    let without = ListQuery {
+        genre: Some(GenreSection::Without),
+        ..all
+    };
+    let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM (");
+    push_top_level(&mut count, library_id, user_id, &without);
+    let none: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
+    if none > 0 {
+        sections.push(GenreCount {
+            genre: None,
+            count: none,
+        });
+    }
+    Ok((sections, total))
 }
 
 /// Genres used by a library's top-level titles, for the filter builder's genre values.
@@ -1030,16 +1132,21 @@ pub async fn summary(db: &Db, id: i64, user_id: i64) -> Result<Option<ItemSummar
     Ok(qb.build_query_as().fetch_optional(db.pool()).await?)
 }
 
-/// Partially watched movies/episodes, most recently watched first.
+/// Partially watched movies/episodes, most recently watched first. With `since` (Unix ms),
+/// only those last played at or after it.
 pub async fn resume(
     db: &Db,
     user_id: i64,
     libraries: Option<&[i64]>,
+    since: Option<i64>,
     limit: i64,
 ) -> Result<Vec<ItemSummary>> {
     let mut qb = QueryBuilder::<Sqlite>::new("");
     push_summary_select(&mut qb, user_id);
     qb.push(" WHERE u.position_ms > 0 AND u.played = 0 AND i.kind IN ('movie', 'episode')");
+    if let Some(since) = since {
+        qb.push(" AND u.last_played_at >= ").push_bind(since);
+    }
     push_library_filter(&mut qb, libraries);
     qb.push(" ORDER BY u.last_played_at DESC LIMIT ");
     qb.push_bind(limit.clamp(1, 100));
@@ -2069,6 +2176,267 @@ mod tests {
         assert!(hdr);
     }
 
+    /// Adds a file with one video stream of this size to an item.
+    async fn add_video(db: &Db, item: i64, path: &str, (width, height): (i32, i32)) {
+        let (file, _) = upsert_file(db, item, path, 1_000, 1).await.unwrap();
+        set_probe(
+            db,
+            file,
+            &ProbeResult {
+                container: Some("matroska".into()),
+                duration_ms: Some(60_000),
+                bitrate: None,
+                streams: vec![MediaStream {
+                    index: 0,
+                    kind: Some(StreamKind::Video),
+                    codec: Some("h264".into()),
+                    width: Some(width),
+                    height: Some(height),
+                    ..Default::default()
+                }],
+                chapters: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Titles of a library view, in its order.
+    async fn titles(db: &Db, lib: i64, user: i64, q: ListQuery) -> Vec<String> {
+        let (rows, total) = list_top_level(db, lib, user, &ListQuery { limit: 50, ..q })
+            .await
+            .unwrap();
+        assert_eq!(rows.len() as i64, total);
+        rows.into_iter().map(|r| r.title).collect()
+    }
+
+    #[tokio::test]
+    async fn sort_by_resolution_takes_the_best_file_and_puts_titles_without_one_last() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", Role::User).await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        for (title, size) in [
+            ("Scope", (1920, 800)),
+            ("Wide", (1920, 1080)),
+            ("Hd", (1280, 720)),
+            ("Uhd", (3840, 2160)),
+            // 1080p by its height, narrower than the scope film.
+            ("Old", (1440, 1080)),
+        ] {
+            movie_with_video(&db, lib, title, 1_000, (size.0, size.1, "h264", None)).await;
+        }
+        // Two versions: the better one counts.
+        let versions =
+            movie_with_video(&db, lib, "Versions", 1_000, (1280, 720, "h264", None)).await;
+        add_video(&db, versions, "/m/Versions 1080p.mkv", (1920, 1080)).await;
+        upsert_scanned(
+            &db,
+            &scanned(lib, ItemKind::Movie, "movie:missing", "Missing"),
+        )
+        .await
+        .unwrap();
+        let sorted = |descending| ListQuery {
+            sort: SortBy::Resolution,
+            descending,
+            ..Default::default()
+        };
+        assert_eq!(
+            titles(&db, lib, user, sorted(false)).await,
+            ["Hd", "Old", "Scope", "Versions", "Wide", "Uhd", "Missing"],
+            "class, then width, then height; equal sizes by title; no file last"
+        );
+        assert_eq!(
+            titles(&db, lib, user, sorted(true)).await,
+            ["Uhd", "Versions", "Wide", "Scope", "Old", "Hd", "Missing"],
+            "a title without a file is last in both directions"
+        );
+
+        // A series sorts by its largest episode.
+        let shows = test_support::library(&db, LibraryKind::Shows).await;
+        let episode_of = |series: &str, n: i32| {
+            let db = db.clone();
+            let series = series.to_owned();
+            async move {
+                let (s, _) = upsert_scanned(
+                    &db,
+                    &scanned(
+                        shows,
+                        ItemKind::Series,
+                        &format!("series:{series}"),
+                        &series,
+                    ),
+                )
+                .await
+                .unwrap();
+                let identity = format!("season:{series}");
+                let mut season = scanned(shows, ItemKind::Season, &identity, "Season 1");
+                season.parent_id = Some(s);
+                let (season, _) = upsert_scanned(&db, &season).await.unwrap();
+                let identity = format!("episode:{series}:{n}");
+                let mut ep = scanned(shows, ItemKind::Episode, &identity, "Ep");
+                ep.parent_id = Some(season);
+                ep.index_number = Some(n);
+                upsert_scanned(&db, &ep).await.unwrap().0
+            }
+        };
+        let a1 = episode_of("A", 1).await;
+        let a2 = episode_of("A", 2).await;
+        let b1 = episode_of("B", 1).await;
+        episode_of("C", 1).await;
+        add_video(&db, a1, "/tv/a1.mkv", (1280, 720)).await;
+        add_video(&db, a2, "/tv/a2.mkv", (3840, 1600)).await;
+        add_video(&db, b1, "/tv/b1.mkv", (1920, 1080)).await;
+        let sorted = |descending| ListQuery {
+            sort: SortBy::Resolution,
+            descending,
+            ..Default::default()
+        };
+        assert_eq!(
+            titles(&db, shows, user, sorted(true)).await,
+            ["A", "B", "C"]
+        );
+        assert_eq!(
+            titles(&db, shows, user, sorted(false)).await,
+            ["B", "A", "C"]
+        );
+    }
+
+    #[tokio::test]
+    async fn sort_by_release_date_counts_a_bare_year_as_its_first_of_january() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", Role::User).await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        for (title, year, date) in [
+            ("Dated", Some(1999), Some("1999-05-01")),
+            ("Year only", Some(1999), None),
+            ("Later", Some(2001), Some("2001-01-01")),
+            ("Nothing", None, None),
+            ("Early", Some(1999), Some("1999-01-01")),
+        ] {
+            let identity = format!("movie:{title}");
+            let (id, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, &identity, title))
+                .await
+                .unwrap();
+            set_metadata(
+                &db,
+                id,
+                &ItemMetadata {
+                    year,
+                    premiere_date: date.map(Into::into),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let sorted = |descending| ListQuery {
+            sort: SortBy::ReleaseDate,
+            descending,
+            ..Default::default()
+        };
+        assert_eq!(
+            titles(&db, lib, user, sorted(false)).await,
+            ["Early", "Year only", "Dated", "Later", "Nothing"],
+            "the same day sorts by title; no date and no year last"
+        );
+        assert_eq!(
+            titles(&db, lib, user, sorted(true)).await,
+            ["Later", "Dated", "Early", "Year only", "Nothing"]
+        );
+    }
+
+    #[tokio::test]
+    async fn genre_sections_group_titles_case_insensitively() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", Role::User).await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        let mut ids = std::collections::HashMap::new();
+        for (title, genres) in [
+            ("A", vec!["Drama", "Sci-Fi"]),
+            ("B", vec!["sci-fi"]),
+            ("C", vec!["Comedy", "comedy"]),
+            ("D", vec![]),
+            ("E", vec!["Drama"]),
+        ] {
+            let identity = format!("movie:{title}");
+            let (id, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, &identity, title))
+                .await
+                .unwrap();
+            set_metadata(
+                &db,
+                id,
+                &ItemMetadata {
+                    genres: Some(genres.into_iter().map(Into::into).collect()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            ids.insert(title, id);
+        }
+        crate::user_data::set_played(&db, user, ids["E"], true)
+            .await
+            .unwrap();
+        let section = |genre: Option<&str>, count| GenreCount {
+            genre: genre.map(Into::into),
+            count,
+        };
+        let (sections, total) = genre_sections(&db, lib, user, &ListQuery::default())
+            .await
+            .unwrap();
+        assert_eq!(total, 5);
+        assert_eq!(
+            sections,
+            [
+                section(Some("Comedy"), 1),
+                section(Some("Drama"), 2),
+                section(Some("Sci-Fi"), 2),
+                section(None, 1),
+            ],
+            "one section per genre whatever its case, spelt capitals first; no genre last"
+        );
+        // The view's filters apply; its genre and paging don't.
+        let unwatched = ListQuery {
+            played: Some(false),
+            genre: Some(GenreSection::Without),
+            limit: 1,
+            ..Default::default()
+        };
+        let (sections, total) = genre_sections(&db, lib, user, &unwatched).await.unwrap();
+        assert_eq!(total, 4);
+        assert_eq!(sections[1], section(Some("Drama"), 1));
+
+        let in_section = |genre| ListQuery {
+            genre: Some(genre),
+            ..Default::default()
+        };
+        assert_eq!(
+            titles(
+                &db,
+                lib,
+                user,
+                in_section(GenreSection::Named("SCI-FI".into()))
+            )
+            .await,
+            ["A", "B"]
+        );
+        assert_eq!(
+            titles(
+                &db,
+                lib,
+                user,
+                in_section(GenreSection::Named("Comedy".into()))
+            )
+            .await,
+            ["C"],
+            "a title is listed once even when it names a genre twice"
+        );
+        assert_eq!(
+            titles(&db, lib, user, in_section(GenreSection::Without)).await,
+            ["D"]
+        );
+    }
+
     #[tokio::test]
     async fn similar_by_shared_genres() {
         let db = test_support::db().await;
@@ -2339,9 +2707,36 @@ mod tests {
         assert!(eps[1].summary.played);
         assert_eq!(eps[0].summary.position_ms, 145_000);
 
-        let resume_all = resume(&db, user, None, 10).await.unwrap();
+        let resume_all = resume(&db, user, None, None, 10).await.unwrap();
         assert_eq!(resume_all.len(), 1);
-        assert!(resume(&db, user, Some(&[]), 10).await.unwrap().is_empty());
+        assert!(
+            resume(&db, user, Some(&[]), None, 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        // Only titles played since a time: played two weeks ago, it's out of the last week.
+        let two_weeks = 14 * 86_400_000;
+        sqlx::query("UPDATE user_item_data SET last_played_at = ? WHERE item_id = ?")
+            .bind(now_ms() - two_weeks)
+            .bind(episodes[1])
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let week_ago = now_ms() - two_weeks / 2;
+        assert!(
+            resume(&db, user, None, Some(week_ago), 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            resume(&db, user, None, Some(week_ago - two_weeks), 10)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(latest(&db, user, Some(&[lib]), 10).await.unwrap().len(), 1);
 
         let (none, total) = list_top_level(

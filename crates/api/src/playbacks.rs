@@ -69,6 +69,10 @@ pub struct PlaybackPolicy {
     /// What players are told when the server stops or restarts; `None`: their own standard
     /// sentence.
     pub shutdown_message: Option<String>,
+    /// The most titles Continue watching shows.
+    pub continue_watching_count: u32,
+    /// Continue watching shows only titles played within this many weeks; 0: no limit.
+    pub continue_watching_weeks: u32,
 }
 
 impl Default for PlaybackPolicy {
@@ -77,6 +81,8 @@ impl Default for PlaybackPolicy {
             history_min_seconds: 60,
             paused_timeout_minutes: 0,
             shutdown_message: None,
+            continue_watching_count: 20,
+            continue_watching_weeks: 0,
         }
     }
 }
@@ -298,6 +304,8 @@ pub struct Playbacks {
     history_min_seconds: AtomicU32,
     paused_timeout_minutes: AtomicU32,
     shutdown_message: Mutex<Option<String>>,
+    continue_watching_count: AtomicU32,
+    continue_watching_weeks: AtomicU32,
     next_key: AtomicU64,
     next_message: AtomicU64,
     /// Added to the clock (ms): see [`Self::skip_ahead`].
@@ -316,6 +324,10 @@ impl Default for Playbacks {
             history_min_seconds: AtomicU32::new(PlaybackPolicy::default().history_min_seconds),
             paused_timeout_minutes: AtomicU32::new(0),
             shutdown_message: Mutex::default(),
+            continue_watching_count: AtomicU32::new(
+                PlaybackPolicy::default().continue_watching_count,
+            ),
+            continue_watching_weeks: AtomicU32::new(0),
             next_key: AtomicU64::new(1),
             next_message: AtomicU64::new(1),
             skipped_ms: AtomicU64::new(0),
@@ -351,6 +363,8 @@ impl Playbacks {
             history_min_seconds: self.history_min_seconds.load(Ordering::Relaxed),
             paused_timeout_minutes: self.paused_timeout_minutes.load(Ordering::Relaxed),
             shutdown_message: self.shutdown_message(),
+            continue_watching_count: self.continue_watching_count.load(Ordering::Relaxed),
+            continue_watching_weeks: self.continue_watching_weeks.load(Ordering::Relaxed),
         }
     }
 
@@ -360,6 +374,10 @@ impl Playbacks {
             .store(policy.history_min_seconds, Ordering::Relaxed);
         self.paused_timeout_minutes
             .store(policy.paused_timeout_minutes, Ordering::Relaxed);
+        self.continue_watching_count
+            .store(policy.continue_watching_count, Ordering::Relaxed);
+        self.continue_watching_weeks
+            .store(policy.continue_watching_weeks, Ordering::Relaxed);
         *self.shutdown_message.lock().expect("shutdown message lock") = policy.shutdown_message;
     }
 

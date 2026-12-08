@@ -211,7 +211,8 @@ export function useLibraries() {
 export function useResume() {
   return useQuery({
     queryKey: keys.resume,
-    queryFn: ({ signal }) => call(api.GET("/api/v1/items/resume", { params: { query: { limit: 20 } }, signal })),
+    // How many, and how far back, is the server's setting (playback.continue_watching_*).
+    queryFn: ({ signal }) => call(api.GET("/api/v1/items/resume", { signal })),
   });
 }
 

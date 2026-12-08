@@ -7,7 +7,8 @@
 #            MPEG-4 Part 2 in AVI (needs transcoding everywhere)
 #   tv/      a 2-episode season, H.264 720p 25 fps, standard naming
 #   many/    260 one-second movies sharing one file (hard links): a library big enough to
-#            scroll, page and virtualize in UI tests
+#            scroll, page and virtualize in UI tests; a movie.nfo gives each a release date
+#            and genres (none for the Garden titles), so it can be grouped by genre
 set -euo pipefail
 
 OUT="${1:-/state/media}"
@@ -126,7 +127,9 @@ for ep in 1 2; do
 done
 
 # 260 titles: 26 words x 10 nouns, years 1980-2005. One 1 s clip, hard-linked (copied where
-# the file system can't link), so the folder costs one file's space.
+# the file system can't link), so the folder costs one file's space. Genres go by the noun:
+# the Voyage titles spell Sci-Fi in small letters (grouping ignores case). The release date is
+# in the folder's year. The Garden titles have no .nfo: no genre, only the folder's year.
 seed="$OUT/many-seed.mkv"
 ff -f lavfi -i "testsrc2=size=640x360:rate=25:duration=1" -f lavfi -i "sine=duration=1" \
    "${X264[@]}" -crf 30 -c:a aac -b:a 64k "$seed"
@@ -135,9 +138,26 @@ n=0
 for adj in Amber Azure Bronze Cedar Coral Crimson Dusk Ember Frost Golden Hollow Ivory Jade \
            Lunar Maple Misty Onyx Pale Quiet Rust Silver Solar Tidal Umber Velvet Winter; do
     for noun in Archive Atlas Canyon Harbor Meridian Orchard River Signal Voyage Garden; do
-        title="$adj $noun ($((1980 + n % 26)))"
+        year=$((1980 + n % 26))
+        title="$adj $noun ($year)"
         mkdir -p "$OUT/many/$title"
         ln "$seed" "$OUT/many/$title/$title.mkv" 2>/dev/null || cp "$seed" "$OUT/many/$title/$title.mkv"
+        case "$noun" in
+            Archive) genres=(Documentary) ;;
+            Atlas | River) genres=(Adventure Drama) ;;
+            Canyon) genres=(Western) ;;
+            Harbor | Orchard) genres=(Drama Romance) ;;
+            Meridian | Signal) genres=(Sci-Fi Thriller) ;;
+            Voyage) genres=(sci-fi) ;;
+            Garden) genres=() ;;
+        esac
+        if [ "${#genres[@]}" -gt 0 ]; then
+            {
+                printf '<movie>\n  <premiered>%d-%02d-%02d</premiered>\n' "$year" $((n % 12 + 1)) $((n % 28 + 1))
+                printf '  <genre>%s</genre>\n' "${genres[@]}"
+                printf '</movie>\n'
+            } > "$OUT/many/$title/movie.nfo"
+        fi
         n=$((n + 1))
     done
 done

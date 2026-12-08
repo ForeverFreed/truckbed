@@ -65,13 +65,13 @@ test("list view sorts by header and is remembered for the library", async ({ pag
   await expect(rows.first()).toBeVisible();
   expect(await rows.count()).toBeLessThan(100);
   await table.getByRole("button", { name: "Year" }).click();
-  await expect(page).toHaveURL(/sort=year/);
+  await expect(page).toHaveURL(/sort=release_date/);
   await expect(table.getByRole("columnheader", { name: /Year/ })).toHaveAttribute("aria-sort", "descending");
   // Leaving and coming back without URL state restores the remembered view.
   await page.goto("/");
   await page.goto(`/library/${id}`);
   await expect(page).toHaveURL(/view=list/);
-  await expect(page).toHaveURL(/sort=year/);
+  await expect(page).toHaveURL(/sort=release_date/);
   // Enter on a row opens the item.
   await rows.first().focus();
   await page.keyboard.press("Enter");
@@ -88,7 +88,7 @@ test("list view sorts by header and is remembered for the library", async ({ pag
 
 test("W on a focused card toggles watched, with Undo", async ({ page }) => {
   const id = await libraryId(page, "Movies");
-  await page.goto(`/library/${id}?sort=year`);
+  await page.goto(`/library/${id}?sort=release_date`);
   const card = cards(page).first();
   await expect(card).toBeVisible();
   const title = (await card.getAttribute("title"))!;
@@ -116,7 +116,7 @@ test("the watched toast and its Undo outlive a card the change removes from the 
     if (holding) await held;
     await route.fallback();
   });
-  await page.goto(`/library/${id}?played=0&sort=year`);
+  await page.goto(`/library/${id}?played=0&sort=release_date`);
   await expect(cards(page).first()).toBeVisible();
   const href = (await cards(page).first().getAttribute("href"))!;
   const card = page.locator(`main a[href='${href}'][title]`);

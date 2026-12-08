@@ -2035,6 +2035,7 @@ async fn file_details_off_hides_them_everywhere() {
     };
     let refused = [
         "sort=size".to_owned(),
+        "sort=resolution&order=desc".to_owned(),
         "resolution=uhd".to_owned(),
         "codec=hevc".to_owned(),
         "hdr=true".to_owned(),
@@ -2046,7 +2047,7 @@ async fn file_details_off_hides_them_everywhere() {
         filter("size", "gt", json!(1)),
     ];
     for query in &refused {
-        for path in ["items", "items/ids"] {
+        for path in ["items", "items/ids", "items/genres"] {
             let uri = format!("/api/v1/libraries/{lib}/{path}?{query}");
             let ok = h.get(&uri, Some(&admin)).await;
             assert_eq!(
@@ -2070,7 +2071,9 @@ async fn file_details_off_hides_them_everywhere() {
     for query in [
         "sort=title&order=desc".to_owned(),
         "sort=runtime".to_owned(),
+        "sort=release_date&order=asc".to_owned(),
         "played=false&missingMetadata=true&addedWithinDays=99999".to_owned(),
+        "genre=Horror".to_owned(),
         filter("title", "contains", json!("ali")),
         filter("year", "gt", json!(1900)),
     ] {

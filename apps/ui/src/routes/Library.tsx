@@ -195,10 +195,11 @@ function LibraryPage({ id }: { id: number }) {
   const sortLabels: Record<SortField, string> = {
     title: t("library.sortTitle"),
     date_added: t("library.sortAdded"),
-    year: t("library.sortYear"),
+    release_date: t("library.sortReleaseDate"),
     rating: t("library.sortRating"),
     runtime: t("library.sortRuntime"),
     size: t("library.sortSize"),
+    resolution: t("library.sortResolution"),
   };
 
   const modified = smart ? !sameQuery(view, smart.query, fileDetails) : false;
@@ -659,10 +660,10 @@ function ItemTable({
   const resLabel: Record<Resolution, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
   const every: Column<ItemSummary>[] = [
     { id: "title", label: t("library.colTitle"), width: 320, minWidth: 160, sortField: "title", required: true, render: (r) => <span className={s.cellTitle}>{r.title}</span> },
-    { id: "year", label: t("library.colYear"), width: 80, align: "end", sortField: "year", render: (r) => r.year ?? "" },
+    { id: "year", label: t("library.colYear"), width: 80, align: "end", sortField: "release_date", render: (r) => r.year ?? "" },
     { id: "runtime", label: t("library.colRuntime"), width: 96, align: "end", sortField: "runtime", render: (r) => formatRuntime(r.runtimeMs) },
     { id: "rating", label: t("library.colRating"), width: 80, align: "end", sortField: "rating", render: (r) => (r.communityRating ? r.communityRating.toFixed(1) : "") },
-    { id: "resolution", label: t("library.colResolution"), width: 104, render: (r) => (r.media.resolution ? resLabel[r.media.resolution] : "") },
+    { id: "resolution", label: t("library.colResolution"), width: 104, sortField: "resolution", render: (r) => (r.media.resolution ? resLabel[r.media.resolution] : "") },
     { id: "codec", label: t("library.colCodec"), width: 96, mono: true, render: (r) => r.media.videoCodec ?? "" },
     { id: "hdr", label: t("library.colHdr"), width: 96, render: (r) => hdrLabel(r.media.hdr) },
     { id: "size", label: t("library.colSize"), width: 104, align: "end", sortField: "size", render: (r) => (r.media.size ? formatBytes(r.media.size) : "") },
