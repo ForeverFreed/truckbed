@@ -149,7 +149,8 @@ test("a click on the scrub bar moves it there once, without flashing back", asyn
   await page.goto(`/play/${movie}?t=0`);
   const thumb = page.getByRole("slider", { name: "Seek" });
   await expect.poll(async () => Number(await thumb.getAttribute("aria-valuemax"))).toBeGreaterThan(19);
-  await expect.poll(() => page.evaluate(() => document.querySelector("video")?.readyState ?? 0)).toBeGreaterThanOrEqual(2);
+  // The first segment is a transcode, which a busy machine can take several seconds over.
+  await expect.poll(() => page.evaluate(() => document.querySelector("video")?.readyState ?? 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
   // Every position the bar renders from here on.
   await thumb.evaluate((el) => {
     const seen: number[] = [];
@@ -160,7 +161,7 @@ test("a click on the scrub bar moves it there once, without flashing back", asyn
   const box = (await bar.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.75, box.y + box.height / 2);
   // The seek lands (15 s of 20) and playback or the paused frame settles there.
-  await expect.poll(() => page.evaluate(() => { const v = document.querySelector("video")!; return v.seeking ? 0 : v.currentTime; })).toBeGreaterThan(14);
+  await expect.poll(() => page.evaluate(() => { const v = document.querySelector("video")!; return v.seeking ? 0 : v.currentTime; }), { timeout: 15_000 }).toBeGreaterThan(14);
   await expect.poll(async () => Number(await thumb.getAttribute("aria-valuenow"))).toBeGreaterThan(14);
   const positions = await page.evaluate(() => (window as unknown as { __positions: number[] }).__positions);
   const jumped = positions.findIndex((p) => p > 14);

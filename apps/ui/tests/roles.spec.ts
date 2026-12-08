@@ -76,6 +76,11 @@ class Admin {
     this[kind].push(id);
   }
 
+  /** Stop tracking a role the test deleted itself: the server may give its id to another test's role. */
+  forget(kind: "roles", id: number) {
+    this[kind] = this[kind].filter((tracked) => tracked !== id);
+  }
+
   async listRoles(): Promise<Role[]> {
     const res = await this.api.get("/api/v1/roles");
     expect(res.status(), "roles").toBe(200);
@@ -473,7 +478,9 @@ test("Roles page: make a role, give it to a new user, and delete only what's unu
     await row(page, unused.name).getByRole("button", { name: `Delete ${unused.name}` }).click();
     await page.getByRole("dialog", { name: `Delete the role \u201c${unused.name}\u201d?` }).getByRole("button", { name: "Delete" }).click();
     await expect(row(page, unused.name)).toHaveCount(0);
-    expect((await admin.listRoles()).some((r) => r.id === unused.id)).toBe(false);
+    admin.forget("roles", unused.id);
+    // By name: a role another test makes meanwhile can take the freed id.
+    await expect.poll(async () => (await admin.listRoles()).some((r) => r.name === unused.name)).toBe(false);
   } finally {
     await admin.close();
   }
