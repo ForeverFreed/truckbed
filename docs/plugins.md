@@ -217,7 +217,7 @@ A plugin that provides `ui` names what it adds to the app in its manifest. Each 
 
 Each `route` is the exact path of a route the manifest lists (not one ending in `/*`). A slot's route lists `GET` and `POST`; a page's and a script's list `GET`. Titles have no control characters. A manifest that breaks any of this, has a `ui` section without providing `ui`, or provides `ui` with nothing in it isn't loaded.
 
-The server checks the manifest, the admin approves what it adds, and [`GET /ui/extensions`](#who-sees-what) lists it. The app shows [pages](#pages) with their bridge. Drawing slots and loading scripts are *(planned)*: until then a plugin's slots and scripts don't show in the app.
+The server checks the manifest, the admin approves what it adds, and [`GET /ui/extensions`](#who-sees-what) lists it. The app shows [pages](#pages) with their bridge and loads [scripts](#scripts). Drawing slots is *(planned)*: until then a plugin's slots don't show in the app.
 
 Text from a plugin (titles, labels, messages) is shown as text, never as markup, and isn't translated by the app. The plugin gets the viewer's `Accept-Language` with every call.
 
@@ -336,7 +336,7 @@ A small page:
 
 ### Scripts
 
-A script is JavaScript its route answers. The app loads it for every signed-in account that may call the route *(planned)*.
+A script is JavaScript its route answers. The app loads it for every signed-in account that may call the route.
 
 > **A script runs inside the app with the full access of whoever is signed in, and nothing sandboxes it.** It can do anything that person can: read their data, act as them, and change the server if they're an admin. Approve a plugin's scripts only if you trust the plugin's author completely.
 
@@ -345,7 +345,14 @@ Scripts are off twice over. Without both of these, nothing is loaded:
 - **The server setting** `plugins.allow_scripts` (Server → Plugins, under Plugin settings; off by default). It applies when saved.
 - **The plugin's approval.** Scripts are a capability of their own, shown with that warning when the plugin is turned on. A plugin that starts to bring scripts waits for approval again.
 
-A script gets the page and the HTTP API. The app's components and page structure are not a stable interface and can change in any release.
+How the app loads them:
+
+- Only once someone is signed in, and only what `GET /ui/extensions` lists for them; with nothing listed nothing is asked for.
+- Each script once per page load, in the list's order (plugins by id, their scripts as the manifest lists them), as a classic `<script>` with `data-truckbed-plugin="<plugin id>"`. The route must answer 2xx, a JavaScript content type (`text/javascript`, `application/javascript`), UTF-8, at most 2 MiB.
+- A script whose route fails (another status, a wrong type, too large) is skipped with a warning in the browser's console, and the app and the other scripts go on. An error a script throws while it runs is its own: the app doesn't catch it.
+- A script can't be unloaded. When one that ran is no longer listed (the setting turned off, the plugin turned off, removed or no longer approved, the viewer signed out or someone else signed in), the app reloads the page at once, and only once: it doesn't reload again within 30 seconds.
+
+**No script API.** A script gets the page and the HTTP API (`/api/v1/…`, with the viewer's session), and that's all. The app's DOM, its class names, its components and anything else inside it are not a stable interface and can change in any release.
 
 ### Who sees what
 
@@ -383,7 +390,7 @@ Other open clients see a plugin's new extensions at their next load or when they
 | Memory per plugin | 128 MiB |
 | Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 45 s (after waiting at most 10 s for the plugin to be free) |
 | Routes | 64 per plugin; requests up to 1 MiB, answers up to 16 MiB |
-| UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; 50 items per slot answer, 3 actions per item; a page's document up to 2 MiB; a page's requests through the bridge up to 1 MiB, answers up to 16 MiB, 6 at once; 5 toasts in 10 seconds |
+| UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; 50 items per slot answer, 3 actions per item; a page's document and a script up to 2 MiB; a page's requests through the bridge up to 1 MiB, answers up to 16 MiB, 6 at once; 5 toasts in 10 seconds |
 | HTTP | 30 s per request, 16 MiB per response, 5 redirects; `http`/`https` only |
 | Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |
 | Log lines | 4 KiB; `stdout` and `stderr` go to the server log too |

@@ -703,7 +703,7 @@ Agents: when building or reviewing a view, walk this list.
   - `apps/ui/src/components/` — shared components (Section 6), Radix wrappers included
   - `apps/ui/src/api/` — TanStack Query hooks over `@truckbed/api-client`
   - `apps/ui/src/player/` — the `Player` interface and the browser's engine (video element + hls.js); the player screen and its controls use only the interface, never an engine or the element's playback API
-  - `apps/ui/src/plugins/` — what plugins add to the app: a page's frame (its `srcdoc`, policy and the bridge, both sides of it)
+  - `apps/ui/src/plugins/` — what plugins add to the app: a page's frame (its `srcdoc`, policy and the bridge, both sides of it) and the script loader
   - `apps/ui/src/platform/` — everything device-specific (TV detection, remote Back keys, full screen, media keys, playback capabilities) and the bridge a native shell injects (`window.truckbedShell`, versioned)
   - `apps/ui/src/i18n/` — locale files (Section 15)
   - `apps/ui/src/routes/` — pages only; no one-off styled components here

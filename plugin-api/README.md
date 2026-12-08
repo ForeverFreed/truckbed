@@ -48,7 +48,7 @@ export_plugin!(Hello);
 
 ## Adding to the app
 
-A plugin that provides `ui` names in its manifest what it adds to the app: a slot (a section of results in search), pages, or scripts, each served by one of its routes. There's nothing to export for it beyond `routes`. The manifest's `ui` section, the JSON a slot's route answers, and the trust rules for scripts are in [`docs/plugins.md`](../docs/plugins.md#ui-extensions). The app shows pages; drawing slots and loading scripts are *(planned)*.
+A plugin that provides `ui` names in its manifest what it adds to the app: a slot (a section of results in search), pages, or scripts, each served by one of its routes. There's nothing to export for it beyond `routes`. The manifest's `ui` section, the JSON a slot's route answers, and the trust rules for scripts are in [`docs/plugins.md`](../docs/plugins.md#ui-extensions). The app shows pages and loads scripts; drawing slots is *(planned)*.
 
 ```json
 "provides": ["routes", "ui"],
@@ -69,6 +69,12 @@ A page is an HTML document a `GET` route answers (`routes::Response::html`), lis
 - **Keys:** Escape and a remote's Back go back unless the page calls `preventDefault()`. On a TV, arrows inside the page are the page's: make its controls reachable with them.
 
 The whole bridge, its limits and a complete example page are in [`docs/plugins.md`](../docs/plugins.md#pages). The probe's page (`testing/probe/src/lib.rs`, `PAGE`) uses each part.
+
+### Writing a script
+
+> **A script runs inside the app with the full access of whoever is signed in, and nothing sandboxes it.** It's only for plugins the server's owner trusts completely: it loads only with `plugins.allow_scripts` on and the plugin's scripts approved.
+
+A script is JavaScript a `GET` route answers with a JavaScript content type (`routes::Response::new(200, "text/javascript; charset=utf-8", source)`), listed under `ui.scripts`. The app runs it once per page load for every signed-in account that may call the route. There's no script API: a script gets the page and the HTTP API (`/api/v1/…`, with the viewer's session). The app's DOM, class names and internals are not a stable interface and change between releases, so a script that leans on them can break with any update. See [`docs/plugins.md`](../docs/plugins.md#scripts).
 
 ## A plugin outside this repo
 

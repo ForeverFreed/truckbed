@@ -4,8 +4,8 @@ import { reportUnreachable } from "./connection";
 
 /**
  * A plugin's own routes (`/api/v1/plugins/{id}/http{path}`, `docs/plugins.md` Routes), called
- * for what it adds to the app: a page's document (`usePluginDocument`) and the requests a page
- * makes through its bridge (`callPluginRoute`). The viewer's
+ * for what it adds to the app: a page's document (`usePluginDocument`), the requests a page
+ * makes through its bridge and the scripts the app loads (`callPluginRoute`). The viewer's
  * session goes with every call, like any other API call.
  */
 
@@ -100,7 +100,7 @@ export function answerError(answer: PluginAnswer): ApiError {
   return new ApiError(answer.status, code, message);
 }
 
-/** The most a page's document may be. */
+/** The most a page's document or a script may be. */
 export const MAX_DOCUMENT = 2 << 20;
 
 /**

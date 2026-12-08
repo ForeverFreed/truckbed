@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { isApiError, setMfaSetupRequiredHandler, setUnauthorizedHandler } from "@/api/client";
+import { useUiExtensions } from "@/api/extensions";
 import { keys, signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
@@ -99,6 +100,9 @@ function Boot() {
     setMfaSetupRequiredHandler(() => void qc.invalidateQueries({ queryKey: keys.me }));
   }, [qc]);
 
+  const signedIn = Boolean(me.data && !me.data.mfaSetupRequired);
+  const scripts = <PluginScripts signedIn={signedIn} />;
+
   if (setup.error) return <Centered><ErrorState error={setup.error} onRetry={() => void setup.refetch()} page /></Centered>;
   if (!setup.data) return <Delayed><Centered /></Delayed>;
   if (setup.data.setupRequired)
@@ -109,14 +113,52 @@ function Boot() {
     );
   if (me.data?.mfaSetupRequired)
     return (
-      <Suspense fallback={null}>
-        <ForcedSetup user={me.data} />
-      </Suspense>
+      <>
+        {scripts}
+        <Suspense fallback={null}>
+          <ForcedSetup user={me.data} />
+        </Suspense>
+      </>
     );
-  if (me.data) return <SignedIn user={me.data} />;
+  if (me.data)
+    return (
+      <>
+        {scripts}
+        <SignedIn user={me.data} />
+      </>
+    );
   if (me.error && !isApiError(me.error, 401))
     return <Centered><ErrorState error={me.error} onRetry={() => void me.refetch()} page /></Centered>;
-  if (me.error) return <SignedOut />;
+  if (me.error)
+    return (
+      <>
+        {scripts}
+        <SignedOut />
+      </>
+    );
+  return null;
+}
+
+/** Whether the script loader has run this page load: after that it also hears of an empty list. */
+let scriptsLoaded = false;
+
+/**
+ * Plugin scripts (`docs/plugins.md`, Scripts): the loader (`@/plugins/scripts`, its own chunk)
+ * comes only when the server lists scripts for the signed-in account. Once it has run, it is
+ * told of every change, an empty list and signing out included, so it can reload the page.
+ */
+function PluginScripts({ signedIn }: { signedIn: boolean }) {
+  const list = useUiExtensions(signedIn).data;
+  // Nothing to say while the signed-in account's list is still on its way.
+  const scripts = !signedIn ? [] : list ? list.plugins.flatMap((p) => p.scripts.map((s) => ({ plugin: p.id, route: s.route }))) : null;
+  const key = scripts && JSON.stringify(scripts);
+  useEffect(() => {
+    if (key === null) return;
+    const wanted = JSON.parse(key) as { plugin: string; route: string }[];
+    if (wanted.length === 0 && !scriptsLoaded) return;
+    scriptsLoaded = true;
+    void import("@/plugins/scripts").then((m) => m.syncScripts(wanted));
+  }, [key]);
   return null;
 }
 

@@ -8,7 +8,8 @@ import { settled } from "./wait";
  * Server → Plugins (DESIGN.md §11.2) against the real plugin host: install
  * (a file that isn't a plugin, then the probe test plugin built by dev/scripts/plugins.sh),
  * turning it on through the approval dialog (what it adds to the app, the scripts warning),
- * what it adds to the app (its pages through their navigation entries), its page with settings (save, secret masked, the
+ * what it adds to the app (its pages through their navigation entries, its script with
+ * `plugins.allow_scripts` on for a moment), its page with settings (save, secret masked, the
  * server's error), tasks (Run now, a failure showing up), turning it off and removing it. The
  * flow runs on one tier (the tiers share one server); it checks every screen it passes through
  * at every tier on the way (axe, no sideways scrolling, screenshots in /state/screens/p6d).
@@ -44,6 +45,12 @@ function trackErrors(page: Page) {
     if (m.type() === "error" && !/40[0-9]/.test(m.text()) && !blockedProbe) errors.push(m.text());
   });
   return errors;
+}
+
+/** `plugins.allow_scripts`, as the server has it now. */
+async function setAllowScripts(page: Page, on: boolean) {
+  const res = await page.request.put("/api/v1/settings/plugins", { data: { allow_scripts: on }, headers: { "If-Match": "*" } });
+  expect(res.ok(), await res.text()).toBeTruthy();
 }
 
 /** No sideways scrolling, no axe violations, a screenshot for review. */
@@ -216,6 +223,23 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   await expect(viewerPage.getByRole("heading", { name: "There's nothing here" })).toBeVisible();
   await viewer.close();
 
+  // Its script (docs/plugins.md, Scripts): approved with the plugin, loaded only while the
+  // server allows scripts. The setting goes back to what it was, whatever happens.
+  const scriptsWere = (await view()).allowScripts;
+  const probeScript = () => page.evaluate(() => (window as { __truckbedProbeScript?: boolean }).__truckbedProbeScript === true);
+  if (!scriptsWere) {
+    await page.reload();
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    await settled(page);
+    expect(await probeScript()).toBe(false);
+  }
+  try {
+    await setAllowScripts(page, true);
+    await page.goto("/");
+    await expect.poll(probeScript).toBe(true);
+  } finally {
+    await setAllowScripts(page, scriptsWere);
+  }
   await page.goto("/admin/plugins/probe");
 
   const saveBar = page.getByRole("region", { name: "Unsaved changes" });
