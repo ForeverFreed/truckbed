@@ -417,6 +417,14 @@ export const en = {
     noResults: "No results for \u201c{{query}}\u201d",
     count_one: "{{count}} result",
     count_other: "{{count}} results",
+    noLibraryResults: "Nothing in your libraries matches \u201c{{query}}\u201d.",
+  },
+  /** A plugin's section of results in search (DESIGN.md §6.11). The plugin's own texts are shown as they are. */
+  pluginSlots: {
+    failed: "Couldn't load these results.",
+    actionFor: "{{action}}: {{title}}",
+    actionFailed: "Couldn't do that. Try again in a moment.",
+    done: "Done.",
   },
   library: {
     notFound: "This library no longer exists",

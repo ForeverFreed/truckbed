@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.47.
+> **Status:** Living document. Version 0.48.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -403,6 +403,17 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 - Skeletons match the real layout's shapes exactly.
 - Show nothing for the first 300ms of a load; then the skeleton. Avoids flicker on fast responses.
 
+### 6.11 Plugin results in search
+A plugin can add a section of results to Search (`search_results`, [docs/plugins.md](docs/plugins.md#slots)). The app draws it with its own components from the JSON the plugin answers (`PluginSlotSection`).
+- **Place:** under the library's own results, one section per plugin slot in the order `GET /ui/extensions` lists them, each headed by the slot's title (`--text-h2`, an `<h2>` after the page's `<h1>`).
+- **Independent:** each section loads, fails and retries on its own; the library's results never wait for it or make way for it. It asks with the page's own debounced query, only from 2 characters.
+- **States:** loading is the section's heading over three skeleton rows (after 300 ms, §6.10); a failure is one quiet `--text-2` line under the heading (the plugin's message, else “Couldn't load these results.”) with **Try again**; a section with no results isn't shown, not even its heading (§6.3).
+- **No results:** the page's “No results for …” shows only when the libraries have none and no section has results or is still loading. While a plugin has some, the library part says “Nothing in your libraries matches …” instead.
+- **Layout: rows, not cards.** A result isn't a library title: no link to a details page, no card menu, no watched state, no Play. Each is a `--surface-1` row (`--radius-md`): a small poster (2:3, half of `--poster-min` wide, the `Artwork` box and its placeholder icon), then the title (`--text-h3`, two lines at most, the whole of it in the tooltip), the subtitle (`--text-small`, `--text-2`, two lines), the status as a neutral badge, and the actions as buttons. Rows fill fluid columns (at least two and a half `--poster-min` wide), one column on phones. Chosen over poster cards because actions with the plugin's labels don't fit under a 140 px poster, and a poster card promises a title that opens.
+- **Actions** are Secondary `sm` buttons (the view's one Primary stays the page's own, §6.1). Their labels may wrap inside the row, never past it. A button's spoken name adds the result's title (“Request: Dune”). While an action runs, its button shows the spinner and the item's other actions are disabled; a success toasts the plugin's message and shows the item it sends back in place; a failure toasts the plugin's message, or “Couldn't do that. Try again in a moment.” When the pressed button goes away with the change, focus moves to the item's next action, else the section's next one, else the item; never to `<body>`.
+- **Plugin text is data:** titles, subtitles, statuses, labels and messages are shown as plain text (never markup, never a URL or class name), cut to fixed lengths and not translated. Pictures come only from the plugin's own routes or its approved hosts, without a referrer; anything else shows the placeholder.
+- **Keys and remotes:** the rows are a `data-nav-group="grid"` (§12.4), so arrows move between the actions and a remote reaches them from the library's grid; Tab reaches every action.
+
 ---
 
 ## 7. Media presentation rules
@@ -645,7 +656,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 - Moving focus or hovering one card MUST NOT re-render the whole grid or row (matters on weak TV hardware). Keep focus/hover state local to the card; use `React.memo` on cards and rows where profiling shows a need. Check with the React DevTools profiler in TV mode; `tests/perf.spec.ts` checks it on every run (renders counted through the React DevTools hook on the production build, nothing added to the bundle).
 - Grids/lists virtualized past ~200 items. Libraries of 50,000+ items must stay smooth.
 - Fonts: `font-display: swap`, preloaded, subset.
-- No external network requests from the client except to the user's own server.
+- No external network requests from the client except to the user's own server. The one exception is pictures of a plugin's results from the hosts an admin approved for that plugin (§6.11).
 
 ---
 
@@ -814,3 +825,4 @@ Record every change to this document: date, what changed, why. Agents read this 
 | 2026-12-07 | v0.45: §11 Server → Users shows when each account was last active, filters to accounts inactive for 3, 6 or 12 months (a select in the page toolbar, kept in the URL), and the user dialog gets Send reset email beside the password field, disabled with the reason where it can't be sent | User administration ([decision](docs/decisions.md#inactive-accounts-and-reset-emails)): the owner prunes accounts nobody uses, and can send a reset link without turning on resets for everyone |
 | 2026-12-07 | v0.46: §5.1 the brand is the server's name with its logo or TruckBed's mark (sizes, no stretching, remembered so nothing swaps), and the tab title names the server; §11 Server → Appearance gets a Logo section; §11.1 the signed-out pages show the server's brand | Branding ([decision](docs/decisions.md#branding)): a server shared with family or friends shows its own name and logo, not the software's |
 | 2026-12-08 | v0.47: §11.2 the approval dialog and a plugin's What it can do list what it adds to the app (each slot and page in words, with its route) and its scripts, marked New like the other capabilities; a plugin with scripts carries a warning before it's approved, which says too when `plugins.allow_scripts` is off and leads to it | Plugin UI extensions ([decision](docs/decisions.md#plugin-ui-extensions)): adding to the app and scripts are capabilities the admin approves, and scripts run with the viewer's full access |
+| 2026-12-08 | v0.48: §6.11 plugin results in search: a section per plugin slot under the library's results, rows with a small poster rather than cards, Secondary action buttons with a spoken title, quiet error line with Try again, no section without results, the page's empty state waiting for every section, plugin text shown as text, pictures only from the plugin's routes or approved hosts; §16 allows those pictures | Plugin UI extensions ([decision](docs/decisions.md#plugin-ui-extensions)): the first slot, `search_results`, is drawn by the app's own components from untrusted JSON |

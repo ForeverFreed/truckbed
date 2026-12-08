@@ -12,13 +12,15 @@ export function Badge({
   children,
   tone = "neutral",
   icon,
+  className,
 }: {
   children: ReactNode;
   tone?: "neutral" | "accent" | "success" | "warning" | "danger" | "info";
   icon?: LucideIcon;
+  className?: string;
 }) {
   return (
-    <span className={cx(s.badge, s[tone])}>
+    <span className={cx(s.badge, s[tone], className)}>
       {icon && <Icon icon={icon} size="sm" />}
       {children}
     </span>

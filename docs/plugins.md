@@ -217,7 +217,7 @@ A plugin that provides `ui` names what it adds to the app in its manifest. Each 
 
 Each `route` is the exact path of a route the manifest lists (not one ending in `/*`). A slot's route lists `GET` and `POST`; a page's and a script's list `GET`. Titles have no control characters. A manifest that breaks any of this, has a `ui` section without providing `ui`, or provides `ui` with nothing in it isn't loaded.
 
-What the server does is in place: it checks the manifest, the admin approves what it adds, and [`GET /ui/extensions`](#who-sees-what) lists it. The app's side is *(planned)*: drawing slots, showing pages with their bridge, and loading scripts. Until then, a plugin's extensions don't show in the app.
+The server checks the manifest, the admin approves what it adds, and [`GET /ui/extensions`](#who-sees-what) lists it. The app draws slots ([below](#slots)). Showing pages with their bridge and loading scripts are *(planned)*: until then, a plugin's pages and scripts don't show in the app.
 
 Text from a plugin (titles, labels, messages) is shown as text, never as markup, and isn't translated by the app. The plugin gets the viewer's `Accept-Language` with every call.
 
@@ -253,6 +253,17 @@ The plugin names a slot and a route, and TruckBed's own components draw what the
 At most 50 items are shown; fields the app doesn't know are ignored. An answer other than 2xx shows its `message` (`{ "message": "..." }`) when it has one.
 
 `POST <route>` (with the same `?q=`) runs an action. The body is `{ "action": "<action id>", "item": "<item id>" }` as JSON. A 2xx answer is `{ "message": "Requested Dune", "item": { ... } }`: the message is shown, and `item`, when present, replaces the item acted on (a new `status`, other actions or none). Any other status shows its `message` as an error (`409 { "message": "Already requested" }`).
+
+**What the app does with the answer.** It treats it as untrusted:
+
+- **When it asks:** once the viewer stops typing (the search page's own pause), and only for a query of at least 2 characters (not counting spaces at the ends). A newer query cancels the request for the older one. The same query's results are reused for a minute before the plugin is asked again.
+- **Answers:** one larger than 512 KiB, one that isn't JSON, or one without an `items` list is an error: the section says it couldn't load the results, with **Try again**. So is any status other than 2xx, with the plugin's `message` instead when it gave one. The server's own errors (the plugin is off, crashed or too slow) show the plain line.
+- **Items:** one without an `id` of 1-200 characters or a `title` is left out, and the rest still show. When two have the same `id`, the first counts. After that, the first 50 are shown.
+- **Actions:** ones without an `id` of 1-200 characters or a `label` are left out, then the first 3 are shown.
+- **Texts are cut** with "…" at 200 characters (`title`, `subtitle`), 40 (`status`, `label`) and 300 (`message`). Control characters become spaces.
+- **Pictures:** a path must start with one `/`, with no `//`, no `\`, no `.` or `..` segment and no encoded `/` or `\`. It's loaded from `/api/v1/plugins/<id>/http<path>`. A URL must be `https`, with no user name or password, on one of the plugin's approved hosts (the host, ignoring case; `*` allows any). Anything else, or a picture that fails to load, shows the placeholder. Pictures are loaded lazily and without a `Referer`.
+- **A replacement `item`** is read the same way, and only taken when its `id` is the acted-on item's.
+- **A section with no results isn't shown.** The search page says “No results” only when the libraries and every plugin have none.
 
 ### Pages
 
@@ -309,7 +320,7 @@ Other open clients see a plugin's new extensions at their next load or when they
 | Memory per plugin | 128 MiB |
 | Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 45 s (after waiting at most 10 s for the plugin to be free) |
 | Routes | 64 per plugin; requests up to 1 MiB, answers up to 16 MiB |
-| UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; 50 items per slot answer, 3 actions per item |
+| UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; slot answers up to 512 KiB, with 50 items and 3 actions per item shown ([what the app does](#slots)) |
 | HTTP | 30 s per request, 16 MiB per response, 5 redirects; `http`/`https` only |
 | Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |
 | Log lines | 4 KiB; `stdout` and `stderr` go to the server log too |

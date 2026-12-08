@@ -1,5 +1,5 @@
 import { itemImageUrl, type ImageKind, type ImageRef, type ItemKind } from "@truckbed/api-client";
-import { Clapperboard, Film, Tv } from "lucide-react";
+import { Clapperboard, Film, Image as ImageIcon, Tv } from "lucide-react";
 import { useState } from "react";
 import { cx } from "@/lib/cx";
 import { Icon } from "./Icon";
@@ -49,6 +49,37 @@ export function Artwork({
         <div className={s.fallback} aria-hidden="true">
           <Icon icon={item.kind === "movie" ? Film : item.kind === "episode" ? Clapperboard : Tv} size="md" className={s.fallbackIcon} />
           <span className={s.fallbackTitle}>{item.title}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A picture from a URL that isn't the server's artwork (a plugin's result), in the same
+ * reserved box. Sent without a referrer. Missing or failing, it falls back to the type icon
+ * alone: the title is shown beside it.
+ */
+export function UrlArtwork({ src, shape, className }: { src: string | null; shape: ArtShape; className?: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const shown = src !== null && failed !== src;
+  return (
+    <div className={cx(s.box, s[shape], className)}>
+      {shown ? (
+        <img
+          className={cx(s.img, loaded === src && s.loaded)}
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={() => setLoaded(src)}
+          onError={() => setFailed(src)}
+        />
+      ) : (
+        <div className={s.fallback} aria-hidden="true">
+          <Icon icon={ImageIcon} size="md" className={s.fallbackIcon} />
         </div>
       )}
     </div>
