@@ -69,6 +69,7 @@ const SERVER_PAGES = {
   plugins: ["manage_plugins", "manage_settings"],
   activity: ["manage_libraries", "manage_users"],
   statistics: ["manage_users"],
+  metrics: ["manage_settings"],
   logs: ["manage_settings"],
   about: ["manage_settings"],
 } as const satisfies Record<string, readonly Permission[]>;
@@ -92,6 +93,7 @@ export const serverPages = (t: TFunction, view: SettingsView | undefined, can: C
     plugins: t("server.plugins"),
     activity: t("server.activity"),
     statistics: t("server.statistics"),
+    metrics: t("server.metrics"),
     logs: t("server.logs"),
     about: t("server.about"),
   };

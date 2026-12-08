@@ -59,7 +59,7 @@ What works today:
 **Dashboard**
 - Every server setting in one place, rendered from the typed settings registry, so nothing can be missing: search, defaults and reset per field, a restart flow, an audit log, export/import.
 - **Themes:** ten built in (dark, light and three animated ones), plus custom themes made in a configurator with a live preview. The server has a theme, and a role decides whether its users pick their own.
-- Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins. Admins can message someone watching (or everyone), stop a stream with a message, end playbacks left paused, and leave a message for players when the server restarts.
+- Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins. Admins can message someone watching (or everyone), stop a stream with a message, end playbacks left paused, and leave a message for players when the server restarts. Graphs show the server's processor, memory, graphics card and network use over the last hour up to 30 days.
 
 **Plugins**
 - WebAssembly plugins in a sandbox: they react to server events, add metadata sources and run scheduled tasks, and reach only the sites, storage and events an admin approved when turning them on. Install by upload in the dashboard or by dropping a file into the plugins folder; no restart.

@@ -234,3 +234,31 @@ One of `error`, `warn`, `info`, `debug` or `trace`, from quietest to noisiest. I
 be set per part of the server, e.g. `info,truckbed_transcode=debug` logs the ffmpeg command
 lines of each conversion. The `RUST_LOG` environment variable, when set, wins. Server → Logs
 shows the recent log live.
+
+## System metrics
+
+`metrics.enabled`: default on. `metrics.sample_seconds`: default 10 (5–300).
+`metrics.retention_days`: default 30 (1–365). All three apply after a restart.
+
+The server measures its processor, memory, graphics card and network use every
+`sample_seconds` for the graphs on Server → Metrics. What it measures is what its environment
+shows it:
+
+- **Processor and memory:** in a container, the container's own share (its cgroup), and the
+  memory total is the container's limit when one is set (`--memory`, `mem_limit`), otherwise
+  the machine's memory. On a machine without a container, the whole machine. Page cache the
+  kernel can drop at once doesn't count as used. Only measured on Linux.
+- **Graphics card:** the card transcoding uses when there is one. AMD cards are read from the
+  kernel's files for the card (`gpu_busy_percent`, `mem_info_vram_used`), so in Docker the
+  `--device /dev/dri` that transcoding needs is enough. NVIDIA cards are read through NVML,
+  the driver's management library, which the NVIDIA Container Toolkit passes in with
+  `--gpus all`; without it the page says the card's use can't be read. Intel cards aren't
+  measured yet *(planned)*.
+- **Network:** the bytes the server itself sends and receives over HTTP (video, pictures,
+  pages, uploads), as they go over the network (compressed where they are compressed). Other
+  programs on the machine, and the network card's own counters, don't count.
+
+Samples wait in memory and are written to the database about once a minute and when the
+server stops. Samples older than a day are averaged into 5-minute points, and points older
+than `retention_days` are deleted, so 30 days take a few megabytes. Turning recording off
+keeps what was recorded until it is older than the retention.

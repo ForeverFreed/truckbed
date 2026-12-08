@@ -1,0 +1,112 @@
+/* A line graph (Graph.tsx, DESIGN.md §11): a --surface-1 block, the line in the accent, the
+   scale in hairlines. */
+
+.graph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.title {
+  font: var(--text-h3);
+}
+
+.readout {
+  font: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.note,
+.summary {
+  margin: 0;
+  color: var(--text-2);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.plot {
+  position: relative;
+  block-size: var(--graph-h);
+  /* Room for the scale's top figure, which sits above the drawing, clear of the line. */
+  margin-block-start: var(--space-5);
+  border-radius: var(--radius-sm);
+  touch-action: pan-y;
+}
+
+.scaleTop {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  padding-block-end: var(--space-1);
+  color: var(--text-2);
+  font: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+[dir="rtl"] .scaleTop {
+  right: auto;
+  left: 0;
+}
+
+.svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+}
+
+.grid,
+.base,
+.cursor,
+.line {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+}
+
+.grid {
+  stroke: var(--border);
+  stroke-width: var(--hairline);
+  stroke-dasharray: 4 4;
+}
+
+.base {
+  stroke: var(--border);
+  stroke-width: var(--hairline);
+}
+
+.area {
+  fill: var(--accent);
+  fill-opacity: 0.16;
+}
+
+.line {
+  stroke: var(--accent);
+  stroke-width: var(--focus-ring);
+  stroke-linejoin: round;
+}
+
+.cursor {
+  stroke: var(--text-2);
+  stroke-width: var(--hairline);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--text-2);
+  font: var(--text-micro);
+}
