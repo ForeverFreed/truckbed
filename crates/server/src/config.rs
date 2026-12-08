@@ -347,7 +347,8 @@ pub struct AuthSettings {
     /// Password reset by email
     ///
     /// "Forgot password?" on the sign-in page sends a reset link to the account's confirmed
-    /// email address. Needs email to be set up.
+    /// email address. Needs email to be set up. Someone who manages users can send that link
+    /// from Server → Users whether or not this is on.
     pub password_reset: bool,
     /// Require two-step sign-in
     ///

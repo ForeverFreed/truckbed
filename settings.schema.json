@@ -17,7 +17,7 @@
         },
         "password_reset": {
           "default": false,
-          "description": "\"Forgot password?\" on the sign-in page sends a reset link to the account's confirmed email address. Needs email to be set up.",
+          "description": "\"Forgot password?\" on the sign-in page sends a reset link to the account's confirmed email address. Needs email to be set up. Someone who manages users can send that link from Server → Users whether or not this is on.",
           "title": "Password reset by email",
           "type": "boolean",
           "x-category": "users",

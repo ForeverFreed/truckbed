@@ -144,6 +144,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(users::my_devices, users::sign_out_other_devices))
         .routes(routes!(users::sign_out_device))
         .routes(routes!(users::user_devices, users::sign_out_user))
+        .routes(routes!(users::send_password_reset))
         .routes(routes!(
             libraries::list_libraries,
             libraries::create_library

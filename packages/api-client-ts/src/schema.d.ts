@@ -2157,7 +2157,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every account on the server. */
+        /** Every account on the server, or only the inactive ones. */
         get: operations["list_users"];
         put?: never;
         /** Creates an account. */
@@ -2265,6 +2265,29 @@ export interface paths {
          *     permission, and every permission the user's role holds.
          */
         delete: operations["reset_user_mfa"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Emails the account a password reset link, at its confirmed address. The same rules as
+         *     setting its password (`PATCH /users/{id}`) apply, and the same as a reset someone asks
+         *     for on the sign-in page: one email per account every few minutes, none for a disabled
+         *     account. Works whether or not `auth.password_reset` offers resets on the sign-in page,
+         *     as long as email links can be sent (`smtp` and `server.public_url` set).
+         */
+        post: operations["send_password_reset"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4857,6 +4880,12 @@ export interface components {
             /** Format: int64 */
             id: number;
             languageDefaults?: components["schemas"]["LanguageDefaults"] | null;
+            /**
+             * Format: int64
+             * @description The account's last signed-in request or sign-in (unix ms, recorded at most once a
+             *     minute); `null` if it was never used. Signing its devices out keeps it.
+             */
+            lastActiveAt?: number | null;
             /**
              * @description Where the account's libraries come from: the role (`role`), the role plus
              *     `ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`).
@@ -9938,7 +9967,13 @@ export interface operations {
     };
     list_users: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Only accounts inactive for at least 3, 6 or 12 calendar months: last active (or, never
+                 *     active, made) that long ago or longer. Absent: every account.
+                 */
+                inactiveMonths?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9951,6 +9986,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserDto"][];
+                };
+            };
+            /** @description `inactiveMonths` isn't 3, 6 or 12 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
             403: {
@@ -10292,6 +10336,71 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    send_password_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The email is on its way */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The account's role has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `email_links_unavailable` (email or the server's public address isn't set up), `no_email_address` (the account has no confirmed address) or `account_disabled` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `reset_email_recent`: one went to this account in the last few minutes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `email_failed` */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

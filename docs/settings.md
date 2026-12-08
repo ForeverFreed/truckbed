@@ -198,6 +198,11 @@ With `auth.verify_email` on, new accounts must open a link sent to their email a
 they can sign in. Their address then counts as confirmed, so password reset links can go
 there.
 
+`auth.password_reset` puts "Forgot password?" on the sign-in page. Whatever it is, someone who
+manages users can send an account the reset email from Server → Users (Edit → Send reset
+email), as long as [email](#email) and the [public address](#public-address) are set up and
+the account has a confirmed address.
+
 ## Require two-step sign-in
 
 `auth.require_mfa`: `off` (default), `admins` or `everyone`. `admins` covers everyone whose

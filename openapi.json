@@ -6519,8 +6519,21 @@
         "tags": [
           "users"
         ],
-        "summary": "Every account on the server.",
+        "summary": "Every account on the server, or only the inactive ones.",
         "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "inactiveMonths",
+            "in": "query",
+            "description": "Only accounts inactive for at least 3, 6 or 12 calendar months: last active (or, never\nactive, made) that long ago or longer. Absent: every account.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6530,6 +6543,16 @@
                   "items": {
                     "$ref": "#/components/schemas/UserDto"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`inactiveMonths` isn't 3, 6 or 12",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -6967,6 +6990,81 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/password-reset": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Emails the account a password reset link, at its confirmed address. The same rules as\nsetting its password (`PATCH /users/{id}`) apply, and the same as a reset someone asks\nfor on the sign-in page: one email per account every few minutes, none for a disabled\naccount. Works whether or not `auth.password_reset` offers resets on the sign-in page,\nas long as email links can be sent (`smtp` and `server.public_url` set).",
+        "operationId": "send_password_reset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The email is on its way"
+          },
+          "403": {
+            "description": "The account's role has a permission you don't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`email_links_unavailable` (email or the server's public address isn't set up), `no_email_address` (the account has no confirmed address) or `account_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`reset_email_recent`: one went to this account in the last few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`email_failed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -13723,6 +13821,14 @@
                 "type": "null"
               }
             ]
+          },
+          "lastActiveAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account's last signed-in request or sign-in (unix ms, recorded at most once a\nminute); `null` if it was never used. Signing its devices out keeps it."
           },
           "libraryAccess": {
             "$ref": "#/components/schemas/LibraryAccess",

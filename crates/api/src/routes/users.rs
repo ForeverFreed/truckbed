@@ -3,15 +3,18 @@
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
 use truckbed_auth::{check_display_name, check_password_policy, check_username};
 use truckbed_core::events::Event;
 use truckbed_core::model::LibraryAccess;
+use truckbed_db::accounts::{self, EmailPurpose};
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
+use utoipa::IntoParams;
 
 use crate::dto::{
     CreateUserRequest, DeviceDto, UpdateMeRequest, UpdateUserRequest, UserDto, UserPreferences,
@@ -53,20 +56,48 @@ pub(crate) fn within_reach(actor: &User, target: &User) -> ApiResult<()> {
     }
 }
 
-/// Every account on the server.
-#[utoipa::path(get, path = "/users", tag = "users",
-    responses((status = 200, body = [UserDto]), (status = 403, body = truckbed_core::ApiErrorBody)))]
+/// The inactive periods the users list filters by, in months.
+const INACTIVE_MONTHS: [u32; 3] = [3, 6, 12];
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct UsersParams {
+    /// Only accounts inactive for at least 3, 6 or 12 calendar months: last active (or, never
+    /// active, made) that long ago or longer. Absent: every account.
+    pub inactive_months: Option<u32>,
+}
+
+/// The account whose password `actor` may set, or send a reset email for: it exists (404)
+/// and is [`within_reach`] (403).
+async fn password_target(state: &AppState, actor: &User, id: i64) -> ApiResult<User> {
+    let target = users::get(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user"))?;
+    within_reach(actor, &target)?;
+    Ok(target)
+}
+
+/// Every account on the server, or only the inactive ones.
+#[utoipa::path(get, path = "/users", tag = "users", params(UsersParams),
+    responses(
+        (status = 200, body = [UserDto]),
+        (status = 400, description = "`inactiveMonths` isn't 3, 6 or 12", body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_users(
     State(state): State<AppState>,
     _manager: ManageUsers,
+    Query(params): Query<UsersParams>,
 ) -> ApiResult<Json<Vec<UserDto>>> {
-    Ok(Json(
-        users::list(&state.db)
-            .await?
-            .into_iter()
-            .map(Into::into)
-            .collect(),
-    ))
+    let list = match params.inactive_months {
+        None => users::list(&state.db).await?,
+        Some(months) if INACTIVE_MONTHS.contains(&months) => {
+            users::list_inactive(&state.db, months, truckbed_db::now_ms()).await?
+        }
+        Some(_) => return Err(ApiError::bad_request("inactiveMonths must be 3, 6 or 12")),
+    };
+    Ok(Json(list.into_iter().map(Into::into).collect()))
 }
 
 /// Creates an account.
@@ -165,10 +196,7 @@ pub async fn update_user(
     Path(id): Path<i64>,
     Json(req): Json<UpdateUserRequest>,
 ) -> ApiResult<Json<UserDto>> {
-    let existing = users::get(&state.db, id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("user"))?;
-    within_reach(&actor.user, &existing)?;
+    let existing = password_target(&state, &actor.user, id).await?;
     // The role, when the request names another one than the account has.
     let new_role = match (req.role_id, req.role) {
         (Some(role_id), _) if role_id != existing.role_id => {
@@ -265,6 +293,75 @@ pub async fn delete_user(
     }
     state.bus.publish(Event::UserDeleted { user_id: id });
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn links_unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "email_links_unavailable",
+        "this server can't send email links: set up email and the server's public address",
+    )
+}
+
+/// Emails the account a password reset link, at its confirmed address. The same rules as
+/// setting its password (`PATCH /users/{id}`) apply, and the same as a reset someone asks
+/// for on the sign-in page: one email per account every few minutes, none for a disabled
+/// account. Works whether or not `auth.password_reset` offers resets on the sign-in page,
+/// as long as email links can be sent (`smtp` and `server.public_url` set).
+#[utoipa::path(post, path = "/users/{id}/password-reset", tag = "users",
+    params(("id" = i64, Path, description = "User id")),
+    responses(
+        (status = 202, description = "The email is on its way"),
+        (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "`email_links_unavailable` (email or the server's public address isn't set up), `no_email_address` (the account has no confirmed address) or `account_disabled`", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "`reset_email_recent`: one went to this account in the last few minutes", body = truckbed_core::ApiErrorBody),
+        (status = 502, description = "`email_failed`", body = truckbed_core::ApiErrorBody),
+    ))]
+pub async fn send_password_reset(
+    State(state): State<AppState>,
+    ManageUsers(actor): ManageUsers,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let target = password_target(&state, &actor.user, id).await?;
+    if !state.accounts.policy().can_send_links() {
+        return Err(links_unavailable());
+    }
+    if target.disabled {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "account_disabled",
+            "this account is disabled: enable it first",
+        ));
+    }
+    let Some(email) = target.email.as_deref().filter(|_| target.email_verified) else {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "no_email_address",
+            "this account has no confirmed email address",
+        ));
+    };
+    let recent = accounts::last_email_token_at(&state.db, id, EmailPurpose::ResetPassword)
+        .await?
+        .is_some_and(|at| {
+            truckbed_db::now_ms() - at < crate::emails::RESEND_AFTER.as_millis() as i64
+        });
+    if recent {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "reset_email_recent",
+            "a reset email went to this account in the last few minutes: try again later",
+        ));
+    }
+    if !crate::emails::send_reset_link(&state, id, &target.display_name, email).await? {
+        return Err(links_unavailable());
+    }
+    tracing::info!(
+        user_id = id,
+        by = actor.user.id,
+        "password reset email sent by an admin"
+    );
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// Your UI preferences (defaults until first saved).
