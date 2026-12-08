@@ -682,7 +682,8 @@ impl SettingsSection for MetadataSettings {
 pub struct ServerSettings {
     /// Server name
     ///
-    /// Shown to users and on the sign-in screens of apps.
+    /// Shown in the app beside the logo, on the sign-in page and in the browser tab, and in
+    /// emails, invites and authenticator apps.
     #[schemars(extend("x-restart" = true))]
     pub name: String,
     /// Listen address

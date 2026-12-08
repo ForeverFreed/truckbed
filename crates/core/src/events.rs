@@ -28,8 +28,8 @@ pub enum Event {
     RoleUpdated { role_id: i64 },
     #[serde(rename_all = "camelCase")]
     RoleDeleted { role_id: i64 },
-    /// The server's theme changed, or a custom theme was added, changed or deleted: the
-    /// theme someone sees may have changed with it.
+    /// The server's theme or logo changed, or a custom theme was added, changed or deleted:
+    /// what someone sees may have changed with it.
     AppearanceChanged,
     #[serde(rename_all = "camelCase")]
     LibraryCreated { library_id: i64, kind: LibraryKind },

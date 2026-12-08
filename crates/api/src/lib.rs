@@ -20,6 +20,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 pub mod accounts;
+pub mod branding;
 pub mod dto;
 pub mod emails;
 pub mod error;
@@ -32,8 +33,8 @@ pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use routes::{
-    account, auth, history, invites, items, libraries, metrics, notifications, playback, playlists,
-    plugins, roles, security, series, settings, system, themes, users, views,
+    account, auth, history, invites, items, libraries, logo, metrics, notifications, playback,
+    playlists, plugins, roles, security, series, settings, system, themes, users, views,
 };
 
 #[derive(OpenApi)]
@@ -100,6 +101,7 @@ impl Modify for Security {
 fn api_router() -> OpenApiRouter<AppState> {
     let v1 = OpenApiRouter::new()
         .routes(routes!(system_info))
+        .routes(routes!(logo::get_logo, logo::delete_logo))
         .routes(routes!(openapi_json))
         .routes(routes!(auth::setup_status, auth::setup))
         .routes(routes!(auth::login))
@@ -244,6 +246,8 @@ fn api_router() -> OpenApiRouter<AppState> {
             plugins::get_plugin_settings,
             plugins::put_plugin_settings
         ))
+        // The logo's body is read with its own limit (`branding::MAX_LOGO_BYTES`).
+        .routes(routes!(logo::put_logo))
         // Plugin files are larger than the default body limit.
         .merge(
             OpenApiRouter::new()
@@ -306,12 +310,15 @@ async fn health() -> Json<Health> {
     })
 }
 
-/// Public information about this server. Needs no authentication, so clients can show
-/// which server they're talking to before login.
+/// Public information about this server: its name and its logo. Needs no authentication,
+/// so clients can show which server they're talking to before login.
 #[utoipa::path(get, path = "/system/info", tag = "system", security(),
     responses((status = 200, description = "Server information", body = ServerInfo)))]
 async fn system_info(State(state): State<AppState>) -> Json<ServerInfo> {
-    Json(ServerInfo::current(state.server_name.clone()))
+    Json(ServerInfo {
+        logo_url: state.branding.logo().map(|logo| logo.url()),
+        ..ServerInfo::current(state.server_name.clone())
+    })
 }
 
 /// This API's OpenAPI document.

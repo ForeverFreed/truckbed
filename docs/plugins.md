@@ -117,7 +117,7 @@ Subscribing to an event means it's delivered to `on-event` with its kind and a J
 |---|---|
 | `user_created`, `user_updated`, `user_deleted` | `userId` |
 | `role_created`, `role_updated`, `role_deleted` | `roleId` |
-| `appearance_changed` (the server's theme or a custom theme changed) | none |
+| `appearance_changed` (the server's theme or logo, or a custom theme, changed) | none |
 | `library_created` | `libraryId`, `kind` |
 | `library_updated`, `library_deleted`, `library_scan_started` | `libraryId` |
 | `library_scan_finished` | `libraryId`, `added`, `updated`, `removed`, `failed` |

@@ -275,6 +275,7 @@ pub async fn start(
         setup_token: Mutex::new(setup_token),
         setup_token_file,
         image_cache: dirs.cache.join("images"),
+        branding: truckbed_api::branding::Branding::load(dirs.data.join("branding")).await,
         subtitle_cache: dirs.cache.join("subtitles"),
         transcoder,
         hardware,

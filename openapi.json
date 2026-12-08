@@ -6065,7 +6065,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Public information about this server. Needs no authentication, so clients can show\nwhich server they're talking to before login.",
+        "summary": "Public information about this server: its name and its logo. Needs no authentication,\nso clients can show which server they're talking to before login.",
         "operationId": "system_info",
         "responses": {
           "200": {
@@ -6080,6 +6080,118 @@
           }
         },
         "security": []
+      }
+    },
+    "/api/v1/system/logo": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "The server's logo (PNG). Needs no sign-in. Use `logoUrl` from `GET /system/info`: with\nthe current version the response is cached for good; without it, or with an old one,\nclients check again each time.",
+        "operationId": "get_logo",
+        "parameters": [
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The version from `logoUrl`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The logo",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "404": {
+            "description": "There is no logo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      },
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Sets the server's logo, shown instead of TruckBed's mark in the app and on the sign-in\npage. Send the image itself as the body: PNG, JPEG or WebP, at most 1 MiB, checked by its\ncontent (a file's name or `Content-Type` doesn't count; SVG isn't accepted). It's stored as a\nPNG no larger than 1024 × 256 px. Publishes `appearance_changed`; `GET /system/info` then\ngives its `logoUrl`.",
+        "operationId": "put_logo",
+        "requestBody": {
+          "description": "The picture",
+          "content": {
+            "image/*": {
+              "schema": {
+                "$ref": "#/components/schemas/BinaryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "400": {
+            "description": "Not a PNG, JPEG or WebP picture that can be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`logo_too_large`: over 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Removes the server's logo: TruckBed's mark shows again. Publishes `appearance_changed`.",
+        "operationId": "delete_logo",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/system/logs": {
@@ -8502,7 +8614,7 @@
           },
           {
             "type": "object",
-            "description": "The server's theme changed, or a custom theme was added, changed or deleted: the\ntheme someone sees may have changed with it.",
+            "description": "The server's theme or logo changed, or a custom theme was added, changed or deleted:\nwhat someone sees may have changed with it.",
             "required": [
               "type"
             ],
@@ -12390,6 +12502,13 @@
           "arch": {
             "type": "string",
             "description": "CPU architecture (`x86_64`, `aarch64`, ...)."
+          },
+          "logoUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owner's logo (`GET /system/logo`, a PNG), shown instead of TruckBed's mark;\n`null` without one. The URL changes whenever the logo does."
           },
           "name": {
             "type": "string",

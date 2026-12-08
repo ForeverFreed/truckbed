@@ -168,6 +168,7 @@ impl HarnessBuilder {
             setup_token: Mutex::new(Some(SETUP_TOKEN.into())),
             setup_token_file: None,
             image_cache: dir.path().to_path_buf(),
+            branding: truckbed_api::branding::Branding::load(dir.path().join("branding")).await,
             subtitle_cache: dir.path().join("subtitles"),
             transcoder: truckbed_transcode::TranscodeManager::start(
                 truckbed_transcode::TranscodeConfig {

@@ -1998,13 +1998,42 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Public information about this server. Needs no authentication, so clients can show
-         *     which server they're talking to before login.
+         * Public information about this server: its name and its logo. Needs no authentication,
+         *     so clients can show which server they're talking to before login.
          */
         get: operations["system_info"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The server's logo (PNG). Needs no sign-in. Use `logoUrl` from `GET /system/info`: with
+         *     the current version the response is cached for good; without it, or with an old one,
+         *     clients check again each time.
+         */
+        get: operations["get_logo"];
+        /**
+         * Sets the server's logo, shown instead of TruckBed's mark in the app and on the sign-in
+         *     page. Send the image itself as the body: PNG, JPEG or WebP, at most 1 MiB, checked by its
+         *     content (a file's name or `Content-Type` doesn't count; SVG isn't accepted). It's stored as a
+         *     PNG no larger than 1024 × 256 px. Publishes `appearance_changed`; `GET /system/info` then
+         *     gives its `logoUrl`.
+         */
+        put: operations["put_logo"];
+        post?: never;
+        /** Removes the server's logo: TruckBed's mark shows again. Publishes `appearance_changed`. */
+        delete: operations["delete_logo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4352,6 +4381,11 @@ export interface components {
             apiVersion: number;
             /** @description CPU architecture (`x86_64`, `aarch64`, ...). */
             arch: string;
+            /**
+             * @description The owner's logo (`GET /system/logo`, a PNG), shown instead of TruckBed's mark;
+             *     `null` without one. The URL changes whenever the logo does.
+             */
+            logoUrl?: string | null;
             /** @description Display name chosen by the server owner. */
             name: string;
             /** @description Operating system the server runs on (`linux`, `windows`, ...). */
@@ -9616,6 +9650,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerInfo"];
+                };
+            };
+        };
+    };
+    get_logo: {
+        parameters: {
+            query?: {
+                /** @description The version from `logoUrl`. */
+                v?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The logo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description There is no logo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    put_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The picture */
+        requestBody: {
+            content: {
+                "image/*": components["schemas"]["BinaryBody"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a PNG, JPEG or WebP picture that can be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `logo_too_large`: over 1 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
         };

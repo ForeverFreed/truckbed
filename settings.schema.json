@@ -510,7 +510,7 @@
         },
         "name": {
           "default": "TruckBed",
-          "description": "Shown to users and on the sign-in screens of apps.",
+          "description": "Shown in the app beside the logo, on the sign-in page and in the browser tab, and in emails, invites and authenticator apps.",
           "title": "Server name",
           "type": "string",
           "x-category": "general",
