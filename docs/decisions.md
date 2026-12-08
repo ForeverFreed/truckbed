@@ -114,11 +114,16 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 ### Notifications are built in
 
-*2026-12-06*
+*2026-12-06, destinations and events 2026-12-07*
 
-- **Decision:** notifications to Discord, ntfy and similar services *(planned)* are part of the server, with their own settings page. They need no plugin.
+- **Decision:** notifications *(planned)* are part of the server, with their own page (Server → Notifications, `manage_settings`). They need no plugin.
 - **Rejected:** shipping them as bundled plugins on the event hooks, and a core system that plugins add destinations to.
-- **Consequences:** the webhook plugin stays as an example. The playback events notifications need are server events, so plugins get them too.
+- **Destinations:** any number of named destinations, each with its own list of events and an on/off switch. Kinds: Discord (webhook), ntfy, Telegram (bot), email (the server's SMTP setup) and a generic webhook (JSON `POST`). Each has a Send test button.
+- **Rejected:** one destination per kind with one shared list of events. Playback to one place and problems to another needs a list per destination.
+- **Events that can notify:** playback started, playback stopped, titles added to a library (one notification per scan, not one per file), a sign-up, an invite used, a sign-in lockout, a failed scan, a failed transcode, and a plugin stopped after crashing.
+- **Storage:** destinations are rows in the database, not settings. A destination's secret (webhook URL, bot token, ntfy token) is write-only in the API, like a secret setting.
+- **Delivery** never holds up what caused it: notifications go through a bounded queue with a few retries, and a destination that keeps failing shows as a problem.
+- **Consequences:** the webhook plugin stays as an example. Every event a notification needs is a server event, so plugins get it too. The texts are server English, like the setting descriptions.
 
 ### Local and remote networks
 
@@ -153,6 +158,37 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **The shutdown text** is the setting `playback.shutdown_message`; empty, players get a standard sentence.
 - **Shutdown message:** when the server stops or restarts it tells every player, with the owner's text if one is set. The server doesn't wait for it to be read; the message stays on the player until the server answers again.
 - **Rejected:** messages to accounts that aren't playing anything; a wait before shutdown, configurable or fixed.
+
+### Playlists
+
+*2026-12-07*
+
+- **Decision:** a playlist *(planned)* is private to the account that made it. It holds movies and episodes in an order the owner sets; adding a series or a season adds its episodes in order. A title is in a playlist once.
+- **Rejected for now:** a per-playlist "visible to everyone" switch, sharing with chosen users, shuffle and repeat.
+- **Playing** a playlist starts at the chosen entry and carries on down the list: the player holds the queue, and the queue's next entry wins over a series' next episode.
+- **A role's Playlists switch** (on by default) hides them and makes the routes answer 403. Turning it off deletes nothing.
+- **Consequences:** an entry goes when its title leaves the library. An entry in a library the account can't see is hidden, not removed. The number of playlists per account and of entries per playlist is capped, enforced in one statement.
+- The add-to menu and the reordering are shared components, for collections *(planned)* to use.
+
+### System metrics
+
+*2026-12-07*
+
+- **Decision:** the server samples *(planned)* CPU, memory, GPU and bandwidth use every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30). Server → Metrics (`manage_settings`) graphs them over the last hour, day, week or 30 days.
+- **What is measured:** CPU and memory as the server's environment reports them (in a container, the container's view and its memory limit). Bandwidth is the bytes the server itself sent and received over HTTP, not a network interface's counters.
+- **GPU:** AMD from the kernel's sysfs files, NVIDIA through NVML when the container runtime provides it. Intel *(planned)*. With no readable card the GPU graphs aren't shown.
+- **Storage:** samples are rows in the database, written in batches. Samples older than a day are averaged into 5-minute points, so the full retention stays small.
+- **Rejected:** 7 days of retention, 30-second samples, and a charting library (the graphs are the UI's own SVG, for the size budget and Chromium 85).
+
+### Library sorting, grouping and Continue watching
+
+*2026-12-07*
+
+- **Sort by resolution** *(planned)* is a file detail, refused for roles that hide those, like sort by size. A series sorts by its highest-resolution episode; a title with no file sorts last.
+- **Sort by release date** *(planned)* replaces sort by year (`release_date` for `year` in the API, stored views converted). A title with only a year sorts as that year's 1 January; one with neither sorts last.
+- **Group by genre** *(planned)*: a section per genre in alphabetical order, the chosen sort inside each, a title under each of its genres, and titles without a genre in a last "No genre" section.
+- **Continue watching** is set for the whole server: `playback.continue_watching_count` (default 20) and `playback.continue_watching_weeks` (default 0, no limit) *(planned)*.
+- **Rejected:** per-account Continue watching settings, and a default that hides older titles.
 
 ## Streaming
 
