@@ -112,6 +112,16 @@ pub async fn problems(
         }
     }
 
+    // Notification destinations whose last notification couldn't be delivered.
+    for failing in state.notifications.failing() {
+        out.push(
+            Problem::new("notification_failing", Severity::Warning)
+                .param("destination", failing.name)
+                .param("destinationId", failing.destination_id.to_string())
+                .detail(failing.error),
+        );
+    }
+
     let day_ago = truckbed_db::now_ms() - 24 * 3600 * 1000;
     let errors = state.logs.count_since(LogLevel::Error, day_ago);
     if errors > 0 {
@@ -168,7 +178,9 @@ pub struct EventParams {
 /// * `server`: an [`Event`] from the server's event bus. Everyone gets their own watch
 ///   state and account changes (from any device), changes to their own role, and changes to
 ///   libraries they can see. `manage_users` adds every account's, role's and playback's
-///   events; `manage_libraries` adds scan starts, item updates and metadata refreshes.
+///   events, sign-ups, sign-in lockouts and failed conversions; `manage_libraries` adds scan
+///   starts, failed scans, item updates and metadata refreshes; `manage_plugins` adds plugins
+///   stopped after crashing.
 ///   `playback_message` goes to the playback's viewer only. When the server begins to stop or
 ///   restart, every stream gets `server_stopping` as its last message;
 /// * `lagged`: some events were dropped (`{"missed": n}`); refetch;
@@ -354,8 +366,9 @@ fn about_user(event: &Event, user: &User) -> bool {
 
 /// Which bus events a user may see: their own watch state, account and role, changes to the
 /// libraries they can access, and a change of the theme they may be wearing. `manage_users`
-/// adds everyone's accounts, roles and playbacks, but a message to a player goes to its
-/// viewer only; `manage_libraries` adds what the library workers do.
+/// adds everyone's accounts, roles and playbacks, sign-ups, lockouts and failed conversions,
+/// but a message to a player goes to its viewer only; `manage_libraries` adds what the
+/// library workers do; `manage_plugins` adds plugins that stopped.
 pub fn visible(user: &User, event: &Event) -> bool {
     let users = user.can(Permission::ManageUsers);
     match event {
@@ -368,7 +381,15 @@ pub fn visible(user: &User, event: &Event) -> bool {
         | Event::WatchHistoryCleared { user_id }
         | Event::UserUpdated { user_id } => users || *user_id == user.id,
         Event::PlaybackMessage { user_id, .. } => *user_id == user.id,
-        Event::UserCreated { .. } | Event::UserDeleted { .. } => users,
+        // Sign-ups, sign-in lockouts and failed conversions name accounts, addresses and
+        // files: they're for the people who manage users.
+        Event::UserCreated { .. }
+        | Event::UserDeleted { .. }
+        | Event::UserSignedUp { .. }
+        | Event::SignInLockedOut { .. }
+        | Event::TranscodeFailed { .. } => users,
+        Event::LibraryScanFailed { .. } => user.can(Permission::ManageLibraries),
+        Event::PluginStopped { .. } => user.can(Permission::ManagePlugins),
         Event::AppearanceChanged | Event::ServerStopping { .. } => true,
         Event::RoleCreated { role_id }
         | Event::RoleUpdated { role_id }

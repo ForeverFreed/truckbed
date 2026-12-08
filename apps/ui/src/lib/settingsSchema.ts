@@ -43,7 +43,7 @@ export type SettingField = {
 };
 
 /** Pages of the Server area that exist whatever the schema says, in sub-nav order. */
-export const SERVER_PAGES = ["general", "libraries", "users", "transcoding", "playback", "networking", "plugins", "activity", "statistics", "metrics", "logs", "about"] as const;
+export const SERVER_PAGES = ["general", "libraries", "users", "transcoding", "playback", "networking", "plugins", "notifications", "activity", "statistics", "metrics", "logs", "about"] as const;
 
 /** Secrets read back as this; it means "a value is saved". */
 export const MASK = "********";

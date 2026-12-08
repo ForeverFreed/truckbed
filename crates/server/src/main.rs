@@ -125,6 +125,8 @@ async fn serve(
     started.state.transcoder.stop_all().await;
     // The samples still in memory are written before the database closes.
     started.state.metrics.stop().await;
+    // Notifications being sent get a moment; the subscriber's database reads finish first.
+    started.state.notifications.stop().await;
     started.db.close().await;
     result.map(|()| started.state.lifecycle.restart_requested())
 }

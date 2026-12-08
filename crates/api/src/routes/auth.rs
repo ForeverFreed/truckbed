@@ -267,10 +267,19 @@ pub async fn login(
     let valid = truckbed_auth::verify_password(req.password, hash).await && !locked;
     let user = match found {
         Some((user, _)) if valid && !user.disabled => user,
-        _ => {
-            state.limiter.record_failure(login, ip);
+        found => {
+            let mut lock_started = state.limiter.record_failure(login, ip);
             if let Some(account) = &account {
-                state.limiter.record_failure(account, None);
+                lock_started |= state.limiter.record_failure(account, None);
+            }
+            // For the people who manage users (notifications, plugins): the answer is the
+            // same 401 either way.
+            if lock_started {
+                state.bus.publish(Event::SignInLockedOut {
+                    name: login.chars().filter(|c| !c.is_control()).take(64).collect(),
+                    address: ip.map(|ip| ip.to_string()),
+                    user_id: found.map(|(user, _)| user.id),
+                });
             }
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,

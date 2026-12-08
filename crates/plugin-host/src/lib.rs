@@ -105,6 +105,8 @@ pub struct PluginHost {
 struct Inner {
     runtime: Arc<Runtime>,
     db: Db,
+    /// Where a plugin turned off after crashing is announced.
+    bus: EventBus,
     dir: PathBuf,
     settings: SettingsSource,
     plugins: RwLock<BTreeMap<String, Arc<Loaded>>>,
@@ -121,6 +123,7 @@ struct Loaded {
     status: Mutex<Status>,
     sandbox: tokio::sync::Mutex<Option<Sandbox>>,
     events: mpsc::Sender<(String, Arc<String>)>,
+    bus: EventBus,
 }
 
 #[derive(Debug, Clone)]
@@ -183,6 +186,7 @@ impl PluginHost {
             inner: Arc::new(Inner {
                 runtime,
                 db,
+                bus: bus.clone(),
                 dir,
                 settings,
                 plugins: RwLock::new(BTreeMap::new()),
@@ -573,6 +577,7 @@ impl Inner {
             }),
             sandbox: tokio::sync::Mutex::new(None),
             events: tx,
+            bus: self.bus.clone(),
         });
         if loaded.manifest.provides("events") {
             tokio::spawn(event_worker(
@@ -669,6 +674,12 @@ async fn record_failure(db: &Db, plugin: &Loaded, error: &CallError) {
         let _ = db::set_enabled(db, id, false, None).await;
     }
     let _ = db::set_error(db, id, Some(&message)).await;
+    if stop {
+        plugin.bus.publish(Event::PluginStopped {
+            plugin_id: id.to_owned(),
+            error: error.to_string(),
+        });
+    }
 }
 
 /// Delivers one plugin's events, one at a time, in order. Ends with the plugin.
@@ -944,6 +955,30 @@ mod tests {
             Event::PlaybackMessage {
                 session_id: "s".into(),
                 user_id: 1,
+            },
+            Event::UserSignedUp {
+                user_id: 1,
+                invite_id: None,
+            },
+            Event::SignInLockedOut {
+                name: "bob".into(),
+                address: None,
+                user_id: None,
+            },
+            Event::LibraryScanFailed {
+                library_id: 1,
+                unavailable_folders: 1,
+                error: None,
+            },
+            Event::TranscodeFailed {
+                session_id: "s".into(),
+                user_id: 1,
+                item_id: 1,
+                error: String::new(),
+            },
+            Event::PluginStopped {
+                plugin_id: "p".into(),
+                error: String::new(),
             },
         ];
         let kinds: Vec<String> = events.iter().map(event_kind).collect();

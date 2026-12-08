@@ -7,8 +7,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;
 
 use rand::Rng;
@@ -89,6 +89,44 @@ pub enum SessionError {
     Failed(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+/// A playback whose conversion failed for good, for [`TranscodeManager::on_failure`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscodeFailure {
+    pub session_id: String,
+    pub user_id: i64,
+    pub item_id: i64,
+    /// ffmpeg's last line of output, or why it couldn't start.
+    pub error: String,
+}
+
+/// Told about every [`TranscodeFailure`], once per session.
+pub type FailureHook = Arc<dyn Fn(TranscodeFailure) + Send + Sync>;
+
+/// A session's way to report its failure: once, whichever of its renditions fails first.
+struct FailureReport {
+    session_id: String,
+    user_id: i64,
+    item_id: i64,
+    hook: Arc<OnceLock<FailureHook>>,
+    reported: AtomicBool,
+}
+
+impl FailureReport {
+    fn report(&self, error: &str) {
+        if self.reported.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(hook) = self.hook.get() {
+            hook(TranscodeFailure {
+                session_id: self.session_id.clone(),
+                user_id: self.user_id,
+                item_id: self.item_id,
+                error: error.to_owned(),
+            });
+        }
+    }
 }
 
 /// What to play: built by the caller from the item, file and decision.
@@ -246,6 +284,8 @@ pub struct Rendition {
     /// The session's transcode slot (shared by its renditions).
     slot: Arc<SessionSlot>,
     stderr: Arc<StdMutex<VecDeque<String>>>,
+    /// Shared by the session's renditions.
+    failure: Arc<FailureReport>,
 }
 
 /// A filesystem- and URL-safe id describing every output parameter, so different outputs
@@ -680,10 +720,14 @@ impl Rendition {
                         self.stderr.lock().expect("not poisoned").clear();
                         let at = st.requested;
                         if let Err(e) = self.start_job(&mut st, at) {
+                            self.failure.report(&e.to_string());
                             st.error = Some(e.to_string());
                         }
                     }
-                    None => st.error = Some(last),
+                    None => {
+                        self.failure.report(&last);
+                        st.error = Some(last);
+                    }
                 }
             }
         }
@@ -1032,6 +1076,7 @@ struct Inner {
     slots: Arc<Slots>,
     /// Encoding speed by rendition id, measured on this server, kept across sessions.
     speeds: Arc<StdMutex<HashMap<String, f64>>>,
+    on_failure: Arc<OnceLock<FailureHook>>,
 }
 
 #[derive(Clone)]
@@ -1064,6 +1109,7 @@ impl TranscodeManager {
             fallback,
             sessions: StdMutex::new(HashMap::new()),
             speeds: Arc::new(StdMutex::new(HashMap::new())),
+            on_failure: Arc::new(OnceLock::new()),
         }));
         let weak = Arc::downgrade(&manager.0);
         tokio::spawn(async move {
@@ -1103,6 +1149,14 @@ impl TranscodeManager {
         self.0.encoder.name()
     }
 
+    /// Sets what is told when a playback's conversion fails for good: its encoder failed
+    /// (after any fallback), or it couldn't start. Once per session; set once.
+    pub fn on_failure(&self, hook: FailureHook) {
+        if self.0.on_failure.set(hook).is_err() {
+            tracing::warn!("the transcode failure hook was already set");
+        }
+    }
+
     /// Starts a session with its ladder of renditions, and the best rendition's first job at
     /// `spec.start_ms`. Lower renditions start when a player asks for them.
     pub async fn create(&self, spec: SessionSpec) -> Result<Arc<Session>, SessionError> {
@@ -1139,6 +1193,13 @@ impl TranscodeManager {
             config.abr_renditions.max(1),
         );
         let id = new_id();
+        let failure = Arc::new(FailureReport {
+            session_id: id.clone(),
+            user_id: spec.user_id,
+            item_id: spec.item_id,
+            hook: self.0.on_failure.clone(),
+            reported: AtomicBool::new(false),
+        });
         // Absolute: jobs run with the rendition folder as their working directory.
         let root = std::path::absolute(&config.work_dir)?.join(format!("session-{id}"));
         let position = Arc::new(AtomicUsize::new(plan.index_at(spec.start_ms.max(0))));
@@ -1165,6 +1226,7 @@ impl TranscodeManager {
                 Ok(())
             };
             if let Err(e) = prepared {
+                failure.report(&e.to_string());
                 let _ = tokio::fs::remove_dir_all(&root).await;
                 return Err(e);
             }
@@ -1202,6 +1264,7 @@ impl TranscodeManager {
                 last_access: Arc::new(StdMutex::new(Instant::now())),
                 slot: slot.clone(),
                 stderr: Arc::new(StdMutex::new(VecDeque::new())),
+                failure: failure.clone(),
             }));
         }
         let session = Arc::new(Session {
@@ -1221,7 +1284,10 @@ impl TranscodeManager {
             let first = session.probe_rendition();
             let mut st = first.state.lock().await;
             let at = st.requested;
-            first.start_job(&mut st, at)?;
+            if let Err(e) = first.start_job(&mut st, at) {
+                failure.report(&e.to_string());
+                return Err(e);
+            }
         }
         self.0
             .sessions

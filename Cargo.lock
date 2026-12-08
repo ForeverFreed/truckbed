@@ -4623,11 +4623,13 @@ dependencies = [
  "truckbed-events",
  "truckbed-library",
  "truckbed-metrics",
+ "truckbed-notifications",
  "truckbed-plugin-host",
  "truckbed-settings",
  "truckbed-transcode",
  "utoipa",
  "utoipa-axum",
+ "wiremock",
 ]
 
 [[package]]
@@ -4746,6 +4748,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "truckbed-notifications"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "futures",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "truckbed-auth",
+ "truckbed-core",
+ "truckbed-db",
+ "truckbed-events",
+ "wiremock",
+]
+
+[[package]]
 name = "truckbed-plugin-host"
 version = "0.0.1"
 dependencies = [
@@ -4789,6 +4808,7 @@ dependencies = [
  "truckbed-library",
  "truckbed-metadata",
  "truckbed-metrics",
+ "truckbed-notifications",
  "truckbed-plugin-host",
  "truckbed-settings",
  "truckbed-transcode",

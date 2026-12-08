@@ -40,6 +40,8 @@ export const keys = {
   views: ["views"] as const,
   appearance: ["appearance"] as const,
   themes: ["themes"] as const,
+  notifications: ["notifications", "destinations"] as const,
+  notificationOptions: ["notifications", "options"] as const,
   /** Watch history and statistics (`api/history.ts`). */
   history: ["history"] as const,
 };

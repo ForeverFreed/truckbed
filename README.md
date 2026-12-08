@@ -60,6 +60,7 @@ What works today:
 **Dashboard**
 - Every server setting in one place, rendered from the typed settings registry, so nothing can be missing: search, defaults and reset per field, a restart flow, an audit log, export/import.
 - **Themes:** ten built in (dark, light and three animated ones), plus custom themes made in a configurator with a live preview. The server has a theme, and a role decides whether its users pick their own.
+- Notifications to Discord, ntfy, Telegram, email or any webhook when someone starts watching, titles are added, someone signs up or something fails, each destination with its own events.
 - Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins. Admins can message someone watching (or everyone), stop a stream with a message, end playbacks left paused, and leave a message for players when the server restarts. Graphs show the server's processor, memory, graphics card and network use over the last hour up to 30 days.
 
 **Plugins**
@@ -156,6 +157,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `crates/metadata` | NFO and local artwork, TMDB |
 | `crates/transcode` | Playback decision, ffmpeg driver, GPU backends, HLS sessions, ABR ladder |
 | `crates/metrics` | System metrics: CPU, memory, GPU and bandwidth sampling |
+| `crates/notifications` | Notifications: events to Discord, ntfy, Telegram, email or a webhook |
 | `crates/settings` | Typed settings registry: file/env layering, JSON Schema |
 | `crates/plugin-host` | WebAssembly plugin host (wasmtime): sandbox, manifests, capabilities, events, tasks |
 | `plugin-api/` | Plugin interface (WIT), Rust SDK, example plugins. MIT OR Apache-2.0, a Cargo workspace of its own |

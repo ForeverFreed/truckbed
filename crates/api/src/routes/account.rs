@@ -266,6 +266,10 @@ pub async fn signup(
         }
     };
     state.bus.publish(Event::UserCreated { user_id: id });
+    state.bus.publish(Event::UserSignedUp {
+        user_id: id,
+        invite_id: invite.as_ref().map(|i| i.id),
+    });
     let user = users::get(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::internal("user vanished"))?;

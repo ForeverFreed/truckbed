@@ -322,7 +322,9 @@ export interface paths {
          *     * `server`: an [`Event`] from the server's event bus. Everyone gets their own watch
          *       state and account changes (from any device), changes to their own role, and changes to
          *       libraries they can see. `manage_users` adds every account's, role's and playback's
-         *       events; `manage_libraries` adds scan starts, item updates and metadata refreshes.
+         *       events, sign-ups, sign-in lockouts and failed conversions; `manage_libraries` adds scan
+         *       starts, failed scans, item updates and metadata refreshes; `manage_plugins` adds plugins
+         *       stopped after crashing.
          *       `playback_message` goes to the playback's viewer only. When the server begins to stop or
          *       restart, every stream gets `server_stopping` as its last message;
          *     * `lagged`: some events were dropped (`{"missed": n}`); refetch;
@@ -1210,6 +1212,88 @@ export interface paths {
         post?: never;
         /** Deletes one of your views. */
         delete: operations["delete_view"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every notification destination, by name. */
+        get: operations["list_destinations"];
+        put?: never;
+        /**
+         * Adds a notification destination. An email destination needs the server's email to be
+         *     set up.
+         */
+        post: operations["create_destination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/destinations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a notification destination. */
+        delete: operations["delete_destination"];
+        options?: never;
+        head?: never;
+        /**
+         * Changes a notification destination. A secret left out stays as it is. Any change clears
+         *     its delivery problem and drops what was waiting to be sent to it.
+         */
+        patch: operations["update_destination"];
+        trace?: never;
+    };
+    "/api/v1/notifications/destinations/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a test notification to a destination now (whether it's on or off), once, and says
+         *     how it went: `ok`, or the service's error. A success clears its delivery problem.
+         */
+        post: operations["test_destination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the notifications page offers: the events that can notify, the kinds of
+         *     destination, and whether email works.
+         */
+        get: operations["notification_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2513,6 +2597,30 @@ export interface components {
          * @enum {string}
          */
         ColorScheme: "dark" | "light";
+        /**
+         * @description A new notification destination. Which fields it needs depends on `kind`; the others are
+         *     ignored.
+         */
+        CreateDestinationRequest: {
+            /** @description Telegram: the chat's id, or `@channel`. */
+            chatId?: string | null;
+            /** @description Email: the recipient. */
+            email?: string | null;
+            enabled?: boolean;
+            events?: components["schemas"]["NotificationEvent"][];
+            kind: components["schemas"]["DestinationKind"];
+            /** @description 1-64 characters, unique. */
+            name: string;
+            /**
+             * @description Discord and webhook: the URL. Telegram: the bot token. ntfy: an access token
+             *     (optional).
+             */
+            secret?: string | null;
+            /** @description ntfy: the server's URL (`https://ntfy.sh` or your own). */
+            serverUrl?: string | null;
+            /** @description ntfy: the topic. */
+            topic?: string | null;
+        };
         /** @description A new invite. Its role must be one whose permissions the person creating it holds. */
         CreateInviteRequest: {
             /**
@@ -2611,6 +2719,11 @@ export interface components {
         };
         /** @enum {string} */
         Density: "comfortable" | "compact";
+        /**
+         * @description Where a notification destination sends to.
+         * @enum {string}
+         */
+        DestinationKind: "discord" | "ntfy" | "telegram" | "email" | "webhook";
         /** @description A signed-in device (one session). */
         DeviceDto: {
             /** @description The app, e.g. `truckbed-web`. */
@@ -2820,6 +2933,42 @@ export interface components {
             type: "playback_message";
             /** Format: int64 */
             userId: number;
+        } | {
+            /** Format: int64 */
+            inviteId?: number | null;
+            /** @enum {string} */
+            type: "user_signed_up";
+            /** Format: int64 */
+            userId: number;
+        } | {
+            address?: string | null;
+            name: string;
+            /** @enum {string} */
+            type: "sign_in_locked_out";
+            /** Format: int64 */
+            userId?: number | null;
+        } | {
+            error?: string | null;
+            /** Format: int64 */
+            libraryId: number;
+            /** @enum {string} */
+            type: "library_scan_failed";
+            /** Format: int64 */
+            unavailableFolders: number;
+        } | {
+            error: string;
+            /** Format: int64 */
+            itemId: number;
+            sessionId: string;
+            /** @enum {string} */
+            type: "transcode_failed";
+            /** Format: int64 */
+            userId: number;
+        } | {
+            error: string;
+            pluginId: string;
+            /** @enum {string} */
+            type: "plugin_stopped";
         } | {
             message?: string | null;
             restart: boolean;
@@ -3524,6 +3673,69 @@ export interface components {
         NextEpisodeResponse: {
             episode?: components["schemas"]["ItemSummaryDto"] | null;
         };
+        /**
+         * @description A notification destination (Server → Notifications). Its secret (the webhook URL, bot
+         *     token or access token) is never sent back: `secretSet` says whether it has one.
+         */
+        NotificationDestination: {
+            /** @description Telegram: the chat's id (or `@channel`). */
+            chatId?: string | null;
+            /** Format: int64 */
+            createdAt: number;
+            /** @description Email: the recipient. */
+            email?: string | null;
+            enabled: boolean;
+            /** @description What it's told about, in [`NotificationOptions::events`]' order. */
+            events: components["schemas"]["NotificationEvent"][];
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["DestinationKind"];
+            /** @description Why its last notification couldn't be delivered; `null` while it works. */
+            lastError?: string | null;
+            name: string;
+            /**
+             * @description Whether the webhook URL (Discord, webhook), bot token (Telegram) or access token
+             *     (ntfy) is set.
+             */
+            secretSet: boolean;
+            /** @description ntfy: the server's URL. */
+            serverUrl?: string | null;
+            /** @description ntfy: the topic. */
+            topic?: string | null;
+            /** Format: int64 */
+            updatedAt: number;
+        };
+        /**
+         * @description What can send a notification (Server → Notifications). A destination lists the ones it
+         *     wants.
+         * @enum {string}
+         */
+        NotificationEvent: "playback_started" | "playback_stopped" | "titles_added" | "sign_up" | "invite_used" | "sign_in_lockout" | "scan_failed" | "transcode_failed" | "plugin_stopped";
+        /** @description An event a destination can be told about. */
+        NotificationEventInfo: {
+            event: components["schemas"]["NotificationEvent"];
+            group: components["schemas"]["NotificationGroup"];
+        };
+        /**
+         * @description How the dashboard groups [`NotificationEvent`]s.
+         * @enum {string}
+         */
+        NotificationGroup: "playback" | "library" | "accounts" | "problems";
+        /** @description What the notifications page offers. */
+        NotificationOptions: {
+            /** @description Email destinations work only once the server's email is set up (`email.smtp_host`). */
+            emailAvailable: boolean;
+            /** @description Every event that can notify, in the order to show them. */
+            events: components["schemas"]["NotificationEventInfo"][];
+            /** @description Every kind of destination, in the order to show them. */
+            kinds: components["schemas"]["DestinationKind"][];
+        };
+        /** @description How a test notification went. */
+        NotificationTestResult: {
+            /** @description What went wrong, in the service's words where it gave any. */
+            error?: string | null;
+            ok: boolean;
+        };
         ParentRef: {
             /** Format: int64 */
             id: number;
@@ -3833,8 +4045,8 @@ export interface components {
              * @description `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
              *     `scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,
              *     `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
-             *     `plugin_stopped`, `plugin_file_invalid`. New codes may be added; show a generic text
-             *     for unknown ones.
+             *     `plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be
+             *     added; show a generic text for unknown ones.
              */
             code: string;
             detail?: string | null;
@@ -4451,6 +4663,20 @@ export interface components {
         };
         TrackPreferencesResponse: {
             preferences?: components["schemas"]["SeriesTrackPreferences"] | null;
+        };
+        /** @description Changes to a notification destination; what's left out stays. Its kind can't change. */
+        UpdateDestinationRequest: {
+            chatId?: string | null;
+            /** @description Removes the secret: an ntfy destination's access token, the only one that's optional. */
+            clearSecret?: boolean;
+            email?: string | null;
+            enabled?: boolean | null;
+            events?: components["schemas"]["NotificationEvent"][] | null;
+            name?: string | null;
+            /** @description A new secret. Left out or empty: the secret stays as it is. */
+            secret?: string | null;
+            serverUrl?: string | null;
+            topic?: string | null;
         };
         UpdateLibraryRequest: {
             name?: string | null;
@@ -7302,6 +7528,240 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_destinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDestinationRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"];
+                };
+            };
+            /** @description Something its kind needs is missing or wrong */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The name is taken, or `destination_limit` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    update_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDestinationRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The name is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    test_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTestResult"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    notification_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationOptions"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

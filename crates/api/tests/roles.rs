@@ -496,6 +496,36 @@ const GUARDED: &[(&str, &str, Permission)] = &[
         "/api/v1/plugins/{id}/settings",
         Permission::ManagePlugins,
     ),
+    (
+        "GET",
+        "/api/v1/notifications/destinations",
+        Permission::ManageSettings,
+    ),
+    (
+        "POST",
+        "/api/v1/notifications/destinations",
+        Permission::ManageSettings,
+    ),
+    (
+        "PATCH",
+        "/api/v1/notifications/destinations/{id}",
+        Permission::ManageSettings,
+    ),
+    (
+        "DELETE",
+        "/api/v1/notifications/destinations/{id}",
+        Permission::ManageSettings,
+    ),
+    (
+        "POST",
+        "/api/v1/notifications/destinations/{id}/test",
+        Permission::ManageSettings,
+    ),
+    (
+        "GET",
+        "/api/v1/notifications/options",
+        Permission::ManageSettings,
+    ),
 ];
 
 /// The permission a refusal names (`... it needs the `manage_x` permission`), if the

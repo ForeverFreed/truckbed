@@ -32,8 +32,8 @@ pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use routes::{
-    account, auth, history, invites, items, libraries, metrics, playback, playlists, plugins,
-    roles, security, series, settings, system, themes, users, views,
+    account, auth, history, invites, items, libraries, metrics, notifications, playback, playlists,
+    plugins, roles, security, series, settings, system, themes, users, views,
 };
 
 #[derive(OpenApi)]
@@ -221,6 +221,16 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(system::logs))
         .routes(routes!(system::problems))
         .routes(routes!(metrics::metrics))
+        .routes(routes!(
+            notifications::list_destinations,
+            notifications::create_destination
+        ))
+        .routes(routes!(
+            notifications::update_destination,
+            notifications::delete_destination
+        ))
+        .routes(routes!(notifications::test_destination))
+        .routes(routes!(notifications::notification_options))
         .routes(routes!(system::events))
         .routes(routes!(plugins::list_plugins))
         .routes(routes!(plugins::rescan_plugins))
@@ -248,10 +258,25 @@ fn api_router() -> OpenApiRouter<AppState> {
 /// The API router, without UI serving or middleware. Unknown `/api/...` paths get a JSON
 /// 404; everything else is left to the caller's fallback (the web UI). Also starts the watch
 /// for playbacks that end by themselves ([`playbacks::spawn_reaper`]) and the watch history
-/// writer ([`playbacks::spawn_history_writer`]), so call it inside the runtime.
+/// writer ([`playbacks::spawn_history_writer`]) and the notifier, so call it inside the
+/// runtime. Failed conversions are published as `transcode_failed` from then on.
 pub fn router(state: AppState) -> Router {
     playbacks::spawn_reaper(&state);
     playbacks::spawn_history_writer(&state);
+    state
+        .notifications
+        .start(&state.bus, notifications::smtp_source(&state));
+    let bus = state.bus.clone();
+    state
+        .transcoder
+        .on_failure(std::sync::Arc::new(move |failure| {
+            bus.publish(truckbed_core::events::Event::TranscodeFailed {
+                session_id: failure.session_id,
+                user_id: failure.user_id,
+                item_id: failure.item_id,
+                error: failure.error,
+            });
+        }));
     let (router, _) = api_router().split_for_parts();
     router
         .route("/api/{*rest}", any(api_not_found))
@@ -292,4 +317,25 @@ async fn system_info(State(state): State<AppState>) -> Json<ServerInfo> {
     responses((status = 200, description = "OpenAPI 3.1 document", content_type = "application/json")))]
 async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
     Json(openapi())
+}
+
+#[cfg(test)]
+mod tests {
+    /// Generated clients name an operation by its id: two handlers with the same name in
+    /// different modules would share one, and one of them would get the other's types.
+    #[test]
+    fn operation_ids_are_unique() {
+        let doc = serde_json::to_value(super::openapi()).unwrap();
+        let mut ids: Vec<&str> = doc["paths"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|ops| ops.as_object().unwrap().values())
+            .filter_map(|op| op["operationId"].as_str())
+            .collect();
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "a repeated operationId");
+    }
 }

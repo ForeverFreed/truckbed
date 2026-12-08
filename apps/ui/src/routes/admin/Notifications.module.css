@@ -1,0 +1,26 @@
+/* A destination's row (Admin.module.css `listItem`): its buttons go under it where there isn't
+   room for them beside its name. */
+.row {
+  flex-wrap: wrap;
+}
+
+.main {
+  flex-basis: 16rem;
+}
+
+.actions {
+  flex-wrap: wrap;
+}
+
+/* What a failed Send test answered. */
+.testFailed {
+  color: var(--danger-text);
+  font: var(--text-small);
+}
+
+/* One group's event checkboxes, level with its heading. */
+.events {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

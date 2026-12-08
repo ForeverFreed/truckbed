@@ -30,6 +30,7 @@ truckbed-events.workspace = true
 truckbed-library.workspace = true
 truckbed-metadata.workspace = true
 truckbed-metrics.workspace = true
+truckbed-notifications.workspace = true
 truckbed-plugin-host.workspace = true
 truckbed-transcode.workspace = true
 truckbed-settings.workspace = true

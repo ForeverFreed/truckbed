@@ -118,6 +118,45 @@ pub enum Event {
     /// event: the player gets it from its next progress report, so it reports at once.
     #[serde(rename_all = "camelCase")]
     PlaybackMessage { session_id: String, user_id: i64 },
+    /// Someone created their own account: with an invite (`inviteId`), or through open
+    /// sign-up (`None`). Accounts created by someone who manages users, and the first admin,
+    /// publish only `user_created`.
+    #[serde(rename_all = "camelCase")]
+    UserSignedUp {
+        user_id: i64,
+        invite_id: Option<i64>,
+    },
+    /// Too many failed sign-ins: sign-in is refused for a while for the name typed, the
+    /// client's address or the account. Published once, when the attempt that starts the
+    /// lock fails. `name` is what was typed (at most 64 characters), `address` the client's
+    /// address through trusted proxies, `userId` the account the name belongs to, if any.
+    #[serde(rename_all = "camelCase")]
+    SignInLockedOut {
+        name: String,
+        address: Option<String>,
+        user_id: Option<i64>,
+    },
+    /// A scan stopped on an error (`error`), or some of the library's folders couldn't be
+    /// read (`unavailableFolders`), so their titles were kept as they were. The second case
+    /// follows the scan's `library_scan_finished`.
+    #[serde(rename_all = "camelCase")]
+    LibraryScanFailed {
+        library_id: i64,
+        unavailable_folders: u64,
+        error: Option<String>,
+    },
+    /// A playback's conversion failed for good (after any fallback to another encoder).
+    /// `error` is ffmpeg's last line of output.
+    #[serde(rename_all = "camelCase")]
+    TranscodeFailed {
+        session_id: String,
+        user_id: i64,
+        item_id: i64,
+        error: String,
+    },
+    /// A plugin was turned off after crashing several times in a row.
+    #[serde(rename_all = "camelCase")]
+    PluginStopped { plugin_id: String, error: String },
     /// The server is stopping (`restart`: and will start again). The last event on every
     /// live feed before it closes; it is never published on the bus, so plugins don't get
     /// it. `message` is the owner's text for the people watching (`playback.shutdown_message`);

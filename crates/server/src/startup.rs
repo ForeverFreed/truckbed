@@ -251,6 +251,16 @@ pub async fn start(
         tracing::error!("account settings can't be applied: {e}");
         truckbed_api::accounts::AccountPolicy::default()
     });
+    let notifications = truckbed_notifications::Notifier::new(
+        db.clone(),
+        Arc::new(truckbed_notifications::HttpTransport::new(
+            truckbed_auth::mail::Mailer::Smtp,
+        )),
+        truckbed_notifications::Options {
+            server_name: server.name.clone(),
+            ..Default::default()
+        },
+    );
     let state = AppState(Arc::new(AppStateInner {
         server_name: server.name.clone(),
         db: db.clone(),
@@ -288,6 +298,7 @@ pub async fn start(
         stream_tokens: Default::default(),
         playbacks: Default::default(),
         metrics,
+        notifications,
     }));
     state
         .playbacks

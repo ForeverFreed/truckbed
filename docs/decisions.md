@@ -116,7 +116,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-06, destinations and events 2026-12-07*
 
-- **Decision:** notifications *(planned)* are part of the server, with their own page (Server → Notifications, `manage_settings`). They need no plugin.
+- **Decision:** notifications are part of the server, with their own page (Server → Notifications, `manage_settings`). They need no plugin.
 - **Rejected:** shipping them as bundled plugins on the event hooks, and a core system that plugins add destinations to.
 - **Destinations:** any number of named destinations, each with its own list of events and an on/off switch. Kinds: Discord (webhook), ntfy, Telegram (bot), email (the server's SMTP setup) and a generic webhook (JSON `POST`). Each has a Send test button.
 - **Rejected:** one destination per kind with one shared list of events. Playback to one place and problems to another needs a list per destination.
@@ -214,7 +214,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Player reports** say playing, paused or buffering along with the position, every 10 s whether paused or not. A change to or from paused is an event.
 - **How a session ends:** the player ends it, an admin stops it, its HLS session goes (`transcoding.idle_timeout_seconds`), it stays paused longer than `playback.paused_timeout_minutes` (when set), or, for direct play, 90 seconds pass without a report or a request for the file. A direct-play URL carries its session and stops answering when the session ends.
 - **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
-- **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications *(planned)*. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
+- **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
 - **A paused direct-play tab the browser has put to sleep** stops reporting and its session ends. The next report is told so (`sessionEnded`) and the player starts a session again at the same position.
 - **A session someone else stopped stays stopped.** The player's next report is told so (`sessionStopped`), and it shows a message with Try again instead of carrying on.
 

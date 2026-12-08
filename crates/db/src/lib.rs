@@ -25,6 +25,7 @@ pub mod items;
 pub mod libraries;
 pub mod meta;
 pub mod metrics;
+pub mod notifications;
 pub mod playlists;
 pub mod plugins;
 pub mod roles;
@@ -96,6 +97,11 @@ pub enum Refusal {
         max = playlists::MAX_ENTRIES
     )]
     PlaylistFull,
+    #[error(
+        "a server keeps at most {max} notification destinations: delete one first",
+        max = notifications::MAX_DESTINATIONS
+    )]
+    TooManyDestinations,
 }
 
 impl DbError {

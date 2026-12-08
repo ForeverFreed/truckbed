@@ -18,6 +18,7 @@ truckbed-db.workspace = true
 truckbed-events.workspace = true
 truckbed-library.workspace = true
 truckbed-metrics.workspace = true
+truckbed-notifications.workspace = true
 truckbed-plugin-host.workspace = true
 truckbed-settings.workspace = true
 truckbed-transcode.workspace = true
@@ -39,6 +40,7 @@ sha2.workspace = true
 schemars.workspace = true
 http-body-util.workspace = true
 tempfile.workspace = true
+wiremock.workspace = true
 
 [lints]
 workspace = true
