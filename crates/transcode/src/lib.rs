@@ -23,7 +23,7 @@ pub mod slots;
 pub mod subtitles;
 pub mod vaapi;
 
-pub use command::{Software, VideoEncoder};
+pub use command::{EncoderKind, Software, VideoEncoder};
 pub use decision::{ClientCapabilities, Decision, PlayMode, Reason};
 pub use hardware::{CodecSwitch, CodecUnavailable, GpuCaps, HardwareInfo, VideoCodec};
 pub use nvenc::Nvenc;

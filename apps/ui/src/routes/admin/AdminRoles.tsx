@@ -231,6 +231,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       themeIds,
       languages,
       playlists,
+      remoteStreams: role?.remoteStreams ?? 0,
     };
     const failed = (err: unknown) =>
       setErrors(

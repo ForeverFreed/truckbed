@@ -21,10 +21,10 @@
 //! it runs, and finished when it ends ([`finish`]), so a crash keeps what was known. One
 //! writer task does those writes in order ([`spawn_history_writer`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::sync::{mpsc, oneshot};
@@ -73,6 +73,8 @@ pub struct PlaybackPolicy {
     pub continue_watching_count: u32,
     /// Continue watching shows only titles played within this many weeks; 0: no limit.
     pub continue_watching_weeks: u32,
+    /// The most a remote playback is sent, in Mbit/s; 0: no limit.
+    pub remote_max_bitrate_mbps: u32,
 }
 
 impl Default for PlaybackPolicy {
@@ -83,7 +85,16 @@ impl Default for PlaybackPolicy {
             shutdown_message: None,
             continue_watching_count: 20,
             continue_watching_weeks: 0,
+            remote_max_bitrate_mbps: 0,
         }
+    }
+}
+
+impl PlaybackPolicy {
+    /// [`Self::remote_max_bitrate_mbps`] in bits per second; `None` for no limit.
+    pub fn remote_max_bitrate(&self) -> Option<u64> {
+        (self.remote_max_bitrate_mbps > 0)
+            .then(|| u64::from(self.remote_max_bitrate_mbps) * 1_000_000)
     }
 }
 
@@ -104,6 +115,9 @@ pub struct Playback {
     pub client: String,
     /// The client's address, through trusted proxies.
     pub address: Option<IpAddr>,
+    /// Started from outside `server.local_networks` (or from an unknown address). Set once,
+    /// from the address the playback started from, and kept across a change of stream.
+    pub remote: bool,
     pub state: PlaybackState,
     /// The last position the player reported.
     pub position_ms: Option<i64>,
@@ -243,10 +257,45 @@ pub struct NewPlayback {
     pub device: String,
     pub client: String,
     pub address: Option<IpAddr>,
+    /// Outside the local networks. A playback that carries on from the one it replaces
+    /// keeps that one's.
+    pub remote: bool,
     pub position_ms: Option<i64>,
     /// Bits per second of what is sent, when known: the file's for a copied video, the
     /// encoder's targets for a converted one.
     pub bitrate: Option<u64>,
+}
+
+/// Remote playbacks being started.
+#[derive(Debug, Default)]
+struct Starting {
+    by_user: HashMap<i64, usize>,
+    /// Playbacks a start is replacing, so a second start can't leave them out too.
+    replacing: HashSet<String>,
+}
+
+/// A place for one more remote playback, from [`Playbacks::reserve_remote`]. Dropping it
+/// gives it back.
+#[derive(Debug)]
+pub struct RemotePlace {
+    starting: Arc<Mutex<Starting>>,
+    user_id: i64,
+    replacing: Option<String>,
+}
+
+impl Drop for RemotePlace {
+    fn drop(&mut self) {
+        let mut starting = self.starting.lock().expect("starting playbacks lock");
+        if let Some(n) = starting.by_user.get_mut(&self.user_id) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                starting.by_user.remove(&self.user_id);
+            }
+        }
+        if let Some(id) = &self.replacing {
+            starting.replacing.remove(id);
+        }
+    }
 }
 
 /// What [`Playbacks::start`] did.
@@ -306,6 +355,10 @@ pub struct Playbacks {
     shutdown_message: Mutex<Option<String>>,
     continue_watching_count: AtomicU32,
     continue_watching_weeks: AtomicU32,
+    remote_max_bitrate_mbps: AtomicU32,
+    /// Remote playbacks being started, see [`Self::reserve_remote`]. Locked after `live`,
+    /// never before.
+    starting: Arc<Mutex<Starting>>,
     next_key: AtomicU64,
     next_message: AtomicU64,
     /// Added to the clock (ms): see [`Self::skip_ahead`].
@@ -328,6 +381,8 @@ impl Default for Playbacks {
                 PlaybackPolicy::default().continue_watching_count,
             ),
             continue_watching_weeks: AtomicU32::new(0),
+            remote_max_bitrate_mbps: AtomicU32::new(0),
+            starting: Arc::default(),
             next_key: AtomicU64::new(1),
             next_message: AtomicU64::new(1),
             skipped_ms: AtomicU64::new(0),
@@ -365,6 +420,7 @@ impl Playbacks {
             shutdown_message: self.shutdown_message(),
             continue_watching_count: self.continue_watching_count.load(Ordering::Relaxed),
             continue_watching_weeks: self.continue_watching_weeks.load(Ordering::Relaxed),
+            remote_max_bitrate_mbps: self.remote_max_bitrate_mbps.load(Ordering::Relaxed),
         }
     }
 
@@ -378,6 +434,8 @@ impl Playbacks {
             .store(policy.continue_watching_count, Ordering::Relaxed);
         self.continue_watching_weeks
             .store(policy.continue_watching_weeks, Ordering::Relaxed);
+        self.remote_max_bitrate_mbps
+            .store(policy.remote_max_bitrate_mbps, Ordering::Relaxed);
         *self.shutdown_message.lock().expect("shutdown message lock") = policy.shutdown_message;
     }
 
@@ -418,11 +476,81 @@ impl Playbacks {
         }
     }
 
+    /// Whether a playback started now from an address `remote` says about would be remote:
+    /// the replaced playback's flag when it carries on (`user_id`'s own playback of
+    /// `item_id`), else `remote`.
+    pub fn remote_for(
+        &self,
+        user_id: i64,
+        item_id: i64,
+        replaces: Option<&str>,
+        remote: bool,
+    ) -> bool {
+        replaces
+            .and_then(|id| {
+                self.live()
+                    .get(id)
+                    .filter(|p| p.user_id == user_id && p.item_id == item_id)
+                    .map(|p| p.remote)
+            })
+            .unwrap_or(remote)
+    }
+
+    /// Takes a place for one more remote playback of `user_id`, who may run at most `limit`
+    /// at once (0: no limit), or answers how many they already run. Counted and taken in one step, so
+    /// simultaneous starts can't all pass. `replaces`, when it is the user's own remote
+    /// playback that no other start is replacing, doesn't count: it ends as this one
+    /// starts. The place is the user's until it's handed to [`Self::start_with`], or
+    /// dropped because the start failed.
+    pub fn reserve_remote(
+        &self,
+        user_id: i64,
+        limit: u32,
+        replaces: Option<&str>,
+    ) -> Result<RemotePlace, usize> {
+        let live = self.live();
+        let mut starting = self.starting.lock().expect("starting playbacks lock");
+        let replaced = replaces.filter(|id| {
+            live.get(*id)
+                .is_some_and(|p| p.user_id == user_id && p.remote)
+                && !starting.replacing.contains(*id)
+        });
+        let running = live
+            .values()
+            .filter(|p| p.user_id == user_id && p.remote && Some(p.id.as_str()) != replaced)
+            .count();
+        let pending = starting.by_user.get(&user_id).copied().unwrap_or(0);
+        let count = running + pending;
+        if limit > 0 && count >= limit as usize {
+            return Err(count);
+        }
+        *starting.by_user.entry(user_id).or_insert(0) += 1;
+        if let Some(id) = replaced {
+            starting.replacing.insert(id.to_owned());
+        }
+        Ok(RemotePlace {
+            starting: self.starting.clone(),
+            user_id,
+            replacing: replaced.map(str::to_owned),
+        })
+    }
+
+    /// [`Self::start_with`] without a reserved place.
+    pub fn start(&self, new: NewPlayback, replaces: Option<&str>) -> Started {
+        self.start_with(new, replaces, None)
+    }
+
     /// Registers a playback. When `replaces` is the same user's playback of the same item,
     /// that one carries on under the new id (its start time, state and history entry are
     /// kept) and no event is due. Otherwise this is a new playback; a replaced one of
-    /// another item ends.
-    pub fn start(&self, new: NewPlayback, replaces: Option<&str>) -> Started {
+    /// another item ends. `place`, the one [`Self::reserve_remote`] gave for it, becomes
+    /// the playback in the same step.
+    pub fn start_with(
+        &self,
+        new: NewPlayback,
+        replaces: Option<&str>,
+        place: Option<RemotePlace>,
+    ) -> Started {
         let now = self.now();
         let mut live = self.live();
         let old = replaces.and_then(|id| match live.get(id) {
@@ -479,6 +607,7 @@ impl Playbacks {
             device: new.device,
             client: new.client,
             address: new.address,
+            remote: carried.as_ref().map_or(new.remote, |old| old.remote),
             last_seen: now,
             handover_until: None,
             paused_since,
@@ -487,6 +616,9 @@ impl Playbacks {
         };
         let started = fresh.then(|| playback.started());
         live.insert(playback.id.clone(), playback);
+        // Given back while `live` is locked, so no count sees the playback twice.
+        drop(place);
+        drop(live);
         Started { ended, started }
     }
 
@@ -889,9 +1021,61 @@ mod tests {
             device: "Living room".into(),
             client: "web".into(),
             address: Some("192.0.2.7".parse().unwrap()),
+            remote: true,
             position_ms: None,
             bitrate: Some(4_000_000),
         }
+    }
+
+    #[test]
+    fn remote_places_count_running_and_starting_playbacks() {
+        let all = Playbacks::default();
+        let a = all.reserve_remote(1, 2, None).unwrap();
+        all.start_with(new("a", 7, PlayMode::Direct), None, Some(a));
+        let b = all.reserve_remote(1, 2, None).unwrap();
+        assert_eq!(
+            all.reserve_remote(1, 2, None).unwrap_err(),
+            2,
+            "one running, one starting"
+        );
+        assert!(all.reserve_remote(2, 2, None).is_ok(), "per account");
+        drop(b);
+        let b = all.reserve_remote(1, 2, None).unwrap();
+        all.start_with(new("b", 8, PlayMode::Direct), None, Some(b));
+        assert!(all.reserve_remote(1, 2, None).is_err());
+        assert!(all.reserve_remote(1, 0, None).is_ok(), "0: no limit");
+
+        // A replaced stream doesn't count twice, but only for one start at a time.
+        let again = all.reserve_remote(1, 2, Some("a")).unwrap();
+        assert!(all.reserve_remote(1, 2, Some("a")).is_err());
+        all.start_with(new("a2", 7, PlayMode::Direct), Some("a"), Some(again));
+        assert!(all.get("a").is_none());
+        assert!(all.reserve_remote(1, 2, Some("a2")).is_ok());
+
+        // Local playbacks don't count, and a carried-on playback keeps its flag.
+        let local = NewPlayback {
+            remote: false,
+            ..new("c", 9, PlayMode::Direct)
+        };
+        all.start(local, None);
+        let carried = all.remote_for(1, 9, Some("c"), true);
+        assert!(!carried, "the replaced playback's flag");
+        assert!(all.remote_for(1, 10, Some("c"), true), "another title");
+        assert!(all.reserve_remote(1, 3, None).is_ok());
+    }
+
+    #[test]
+    fn the_last_remote_place_goes_to_one_of_many_at_once() {
+        let all = Playbacks::default();
+        let all = &all;
+        let won = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..16)
+                .map(|_| scope.spawn(move || all.reserve_remote(1, 3, None).ok()))
+                .collect();
+            let places: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+            places.iter().filter(|p| p.is_some()).count()
+        });
+        assert_eq!(won, 3);
     }
 
     fn kinds(started: &Started) -> Vec<&'static str> {

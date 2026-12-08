@@ -45,10 +45,12 @@ pub struct Harness {
     _dir: tempfile::TempDir,
 }
 
-/// What differs between harnesses. The defaults: no ffprobe, three failed sign-ins a minute,
-/// the default account policy, no settings, no plugins and no restarting.
+/// What differs between harnesses. The defaults: no ffprobe, the ffmpeg on the PATH, three
+/// failed sign-ins a minute, the default account policy, no settings, no plugins and no
+/// restarting.
 pub struct HarnessBuilder {
     ffprobe: String,
+    ffmpeg: String,
     login_attempts: u32,
     account_policy: AccountPolicy,
     settings: Option<SettingsRegistry>,
@@ -60,6 +62,12 @@ impl HarnessBuilder {
     /// The ffprobe that scans run.
     pub fn ffprobe(mut self, path: &str) -> Self {
         self.ffprobe = path.into();
+        self
+    }
+
+    /// The ffmpeg that playback sessions run.
+    pub fn ffmpeg(mut self, path: &str) -> Self {
+        self.ffmpeg = path.into();
         self
     }
 
@@ -171,6 +179,7 @@ impl HarnessBuilder {
             subtitle_cache: dir.path().join("subtitles"),
             transcoder: truckbed_transcode::TranscodeManager::start(
                 truckbed_transcode::TranscodeConfig {
+                    ffmpeg_path: self.ffmpeg,
                     work_dir: dir.path().join("transcodes"),
                     ..Default::default()
                 },
@@ -251,6 +260,7 @@ impl Harness {
     pub fn builder() -> HarnessBuilder {
         HarnessBuilder {
             ffprobe: "/nonexistent/ffprobe".into(),
+            ffmpeg: "ffmpeg".into(),
             login_attempts: 3,
             account_policy: AccountPolicy::default(),
             settings: None,

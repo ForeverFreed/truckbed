@@ -146,6 +146,9 @@ pub struct RoleDto {
     pub languages: LanguageDefaults,
     /// The role's accounts have playlists. Turning it off hides them without deleting them.
     pub playlists: bool,
+    /// How many remote playbacks (from outside `server.local_networks`) one of the role's
+    /// accounts may run at once; 0 for no limit. Always 0 for the `admin` role.
+    pub remote_streams: u32,
     /// Accounts in the role. A role with accounts (or invites) can't be deleted.
     pub user_count: i64,
 }
@@ -165,6 +168,7 @@ impl From<truckbed_db::roles::Role> for RoleDto {
             theme_ids: r.themes.ids,
             languages: r.languages,
             playlists: r.playlists,
+            remote_streams: r.remote_streams,
             user_count: r.user_count,
         }
     }
@@ -206,6 +210,11 @@ pub struct CreateRoleRequest {
     /// The role's accounts have playlists. Default: true.
     #[serde(default = "default_true")]
     pub playlists: bool,
+    /// Remote playbacks one of its accounts may run at once, 0 to 100; 0 (the default) for
+    /// no limit.
+    #[serde(default)]
+    #[schema(maximum = 100)]
+    pub remote_streams: u32,
 }
 
 /// Changes to a role; fields left out stay as they are. A field sent with the value it
@@ -228,6 +237,9 @@ pub struct UpdateRoleRequest {
     /// Replaces all three default languages; a field sent as `null` (or left out) clears it.
     pub languages: Option<LanguageDefaults>,
     pub playlists: Option<bool>,
+    /// Remote playbacks one of its accounts may run at once, 0 to 100; 0 for no limit.
+    #[schema(maximum = 100)]
+    pub remote_streams: Option<u32>,
 }
 
 // ---- themes -------------------------------------------------------------------------------
@@ -1905,6 +1917,10 @@ pub struct ActiveSession {
     pub client: String,
     /// The client's address, through trusted proxies.
     pub address: Option<String>,
+    /// From outside `server.local_networks` (or an unknown address), decided when the
+    /// playback started: it counts toward its account's remote stream limit and gets the
+    /// remote bitrate limit.
+    pub remote: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

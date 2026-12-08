@@ -31,6 +31,8 @@ pub struct Role {
     pub languages: LanguageDefaults,
     /// Its users have playlists.
     pub playlists: bool,
+    /// How many remote playbacks one of its accounts may run at once; 0 for no limit.
+    pub remote_streams: u32,
     /// Accounts in the role.
     pub user_count: i64,
     pub created_at: i64,
@@ -109,6 +111,7 @@ pub struct NewRole {
     /// Languages are stored as given: the caller hands in canonical codes.
     pub languages: LanguageDefaults,
     pub playlists: bool,
+    pub remote_streams: u32,
 }
 
 /// Fields to change; `None` leaves a field as is.
@@ -124,6 +127,7 @@ pub struct RoleUpdate {
     /// Replaces all three language defaults.
     pub languages: Option<LanguageDefaults>,
     pub playlists: Option<bool>,
+    pub remote_streams: Option<u32>,
 }
 
 impl RoleUpdate {
@@ -136,6 +140,7 @@ impl RoleUpdate {
             || self.themes.is_some()
             || self.languages.is_some()
             || self.playlists.is_some()
+            || self.remote_streams.is_some()
     }
 }
 
@@ -156,6 +161,7 @@ pub(crate) struct RoleRow {
     pub subtitle_language: Option<String>,
     pub subtitle_mode: Option<String>,
     pub playlists: bool,
+    pub remote_streams: u32,
     pub created_at: i64,
 }
 
@@ -193,7 +199,7 @@ impl RoleRow {
 /// The permission columns are named after [`Permission`]'s strings (a test holds them to it).
 const COLUMNS: &str = "id, name, builtin, all_libraries, file_details, manage_users,
     manage_libraries, manage_settings, manage_plugins, choose_theme, all_themes, audio_language,
-    subtitle_language, subtitle_mode, playlists, created_at";
+    subtitle_language, subtitle_mode, playlists, remote_streams, created_at";
 
 /// The role a [`RoleRef`] names, read inside the caller's transaction.
 pub(crate) async fn resolve(
@@ -264,6 +270,18 @@ pub async fn theme_policy(db: &Db, role_id: i64) -> Result<Option<ThemePolicy>> 
     }
 }
 
+/// How many remote playbacks one account of the role may run at once (0: no limit); `None`
+/// when there is no such role. The built-in Admin role has no limit.
+pub async fn remote_streams(db: &Db, role_id: i64) -> Result<Option<u32>> {
+    Ok(sqlx::query_scalar(
+        "SELECT CASE WHEN builtin = 'admin' THEN 0 ELSE remote_streams END
+         FROM roles WHERE id = ?",
+    )
+    .bind(role_id)
+    .fetch_optional(db.pool())
+    .await?)
+}
+
 /// A role's default languages; `None` when there is no such role.
 pub async fn languages(db: &Db, role_id: i64) -> Result<Option<LanguageDefaults>> {
     let row: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
@@ -302,6 +320,7 @@ async fn hydrate(db: &Db, row: RoleRow) -> Result<Role> {
         all_libraries: row.all_libraries,
         file_details: row.file_details,
         playlists: row.playlists,
+        remote_streams: row.remote_streams,
         user_count,
         created_at: row.created_at,
     })
@@ -431,8 +450,8 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO roles (name, all_libraries, file_details, manage_users, manage_libraries,
              manage_settings, manage_plugins, choose_theme, all_themes, audio_language,
-             subtitle_language, subtitle_mode, playlists, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             subtitle_language, subtitle_mode, playlists, remote_streams, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&new.name)
     .bind(new.all_libraries)
@@ -447,6 +466,7 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     .bind(&new.languages.subtitle_language)
     .bind(new.languages.subtitle_mode.map(SubtitleMode::as_str))
     .bind(new.playlists)
+    .bind(new.remote_streams)
     .bind(now)
     .bind(now)
     .fetch_one(&mut *tx)
@@ -491,6 +511,7 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
             choose_theme = COALESCE(?, choose_theme),
             all_themes = COALESCE(?, all_themes),
             playlists = COALESCE(?, playlists),
+            remote_streams = COALESCE(?, remote_streams),
             updated_at = ?
          WHERE id = ?",
     )
@@ -504,6 +525,7 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
     .bind(update.themes.as_ref().map(|t| t.choose))
     .bind(update.themes.as_ref().map(|t| t.all))
     .bind(update.playlists)
+    .bind(update.remote_streams)
     .bind(now_ms())
     .bind(id)
     .execute(&mut *tx)
@@ -595,6 +617,7 @@ mod tests {
             themes: ThemePolicy::default(),
             languages: LanguageDefaults::default(),
             playlists: true,
+            remote_streams: 0,
         }
     }
 
@@ -649,6 +672,7 @@ mod tests {
                 themes: ThemePolicy::default(),
                 languages: LanguageDefaults::default(),
                 playlists: false,
+                remote_streams: 2,
             },
             Permissions::ALL,
         )
@@ -656,6 +680,9 @@ mod tests {
         .unwrap();
         let role = get(&db, id).await.unwrap().unwrap();
         assert_eq!(role.name, "Kids");
+        assert_eq!(role.remote_streams, 2);
+        assert_eq!(remote_streams(&db, id).await.unwrap(), Some(2));
+        assert_eq!(remote_streams(&db, id + 100).await.unwrap(), None);
         assert_eq!(role.builtin, None);
         assert_eq!(role.library_ids, vec![lib]);
         assert!(!role.all_libraries && !role.file_details && !role.playlists);
@@ -958,6 +985,10 @@ mod tests {
                 playlists: Some(false),
                 ..Default::default()
             },
+            RoleUpdate {
+                remote_streams: Some(1),
+                ..Default::default()
+            },
         ] {
             let e = update(&db, admin.id, &change, Permissions::ALL)
                 .await
@@ -969,6 +1000,12 @@ mod tests {
         assert_eq!(after.permissions, Permissions::ALL);
         assert!(after.playlists);
         assert!(default.playlists, "a new server's roles have playlists");
+        assert_eq!(
+            (after.remote_streams, default.remote_streams),
+            (0, 0),
+            "no remote stream limit"
+        );
+        assert_eq!(remote_streams(&db, after.id).await.unwrap(), Some(0));
         // The default role can be edited.
         assert!(
             update(
@@ -977,6 +1014,7 @@ mod tests {
                 &RoleUpdate {
                     file_details: Some(false),
                     playlists: Some(false),
+                    remote_streams: Some(3),
                     ..Default::default()
                 },
                 Permissions::ALL,
@@ -986,6 +1024,7 @@ mod tests {
         );
         let default = builtin(&db, BuiltinRole::Default).await.unwrap();
         assert!(!default.file_details && !default.playlists);
+        assert_eq!(default.remote_streams, 3);
     }
 
     #[tokio::test]

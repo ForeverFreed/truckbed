@@ -75,6 +75,20 @@ pub trait SettingsSection:
     fn validate(&self) -> Result<(), String> {
         Ok(())
     }
+
+    /// Keys the section no longer has, which an older config file (or an environment
+    /// variable) may still set. At load, [`upgrade`](Self::upgrade) moves their values onto
+    /// the keys that replaced them; the next save of the section writes those keys to the
+    /// file and drops the retired ones.
+    const RETIRED: &'static [&'static str] = &[];
+
+    /// Moves the values of [`RETIRED`](Self::RETIRED) keys onto the keys that replaced them.
+    /// `values` holds only what the config file and environment set (no defaults), so a key
+    /// that is set can be told from one that isn't: a set key wins over a retired one.
+    /// Returns a warning for each retired key found. The retired keys are removed after.
+    fn upgrade(_values: &mut Map<String, Value>) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -108,13 +122,36 @@ impl From<Box<figment::Error>> for SettingsError {
     }
 }
 
-type Extract = fn(&Figment) -> Result<Value, SettingsError>;
+/// A section's validated values and the warnings loading it gave.
+type Extract = fn(&Figment) -> Result<(Value, Vec<String>), SettingsError>;
+type Upgrade = fn(&mut Map<String, Value>) -> Vec<String>;
 
 struct Entry {
     title: &'static str,
     schema: Value,
     default: Value,
     extract: Extract,
+    retired: &'static [&'static str],
+    upgrade: Upgrade,
+}
+
+/// The name of the provider the built-in defaults come from, so a value from the config file
+/// or the environment can be told from a default (see [`SettingsSection::upgrade`]).
+const DEFAULTS: &str = "TruckBed's defaults";
+
+/// The built-in defaults, as a figment provider named [`DEFAULTS`].
+struct Defaults(Value);
+
+impl figment::Provider for Defaults {
+    fn metadata(&self) -> figment::Metadata {
+        figment::Metadata::named(DEFAULTS)
+    }
+
+    fn data(
+        &self,
+    ) -> Result<figment::value::Map<figment::Profile, figment::value::Dict>, figment::Error> {
+        Serialized::defaults(&self.0).data()
+    }
 }
 
 /// All known settings sections. Build it once at startup, then [`load`](Self::load).
@@ -172,6 +209,8 @@ impl SettingsRegistry {
                 schema: section_schema::<S>(),
                 default,
                 extract: extract_section::<S>,
+                retired: S::RETIRED,
+                upgrade: S::upgrade,
             },
         );
         Ok(self)
@@ -210,7 +249,7 @@ impl SettingsRegistry {
             .iter()
             .map(|(key, entry)| ((*key).to_owned(), entry.default.clone()))
             .collect();
-        Figment::from(Serialized::defaults(Value::Object(defaults)))
+        Figment::from(Defaults(Value::Object(defaults)))
     }
 
     /// Loads defaults, the config file and env vars, and validates every section.
@@ -221,11 +260,13 @@ impl SettingsRegistry {
     /// Validates every registered section from an already-layered figment.
     pub fn load_from(&self, figment: &Figment) -> Result<Loaded, SettingsError> {
         let mut values = BTreeMap::new();
+        let mut warnings = Vec::new();
         for (key, entry) in &self.sections {
-            values.insert(*key, (entry.extract)(figment)?);
+            let (value, notes) = (entry.extract)(figment)?;
+            values.insert(*key, value);
+            warnings.extend(notes);
         }
 
-        let mut warnings = Vec::new();
         if let Ok(Value::Object(all)) = figment.extract::<Value>() {
             for key in all.keys() {
                 if !self.sections.contains_key(key.as_str())
@@ -338,6 +379,31 @@ impl SettingsRegistry {
                 .ok_or_else(|| SettingsError::UnknownSection(key.clone()))?;
             if !doc.contains_table(key) {
                 doc.insert(key, toml_edit::Item::Table(toml_edit::Table::new()));
+            }
+            // Retired keys: their values move onto the keys that replaced them, then go.
+            if entry.retired.iter().any(|old| {
+                doc[key.as_str()]
+                    .as_table()
+                    .is_some_and(|t| t.contains_key(old))
+            }) {
+                let mut saved: Map<String, Value> = Figment::from(Toml::string(&doc.to_string()))
+                    .extract_inner(key)
+                    .map_err(|e| SettingsError::File(e.to_string()))?;
+                (entry.upgrade)(&mut saved);
+                let table = doc[key.as_str()]
+                    .as_table_mut()
+                    .ok_or_else(|| SettingsError::File(format!("[{key}] is not a table")))?;
+                for old in entry.retired {
+                    table.remove(old);
+                    saved.remove(*old);
+                }
+                for (field, value) in &saved {
+                    if !table.contains_key(field)
+                        && let Some(item) = toml_item(value)
+                    {
+                        table.insert(field, item);
+                    }
+                }
             }
             let table = doc[key.as_str()]
                 .as_table_mut()
@@ -737,15 +803,46 @@ fn toml_value(value: &Value) -> Option<toml_edit::Value> {
     })
 }
 
-fn extract_section<S: SettingsSection>(figment: &Figment) -> Result<Value, SettingsError> {
-    let section: S = figment.extract_inner(S::KEY).map_err(Box::new)?;
+fn extract_section<S: SettingsSection>(
+    figment: &Figment,
+) -> Result<(Value, Vec<String>), SettingsError> {
+    let mut warnings = Vec::new();
+    let retired = S::RETIRED
+        .iter()
+        .any(|old| figment.contains(&format!("{}.{old}", S::KEY)));
+    let section: S = if retired {
+        let mut all: Map<String, Value> = figment.extract_inner(S::KEY).map_err(Box::new)?;
+        let mut set: Map<String, Value> = all
+            .iter()
+            .filter(|(field, _)| {
+                figment
+                    .find_metadata(&format!("{}.{field}", S::KEY))
+                    .is_some_and(|m| m.name != DEFAULTS)
+            })
+            .map(|(field, value)| (field.clone(), value.clone()))
+            .collect();
+        warnings = S::upgrade(&mut set);
+        for old in S::RETIRED {
+            all.remove(*old);
+            set.remove(*old);
+        }
+        all.extend(set);
+        Figment::from(Serialized::default(S::KEY, Value::Object(all)))
+            .extract_inner(S::KEY)
+            .map_err(Box::new)?
+    } else {
+        figment.extract_inner(S::KEY).map_err(Box::new)?
+    };
     section
         .validate()
         .map_err(|message| SettingsError::Invalid {
             section: S::KEY,
             message,
         })?;
-    Ok(serde_json::to_value(section).expect("settings serialize"))
+    Ok((
+        serde_json::to_value(section).expect("settings serialize"),
+        warnings,
+    ))
 }
 
 fn section_schema<S: SettingsSection>() -> Value {
@@ -969,6 +1066,87 @@ mod tests {
             let path = jail.directory().join("truckbed.toml");
             let demo: Demo = registry().load(Some(&path)).unwrap().settings.get();
             assert_eq!(demo.port, 8420);
+            Ok(())
+        });
+    }
+
+    /// A section whose `both` was split into `low` and `high`.
+    #[derive(Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Split {
+        low: u32,
+        high: u32,
+    }
+
+    impl Default for Split {
+        fn default() -> Self {
+            Self { low: 4, high: 4 }
+        }
+    }
+
+    impl SettingsSection for Split {
+        const KEY: &'static str = "split";
+        const TITLE: &'static str = "Split";
+        const RETIRED: &'static [&'static str] = &["both"];
+
+        fn upgrade(values: &mut Map<String, Value>) -> Vec<String> {
+            let Some(both) = values.get("both").cloned() else {
+                return Vec::new();
+            };
+            for key in ["low", "high"] {
+                values.entry(key).or_insert_with(|| both.clone());
+            }
+            vec!["split.both is now split.low and split.high".into()]
+        }
+    }
+
+    #[test]
+    fn a_retired_key_loads_and_is_dropped_at_the_next_save() {
+        let registry = {
+            let mut registry = SettingsRegistry::new();
+            registry.register::<Demo>().register::<Split>();
+            registry
+        };
+        Jail::expect_with(|jail| {
+            let path = jail.directory().join("truckbed.toml");
+            jail.create_file("truckbed.toml", "[split]\nboth = 2\n")?;
+            let loaded = registry.load(Some(&path)).unwrap();
+            assert_eq!(loaded.settings.get::<Split>(), Split { low: 2, high: 2 });
+            assert_eq!(
+                loaded.warnings,
+                ["split.both is now split.low and split.high"]
+            );
+
+            // A key that is set wins over the retired one, even when it's the default.
+            jail.create_file("truckbed.toml", "[split]\nboth = 2\nhigh = 4\n")?;
+            let split: Split = registry.load(Some(&path)).unwrap().settings.get();
+            assert_eq!(split, Split { low: 2, high: 4 });
+
+            // The environment can still set it.
+            jail.create_file("truckbed.toml", "")?;
+            jail.set_env("TRUCKBED__SPLIT__BOTH", "3");
+            let split: Split = registry.load(Some(&path)).unwrap().settings.get();
+            assert_eq!(split, Split { low: 3, high: 3 });
+            jail.clear_env();
+
+            // Saving another section leaves it alone.
+            jail.create_file("truckbed.toml", "# mine\n[split]\nboth = 2\n")?;
+            registry
+                .save_section(&path, "demo", json!({ "name": "x" }).as_object().unwrap())
+                .unwrap();
+            assert!(std::fs::read_to_string(&path).unwrap().contains("both = 2"));
+
+            // Saving the section writes what it meant and drops it.
+            let loaded = registry
+                .save_section(&path, "split", json!({ "low": 5 }).as_object().unwrap())
+                .unwrap();
+            assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+            assert_eq!(loaded.settings.get::<Split>(), Split { low: 5, high: 2 });
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(!text.contains("both"), "{text}");
+            assert!(text.contains("# mine"), "{text}");
+            let split: Split = registry.load(Some(&path)).unwrap().settings.get();
+            assert_eq!(split, Split { low: 5, high: 2 });
             Ok(())
         });
     }

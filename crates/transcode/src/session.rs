@@ -37,10 +37,14 @@ pub struct TranscodeConfig {
     pub throttle_ahead: Duration,
     /// End sessions that saw no requests for this long.
     pub idle_timeout: Duration,
-    /// Videos converted (re-encoded) at once, see [`crate::slots`]. A remux counts only
-    /// while one of its lower qualities is being encoded.
-    pub max_transcodes: usize,
-    /// How many of those one user may have; 0 for no limit of their own.
+    /// Videos the processor converts (re-encodes) at once, see [`crate::slots`]. A remux
+    /// counts only while one of its lower qualities is being encoded.
+    pub max_cpu_transcodes: usize,
+    /// Videos the graphics card converts at once. A video counts by the encoder it starts
+    /// with.
+    pub max_gpu_transcodes: usize,
+    /// How many videos one user may have converting, of both kinds together; 0 for no
+    /// limit of their own.
     pub max_transcodes_per_user: usize,
     /// How long a request waits for a segment that's being encoded.
     pub segment_wait: Duration,
@@ -59,7 +63,8 @@ impl Default for TranscodeConfig {
             segment_secs: 6,
             throttle_ahead: Duration::from_secs(90),
             idle_timeout: Duration::from_secs(300),
-            max_transcodes: 4,
+            max_cpu_transcodes: 4,
+            max_gpu_transcodes: 4,
             max_transcodes_per_user: 0,
             segment_wait: Duration::from_secs(30),
             abr_renditions: 4,
@@ -74,8 +79,8 @@ pub enum SessionError {
     NotFound,
     #[error("no such segment")]
     NoSuchSegment,
-    #[error("the server is already converting {0} videos; try again later")]
-    Busy(usize),
+    #[error("the server is already converting {0} videos on the {1}; try again later")]
+    Busy(usize, crate::command::EncoderKind),
     #[error("you're already converting {0} videos; stop one and try again")]
     UserBusy(usize),
     #[error("timed out waiting for the encoder")]
@@ -540,7 +545,10 @@ impl Rendition {
         // Before the old job goes, so a restart never gives the session's slot away.
         let (encoder_guard, stopped) = match self.decision.video {
             VideoPlan::Encode { .. } => {
-                let (guard, stopped) = self.slot.encoder(&self.id, self.last_access.clone())?;
+                let kind = self.encoder().kind();
+                let (guard, stopped) =
+                    self.slot
+                        .encoder(&self.id, kind, self.last_access.clone())?;
                 (Some(guard), Some(stopped))
             }
             VideoPlan::Copy => (None, None),
@@ -1103,7 +1111,11 @@ impl TranscodeManager {
             }
         }
         let manager = Self(Arc::new(Inner {
-            slots: Slots::new(config.max_transcodes, config.max_transcodes_per_user),
+            slots: Slots::new(
+                config.max_cpu_transcodes,
+                config.max_gpu_transcodes,
+                config.max_transcodes_per_user,
+            ),
             config,
             encoder,
             fallback,
@@ -1173,9 +1185,10 @@ impl TranscodeManager {
         .ok_or_else(|| SessionError::Failed("no keyframe index for stream copy".into()))?;
 
         // Taken before the first await: two requests can't both get the last slot. Dropped
-        // (given back) with the session, or right here if setting it up fails.
+        // (given back) with the session, or right here if setting it up fails. Its kind is
+        // the encoder's the session starts with.
         let slot = if spec.decision.mode == PlayMode::Transcode {
-            SessionSlot::reserve(&self.0.slots, spec.user_id)?
+            SessionSlot::reserve(&self.0.slots, spec.user_id, self.0.encoder.kind())?
         } else {
             SessionSlot::on_demand(&self.0.slots, spec.user_id)
         };

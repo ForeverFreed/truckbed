@@ -1392,8 +1392,18 @@
               }
             }
           },
+          "429": {
+            "description": "`remote_stream_limit`: from outside the local networks, the account already runs as many playbacks as its role allows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "Too many videos are being converted, on the server or by this user",
+            "description": "Too many videos are being converted, of this encoder kind on the server or by this user",
             "content": {
               "application/json": {
                 "schema": {
@@ -5347,7 +5357,7 @@
             }
           },
           "400": {
-            "description": "A bad name, a library or theme that doesn't exist, or a language that is no language code",
+            "description": "A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams",
             "content": {
               "application/json": {
                 "schema": {
@@ -5472,7 +5482,7 @@
             }
           },
           "400": {
-            "description": "A bad name, a library or theme that doesn't exist, or a language that is no language code",
+            "description": "A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams",
             "content": {
               "application/json": {
                 "schema": {
@@ -7171,7 +7181,8 @@
               "state",
               "startedAt",
               "device",
-              "client"
+              "client",
+              "remote"
             ],
             "properties": {
               "address": {
@@ -7209,6 +7220,10 @@
                 ],
                 "format": "int64",
                 "description": "Where the player last reported it was, in ms."
+              },
+              "remote": {
+                "type": "boolean",
+                "description": "From outside `server.local_networks` (or an unknown address), decided when the\nplayback started: it counts toward its account's remote stream limit and gets the\nremote bitrate limit."
               },
               "runtimeMs": {
                 "type": [
@@ -8051,6 +8066,13 @@
           "playlists": {
             "type": "boolean",
             "description": "The role's accounts have playlists. Default: true."
+          },
+          "remoteStreams": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Remote playbacks one of its accounts may run at once, 0 to 100; 0 (the default) for\nno limit.",
+            "maximum": 100,
+            "minimum": 0
           },
           "themeIds": {
             "type": "array",
@@ -11964,6 +11986,7 @@
           "hdr_not_supported",
           "resolution_too_high",
           "bitrate_too_high",
+          "remote_bitrate_limit",
           "audio_codec_not_supported",
           "too_many_audio_channels",
           "audio_track_selected",
@@ -12122,6 +12145,7 @@
           "themeIds",
           "languages",
           "playlists",
+          "remoteStreams",
           "userCount"
         ],
         "properties": {
@@ -12182,6 +12206,12 @@
           "playlists": {
             "type": "boolean",
             "description": "The role's accounts have playlists. Turning it off hides them without deleting them."
+          },
+          "remoteStreams": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many remote playbacks (from outside `server.local_networks`) one of the role's\naccounts may run at once; 0 for no limit. Always 0 for the `admin` role.",
+            "minimum": 0
           },
           "themeIds": {
             "type": "array",
@@ -13504,6 +13534,16 @@
               "boolean",
               "null"
             ]
+          },
+          "remoteStreams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Remote playbacks one of its accounts may run at once, 0 to 100; 0 for no limit.",
+            "maximum": 100,
+            "minimum": 0
           },
           "themeIds": {
             "type": [

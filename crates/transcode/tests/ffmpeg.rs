@@ -883,14 +883,20 @@ async fn transcode_slots_are_counted_and_taken_atomically() {
         TranscodeConfig {
             work_dir: work.path().to_path_buf(),
             segment_wait: Duration::from_secs(60),
-            max_transcodes: 1,
+            max_cpu_transcodes: 1,
             ..Default::default()
         },
         software(),
     )
     .unwrap();
     fn busy<T>(r: &Result<T, truckbed_transcode::SessionError>) -> bool {
-        matches!(r, Err(truckbed_transcode::SessionError::Busy(1)))
+        matches!(
+            r,
+            Err(truckbed_transcode::SessionError::Busy(
+                1,
+                truckbed_transcode::EncoderKind::Cpu
+            ))
+        )
     }
 
     // A remux is free until one of its lower qualities is encoded.

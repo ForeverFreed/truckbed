@@ -567,6 +567,7 @@ export const en = {
       hdr_not_supported: "HDR isn't supported",
       resolution_too_high: "The resolution is too high",
       bitrate_too_high: "The bitrate is too high",
+      remote_bitrate_limit: "The bitrate is above the server's limit for streams outside the local network",
       audio_codec_not_supported: "The audio codec isn't supported",
       too_many_audio_channels: "Too many audio channels",
       audio_track_selected: "Another audio track was selected",

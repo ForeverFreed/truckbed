@@ -24,7 +24,7 @@ use crate::dto::{
     ChapterDto, MESSAGE_MAX_CHARS, MessageRequest, MessageSent, StopReason, StopRequest,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::playbacks::{NewPlayback, Playback, Playbacks, finish};
+use crate::playbacks::{NewPlayback, Playback, Playbacks, RemotePlace, finish};
 use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
 
 #[cfg(test)]
@@ -140,7 +140,8 @@ async fn device_of(state: &AppState, current: &CurrentUser) -> (String, String) 
         (status = 200, body = PlaybackInfo),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 422, description = "This client can't play the file", body = truckbed_core::ApiErrorBody),
-        (status = 503, description = "Too many videos are being converted, on the server or by this user", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "`remote_stream_limit`: from outside the local networks, the account already runs as many playbacks as its role allows", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Too many videos are being converted, of this encoder kind on the server or by this user", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn start_playback(
     State(state): State<AppState>,
@@ -209,6 +210,23 @@ pub async fn start_playback(
         }),
     };
     let keyframes = items::keyframes(&state.db, file.id).await?;
+    let replaces = req.replaces_session.as_deref();
+    // Local or remote for the playback's whole life: by the address it started from, so a
+    // playback that carries on from the one it replaces keeps that one's.
+    let address = super::auth::client_ip(&state, &headers, peer);
+    let remote = state.playbacks.remote_for(
+        current.user.id,
+        id,
+        replaces,
+        state.accounts.policy().is_remote(address),
+    );
+    let remote_limit = if remote {
+        truckbed_db::roles::remote_streams(&state.db, current.user.role_id)
+            .await?
+            .unwrap_or(0)
+    } else {
+        0
+    };
     let mut height_cap = match (state.max_transcode_height, req.preferred_max_height) {
         (Some(a), Some(b)) => Some(a.min(b.max(144))),
         (a, b) => a.or(b.map(|h| h.max(144))),
@@ -234,6 +252,9 @@ pub async fn start_playback(
             adaptive: req.adaptive && state.transcoder.config().abr_renditions > 1,
             has_keyframes: keyframes.as_ref().is_some_and(|k| !k.is_empty()),
             max_transcode_height: height_cap,
+            remote_max_bitrate: remote
+                .then(|| state.playbacks.policy().remote_max_bitrate())
+                .flatten(),
         },
     )?;
     d.subtitle_offset_ms = req.subtitle_offset_ms;
@@ -261,7 +282,6 @@ pub async fn start_playback(
         stream_token: None,
     };
     let (device, client) = device_of(&state, &current).await;
-    let address = super::auth::client_ip(&state, &headers, peer);
     let bitrate = sent_bitrate(&d, file.bitrate);
     let new_playback = |session: String, mode: PlayMode| NewPlayback {
         id: session,
@@ -272,17 +292,42 @@ pub async fn start_playback(
         device: device.clone(),
         client: client.clone(),
         address,
+        remote,
         position_ms: Some(req.start_ms.max(0)),
         bitrate,
     };
-    let replaces = req.replaces_session.as_deref();
+    // Counted and taken in one step, after the last await before the playback is
+    // registered or its stream set up; given back if the start fails.
+    let place = if remote && remote_limit > 0 {
+        let place = state
+            .playbacks
+            .reserve_remote(current.user.id, remote_limit, replaces)
+            .map_err(|running| {
+                ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "remote_stream_limit",
+                    format!(
+                        "your account already runs {running} of the {remote_limit} streams \
+                         its role allows from outside the local network; stop one and try again"
+                    ),
+                )
+            })?;
+        Some(place)
+    } else {
+        None
+    };
     if d.mode == PlayMode::Direct {
         let session = Playbacks::new_id();
         // A replaced HLS session gives its encoders and slot back.
         if let Some(old) = replaces {
             state.transcoder.end(old, current.user.id);
         }
-        register(&state, new_playback(session.clone(), d.mode), replaces);
+        register(
+            &state,
+            new_playback(session.clone(), d.mode),
+            replaces,
+            place,
+        );
         info.url = format!("{}&session={session}", info.url);
         if req.stream_token {
             info.stream_token = Some(state.stream_tokens.issue(
@@ -358,7 +403,12 @@ pub async fn start_playback(
             return Err(e.into());
         }
     };
-    register(&state, new_playback(session.id.clone(), mode), replaces);
+    register(
+        &state,
+        new_playback(session.id.clone(), mode),
+        replaces,
+        place,
+    );
     info.url = format!("/api/v1/playback/{}/master.m3u8", session.id);
     info.session_id = Some(session.id.clone());
     if req.stream_token {
@@ -374,8 +424,14 @@ pub async fn start_playback(
 }
 
 /// Registers a playback: a replaced playback of another item ends, a new one is announced.
-fn register(state: &AppState, new: NewPlayback, replaces: Option<&str>) {
-    let started = state.playbacks.start(new, replaces);
+/// The remote place reserved for it, if any, becomes the playback.
+fn register(
+    state: &AppState,
+    new: NewPlayback,
+    replaces: Option<&str>,
+    place: Option<RemotePlace>,
+) {
+    let started = state.playbacks.start_with(new, replaces, place);
     if let Some(ended) = started.ended {
         finish(state, ended);
     }
@@ -842,6 +898,7 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
             device: playback.device,
             client: playback.client,
             address: playback.address.map(|a| a.to_string()),
+            remote: playback.remote,
             info,
         });
     }

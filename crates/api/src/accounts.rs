@@ -51,6 +51,8 @@ pub struct AccountPolicy {
     pub public_url: Option<String>,
     /// Reverse proxies whose `X-Forwarded-For` is believed.
     pub trusted_proxies: Vec<IpNet>,
+    /// Networks whose playbacks are local; a playback from anywhere else is remote.
+    pub local_networks: Vec<IpNet>,
     /// Outgoing mail; `None` when it isn't set up.
     pub smtp: Option<SmtpConfig>,
 }
@@ -66,6 +68,7 @@ impl Default for AccountPolicy {
             quick_connect: true,
             public_url: None,
             trusted_proxies: IpNet::default_trusted_proxies(),
+            local_networks: IpNet::parse_all(DEFAULT_LOCAL_NETWORKS),
             smtp: None,
         }
     }
@@ -95,6 +98,12 @@ impl AccountPolicy {
             MfaRequirement::Everyone => true,
         };
         applies && !user.has_mfa()
+    }
+
+    /// A playback from `address` is remote: the address isn't in `local_networks`, or isn't
+    /// known.
+    pub fn is_remote(&self, address: Option<IpAddr>) -> bool {
+        address.is_none_or(|ip| !self.local_networks.iter().any(|net| net.contains(ip)))
     }
 
     /// A link into the web UI, e.g. `/reset-password?token=...`.
@@ -157,8 +166,12 @@ impl IpNet {
 
     /// [`DEFAULT_TRUSTED_PROXIES`], parsed.
     pub fn default_trusted_proxies() -> Vec<Self> {
-        DEFAULT_TRUSTED_PROXIES
-            .iter()
+        Self::parse_all(DEFAULT_TRUSTED_PROXIES)
+    }
+
+    /// A built-in list of networks, parsed.
+    fn parse_all(list: &[&str]) -> Vec<Self> {
+        list.iter()
             .map(|s| Self::parse(s).expect("valid network"))
             .collect()
     }
@@ -168,6 +181,19 @@ impl IpNet {
 /// private network) would let any client on the LAN claim another address and slip past
 /// the per-address throttles.
 pub const DEFAULT_TRUSTED_PROXIES: &[&str] = &["127.0.0.0/8", "::1"];
+
+/// The default of `server.local_networks`: the private IPv4 ranges, loopback, link-local and
+/// IPv6 unique-local addresses. Not `100.64.0.0/10`: carriers use it as well as overlay VPNs.
+pub const DEFAULT_LOCAL_NETWORKS: &[&str] = &[
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "127.0.0.0/8",
+    "::1",
+    "169.254.0.0/16",
+    "fe80::/10",
+    "fc00::/7",
+];
 
 /// The client's address. `X-Forwarded-For` is followed only through trusted proxies: from
 /// the right, each hop added by a trusted proxy is skipped, and the first address that
@@ -369,6 +395,35 @@ mod tests {
         for bad in ["", "10.0.0.0/33", "nope", "::/129"] {
             assert!(IpNet::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn private_addresses_are_local_by_default() {
+        let policy = AccountPolicy::default();
+        for local in [
+            "10.1.2.3",
+            "172.16.0.1",
+            "172.31.255.254",
+            "192.168.1.20",
+            "127.0.0.1",
+            "::1",
+            "169.254.3.4",
+            "fe80::1",
+            "fd12:3456::1",
+            "::ffff:192.168.1.1",
+        ] {
+            assert!(!policy.is_remote(Some(local.parse().unwrap())), "{local}");
+        }
+        for remote in ["8.8.8.8", "172.32.0.1", "100.64.0.1", "2001:db8::1"] {
+            assert!(policy.is_remote(Some(remote.parse().unwrap())), "{remote}");
+        }
+        assert!(policy.is_remote(None), "an unknown address is remote");
+        let vpn = AccountPolicy {
+            local_networks: vec![IpNet::parse("100.64.0.0/10").unwrap()],
+            ..AccountPolicy::default()
+        };
+        assert!(!vpn.is_remote(Some("100.100.1.1".parse().unwrap())));
+        assert!(vpn.is_remote(Some("192.168.1.1".parse().unwrap())));
     }
 
     #[test]

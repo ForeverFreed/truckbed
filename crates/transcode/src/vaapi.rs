@@ -184,6 +184,10 @@ impl VideoEncoder for Vaapi {
         "vaapi"
     }
 
+    fn kind(&self) -> crate::command::EncoderKind {
+        crate::command::EncoderKind::Gpu
+    }
+
     fn input_args(&self, t: &EncodeTarget) -> Vec<String> {
         let mut a = vec![
             "-init_hw_device".to_owned(),
