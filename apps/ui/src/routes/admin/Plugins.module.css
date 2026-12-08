@@ -201,6 +201,20 @@
   margin-inline-start: var(--space-2);
 }
 
+/* A slot or page a plugin adds, above the route that serves it. */
+.uiEntry {
+  display: block;
+}
+
+/* The lines of the warning a plugin with scripts carries. */
+.warningLine {
+  display: block;
+}
+
+.warningLine + .warningLine {
+  margin-block-start: var(--space-1);
+}
+
 .approve {
   display: flex;
   flex-direction: column;

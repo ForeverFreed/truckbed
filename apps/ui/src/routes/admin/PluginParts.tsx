@@ -1,10 +1,10 @@
-import { Bell, CircleAlert, CircleCheck, CircleOff, Database, Ellipsis, Globe, Route, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { AppWindow, Bell, CircleAlert, CircleCheck, CircleOff, Database, Ellipsis, FileCode, Globe, Route, ShieldAlert, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { hasCode } from "@/api/client";
-import { usePluginMutations, type Capabilities, type Plugin, type PluginRoute } from "@/api/plugins";
+import { usePluginMutations, usePlugins, type Capabilities, type Plugin, type PluginRoute, type PluginUi, type UiSlotName } from "@/api/plugins";
 import { Badge } from "@/components/Badge";
 import { Button, IconButton } from "@/components/Button";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
@@ -12,8 +12,10 @@ import { Disclosure } from "@/components/Disclosure";
 import { FormError } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Menu, MenuItem, MenuLinkItem, MenuSeparator } from "@/components/Menu";
+import { Notice } from "@/components/Notice";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
+import { useCan } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import shared from "@/styles/shared.module.css";
 import s from "./Plugins.module.css";
@@ -53,6 +55,7 @@ export function providesList(p: Plugin, t: TFunction): string {
     metadata: t("admin.plugins.providesMetadata"),
     tasks: t("admin.plugins.providesTasks"),
     routes: t("admin.plugins.providesRoutes"),
+    ui: t("admin.plugins.providesUi"),
   };
   return p.provides.map((x) => words[x] ?? x).join(", ");
 }
@@ -96,11 +99,28 @@ const PERMISSION_LABEL = {
   manage_plugins: "admin.roles.perm.manage_plugins",
 } as const satisfies Record<NonNullable<PluginRoute["permission"]>, string>;
 
+/** Where a slot shows, in words (`manifest::UI_SLOTS`). */
+const SLOT_LABEL = {
+  search_results: "admin.plugins.uiSlot.search_results",
+} as const satisfies Record<UiSlotName, string>;
+
+/** A route's address in mono, and who may call it under it. */
+function RouteLine({ methods, path, permission }: { methods: string[]; path: string; permission: PluginRoute["permission"] | undefined }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <code className={s.host}>{`${methods.join(", ")} ${path}`}</code>
+      <span className={s.routeWho}>{permission ? t("admin.plugins.routeNeeds", { permission: t(PERMISSION_LABEL[permission]) }) : t("admin.plugins.routeAnyone")}</span>
+    </>
+  );
+}
+
 /**
  * What a plugin may do, in plain words. With `granted`, what wasn't approved before is marked
- * New. `routes` lists the addresses a plugin that answers requests serves, and who may call each.
+ * New. `routes` lists the addresses a plugin that answers requests serves, and who may call each;
+ * `ui` what it adds to the app (slots and pages, and scripts) with the route serving each.
  */
-export function CapabilityList({ caps, granted, routes = [] }: { caps: Capabilities; granted?: Capabilities; routes?: PluginRoute[] }) {
+export function CapabilityList({ caps, granted, routes = [], ui }: { caps: Capabilities; granted?: Capabilities; routes?: PluginRoute[]; ui?: PluginUi }) {
   const { t } = useTranslation();
   const network = caps.network ?? [];
   const events = caps.events ?? [];
@@ -111,7 +131,9 @@ export function CapabilityList({ caps, granted, routes = [] }: { caps: Capabilit
       <Badge tone="info">{t("admin.plugins.new")}</Badge>
     </span>
   );
-  if (network.length === 0 && !caps.storage && events.length === 0 && !caps.routes) return <p className={shared.mutedSmall}>{t("admin.plugins.approveNothing")}</p>;
+  if (network.length === 0 && !caps.storage && events.length === 0 && !caps.routes && !caps.ui && !caps.scripts) return <p className={shared.mutedSmall}>{t("admin.plugins.approveNothing")}</p>;
+  // A `ui` entry's route is one of `routes` by its exact path (the server checks it at load).
+  const permissionOf = (path: string) => routes.find((r) => r.path === path)?.permission;
   return (
     <ul className={s.caps}>
       {network.length > 0 && (
@@ -178,10 +200,54 @@ export function CapabilityList({ caps, granted, routes = [] }: { caps: Capabilit
               <ul className={s.capItems}>
                 {routes.map((r) => (
                   <li key={r.path}>
-                    <code className={s.host}>{`${r.methods.join(", ")} ${r.path}`}</code>
-                    <span className={s.routeWho}>
-                      {r.permission ? t("admin.plugins.routeNeeds", { permission: t(PERMISSION_LABEL[r.permission]) }) : t("admin.plugins.routeAnyone")}
-                    </span>
+                    <RouteLine methods={r.methods} path={r.path} permission={r.permission} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </li>
+      )}
+      {caps.ui && (
+        <li className={s.cap}>
+          <Icon icon={AppWindow} size="md" className={s.capIcon} />
+          <div className={s.capBody}>
+            <span>
+              {t("admin.plugins.capUi")}
+              {granted !== undefined && !granted.ui && newBadge}
+            </span>
+            {ui && (
+              <ul className={s.capItems}>
+                {ui.slots.map((slot) => (
+                  <li key={`slot-${slot.slot}`}>
+                    <span className={s.uiEntry}>{t(SLOT_LABEL[slot.slot], { title: slot.title })}</span>
+                    <RouteLine methods={["GET", "POST"]} path={slot.route} permission={permissionOf(slot.route)} />
+                  </li>
+                ))}
+                {ui.pages.map((page) => (
+                  <li key={`page-${page.id}`}>
+                    <span className={s.uiEntry}>{t("admin.plugins.uiPage", { title: page.title })}</span>
+                    <RouteLine methods={["GET"]} path={page.route} permission={permissionOf(page.route)} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </li>
+      )}
+      {caps.scripts && (
+        <li className={s.cap}>
+          <Icon icon={FileCode} size="md" className={s.capIcon} />
+          <div className={s.capBody}>
+            <span>
+              {t("admin.plugins.capScripts")}
+              {granted !== undefined && !granted.scripts && newBadge}
+            </span>
+            {ui && (
+              <ul className={s.capItems}>
+                {ui.scripts.map((script) => (
+                  <li key={script.route}>
+                    <RouteLine methods={["GET"]} path={script.route} permission={permissionOf(script.route)} />
                   </li>
                 ))}
               </ul>
@@ -190,6 +256,39 @@ export function CapabilityList({ caps, granted, routes = [] }: { caps: Capabilit
         </li>
       )}
     </ul>
+  );
+}
+
+/** The setting that lets the app load approved plugin scripts (Server → Plugins, Plugin settings). */
+const ALLOW_SCRIPTS_SETTING = "/admin/plugins?field=plugins.allow_scripts";
+
+/**
+ * The warning a plugin with scripts carries wherever it can be approved: its scripts run in the
+ * app with the full access of whoever is signed in. Says too when `plugins.allow_scripts` is off,
+ * with a way to the setting for a role that manages server settings.
+ */
+export function ScriptsWarning({ plugin: p, onOpenSetting }: { plugin: Plugin; onOpenSetting?: () => void }) {
+  const { t } = useTranslation();
+  const plugins = usePlugins(p.capabilities.scripts);
+  const managesSettings = useCan("manage_settings");
+  if (!p.capabilities.scripts) return null;
+  const off = plugins.data?.allowScripts === false;
+  return (
+    <Notice
+      icon={ShieldAlert}
+      action={
+        off &&
+        managesSettings && (
+          <Link to={ALLOW_SCRIPTS_SETTING} className={s.link} onClick={onOpenSetting}>
+            {t("admin.plugins.scriptsSetting")}
+          </Link>
+        )
+      }
+    >
+      <strong className={s.warningLine}>{t("admin.plugins.scriptsWarningTitle")}</strong>
+      <span className={s.warningLine}>{t("admin.plugins.scriptsWarningBody", { name: p.name })}</span>
+      {off && <span className={s.warningLine}>{managesSettings ? t("admin.plugins.scriptsOff") : t("admin.plugins.scriptsOffAsk")}</span>}
+    </Notice>
   );
 }
 
@@ -281,7 +380,8 @@ function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open
             <span>{t("admin.plugins.changed", { name: p.name })}</span>
           </p>
         )}
-        <CapabilityList caps={p.capabilities} granted={update ? p.granted : undefined} routes={p.routes} />
+        <CapabilityList caps={p.capabilities} granted={update ? p.granted : undefined} routes={p.routes} ui={p.ui} />
+        <ScriptsWarning plugin={p} onOpenSetting={() => close(false)} />
         {failure && <FormError>{failure}</FormError>}
       </div>
     </Dialog>

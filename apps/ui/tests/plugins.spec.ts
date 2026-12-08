@@ -7,7 +7,7 @@ import { settled } from "./wait";
 /**
  * Server → Plugins (DESIGN.md §11.2) against the real plugin host: install
  * (a file that isn't a plugin, then the probe test plugin built by dev/scripts/plugins.sh),
- * turning it on through the approval dialog, its page with settings (save, secret masked, the
+ * turning it on through the approval dialog (what it adds to the app, the scripts warning), its page with settings (save, secret masked, the
  * server's error), tasks (Run now, a failure showing up), turning it off and removing it. The
  * flow runs on one tier (the tiers share one server); it checks every screen it passes through
  * at every tier on the way (axe, no sideways scrolling, screenshots in /state/screens/p6d).
@@ -69,7 +69,7 @@ async function everyTier(browser: Browser, name: string, path: string, ready: (p
   }
 }
 
-type PluginView = { plugins: { id: string; state: string; error?: string | null; tasks: { name: string; lastRunAt?: number | null }[] }[] };
+type PluginView = { allowScripts: boolean; plugins: { id: string; state: string; error?: string | null; tasks: { name: string; lastRunAt?: number | null }[] }[] };
 
 const PROBE_DEFAULTS = { url: null, token: null, count: null };
 
@@ -137,6 +137,23 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   await expect(approve).toContainText("GET, POST, PUT, PATCH, DELETE /echo");
   await expect(approve).toContainText("GET /files/*");
   await expect(approve).toContainText("Only roles that can “Manage plugins”");
+  // What it adds to the app, each with the route that serves it, and its scripts behind a warning.
+  const adds = approve.getByRole("listitem").filter({ hasText: /^Add to the app, for people signed in/ });
+  await expect(adds).toContainText("Results in search, under “Probe results”");
+  await expect(adds).toContainText("GET, POST /search");
+  await expect(adds).toContainText("A page, “Probe page”");
+  await expect(adds).toContainText("A page, “Probe admin”");
+  const scripts = approve.getByRole("listitem").filter({ hasText: /^Run its own scripts inside the app/ });
+  await expect(scripts).toContainText("GET /ui/script.js");
+  await expect(approve).toContainText("Its scripts run with full access");
+  await expect(approve).toContainText("Approve only if you trust the plugin's author completely.");
+  // Whether the server loads scripts at all (`plugins.allow_scripts`, left as it is).
+  const scriptsOff = approve.getByText("Scripts are turned off on this server", { exact: false });
+  if ((await view()).allowScripts) await expect(scriptsOff).toHaveCount(0);
+  else {
+    await expect(scriptsOff).toBeVisible();
+    await expect(approve.getByRole("link", { name: "Open Plugin settings" })).toHaveAttribute("href", "/admin/plugins?field=plugins.allow_scripts");
+  }
   await approve.getByRole("button", { name: "Turn on" }).click();
   await expect(approve).toBeHidden();
   await expect(row).toContainText("On");
@@ -151,6 +168,13 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   await expect(page.getByRole("heading", { level: 1, name: "Probe" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Plugins", exact: true }).first()).toBeVisible();
   await expect(page.getByText("Every hour · Hasn't run yet").or(page.getByText(/^Every hour · Last started/))).toBeVisible();
+  await expect(page.getByText("Results in search, under “Probe results”")).toBeVisible();
+  await expect(page.getByText("Its scripts run with full access")).toBeVisible();
+  // Running: what it adds shows up for the app (`GET /ui/extensions`).
+  const extensions = (await (await page.request.get("/api/v1/ui/extensions")).json()) as { plugins: { id: string; slots: unknown[]; pages: unknown[] }[] };
+  const added = extensions.plugins.find((p) => p.id === "probe");
+  expect(added?.slots).toHaveLength(1);
+  expect(added?.pages).toHaveLength(2);
 
   const saveBar = page.getByRole("region", { name: "Unsaved changes" });
   const count = page.getByLabel("Count", { exact: true });
@@ -220,7 +244,19 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
 // ---- states that don't depend on what's installed (the server's answer replaced) ----------
 
 const LONG = "A plugin with a remarkably long name that keeps going well past what fits on one line of any screen";
-const caps = (n: number) => ({ network: n % 3 === 0 ? ["*"] : ["api.example.org", "images.example.org"], storage: n % 2 === 0, events: ["item_added", "item_played", "library_scan_finished"], routes: true });
+const caps = (n: number) => ({
+  network: n % 3 === 0 ? ["*"] : ["api.example.org", "images.example.org"],
+  storage: n % 2 === 0,
+  events: ["item_added", "item_played", "library_scan_finished"],
+  routes: true,
+  ui: n % 2 === 0,
+  scripts: n === 0 || n === 2,
+});
+const ui = (n: number) => ({
+  slots: n % 2 === 0 ? [{ slot: "search_results", title: n === 0 ? "Results from a service with a long name" : "Fake results", route: "/search" }] : [],
+  pages: n % 2 === 0 ? [{ id: "requests", title: n === 0 ? "Requests waiting for review" : "Requests", route: "/search" }] : [],
+  scripts: n === 0 || n === 2 ? [{ route: "/search" }] : [],
+});
 const routes = (n: number) => [
   { path: n === 0 ? `/${"a-remarkably-long-route-segment/".repeat(4)}*` : "/search", methods: ["GET"], permission: null },
   { path: "/requests/*", methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], permission: "manage_users" },
@@ -235,10 +271,10 @@ function fakePlugin(n: number) {
     description: n === 0 ? `${LONG}. ${LONG}. ${LONG}.` : "Does one small thing.",
     author: "Someone",
     homepage: "https://example.org/plugins/fake",
-    provides: ["events", "metadata", "routes", "tasks"],
+    provides: n % 2 === 0 ? ["events", "metadata", "routes", "tasks", "ui"] : ["events", "metadata", "routes", "tasks"],
     state,
     capabilities: caps(n),
-    granted: { network: [], storage: false, events: ["item_added"], routes: false },
+    granted: { network: [], storage: false, events: ["item_added"], routes: false, ui: false, scripts: false },
     error: n % 5 === 1 ? `task failed: ${"connection refused (os error 111) ".repeat(20)}` : state === "misconfigured" ? "count: 50 is greater than the maximum of 10" : null,
     file: `fake_${n}_${"very_long_file_name_".repeat(n === 0 ? 6 : 1)}.wasm`,
     size: 123_456 + n,
@@ -249,11 +285,13 @@ function fakePlugin(n: number) {
       { name: "test", title: "Send a test message", intervalMinutes: null, lastRunAt: null },
     ],
     routes: routes(n),
+    ui: ui(n),
     hasSettings: false,
   };
 }
-const crowded = () => ({
+const crowded = (allowScripts = false) => ({
   enabled: true,
+  allowScripts,
   directory: `/config/data/${"deeply/nested/".repeat(8)}plugins`,
   plugins: Array.from({ length: 24 }, (_, n) => fakePlugin(n)),
   broken: [
@@ -275,9 +313,9 @@ test("plugins turned off say how to turn them on", async ({ page }, info) => {
 });
 
 /** Signed in, with the server's plugin list replaced by the crowded one. */
-async function crowdedPlugins(page: Page) {
+async function crowdedPlugins(page: Page, allowScripts = false) {
   await signIn(page);
-  await page.route("**/api/v1/plugins", (route) => (route.request().method() === "GET" ? route.fulfill({ json: crowded() }) : route.continue()));
+  await page.route("**/api/v1/plugins", (route) => (route.request().method() === "GET" ? route.fulfill({ json: crowded(allowScripts) }) : route.continue()));
   await page.route("**/api/v1/plugins/fake_0", (route) => route.fulfill({ json: fakePlugin(0) }));
 }
 
@@ -312,7 +350,35 @@ test("approving a plugin marks what's new since it was approved", async ({ page 
   await expect(answering).toContainText("Anyone signed in");
   await expect(answering).toContainText("GET, POST, PUT, PATCH, DELETE /requests/*");
   await expect(answering).toContainText("Only roles that can “Manage users”");
+  // Adding to the app and scripts: new too, and scripts behind the warning.
+  const adds = dialog.getByRole("listitem").filter({ hasText: /^Add to the app, for people signed in/ });
+  await expect(adds).toContainText("New");
+  await expect(adds).toContainText("Results in search, under “Fake results”");
+  await expect(adds).toContainText("A page, “Requests”");
+  const scripts = dialog.getByRole("listitem").filter({ hasText: /^Run its own scripts inside the app/ });
+  await expect(scripts).toContainText("New");
+  await expect(scripts).toContainText("GET /search");
+  await expect(dialog).toContainText("Its scripts run with full access");
+  await expect(dialog).toContainText("Fake plugin 2's scripts run inside the app for everyone who signs in");
+  await expect(dialog).toContainText("Scripts are turned off on this server, so these won't be loaded until you turn on “Allow plugin scripts” in Plugin settings.");
   await audit(page, "plugins-review", info.project.name);
+  // The way to the setting closes the dialog and points at the setting on this page.
+  await dialog.getByRole("link", { name: "Open Plugin settings" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/admin\/plugins\?field=plugins\.allow_scripts$/);
+  await expect(page.locator("#setting-plugins\\.allow_scripts")).toContainText("Allow plugin scripts");
+  expect(errors).toEqual([]);
+});
+
+test("with plugin scripts allowed, the warning stays and the setting isn't mentioned", async ({ page }) => {
+  const errors = trackErrors(page);
+  await crowdedPlugins(page, true);
+  await page.goto("/admin/plugins");
+  await page.getByRole("button", { name: "Review and approve" }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Approve Fake plugin 2/ });
+  await expect(dialog).toContainText("Its scripts run with full access");
+  await expect(dialog.getByText("Scripts are turned off on this server", { exact: false })).toHaveCount(0);
+  await expect(dialog.getByRole("link", { name: "Open Plugin settings" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect(errors).toEqual([]);
@@ -325,6 +391,8 @@ test("a plugin page with long names fits every screen", async ({ page }, info) =
   await expect(page.getByRole("heading", { level: 1, name: LONG })).toBeVisible();
   await expect(page.getByText("Contact any site")).toBeVisible();
   await expect(page.getByText("Answer requests from people signed in to this server, at these addresses:")).toBeVisible();
+  await expect(page.getByText("Results in search, under “Results from a service with a long name”")).toBeVisible();
+  await expect(page.getByText("Its scripts run with full access")).toBeVisible();
   await expect(page.getByText("Every day · Last started 2 minutes ago")).toBeVisible();
   await expect(page.getByText("Only when started here · Hasn't run yet")).toBeVisible();
   await audit(page, "plugin-long", info.project.name);

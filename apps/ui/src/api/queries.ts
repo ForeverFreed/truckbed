@@ -45,6 +45,10 @@ export const keys = {
   notificationOptions: ["notifications", "options"] as const,
   /** Watch history and statistics (`api/history.ts`). */
   history: ["history"] as const,
+  /** Installed plugins (`api/plugins.ts`). */
+  plugins: ["plugins"] as const,
+  /** What the signed-in account's plugins add to the app (`api/extensions.ts`). */
+  uiExtensions: ["ui", "extensions"] as const,
 };
 
 // ---- session ---------------------------------------------------------------------------
@@ -587,6 +591,9 @@ export function useSaveSettings() {
       void qc.invalidateQueries({ queryKey: keys.hardware });
       void qc.invalidateQueries({ queryKey: keys.audit });
       void qc.invalidateQueries({ queryKey: keys.problems });
+      // `plugins.allow_scripts` applies when saved: the plugins list says so, and the scripts follow.
+      void qc.invalidateQueries({ queryKey: keys.plugins });
+      void qc.invalidateQueries({ queryKey: keys.uiExtensions });
     },
   });
 }
@@ -600,6 +607,8 @@ export function useImportSettings() {
       qc.setQueryData(keys.settings, view);
       void qc.invalidateQueries({ queryKey: keys.audit });
       void qc.invalidateQueries({ queryKey: keys.problems });
+      void qc.invalidateQueries({ queryKey: keys.plugins });
+      void qc.invalidateQueries({ queryKey: keys.uiExtensions });
     },
   });
 }

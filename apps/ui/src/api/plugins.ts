@@ -16,13 +16,15 @@ export type Capabilities = Schemas["CapabilitiesDto"];
 export type PluginState = Schemas["PluginStateDto"];
 export type PluginTask = Schemas["PluginTaskDto"];
 export type PluginRoute = Schemas["PluginRouteDto"];
+export type PluginUi = Schemas["PluginUiDto"];
+export type UiSlotName = Schemas["UiSlotName"];
 export type PluginSettingsView = Schemas["PluginSettingsView"];
 
 /** The largest plugin file the server takes (`docs/plugins.md`, Limits). */
 export const MAX_PLUGIN_BYTES = 64 * 1024 * 1024;
 
 export const pluginKeys = {
-  all: ["plugins"] as const,
+  all: keys.plugins,
   one: (id: string) => ["plugins", "one", id] as const,
   settings: (id: string) => ["plugins", "settings", id] as const,
 };
@@ -40,11 +42,12 @@ export function usePlugin(id: string) {
   });
 }
 
-/** A plugin's state changed: the list, the plugin and server problems follow. */
+/** A plugin's state changed: the list, the plugin, server problems and what plugins add to the app follow. */
 function changed(qc: QueryClient, plugin?: Plugin) {
   if (plugin) qc.setQueryData(pluginKeys.one(plugin.id), plugin);
   void qc.invalidateQueries({ queryKey: pluginKeys.all });
   void qc.invalidateQueries({ queryKey: keys.problems });
+  void qc.invalidateQueries({ queryKey: keys.uiExtensions });
 }
 
 export function usePluginMutations() {
@@ -69,6 +72,7 @@ export function usePluginMutations() {
         qc.setQueryData(pluginKeys.all, view);
         void qc.invalidateQueries({ queryKey: ["plugins", "one"] });
         void qc.invalidateQueries({ queryKey: keys.problems });
+        void qc.invalidateQueries({ queryKey: keys.uiExtensions });
       },
     }),
     /** Turn on, approving exactly `capabilities` (what the admin was shown). 409: it asks for more now. */

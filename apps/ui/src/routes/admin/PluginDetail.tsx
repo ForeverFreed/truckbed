@@ -20,7 +20,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { SchemaForm } from "@/routes/settings/SettingsForm";
 import st from "@/routes/settings/Settings.module.css";
 import shared from "@/styles/shared.module.css";
-import { CapabilityList, PluginControls, PluginProblem, providesList, StateBadge } from "./PluginParts";
+import { CapabilityList, PluginControls, PluginProblem, providesList, ScriptsWarning, StateBadge } from "./PluginParts";
 import s from "./Plugins.module.css";
 import "@/i18n/admin";
 
@@ -91,7 +91,8 @@ function Detail({ plugin: p }: { plugin: Plugin }) {
 
       <Section title={t("admin.plugins.canDo")} id="plugin-caps">
         <p className={shared.mutedSmall}>{t("admin.plugins.canDoHelp")}</p>
-        <CapabilityList caps={p.capabilities} granted={p.state === "needs_approval" ? p.granted : undefined} routes={p.routes} />
+        <CapabilityList caps={p.capabilities} granted={p.state === "needs_approval" ? p.granted : undefined} routes={p.routes} ui={p.ui} />
+        <ScriptsWarning plugin={p} />
       </Section>
 
       {p.tasks.length > 0 && <Tasks plugin={p} />}
