@@ -190,6 +190,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Who may call a plugin's route, under its address. */
+.routeWho {
+  display: block;
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
 .newMark {
   margin-inline-start: var(--space-2);
 }

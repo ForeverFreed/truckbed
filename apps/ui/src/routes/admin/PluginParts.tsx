@@ -1,10 +1,10 @@
-import { Bell, CircleAlert, CircleCheck, CircleOff, Database, Ellipsis, Globe, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { Bell, CircleAlert, CircleCheck, CircleOff, Database, Ellipsis, Globe, Route, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { hasCode } from "@/api/client";
-import { usePluginMutations, type Capabilities, type Plugin } from "@/api/plugins";
+import { usePluginMutations, type Capabilities, type Plugin, type PluginRoute } from "@/api/plugins";
 import { Badge } from "@/components/Badge";
 import { Button, IconButton } from "@/components/Button";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
@@ -52,6 +52,7 @@ export function providesList(p: Plugin, t: TFunction): string {
     events: t("admin.plugins.providesEvents"),
     metadata: t("admin.plugins.providesMetadata"),
     tasks: t("admin.plugins.providesTasks"),
+    routes: t("admin.plugins.providesRoutes"),
   };
   return p.provides.map((x) => words[x] ?? x).join(", ");
 }
@@ -87,8 +88,19 @@ export function PluginProblem({ plugin: p, here }: { plugin: Plugin; here?: bool
   );
 }
 
-/** What a plugin may do, in plain words. With `granted`, what wasn't approved before is marked New. */
-export function CapabilityList({ caps, granted }: { caps: Capabilities; granted?: Capabilities }) {
+/** The permission a route needs, by name (`admin.roles.perm`). */
+const PERMISSION_LABEL = {
+  manage_users: "admin.roles.perm.manage_users",
+  manage_libraries: "admin.roles.perm.manage_libraries",
+  manage_settings: "admin.roles.perm.manage_settings",
+  manage_plugins: "admin.roles.perm.manage_plugins",
+} as const satisfies Record<NonNullable<PluginRoute["permission"]>, string>;
+
+/**
+ * What a plugin may do, in plain words. With `granted`, what wasn't approved before is marked
+ * New. `routes` lists the addresses a plugin that answers requests serves, and who may call each.
+ */
+export function CapabilityList({ caps, granted, routes = [] }: { caps: Capabilities; granted?: Capabilities; routes?: PluginRoute[] }) {
   const { t } = useTranslation();
   const network = caps.network ?? [];
   const events = caps.events ?? [];
@@ -99,7 +111,7 @@ export function CapabilityList({ caps, granted }: { caps: Capabilities; granted?
       <Badge tone="info">{t("admin.plugins.new")}</Badge>
     </span>
   );
-  if (network.length === 0 && !caps.storage && events.length === 0) return <p className={shared.mutedSmall}>{t("admin.plugins.approveNothing")}</p>;
+  if (network.length === 0 && !caps.storage && events.length === 0 && !caps.routes) return <p className={shared.mutedSmall}>{t("admin.plugins.approveNothing")}</p>;
   return (
     <ul className={s.caps}>
       {network.length > 0 && (
@@ -151,6 +163,29 @@ export function CapabilityList({ caps, granted }: { caps: Capabilities; granted?
                 </li>
               ))}
             </ul>
+          </div>
+        </li>
+      )}
+      {caps.routes && (
+        <li className={s.cap}>
+          <Icon icon={Route} size="md" className={s.capIcon} />
+          <div className={s.capBody}>
+            <span>
+              {t("admin.plugins.capRoutes")}
+              {granted !== undefined && !granted.routes && newBadge}
+            </span>
+            {routes.length > 0 && (
+              <ul className={s.capItems}>
+                {routes.map((r) => (
+                  <li key={r.path}>
+                    <code className={s.host}>{`${r.methods.join(", ")} ${r.path}`}</code>
+                    <span className={s.routeWho}>
+                      {r.permission ? t("admin.plugins.routeNeeds", { permission: t(PERMISSION_LABEL[r.permission]) }) : t("admin.plugins.routeAnyone")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </li>
       )}
@@ -246,7 +281,7 @@ function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open
             <span>{t("admin.plugins.changed", { name: p.name })}</span>
           </p>
         )}
-        <CapabilityList caps={p.capabilities} granted={update ? p.granted : undefined} />
+        <CapabilityList caps={p.capabilities} granted={update ? p.granted : undefined} routes={p.routes} />
         {failure && <FormError>{failure}</FormError>}
       </div>
     </Dialog>

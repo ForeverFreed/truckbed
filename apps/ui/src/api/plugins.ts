@@ -15,6 +15,7 @@ export type BrokenPlugin = Schemas["BrokenPluginDto"];
 export type Capabilities = Schemas["CapabilitiesDto"];
 export type PluginState = Schemas["PluginStateDto"];
 export type PluginTask = Schemas["PluginTaskDto"];
+export type PluginRoute = Schemas["PluginRouteDto"];
 export type PluginSettingsView = Schemas["PluginSettingsView"];
 
 /** The largest plugin file the server takes (`docs/plugins.md`, Limits). */

@@ -91,7 +91,7 @@ function Detail({ plugin: p }: { plugin: Plugin }) {
 
       <Section title={t("admin.plugins.canDo")} id="plugin-caps">
         <p className={shared.mutedSmall}>{t("admin.plugins.canDoHelp")}</p>
-        <CapabilityList caps={p.capabilities} granted={p.state === "needs_approval" ? p.granted : undefined} />
+        <CapabilityList caps={p.capabilities} granted={p.state === "needs_approval" ? p.granted : undefined} routes={p.routes} />
       </Section>
 
       {p.tasks.length > 0 && <Tasks plugin={p} />}

@@ -133,6 +133,10 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
   await expect(approve).toContainText("Keep its own data on this server");
   await expect(approve).toContainText("New titles are added");
   await expect(approve).toContainText("Library scans finish");
+  await expect(approve).toContainText("Answer requests from people signed in to this server, at these addresses:");
+  await expect(approve).toContainText("GET, POST, PUT, PATCH, DELETE /echo");
+  await expect(approve).toContainText("GET /files/*");
+  await expect(approve).toContainText("Only roles that can “Manage plugins”");
   await approve.getByRole("button", { name: "Turn on" }).click();
   await expect(approve).toBeHidden();
   await expect(row).toContainText("On");
@@ -216,7 +220,11 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
 // ---- states that don't depend on what's installed (the server's answer replaced) ----------
 
 const LONG = "A plugin with a remarkably long name that keeps going well past what fits on one line of any screen";
-const caps = (n: number) => ({ network: n % 3 === 0 ? ["*"] : ["api.example.org", "images.example.org"], storage: n % 2 === 0, events: ["item_added", "item_played", "library_scan_finished"] });
+const caps = (n: number) => ({ network: n % 3 === 0 ? ["*"] : ["api.example.org", "images.example.org"], storage: n % 2 === 0, events: ["item_added", "item_played", "library_scan_finished"], routes: true });
+const routes = (n: number) => [
+  { path: n === 0 ? `/${"a-remarkably-long-route-segment/".repeat(4)}*` : "/search", methods: ["GET"], permission: null },
+  { path: "/requests/*", methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], permission: "manage_users" },
+];
 const STATES = ["enabled", "disabled", "needs_approval", "misconfigured"] as const;
 function fakePlugin(n: number) {
   const state = STATES[n % 4]!;
@@ -227,10 +235,10 @@ function fakePlugin(n: number) {
     description: n === 0 ? `${LONG}. ${LONG}. ${LONG}.` : "Does one small thing.",
     author: "Someone",
     homepage: "https://example.org/plugins/fake",
-    provides: ["events", "metadata", "tasks"],
+    provides: ["events", "metadata", "routes", "tasks"],
     state,
     capabilities: caps(n),
-    granted: { network: [], storage: false, events: ["item_added"] },
+    granted: { network: [], storage: false, events: ["item_added"], routes: false },
     error: n % 5 === 1 ? `task failed: ${"connection refused (os error 111) ".repeat(20)}` : state === "misconfigured" ? "count: 50 is greater than the maximum of 10" : null,
     file: `fake_${n}_${"very_long_file_name_".repeat(n === 0 ? 6 : 1)}.wasm`,
     size: 123_456 + n,
@@ -240,6 +248,7 @@ function fakePlugin(n: number) {
       { name: "sync", title: n === 0 ? `${LONG} task` : "Sync", intervalMinutes: 1440, lastRunAt: Date.now() - 120_000 },
       { name: "test", title: "Send a test message", intervalMinutes: null, lastRunAt: null },
     ],
+    routes: routes(n),
     hasSettings: false,
   };
 }
@@ -294,9 +303,15 @@ test("approving a plugin marks what's new since it was approved", async ({ page 
   const dialog = page.getByRole("dialog", { name: /^Approve Fake plugin 2/ });
   await expect(dialog).toContainText("Contact these sites:");
   await expect(dialog.getByText("New", { exact: true }).first()).toBeVisible();
-  // Approved before: item_added. New: the hosts, storage, item_played.
+  // Approved before: item_added. New: the hosts, storage, item_played, answering requests.
   await expect(dialog.getByText("New titles are added", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("listitem").filter({ hasText: /^Someone finishes watching/ })).toContainText("New");
+  const answering = dialog.getByRole("listitem").filter({ hasText: /^Answer requests from people signed in/ });
+  await expect(answering).toContainText("New");
+  await expect(answering).toContainText("GET /search");
+  await expect(answering).toContainText("Anyone signed in");
+  await expect(answering).toContainText("GET, POST, PUT, PATCH, DELETE /requests/*");
+  await expect(answering).toContainText("Only roles that can “Manage users”");
   await audit(page, "plugins-review", info.project.name);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -309,6 +324,7 @@ test("a plugin page with long names fits every screen", async ({ page }, info) =
   await page.goto("/admin/plugins/fake_0");
   await expect(page.getByRole("heading", { level: 1, name: LONG })).toBeVisible();
   await expect(page.getByText("Contact any site")).toBeVisible();
+  await expect(page.getByText("Answer requests from people signed in to this server, at these addresses:")).toBeVisible();
   await expect(page.getByText("Every day · Last started 2 minutes ago")).toBeVisible();
   await expect(page.getByText("Only when started here · Hasn't run yet")).toBeVisible();
   await audit(page, "plugin-long", info.project.name);
