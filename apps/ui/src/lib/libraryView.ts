@@ -166,9 +166,15 @@ export function toPrefs(v: LibraryViewState, columns: string[]): LibraryViewPref
   return { view: v.view, sort: v.sort, order: v.order, group: v.group, filters: v.filters, columns };
 }
 
-/** Stable cache key for a view (everything that changes the server's answer). */
-export function viewKey(v: LibraryViewState): string {
-  return JSON.stringify([v.sort, v.order, v.q, libraryQueryParams(v)]);
+/**
+ * One section of a view grouped by genre: titles with this genre, or (`null`) the titles
+ * without one.
+ */
+export type GenreKey = { genre: string | null };
+
+/** Stable cache key for a view, or one of its genre sections (everything that changes the server's answer). */
+export function viewKey(v: LibraryViewState, section?: GenreKey): string {
+  return JSON.stringify([v.sort, v.order, v.q, libraryQueryParams(v, section)]);
 }
 
 export function activeFilterCount(f: LibraryFilters): number {
@@ -182,11 +188,13 @@ export function activeFilterCount(f: LibraryFilters): number {
   );
 }
 
-/** Query parameters for `GET /libraries/{id}/items`. */
-export function libraryQueryParams(v: LibraryViewState) {
+/** Query parameters for `GET /libraries/{id}/items`, for the whole view or one genre section. */
+export function libraryQueryParams(v: LibraryViewState, section?: GenreKey) {
   const f = v.filters;
   const filter = cleanFilter(v.filter);
   return {
+    genre: section?.genre ?? undefined,
+    noGenre: section && section.genre === null ? true : undefined,
     filter: filter ? JSON.stringify(filter) : undefined,
     sort: v.sort,
     order: v.order,

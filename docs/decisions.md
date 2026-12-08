@@ -185,10 +185,14 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Sort by resolution** *(planned)* is a file detail, refused for roles that hide those, like sort by size. A series sorts by its highest-resolution episode; a title with no file sorts last.
-- **Sort by release date** *(planned)* replaces sort by year (`release_date` for `year` in the API, stored views converted). A title with only a year sorts as that year's 1 January; one with neither sorts last.
-- **Group by genre** *(planned)*: a section per genre in alphabetical order, the chosen sort inside each, a title under each of its genres, and titles without a genre in a last "No genre" section.
-- **Continue watching** is set for the whole server: `playback.continue_watching_count` (default 20) and `playback.continue_watching_weeks` (default 0, no limit) *(planned)*.
+- **Sort by resolution** is a file detail, refused for roles that hide those, like sort by size. A title sorts by the largest picture among its files (its best version): the class (SD, 720p, 1080p, 4K, as the resolution filter counts them), then the width, then the height.
+- A series sorts by its highest-resolution episode. A title with no file, or none read yet, sorts last in both directions (sort by size still counts it as 0 bytes).
+- **Sort by release date** replaces sort by year: `release_date` for `year` in the API, where an old client's `sort=year` gets the usual 400. Stored smart views and remembered library views are converted (migration 0020), and the web UI reads an old `?sort=year` link as release date.
+- A title with only a year sorts as that year's 1 January; one with neither sorts last.
+- **Group by genre**: a section per genre in alphabetical order, the chosen sort and filters inside each, a title under each of its genres, and titles without a genre in a last "No genre" section. Smart views and remembered library views keep the grouping.
+- Genres that differ only in the case of ASCII letters are one section, spelt as the variant that sorts first byte by byte (capitals first: "Sci-Fi" over "sci-fi").
+- The server pages the sections: `GET /libraries/{id}/items/genres` gives the headings and counts, and the items list takes `genre` or `noGenre` for one section's titles, so a client never loads a whole library to group it.
+- **Continue watching** is set for the whole server: `playback.continue_watching_count` (1–100, default 20) and `playback.continue_watching_weeks` (0–520, default 0, no limit), applied without a restart. A client's `limit` can ask for fewer titles, never more.
 - **Rejected:** per-account Continue watching settings, and a default that hides older titles.
 
 ## Streaming

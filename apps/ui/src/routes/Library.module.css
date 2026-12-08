@@ -23,8 +23,10 @@
   padding-inline-start: calc(var(--icon-sm) + var(--space-3) * 2);
 }
 
-.sort {
-  inline-size: 180px;
+/* The toolbar's sort and grouping selects: 180px at 1× type, wider with 10-foot mode's, so
+   "Group by genre" stays on one line. */
+.select {
+  inline-size: 11.25rem;
 }
 
 .count {
@@ -43,6 +45,43 @@
   right: 0;
   display: grid;
   gap: var(--space-4);
+}
+
+/* A group's heading in a library grouped by genre: the genre, then its count. */
+.groupRow {
+  position: absolute;
+  inset-block-start: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: flex-end;
+}
+
+.groupHeading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding-block-end: var(--space-3);
+  font: var(--text-h2);
+}
+
+.groupHeadingInTable {
+  padding-block-end: 0;
+  font: var(--text-h3);
+}
+
+.groupName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.groupCount {
+  flex-shrink: 0;
+  color: var(--text-2);
+  font: var(--text-small);
 }
 
 .viewToggle {

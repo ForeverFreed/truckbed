@@ -31,9 +31,11 @@
   justify-content: center;
 }
 
+/* Only its controls take the pointer: the resize handle of the cell before reaches into it. */
 .headerCell {
   position: relative;
   display: flex;
+  pointer-events: none;
   align-items: center;
   min-inline-size: 0;
   block-size: var(--control-md);
@@ -50,12 +52,16 @@
   text-overflow: ellipsis;
 }
 
+/* At least 24px tall: the smallest pointer target WCAG 2.2 allows (2.5.8), also for a short
+   label next to a resize handle. */
 .sortButton {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   min-inline-size: 0;
   max-inline-size: 100%;
+  min-block-size: var(--space-5);
+  pointer-events: auto;
   padding: 0;
   border: 0;
   background: none;
@@ -68,20 +74,23 @@
   color: var(--text-1);
 }
 
-/* 24px wide and tall: the smallest pointer target WCAG 2.2 allows (2.5.8). Its line sits
-   just inside the column's edge. */
+/* 24px wide and tall: the smallest pointer target WCAG 2.2 allows (2.5.8). It straddles the
+   column's edge, half in each column's padding, so it never covers a header's sort button
+   (a right-aligned label ends at the edge's padding). Its line is the edge. The next header
+   cell lies over its second half, but lets the pointer through (`.headerCell`). */
 .resize {
   position: absolute;
   top: var(--space-2);
   bottom: var(--space-2);
-  right: 0;
+  right: calc(var(--space-3) * -1);
   inline-size: var(--space-5);
+  pointer-events: auto;
   cursor: col-resize;
   touch-action: none;
 
   [dir="rtl"] & {
     right: auto;
-    left: 0;
+    left: calc(var(--space-3) * -1);
   }
 }
 
@@ -90,9 +99,28 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  right: calc(var(--space-1) - 1px);
+  right: calc(var(--space-3) - 1px);
   inline-size: 1px;
   background: var(--border);
+
+  [dir="rtl"] & {
+    right: auto;
+    left: calc(var(--space-3) - 1px);
+  }
+}
+
+/* The last column's handle stays inside it: the columns menu's button is beyond its edge. */
+.resizeLast {
+  right: 0;
+
+  [dir="rtl"] & {
+    right: auto;
+    left: 0;
+  }
+}
+
+.resizeLast::after {
+  right: calc(var(--space-1) - 1px);
 
   [dir="rtl"] & {
     right: auto;
@@ -148,6 +176,22 @@
 
 .mono {
   font: var(--text-mono);
+}
+
+/* A group's heading (grouped by genre): across the table, under its rows' divider. */
+.groupRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.groupCell {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-3);
 }
 
 .skeleton {

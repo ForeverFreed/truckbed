@@ -21,6 +21,9 @@ import { isTv } from "@/lib/tv";
  * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads; `X` or the box
  * selects a row, and while anything is selected a click, Enter or Space selects instead of
  * opening (Shift: a range).
+ *
+ * With `headingAt` some rows head a group (a library grouped by genre): drawn across the
+ * table, never focused; Up and Down step over them.
  */
 
 export type TableSelection<T> = {
@@ -73,6 +76,7 @@ export function DataTable<T>({
   storageKey,
   onRangeChange,
   selection,
+  headingAt,
 }: {
   label: string;
   columns: Column<T>[];
@@ -91,6 +95,8 @@ export function DataTable<T>({
   /** Visible row range, for paged data. */
   onRangeChange?: (first: number, last: number) => void;
   selection?: TableSelection<T>;
+  /** The heading of a group, for a row that heads one (its index then has no `rowAt`). */
+  headingAt?: (index: number) => ReactNode | undefined;
 }) {
   // A mutable virtualizer instance: opt out of the compiler's memoization (as in the grid).
   "use no memo";
@@ -162,10 +168,11 @@ export function DataTable<T>({
                 <span className="visually-hidden">{t("select.column")}</span>
               </div>
             )}
-            {shown.map((c) => (
+            {shown.map((c, i) => (
               <HeaderCell
                 key={c.id}
                 column={c}
+                last={i === shown.length - 1}
                 width={widthOf(c)}
                 sort={sort}
                 onSort={onSort}
@@ -194,12 +201,21 @@ export function DataTable<T>({
       >
         <div ref={bodyRef} role="rowgroup" className={s.body} style={{ blockSize: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((v) => {
-            const row = rowAt(v.index);
             const style = {
               gridTemplateColumns: template,
               transform: `translateY(${v.start - virtualizer.options.scrollMargin}px)`,
               blockSize: ROW_HEIGHT,
             };
+            const heading = headingAt?.(v.index);
+            if (heading !== undefined)
+              return (
+                <div key={`h${v.index}`} className={cx(s.row, s.groupRow)} style={style} role="row" aria-rowindex={v.index + 2}>
+                  <div role="cell" className={s.groupCell}>
+                    {heading}
+                  </div>
+                </div>
+              );
+            const row = rowAt(v.index);
             if (!row)
               return (
                 <div key={`s${v.index}`} className={cx(s.row, s.bodyRow)} style={style} aria-hidden="true">
@@ -211,7 +227,8 @@ export function DataTable<T>({
             const select = (range: boolean) => selection?.toggle(row, v.index, range);
             return (
               <div
-                key={rowKey(row)}
+                // Grouped, one row can show up in several groups.
+                key={headingAt ? `${v.index}:${rowKey(row)}` : rowKey(row)}
                 className={cx(s.row, s.bodyRow, selected && s.selectedRow)}
                 style={style}
                 role="row"
@@ -227,8 +244,8 @@ export function DataTable<T>({
                   if (selection && plain && ((selection.keys && (e.key === "x" || e.key === "X")) || (selection.selecting && (e.key === "Enter" || e.key === " "))))
                     select(e.shiftKey);
                   else if (e.key === "Enter") open();
-                  else if (e.key === "ArrowDown") (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
-                  else if (e.key === "ArrowUp") (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+                  else if (e.key === "ArrowDown") nextRow(e.currentTarget, "nextElementSibling")?.focus();
+                  else if (e.key === "ArrowUp") nextRow(e.currentTarget, "previousElementSibling")?.focus();
                   else return;
                   e.preventDefault();
                 }}
@@ -264,14 +281,24 @@ export function DataTable<T>({
   );
 }
 
+/** The next focusable row that way, past group headings. */
+function nextRow(from: Element, way: "nextElementSibling" | "previousElementSibling"): HTMLElement | null {
+  let el = from[way];
+  while (el instanceof HTMLElement && el.tabIndex < 0) el = el[way];
+  return el instanceof HTMLElement ? el : null;
+}
+
 function HeaderCell<T>({
   column,
+  last,
   width,
   sort,
   onSort,
   onResize,
 }: {
   column: Column<T>;
+  /** The last column's handle stays inside it, clear of the columns menu beyond. */
+  last: boolean;
   width: number;
   sort?: { field: string; order: SortOrder };
   onSort?: (field: string) => void;
@@ -308,7 +335,7 @@ function HeaderCell<T>({
         <span className={s.headerLabel}>{column.label}</span>
       )}
       <div
-        className={s.resize}
+        className={cx(s.resize, last && s.resizeLast)}
         // A width control: a slider in ARIA terms (arrow keys change the value).
         role="slider"
         aria-orientation="horizontal"
