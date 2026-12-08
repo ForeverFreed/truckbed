@@ -3,6 +3,7 @@ import { LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLogout } from "@/api/queries";
 import { Button } from "@/components/Button";
+import { ServerBrand } from "@/components/ServerMark";
 import { UserContext } from "@/lib/session";
 import { webauthnAvailable } from "@/lib/webauthn";
 import a from "@/routes/Auth.module.css";
@@ -25,7 +26,7 @@ export default function ForcedSetup({ user }: { user: User }) {
     <UserContext.Provider value={user}>
       <main className={a.page}>
         <div className={`${a.card} ${a.wide}`}>
-          <img src="/favicon.svg" alt="" className={a.logo} />
+          <ServerBrand />
           <h1 className={a.title}>{t("security.forcedTitle")}</h1>
           <p className={a.lead}>{t("security.forcedLead")}</p>
           <div className={s.stack}>

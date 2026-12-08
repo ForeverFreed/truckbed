@@ -17,7 +17,7 @@
         },
         "password_reset": {
           "default": false,
-          "description": "\"Forgot password?\" on the sign-in page sends a reset link to the account's confirmed email address. Needs email to be set up.",
+          "description": "\"Forgot password?\" on the sign-in page sends a reset link to the account's confirmed email address. Needs email to be set up. Someone who manages users can send that link from Server → Users whether or not this is on.",
           "title": "Password reset by email",
           "type": "boolean",
           "x-category": "users",
@@ -543,7 +543,7 @@
         },
         "name": {
           "default": "TruckBed",
-          "description": "Shown to users and on the sign-in screens of apps.",
+          "description": "Shown in the app beside the logo, on the sign-in page and in the browser tab, and in emails, invites and authenticator apps.",
           "title": "Server name",
           "type": "string",
           "x-category": "general",

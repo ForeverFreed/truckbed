@@ -133,8 +133,10 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
           if (users) later(keys.users);
           break;
         case "appearance_changed":
+          // The server's theme, a custom theme, or the server's logo (`/system/info`).
           later(keys.appearance);
           later(keys.themes);
+          later(keys.info);
           break;
         case "role_created":
         case "role_updated":

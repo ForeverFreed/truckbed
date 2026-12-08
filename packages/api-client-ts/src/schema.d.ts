@@ -2074,13 +2074,42 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Public information about this server. Needs no authentication, so clients can show
-         *     which server they're talking to before login.
+         * Public information about this server: its name and its logo. Needs no authentication,
+         *     so clients can show which server they're talking to before login.
          */
         get: operations["system_info"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The server's logo (PNG). Needs no sign-in. Use `logoUrl` from `GET /system/info`: with
+         *     the current version the response is cached for good; without it, or with an old one,
+         *     clients check again each time.
+         */
+        get: operations["get_logo"];
+        /**
+         * Sets the server's logo, shown instead of TruckBed's mark in the app and on the sign-in
+         *     page. Send the image itself as the body: PNG, JPEG or WebP, at most 1 MiB, checked by its
+         *     content (a file's name or `Content-Type` doesn't count; SVG isn't accepted). It's stored as a
+         *     PNG no larger than 1024 × 256 px. Publishes `appearance_changed`; `GET /system/info` then
+         *     gives its `logoUrl`.
+         */
+        put: operations["put_logo"];
+        post?: never;
+        /** Removes the server's logo: TruckBed's mark shows again. Publishes `appearance_changed`. */
+        delete: operations["delete_logo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2233,7 +2262,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every account on the server. */
+        /** Every account on the server, or only the inactive ones. */
         get: operations["list_users"];
         put?: never;
         /** Creates an account. */
@@ -2341,6 +2370,29 @@ export interface paths {
          *     permission, and every permission the user's role holds.
          */
         delete: operations["reset_user_mfa"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Emails the account a password reset link, at its confirmed address. The same rules as
+         *     setting its password (`PATCH /users/{id}`) apply, and the same as a reset someone asks
+         *     for on the sign-in page: one email per account every few minutes, none for a disabled
+         *     account. Works whether or not `auth.password_reset` offers resets on the sign-in page,
+         *     as long as email links can be sent (`smtp` and `server.public_url` set).
+         */
+        post: operations["send_password_reset"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4435,6 +4487,11 @@ export interface components {
             apiVersion: number;
             /** @description CPU architecture (`x86_64`, `aarch64`, ...). */
             arch: string;
+            /**
+             * @description The owner's logo (`GET /system/logo`, a PNG), shown instead of TruckBed's mark;
+             *     `null` without one. The URL changes whenever the logo does.
+             */
+            logoUrl?: string | null;
             /** @description Display name chosen by the server owner. */
             name: string;
             /** @description Operating system the server runs on (`linux`, `windows`, ...). */
@@ -4968,6 +5025,12 @@ export interface components {
             /** Format: int64 */
             id: number;
             languageDefaults?: components["schemas"]["LanguageDefaults"] | null;
+            /**
+             * Format: int64
+             * @description The account's last signed-in request or sign-in (unix ms, recorded at most once a
+             *     minute); `null` if it was never used. Signing its devices out keeps it.
+             */
+            lastActiveAt?: number | null;
             /**
              * @description Where the account's libraries come from: the role (`role`), the role plus
              *     `ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`).
@@ -10121,6 +10184,113 @@ export interface operations {
             };
         };
     };
+    get_logo: {
+        parameters: {
+            query?: {
+                /** @description The version from `logoUrl`. */
+                v?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The logo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description There is no logo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    put_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The picture */
+        requestBody: {
+            content: {
+                "image/*": components["schemas"]["BinaryBody"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a PNG, JPEG or WebP picture that can be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `logo_too_large`: over 1 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     logs: {
         parameters: {
             query?: {
@@ -10468,7 +10638,13 @@ export interface operations {
     };
     list_users: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Only accounts inactive for at least 3, 6 or 12 calendar months: last active (or, never
+                 *     active, made) that long ago or longer. Absent: every account.
+                 */
+                inactiveMonths?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10481,6 +10657,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserDto"][];
+                };
+            };
+            /** @description `inactiveMonths` isn't 3, 6 or 12 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
             403: {
@@ -10822,6 +11007,71 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    send_password_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The email is on its way */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The account's role has a permission you don't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `email_links_unavailable` (email or the server's public address isn't set up), `no_email_address` (the account has no confirmed address) or `account_disabled` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `reset_email_recent`: one went to this account in the last few minutes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `email_failed` */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

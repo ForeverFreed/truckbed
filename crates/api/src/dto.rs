@@ -54,6 +54,9 @@ pub struct UserDto {
     pub library_ids: Vec<i64>,
     pub disabled: bool,
     pub created_at: i64,
+    /// The account's last signed-in request or sign-in (unix ms, recorded at most once a
+    /// minute); `null` if it was never used. Signing its devices out keeps it.
+    pub last_active_at: Option<i64>,
     /// The profile picture, when there is one. Changes whenever the picture does.
     pub avatar_url: Option<String>,
     /// Address for password resets and invitations.
@@ -97,6 +100,7 @@ impl From<User> for UserDto {
             library_ids: u.library_ids,
             disabled: u.disabled,
             created_at: u.created_at,
+            last_active_at: u.last_active_at,
             avatar_url: u
                 .avatar_at
                 .map(|at| format!("/api/v1/users/{}/avatar?v={at}", u.id)),

@@ -14,6 +14,8 @@ export type PageParent = Crumb | "history";
 /** The page above the current one, for pages that show no breadcrumb (the settings areas). */
 let back: PageParent | null = null;
 const listeners = new Set<() => void>();
+/** The server's name, for the browser tab (`@/lib/branding`); `null` until it is known. */
+let site: string | null = null;
 
 const subscribe = (l: () => void) => {
   listeners.add(l);
@@ -22,8 +24,15 @@ const subscribe = (l: () => void) => {
 
 function set(next: typeof current) {
   current = next;
-  document.title = next.title ? `${next.title} · ${i18n.t("app.name")}` : i18n.t("app.name");
+  document.title = next.title ? (site ? i18n.t("app.pageTitle", { page: next.title, server: site }) : next.title) : (site ?? i18n.t("app.name"));
   listeners.forEach((l) => l());
+}
+
+/** Names the server in the browser tab's title ("Home · Media at home"). */
+export function setSiteName(name: string | null) {
+  if (name === site) return;
+  site = name;
+  set(current);
 }
 
 /**

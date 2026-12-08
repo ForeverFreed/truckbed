@@ -125,8 +125,6 @@ impl EncodeTarget {
     }
 }
 
-/// A video encoding backend: software, VAAPI, NVENC, ... Each decides how frames are decoded,
-/// filtered (scale, tone-map, subtitle overlay) and encoded.
 /// What does the encoding: the processor or the graphics card. Each kind has its own cap on
 /// videos converted at once ([`crate::slots`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -156,6 +154,8 @@ impl std::fmt::Display for EncoderKind {
     }
 }
 
+/// A video encoding backend: software, VAAPI, NVENC, ... Each decides how frames are decoded,
+/// filtered (scale, tone-map, subtitle overlay) and encoded.
 pub trait VideoEncoder: Send + Sync + std::fmt::Debug {
     /// Short name for logs and the API (`software`, `vaapi`, `nvenc`).
     fn name(&self) -> &'static str;

@@ -599,6 +599,34 @@ mod tests {
         db.close().await;
     }
 
+    /// The last-active migration (0022) takes each account's time from its most recently used
+    /// device, and leaves an account without devices never active.
+    #[tokio::test]
+    async fn accounts_from_before_last_active_take_it_from_their_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 22).await;
+        for statement in [
+            "INSERT INTO roles (id, name, created_at, updated_at) VALUES (100, 'Viewers', 1, 1)",
+            "INSERT INTO users (id, username, display_name, password_hash, role_id, created_at, updated_at) VALUES
+                (1, 'ada', 'Ada', 'hash', 100, 1, 1), (2, 'bob', 'Bob', 'hash', 100, 1, 1)",
+            "INSERT INTO sessions (user_id, token_hash, device_name, client, created_at, last_seen_at, expires_at) VALUES
+                (1, x'01', 'TV', 'web', 10, 500, 9000000000000),
+                (1, x'02', 'Phone', 'web', 10, 700, 9000000000000),
+                (1, x'03', 'Laptop', 'web', 10, 600, 9000000000000)",
+        ] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let ada = users::get(&db, 1).await.unwrap().unwrap();
+        assert_eq!(ada.last_active_at, Some(700));
+        let bob = users::get(&db, 2).await.unwrap().unwrap();
+        assert_eq!(bob.last_active_at, None);
+        db.close().await;
+    }
+
     /// Deleting a parent row makes SQLite look up its child rows by the foreign-key column,
     /// which scans the whole child table unless an index starts with that column.
     #[tokio::test]

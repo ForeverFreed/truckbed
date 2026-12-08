@@ -534,8 +534,19 @@ export function useLibraryMutations() {
   };
 }
 
-export function useUsers() {
-  return useQuery({ queryKey: keys.users, queryFn: ({ signal }) => call(api.GET("/api/v1/users", { signal })) });
+/** Every account, or (`inactiveMonths`: 3, 6 or 12) only those inactive that long. */
+export function useUsers(inactiveMonths?: number) {
+  return useQuery({
+    queryKey: inactiveMonths ? [...keys.users, "inactive", inactiveMonths] : keys.users,
+    queryFn: ({ signal }) => call(api.GET("/api/v1/users", { params: { query: { inactiveMonths } }, signal })),
+  });
+}
+
+/** Emails an account the password-reset link (`manage_users`). */
+export function useSendPasswordReset() {
+  return useMutation({
+    mutationFn: (id: number) => call(api.POST("/api/v1/users/{id}/password-reset", { params: { path: { id } } })),
+  });
 }
 
 export function useUserMutations() {

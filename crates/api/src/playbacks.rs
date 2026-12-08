@@ -497,8 +497,8 @@ impl Playbacks {
     }
 
     /// Takes a place for one more remote playback of `user_id`, who may run at most `limit`
-    /// at once (0: no limit), or answers how many they already run. Counted and taken in one step, so
-    /// simultaneous starts can't all pass. `replaces`, when it is the user's own remote
+    /// at once (0: no limit), or answers how many they already run. Counted and taken in one
+    /// step, so simultaneous starts can't all pass. `replaces`, when it is the user's own remote
     /// playback that no other start is replacing, doesn't count: it ends as this one
     /// starts. The place is the user's until it's handed to [`Self::start_with`], or
     /// dropped because the start failed.

@@ -20,6 +20,7 @@ import { useLibraries, usePlaybackSessions, usePreferences, useViews } from "@/a
 import { savedQueryParams } from "@/lib/libraryView";
 import { cx } from "@/lib/cx";
 import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalShortcuts";
+import { useBrand } from "@/lib/branding";
 import { hasPreviousEntry, isPreviousEntry } from "@/lib/historyTrail";
 import { useCurrentPage, usePageParent, type PageParent } from "@/lib/pageTitle";
 import { useCan, usePlaylistsOn } from "@/lib/session";
@@ -29,6 +30,7 @@ import type { ShellTab, ShellTabBar } from "@/platform/bridge";
 import { IconButton } from "./Button";
 import { Icon } from "./Icon";
 import s from "./AppShell.module.css";
+import { ServerMark } from "./ServerMark";
 import { OfflineBanner } from "./States";
 import { Tooltip } from "./Tooltip";
 
@@ -98,14 +100,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function Brand({ collapsed }: { collapsed?: boolean }) {
+/** The server's mark (or logo) and name, linking home (DESIGN.md §5.1). */
+function Brand({ collapsed, wide }: { collapsed?: boolean; wide?: boolean }) {
   const { t } = useTranslation();
+  const brand = useBrand();
+  // Before a first visit's answer the name is unknown: the label still says what the link is.
+  const name = brand?.name ?? t("app.name");
   return (
-    // Named by its visible text ("TruckBed"), so voice control matches what's on screen;
-    // icon-only when collapsed, then the label carries the same name.
-    <Link to="/" className={s.brand} aria-label={collapsed ? t("app.name") : undefined}>
-      <img src="/favicon.svg" alt="" className={s.logo} />
-      {!collapsed && <span className={s.brandName}>{t("app.name")}</span>}
+    // Named by its visible text (the server's name), so voice control matches what's on
+    // screen; mark only when collapsed, then the label carries the same name.
+    <Link to="/" className={cx(s.brand, wide && s.brandWide)} aria-label={collapsed ? name : undefined}>
+      <ServerMark brand={brand} className={s.logo} />
+      {!collapsed && <span className={s.brandName}>{brand?.name}</span>}
     </Link>
   );
 }
@@ -251,7 +257,7 @@ function TopBar({ phone }: { phone: boolean }) {
   const back = phone && parent;
   return (
     <header className={s.topbar}>
-      {back ? <BackLink parent={back} /> : phone && <Brand collapsed />}
+      {back ? <BackLink parent={back} /> : phone && <Brand collapsed wide />}
       <nav className={s.crumbs} aria-label={t("nav.breadcrumb")}>
         {crumbs.length > 0 && !back && (
           <ol className={s.crumbList}>

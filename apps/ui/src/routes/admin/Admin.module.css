@@ -52,6 +52,25 @@
   gap: var(--space-1);
 }
 
+/* The Users page's Show select: as wide as its longest option, not the whole toolbar. */
+.filter {
+  flex: 0 1 18rem;
+  min-inline-size: 0;
+}
+
+/* A button with its reason or help beside it (the user dialog's Send reset email). */
+.inlineAction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.inlineAction > p {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+}
+
 .paths {
   display: flex;
   flex-direction: column;

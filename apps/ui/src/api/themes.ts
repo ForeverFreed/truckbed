@@ -83,3 +83,29 @@ export function useDeleteTheme() {
     onSuccess: () => changed(qc),
   });
 }
+
+/** Writes to the logo run one after the other. */
+const logoScope = { id: "logo" };
+
+/**
+ * Sets (a PNG, JPEG or WebP file, at most 1 MiB) or removes (`null`) the server's logo. The
+ * server checks the file's content; `/system/info` then names the new logo.
+ */
+export function useSetLogo() {
+  const qc = useQueryClient();
+  return useMutation({
+    scope: logoScope,
+    mutationFn: (file: Blob | null) =>
+      file
+        ? call(
+            api.PUT("/api/v1/system/logo", {
+              // Sent as raw bytes: the serializer hands the browser the file as it is.
+              body: "",
+              bodySerializer: () => file,
+              headers: { "Content-Type": file.type || "application/octet-stream" },
+            }),
+          )
+        : call(api.DELETE("/api/v1/system/logo")),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.info }),
+  });
+}

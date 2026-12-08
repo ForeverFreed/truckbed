@@ -58,10 +58,12 @@ What works today:
 - Optional open sign-up, invite links, email confirmation and password reset over SMTP.
 - Two-step sign-in with an authenticator app (plus recovery codes) or passkeys, optionally required for admins or everyone. Passwordless sign-in with a passkey.
 - Quick connect: a TV shows a code, you approve it from your phone.
+- Admins see when each account was last active, list the accounts inactive for 3, 6 or 12 months, and can email someone a password reset link.
 
 **Dashboard**
 - Every server setting in one place, rendered from the typed settings registry, so nothing can be missing: search, defaults and reset per field, a restart flow, an audit log, export/import.
 - **Themes:** ten built in (dark, light and three animated ones), plus custom themes made in a configurator with a live preview. The server has a theme, and a role decides whether its users pick their own.
+- **Branding:** the app, the sign-in page and the browser tab show the server's name, and an uploaded logo (PNG, JPEG or WebP) in place of TruckBed's mark.
 - Notifications to Discord, ntfy, Telegram, email or any webhook when someone starts watching, titles are added, someone signs up or something fails, each destination with its own events.
 - Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins. Admins can message someone watching (or everyone), stop a stream with a message, end playbacks left paused, and leave a message for players when the server restarts. Graphs show the server's processor, memory, graphics card and network use over the last hour up to 30 days.
 

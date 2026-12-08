@@ -116,14 +116,24 @@ html[data-tv] .sidebar {
   text-decoration: none;
 }
 
+/* The server's mark or logo (components/ServerMark.tsx). A logo stays inside the collapsed
+   sidebar; the phone top bar and the open sidebar give it more room. */
 .logo {
-  inline-size: var(--icon-lg);
-  block-size: var(--icon-lg);
-  flex: none;
+  --mark-size: var(--icon-lg);
+  --logo-max-w: var(--control-lg);
+}
+
+.expanded .logo,
+.brandWide .logo {
+  --logo-max-w: 7rem;
 }
 
 .brandName {
+  min-inline-size: 0;
+  overflow: hidden;
   font: var(--text-h2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sideNav {

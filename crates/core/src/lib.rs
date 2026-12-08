@@ -34,6 +34,10 @@ pub struct ServerInfo {
     pub os: String,
     /// CPU architecture (`x86_64`, `aarch64`, ...).
     pub arch: String,
+    /// The owner's logo (`GET /system/logo`, a PNG), shown instead of TruckBed's mark;
+    /// `null` without one. The URL changes whenever the logo does.
+    #[serde(default)]
+    pub logo_url: Option<String>,
 }
 
 impl ServerInfo {
@@ -44,6 +48,7 @@ impl ServerInfo {
             api_version: API_VERSION,
             os: std::env::consts::OS.to_owned(),
             arch: std::env::consts::ARCH.to_owned(),
+            logo_url: None,
         }
     }
 }

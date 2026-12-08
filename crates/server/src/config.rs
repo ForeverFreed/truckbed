@@ -356,7 +356,8 @@ pub struct AuthSettings {
     /// Password reset by email
     ///
     /// "Forgot password?" on the sign-in page sends a reset link to the account's confirmed
-    /// email address. Needs email to be set up.
+    /// email address. Needs email to be set up. Someone who manages users can send that link
+    /// from Server → Users whether or not this is on.
     pub password_reset: bool,
     /// Require two-step sign-in
     ///
@@ -695,7 +696,8 @@ impl SettingsSection for MetadataSettings {
 pub struct ServerSettings {
     /// Server name
     ///
-    /// Shown to users and on the sign-in screens of apps.
+    /// Shown in the app beside the logo, on the sign-in page and in the browser tab, and in
+    /// emails, invites and authenticator apps.
     #[schemars(extend("x-restart" = true))]
     pub name: String,
     /// Listen address

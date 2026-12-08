@@ -37,6 +37,9 @@ pub struct User {
     pub library_ids: Vec<i64>,
     pub disabled: bool,
     pub created_at: i64,
+    /// The account's last signed-in request (written at most once a minute) or sign-in;
+    /// `None` if it was never used. Signing its devices out keeps it.
+    pub last_active_at: Option<i64>,
     /// When the profile picture was last set; `None` without one. Doubles as its version.
     pub avatar_at: Option<i64>,
     /// Address for password resets and invitations.
@@ -130,6 +133,7 @@ struct UserRow {
     library_access: String,
     disabled: bool,
     created_at: i64,
+    last_active_at: Option<i64>,
     avatar_at: Option<i64>,
     email: Option<String>,
     email_verified: bool,
@@ -142,7 +146,7 @@ struct UserRow {
 const SELECT: &str = "SELECT users.id, users.username, users.display_name, users.role_id,
     r.name AS role_name, r.builtin, r.all_libraries AS role_all_libraries, r.file_details,
     r.playlists, r.manage_users, r.manage_libraries, r.manage_settings, r.manage_plugins,
-    users.library_access, users.disabled, users.created_at,
+    users.library_access, users.disabled, users.created_at, users.last_active_at,
     (SELECT updated_at FROM user_avatars a WHERE a.user_id = users.id) AS avatar_at,
     users.email, users.email_verified,
     EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = users.id AND t.enabled_at IS NOT NULL)
@@ -200,6 +204,7 @@ async fn hydrate(db: &Db, row: UserRow) -> Result<User> {
         library_ids,
         disabled: row.disabled,
         created_at: row.created_at,
+        last_active_at: row.last_active_at,
         avatar_at: row.avatar_at,
         email: row.email,
         email_verified: row.email_verified,
@@ -368,11 +373,38 @@ pub async fn password_hash(db: &Db, id: i64) -> Result<Option<String>> {
 }
 
 pub async fn list(db: &Db) -> Result<Vec<User>> {
-    let rows: Vec<UserRow> = sqlx::query_as(AssertSqlSafe(format!(
-        "{SELECT} ORDER BY users.username COLLATE NOCASE"
-    )))
-    .fetch_all(db.pool())
-    .await?;
+    hydrate_all(
+        db,
+        sqlx::query_as(AssertSqlSafe(format!(
+            "{SELECT} ORDER BY users.username COLLATE NOCASE"
+        )))
+        .fetch_all(db.pool())
+        .await?,
+    )
+    .await
+}
+
+/// The accounts inactive for at least `months` calendar months (UTC) before `now`: last
+/// active at or before that point, or, never active, made at or before it.
+pub async fn list_inactive(db: &Db, months: u32, now: i64) -> Result<Vec<User>> {
+    hydrate_all(
+        db,
+        sqlx::query_as(AssertSqlSafe(format!(
+            "{SELECT}
+             WHERE COALESCE(users.last_active_at, users.created_at)
+                 <= CAST(strftime('%s', ? / 1000, 'unixepoch', ?) AS INTEGER) * 1000 + ? % 1000
+             ORDER BY users.username COLLATE NOCASE"
+        )))
+        .bind(now)
+        .bind(format!("-{months} months"))
+        .bind(now)
+        .fetch_all(db.pool())
+        .await?,
+    )
+    .await
+}
+
+async fn hydrate_all(db: &Db, rows: Vec<UserRow>) -> Result<Vec<User>> {
     let mut users = Vec::with_capacity(rows.len());
     for row in rows {
         users.push(hydrate(db, row).await?);
@@ -1159,5 +1191,61 @@ mod tests {
             users_only
         );
         assert!(delete_as(&db, plain, users_only).await.unwrap());
+    }
+
+    /// The inactive filter counts calendar months back from a fixed clock, includes an account
+    /// last active exactly at the cut-off, and counts a never-used account from its creation.
+    #[tokio::test]
+    async fn inactive_accounts_by_month_boundaries() {
+        // 2026-07-15T12:00:00.250Z, and the same moment 3, 6 and 12 months before.
+        const NOW: i64 = 1_784_116_800_250;
+        const MONTHS_3: i64 = 1_776_254_400_250;
+        const MONTHS_6: i64 = 1_768_478_400_250;
+        const MONTHS_12: i64 = 1_752_580_800_250;
+        let db = test_support::db().await;
+        let account = async |name: &str, created_at: i64, last_active_at: Option<i64>| {
+            let id = create(&db, &test_support::new_user(name)).await.unwrap();
+            sqlx::query("UPDATE users SET created_at = ?, last_active_at = ? WHERE id = ?")
+                .bind(created_at)
+                .bind(last_active_at)
+                .bind(id)
+                .execute(db.pool())
+                .await
+                .unwrap();
+        };
+        account("at-cutoff", MONTHS_12 - 1, Some(MONTHS_3)).await;
+        account("just-after", MONTHS_12 - 1, Some(MONTHS_3 + 1)).await;
+        account("never-old", MONTHS_6 - 1, None).await;
+        account("never-new", MONTHS_3 + 1, None).await;
+        account("never-at-cutoff", MONTHS_3, None).await;
+        account("year-old", MONTHS_12 - 86_400_000, Some(MONTHS_12)).await;
+        account(
+            "old-but-active",
+            MONTHS_12 - 86_400_000,
+            Some(NOW - 86_400_000),
+        )
+        .await;
+
+        let names = async |months: u32| {
+            list_inactive(&db, months, NOW)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|u| u.username)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(3).await,
+            ["at-cutoff", "never-at-cutoff", "never-old", "year-old"]
+        );
+        assert_eq!(names(6).await, ["never-old", "year-old"]);
+        assert_eq!(names(12).await, ["year-old"]);
+        assert_eq!(
+            list(&db).await.unwrap().len(),
+            7,
+            "the full list is unfiltered"
+        );
+        let user = get_for_login(&db, "year-old").await.unwrap().unwrap().0;
+        assert_eq!(user.last_active_at, Some(MONTHS_12));
     }
 }

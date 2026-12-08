@@ -25,9 +25,12 @@ pub struct NewSession<'a> {
 
 const COLUMNS: &str = "id, user_id, device_name, client, created_at, last_seen_at, expires_at";
 
+/// Creates a session. Signing in counts as activity, so the account's `last_active_at` is
+/// written in the same transaction.
 pub async fn create(db: &Db, new: &NewSession<'_>) -> Result<i64> {
     let now = now_ms();
-    Ok(sqlx::query_scalar(
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let id = sqlx::query_scalar(
         "INSERT INTO sessions (user_id, token_hash, device_name, client, created_at, last_seen_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
@@ -38,8 +41,27 @@ pub async fn create(db: &Db, new: &NewSession<'_>) -> Result<i64> {
     .bind(now)
     .bind(now)
     .bind(new.expires_at)
-    .fetch_one(db.pool())
-    .await?)
+    .fetch_one(&mut *tx)
+    .await?;
+    mark_active(&mut tx, new.user_id, now).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Sets the account's `last_active_at`, never moving it back.
+async fn mark_active(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: i64,
+    at: i64,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE users SET last_active_at = MAX(COALESCE(last_active_at, 0), ?) WHERE id = ?",
+    )
+    .bind(at)
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// The unexpired session for a token hash.
@@ -64,16 +86,25 @@ pub async fn is_valid(db: &Db, id: i64) -> Result<bool> {
     Ok(found.is_some())
 }
 
-/// Records activity and slides the expiry forward.
+/// Records activity and slides the expiry forward, on the session and on its account
+/// (`users.last_active_at`), in one transaction: the caller decides how often (at most once
+/// a minute per session), and the account costs no write of its own.
 pub async fn touch(db: &Db, id: i64, expires_at: i64) -> Result<()> {
-    sqlx::query(
-        "UPDATE sessions SET last_seen_at = ?, expires_at = MAX(expires_at, ?) WHERE id = ?",
+    let now = now_ms();
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let user_id: Option<i64> = sqlx::query_scalar(
+        "UPDATE sessions SET last_seen_at = ?, expires_at = MAX(expires_at, ?) WHERE id = ?
+         RETURNING user_id",
     )
-    .bind(now_ms())
+    .bind(now)
     .bind(expires_at)
     .bind(id)
-    .execute(db.pool())
+    .fetch_optional(&mut *tx)
     .await?;
+    if let Some(user_id) = user_id {
+        mark_active(&mut tx, user_id, now).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -177,5 +208,47 @@ mod tests {
         assert_eq!(delete_for_user(&db, user, Some(id)).await.unwrap(), 0);
         assert_eq!(delete_for_user(&db, user, None).await.unwrap(), 1);
         assert!(find_valid(&db, b"hash-a").await.unwrap().is_none());
+    }
+
+    /// Signing in and the once-a-minute touch both mark the account active, and signing its
+    /// devices out keeps that.
+    #[tokio::test]
+    async fn activity_is_kept_on_the_account() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "bob", Role::User).await;
+        let last_active = async || {
+            crate::users::get(&db, user)
+                .await
+                .unwrap()
+                .unwrap()
+                .last_active_at
+        };
+        assert_eq!(last_active().await, None, "never used");
+        let id = create(
+            &db,
+            &NewSession {
+                user_id: user,
+                token_hash: b"hash-a",
+                device_name: "Firefox",
+                client: "web",
+                expires_at: now_ms() + 60_000,
+            },
+        )
+        .await
+        .unwrap();
+        let signed_in = last_active().await.expect("signing in counts");
+        sqlx::query("UPDATE users SET last_active_at = 5 WHERE id = ?")
+            .bind(user)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        touch(&db, id, now_ms() + 60_000).await.unwrap();
+        let touched = last_active().await.expect("a touch counts");
+        assert!(touched >= signed_in, "{touched} < {signed_in}");
+        assert_eq!(delete_for_user(&db, user, None).await.unwrap(), 1);
+        assert_eq!(last_active().await, Some(touched), "kept after signing out");
+        // A touch for a session that is gone changes nothing.
+        touch(&db, id, now_ms() + 60_000).await.unwrap();
+        assert_eq!(last_active().await, Some(touched));
     }
 }

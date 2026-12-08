@@ -68,6 +68,8 @@ pub struct AppStateInner {
     pub metrics: truckbed_metrics::Metrics,
     /// Notifications (Server → Notifications); started by [`crate::router`].
     pub notifications: truckbed_notifications::Notifier,
+    /// The server's logo (Server → Appearance).
+    pub branding: crate::branding::Branding,
 }
 
 /// Lets an admin restart the server from the dashboard. The binary's serve loop waits on

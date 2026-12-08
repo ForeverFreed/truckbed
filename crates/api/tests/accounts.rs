@@ -405,6 +405,219 @@ async fn password_reset_by_email() {
     assert_eq!(problem["params"]["missing"], "publicUrl");
 }
 
+/// Someone with `manage_users` sends an account the reset email: under the rules for setting
+/// its password, only where links can be sent, and only to a confirmed address. The sign-in
+/// page's `auth.password_reset` switch doesn't matter.
+#[tokio::test]
+async fn an_admin_sends_the_reset_email() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    assert!(
+        !h.state.accounts.policy().password_reset,
+        "self-service resets are off"
+    );
+    let sam = user(&h, &admin, "sam", Some("sam@example.com")).await;
+    let noemail = user(&h, &admin, "noemail", None).await;
+    let send = async |id: i64, token: &str| {
+        h.post(
+            &format!("/api/v1/users/{id}/password-reset"),
+            Some(token),
+            json!({}),
+        )
+        .await
+    };
+
+    // Without `manage_users`: 403.
+    user(&h, &admin, "viewer", None).await;
+    let viewer = h.login("viewer", "user-password").await.json_ok()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(send(sam, &viewer).await.status, StatusCode::FORBIDDEN);
+    // Someone who manages users can't reach an account with more permissions.
+    let helpers = common::role(
+        &h,
+        &admin,
+        json!({"name": "Helpers", "permissions": ["manage_users"]}),
+    )
+    .await;
+    let r = h
+        .post(
+            "/api/v1/users",
+            Some(&admin),
+            json!({"username": "helper", "password": "user-password", "roleId": helpers}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let helper = h.login("helper", "user-password").await.json_ok()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let me = h.get("/api/v1/auth/me", Some(&admin)).await.json_ok();
+    let admin_id = me["id"].as_i64().unwrap();
+    let r = h
+        .patch(
+            &format!("/api/v1/users/{admin_id}"),
+            Some(&admin),
+            json!({"email": "admin@example.com"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let beyond = send(admin_id, &helper).await;
+    assert_eq!(beyond.status, StatusCode::FORBIDDEN, "{}", beyond.text());
+    // The same refusal as setting that account's password.
+    let set = h
+        .patch(
+            &format!("/api/v1/users/{admin_id}"),
+            Some(&helper),
+            json!({"password": "a-takeover-password"}),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::FORBIDDEN);
+    assert_eq!(send(9999, &admin).await.status, StatusCode::NOT_FOUND);
+    assert!(h.take_mail().is_empty());
+
+    // No address, or one nobody confirmed.
+    let r = send(noemail, &admin).await;
+    assert_eq!(r.json_at(StatusCode::CONFLICT)["code"], "no_email_address");
+    let r = h
+        .patch(
+            &format!("/api/v1/users/{noemail}"),
+            Some(&admin),
+            json!({"email": "noemail@example.com", "emailVerified": false}),
+        )
+        .await;
+    assert_eq!(r.json_ok()["emailVerified"], false);
+    let r = send(noemail, &admin).await;
+    assert_eq!(r.json_at(StatusCode::CONFLICT)["code"], "no_email_address");
+
+    // A disabled account gets none, as on the sign-in page.
+    let r = h
+        .patch(
+            &format!("/api/v1/users/{noemail}"),
+            Some(&admin),
+            json!({"emailVerified": true, "disabled": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = send(noemail, &admin).await;
+    assert_eq!(r.json_at(StatusCode::CONFLICT)["code"], "account_disabled");
+
+    // Links can't be sent: no public address, or no mail.
+    h.set_policy(|p| p.public_url = None);
+    let r = send(sam, &admin).await;
+    assert_eq!(
+        r.json_at(StatusCode::CONFLICT)["code"],
+        "email_links_unavailable"
+    );
+    h.set_policy(|p| {
+        p.public_url = Some(ORIGIN.into());
+        p.smtp = None;
+    });
+    let r = send(sam, &admin).await;
+    assert_eq!(
+        r.json_at(StatusCode::CONFLICT)["code"],
+        "email_links_unavailable"
+    );
+    assert!(h.take_mail().is_empty());
+
+    // It works, with self-service resets still off.
+    h.set_policy(|p| p.smtp = Some(smtp()));
+    let r = send(sam, &helper).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text());
+    let mail = h.take_mail();
+    assert_eq!(mail.len(), 1, "{mail:?}");
+    assert_eq!(mail[0].to, "sam@example.com");
+    assert!(
+        mail[0]
+            .body
+            .contains(&format!("{ORIGIN}/reset-password?token="))
+    );
+    // Again right away: refused, and nothing sent (one email per account every few minutes).
+    let again = send(sam, &admin).await;
+    assert_eq!(
+        again.json_at(StatusCode::TOO_MANY_REQUESTS)["code"],
+        "reset_email_recent"
+    );
+    assert!(h.take_mail().is_empty());
+    // The link works like one the account asked for.
+    let done = h
+        .post(
+            "/api/v1/auth/password-reset/confirm",
+            None,
+            json!({"token": link_token(&mail[0]), "newPassword": "a-brand-new-password"}),
+        )
+        .await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.text());
+    assert_eq!(
+        h.login("sam", "a-brand-new-password").await.status,
+        StatusCode::OK
+    );
+}
+
+/// Accounts record when they were last active, and the list filters to the inactive ones.
+#[tokio::test]
+async fn the_users_list_filters_inactive_accounts() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let fresh = user(&h, &admin, "fresh", None).await;
+    let idle = user(&h, &admin, "idle", None).await;
+    let users = h.get("/api/v1/users", Some(&admin)).await.json_ok();
+    let field = |list: &Value, id: i64, key: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["id"] == id)
+            .unwrap()[key]
+            .clone()
+    };
+    assert_eq!(
+        field(&users, fresh, "lastActiveAt"),
+        Value::Null,
+        "never used"
+    );
+    h.login("fresh", "user-password").await.json_ok();
+    let users = h.get("/api/v1/users", Some(&admin)).await.json_ok();
+    assert!(
+        field(&users, fresh, "lastActiveAt").as_i64().is_some(),
+        "signing in counts"
+    );
+
+    // Made, and last active, more than a year ago.
+    let year = 366 * 86_400_000_i64;
+    truckbed_db::sqlx::query("UPDATE users SET created_at = ?, last_active_at = ? WHERE id = ?")
+        .bind(truckbed_db::now_ms() - 2 * year)
+        .bind(truckbed_db::now_ms() - year)
+        .bind(idle)
+        .execute(h.state.db.pool())
+        .await
+        .unwrap();
+    for months in [3, 6, 12] {
+        let list = h
+            .get(
+                &format!("/api/v1/users?inactiveMonths={months}"),
+                Some(&admin),
+            )
+            .await
+            .json_ok();
+        let names: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["username"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["idle"], "{months} months");
+    }
+    for bad in ["1", "24", "0", "three", "-3"] {
+        let r = h
+            .get(&format!("/api/v1/users?inactiveMonths={bad}"), Some(&admin))
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let r = h.get("/api/v1/users?inactiveMonths=5", Some(&admin)).await;
+    assert_eq!(r.json_at(StatusCode::BAD_REQUEST)["code"], "bad_request");
+}
+
 async fn secret_of(h: &Harness, user_id: i64) -> Vec<u8> {
     truckbed_db::accounts::totp(&h.state.db, user_id)
         .await

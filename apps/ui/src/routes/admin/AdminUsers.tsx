@@ -1,11 +1,12 @@
 import type { User } from "@truckbed/api-client";
-import { Check, Ellipsis, Plus } from "lucide-react";
+import { Check, Ellipsis, Mail, Plus } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
 import { useResetUserMfa } from "@/api/account";
-import { isApiError } from "@/api/client";
-import { useLibraries, useSignOutEverywhere, useUserMutations, useUsers } from "@/api/queries";
+import { ApiError, isApiError } from "@/api/client";
+import { useAuthOptions, useLibraries, useSendPasswordReset, useSignOutEverywhere, useUserMutations, useUsers } from "@/api/queries";
 import { useRoles, type LibraryAccess } from "@/api/roles";
 import { Badge } from "@/components/Badge";
 import { Button, IconButton } from "@/components/Button";
@@ -15,7 +16,8 @@ import { Menu, MenuItem, MenuSeparator } from "@/components/Menu";
 import { Page } from "@/components/Page";
 import { Avatar } from "@/components/ProfileMenu";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
-import { ErrorState } from "@/components/States";
+import { Select } from "@/components/Select";
+import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Checkbox } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
@@ -28,6 +30,28 @@ import { hasFullAccess, LibraryAccessFields, RoleField, withinReach } from "./Ro
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 
+/** The inactive periods the list filters by, in months (the server takes these three). */
+const INACTIVE = [3, 6, 12] as const;
+type Inactive = (typeof INACTIVE)[number] | null;
+
+/** The list's filter, kept in the URL (`?inactive=6`) like the Statistics period. */
+function useInactiveFilter(): [Inactive, (months: Inactive) => void] {
+  const [params, setParams] = useSearchParams();
+  const raw = Number(params.get("inactive"));
+  const months = INACTIVE.find((m) => m === raw) ?? null;
+  const set = (m: Inactive) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (m === null) next.delete("inactive");
+        else next.set("inactive", String(m));
+        return next;
+      },
+      { replace: true },
+    );
+  return [months, set];
+}
+
 /**
  * Server → Users: accounts with their role, invites, and (as `children`) the account settings.
  * An account whose role holds a permission the signed-in user lacks is listed, but can't be
@@ -38,7 +62,8 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
   const me = useUser();
   const can = usePermissions();
   const hintId = useId();
-  const users = useUsers();
+  const [inactive, setInactive] = useInactiveFilter();
+  const users = useUsers(inactive ?? undefined);
   const m = useUserMutations();
   const signOutAll = useSignOutEverywhere();
   const [creating, setCreating] = useState(false);
@@ -66,6 +91,19 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
           </Button>
         </span>
       }
+      toolbar={
+        <div className={s.filter}>
+          <Select
+            aria-label={t("admin.users.show")}
+            value={String(inactive ?? "all")}
+            onValueChange={(v) => setInactive(INACTIVE.find((m) => String(m) === v) ?? null)}
+            options={[
+              { value: "all", label: t("admin.users.showAll") },
+              ...INACTIVE.map((months) => ({ value: String(months), label: t("admin.users.inactiveFor", { count: months }) })),
+            ]}
+          />
+        </div>
+      }
     >
       {users.error && !users.data ? (
         <ErrorState error={users.error} onRetry={() => void users.refetch()} />
@@ -73,6 +111,8 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
         <Delayed>
           <SkeletonText lines={5} />
         </Delayed>
+      ) : users.data.length === 0 && inactive ? (
+        <EmptyState title={t("admin.users.noneInactive", { count: inactive })}>{t("admin.users.noneInactiveBody")}</EmptyState>
       ) : (
         <ul className={s.list}>
           {users.data.map((u) => {
@@ -107,6 +147,7 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
                       twoStep ? twoStepText(t, u) : t("admin.users.twoStepOff"),
                       u.allLibraries ? t("admin.users.allLibraries") : t("admin.users.libraryCount", { count: u.libraryIds.length }),
                       t("admin.users.created", { when: formatDate(u.createdAt) }),
+                      u.lastActiveAt ? t("admin.users.lastActive", { when: formatDate(u.lastActiveAt) }) : t("admin.users.neverActive"),
                     ])}
                   </p>
                   {!reachable && (
@@ -343,6 +384,7 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
         >
           {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
         </Field>
+        {user && <ResetEmail user={user} />}
         <RoleField
           roles={roles}
           value={roleId}
@@ -371,4 +413,55 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
 function twoStepText(t: TFunction, u: User): string {
   const parts = [u.totpEnabled ? t("admin.users.twoStepApp") : null, u.passkeys > 0 ? t("admin.users.passkeys", { count: u.passkeys }) : null];
   return t("admin.users.twoStepWith", { methods: parts.filter(Boolean).join(", ") });
+}
+
+/**
+ * "Send reset email" beside the user dialog's password field: the reset link goes to the
+ * account's saved, confirmed address. Disabled, with the reason, where it can't be sent.
+ */
+function ResetEmail({ user }: { user: User }) {
+  const { t } = useTranslation();
+  const hintId = useId();
+  const emailLinks = useAuthOptions().data?.emailLinks ?? false;
+  const send = useSendPasswordReset();
+  const name = user.displayName || user.username;
+  const reason = !emailLinks
+    ? t("admin.users.resetEmailNoLinks")
+    : !user.email
+      ? t("admin.users.resetEmailNoAddress")
+      : !user.emailVerified
+        ? t("admin.users.resetEmailUnconfirmed")
+        : user.disabled
+          ? t("admin.users.resetEmailDisabled")
+          : null;
+  const code = (e: unknown) => (e instanceof ApiError ? e.code : "");
+  const failed = (e: unknown) =>
+    toast({
+      title:
+        code(e) === "reset_email_recent"
+          ? t("admin.users.resetEmailRecent")
+          : code(e) === "no_email_address"
+            ? t("admin.users.resetEmailNoAddress")
+            : code(e) === "email_links_unavailable"
+              ? t("admin.users.resetEmailNoLinks")
+              : errorText(e),
+      tone: "error",
+    });
+  return (
+    <div className={s.inlineAction}>
+      <Button
+        size="sm"
+        icon={Mail}
+        disabled={reason !== null}
+        aria-describedby={hintId}
+        loading={send.isPending}
+        onClick={() => settle(send.mutateAsync(user.id), () => toast({ title: t("admin.users.resetEmailSent", { name }) }), failed)}
+      >
+        {t("admin.users.resetEmail")}
+      </Button>
+      <p id={hintId} className={shared.mutedSmall}>
+        {reason ?? t("admin.users.resetEmailHelp", { email: user.email ?? "" })}
+      </p>
+    </div>
+  );
 }

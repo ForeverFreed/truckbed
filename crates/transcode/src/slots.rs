@@ -153,8 +153,8 @@ impl SessionSlot {
     }
 
     /// Makes room for an encoder of `rendition`: takes the session's slot if it has none (of
-    /// `kind`, the encoder's; a slot the session holds keeps its kind), and tells the session's least recently used other encoder to stop when there would
-    /// be too many. The guard holds the place until it's dropped; the receiver resolves
+    /// `kind`, the encoder's; a slot the session holds keeps its kind), and tells the
+    /// session's least recently used other encoder to stop when there would be too many. The guard holds the place until it's dropped; the receiver resolves
     /// when this encoder must stop (or the guard is gone).
     pub fn encoder(
         self: &Arc<Self>,
