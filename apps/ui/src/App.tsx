@@ -8,6 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
 import { TooltipProvider } from "@/components/Tooltip";
+import { useBrandSync } from "@/lib/branding";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
 import { useCanAny, usePlaylistsOn, UserContext } from "@/lib/session";
@@ -86,6 +87,8 @@ function Boot() {
   useEffect(() => {
     if (appearance) setAppearance(appearance);
   }, [appearance]);
+  // The server's name in the browser tab, signed in or out.
+  useBrandSync();
 
   useEffect(() => {
     // The session ended (expired, revoked, signed out elsewhere): drop user data, ask again.

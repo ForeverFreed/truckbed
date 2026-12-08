@@ -49,6 +49,41 @@
   gap: var(--space-1);
 }
 
+/* ---- The server's logo: how it shows beside the name, on a dark and a light theme. ---- */
+
+.logoPreviews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* Wears the theme it previews (`themeProps`), like the configurator's picture. */
+.logoPreview {
+  display: flex;
+  flex: 1 1 16rem;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding: var(--space-4);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.logoPreviewMark {
+  --mark-size: var(--icon-lg);
+  --logo-max-w: 7rem;
+}
+
+.logoPreviewName {
+  min-inline-size: 0;
+  overflow: hidden;
+  font: var(--text-h2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---- The configurator: the fields, and next to them a picture of the app in the colours. ---- */
 
 .editor {

@@ -8,6 +8,7 @@ import { signedIn, useAuthOptions, useLogin, useMfaLogin, type MfaChallenge } fr
 import { Button } from "@/components/Button";
 import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { Notice } from "@/components/Notice";
+import { ServerBrand } from "@/components/ServerMark";
 import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
 import { usePageTitle } from "@/lib/pageTitle";
@@ -40,7 +41,7 @@ export function Login() {
   return (
     <main className={s.page}>
       <div className={s.card}>
-        <img src="/favicon.svg" alt="" className={s.logo} />
+        <ServerBrand />
         <h1 className={s.title}>{challenge ? t("auth.secondStepTitle") : t("auth.signInTitle")}</h1>
         {tv && !challenge && quickConnect && (
           // 10-foot: typing a password with a remote is slow, so the code comes first (§12.4).

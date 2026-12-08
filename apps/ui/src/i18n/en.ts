@@ -5,6 +5,8 @@
 export const en = {
   app: {
     name: "TruckBed",
+    /** The browser tab's title: the page, then the server's name. */
+    pageTitle: "{{page}} · {{server}}",
     skipToContent: "Skip to content",
   },
   common: {

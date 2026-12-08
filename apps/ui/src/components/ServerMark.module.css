@@ -1,0 +1,42 @@
+/* The server's mark (components/ServerMark.tsx): TruckBed's square mark, or the owner's logo. */
+.mark {
+  display: block;
+  flex: none;
+  inline-size: var(--mark-size, var(--icon-lg));
+  block-size: var(--mark-size, var(--icon-lg));
+}
+
+/* A logo: as tall as the mark, as wide as its shape needs, up to a limit; never stretched. */
+.logo {
+  display: block;
+  flex: none;
+  align-self: flex-start;
+  inline-size: auto;
+  block-size: var(--mark-size, var(--icon-lg));
+  max-inline-size: var(--logo-max-w, 8rem);
+  object-fit: contain;
+  object-position: left center;
+}
+
+[dir="rtl"] .logo {
+  object-position: right center;
+}
+
+/* ServerBrand: the signed-out pages' mark and name. */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--control-lg);
+}
+
+.brandMark {
+  --mark-size: var(--control-lg);
+  --logo-max-w: min(100%, 20rem);
+}
+
+.brandName {
+  min-inline-size: 0;
+  font: var(--text-h2);
+  overflow-wrap: anywhere;
+}
