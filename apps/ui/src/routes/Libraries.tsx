@@ -1,6 +1,7 @@
-import { ChevronRight, Film, ListFilter, ListVideo, Tv } from "lucide-react";
+import { ChevronRight, Film, ListFilter, ListVideo, Puzzle, Tv } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { usePluginPages } from "@/api/extensions";
 import { useLibraries, useViews } from "@/api/queries";
 import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
@@ -11,14 +12,15 @@ import { usePlaylistsOn } from "@/lib/session";
 import s from "./Libraries.module.css";
 
 /**
- * Every library, your playlists and your smart views, as lists: the phone "Libraries" tab (the
- * sidebar shows them on larger screens).
+ * Every library, your playlists, your smart views and the pages plugins add, as lists: the
+ * phone "Libraries" tab (the sidebar shows them on larger screens).
  */
 export default function Libraries() {
   const { t } = useTranslation();
   const libraries = useLibraries();
   const views = useViews().data ?? [];
   const playlists = usePlaylistsOn();
+  const pluginPages = usePluginPages();
   const libraryName = (id: number) => libraries.data?.find((l) => l.id === id)?.name ?? "";
   return (
     <Page title={t("nav.libraries")}>
@@ -64,6 +66,24 @@ export default function Libraries() {
                   <span className={s.text}>
                     <span className={s.name}>{v.name}</span>
                     <span className={s.sub}>{t("views.inLibrary", { library: libraryName(v.libraryId) })}</span>
+                  </span>
+                  <Icon icon={ChevronRight} size="md" className={s.chevron} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {pluginPages.length > 0 && (
+        <Section title={t("nav.pluginPages")}>
+          <ul className={s.list}>
+            {pluginPages.map((p) => (
+              <li key={p.to}>
+                <Link to={p.to} className={s.link}>
+                  <Icon icon={Puzzle} size="lg" className={s.icon} />
+                  <span className={s.text}>
+                    <span className={s.name}>{p.title}</span>
+                    <span className={s.sub}>{t("pluginPages.from", { plugin: p.pluginName })}</span>
                   </span>
                   <Icon icon={ChevronRight} size="md" className={s.chevron} />
                 </Link>

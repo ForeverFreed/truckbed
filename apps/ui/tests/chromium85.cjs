@@ -228,6 +228,53 @@ async function main() {
     const subnav = await page.$$eval("aside nav a", (a) => a.map((x) => x.textContent.trim()));
     check("server sub-nav", subnav.includes("Logs") && subnav.includes("About"), JSON.stringify(subnav));
 
+    // A plugin page (docs/plugins.md, Pages) with the server's answers replaced: srcdoc, the
+    // sandbox, the policy in a meta element and the postMessage bridge, on the oldest engine.
+    const fakePlugin = (req) => {
+      const path = new URL(req.url()).pathname;
+      if (path === "/api/v1/ui/extensions")
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ plugins: [{ id: "c85", name: "C85", slots: [], pages: [{ id: "main", title: "C85 page", route: "/page" }], scripts: [], imageHosts: [] }] }),
+        });
+      if (path === "/api/v1/plugins/c85/http/page")
+        return req.respond({ status: 200, contentType: "text/html", body: "<p id=mode></p><script>document.getElementById('mode').textContent = document.compatMode</script>" });
+      if (path === "/api/v1/plugins/c85/http/echo") return req.respond({ status: 200, contentType: "application/json", body: '{"echo":true}' });
+      return req.continue();
+    };
+    await page.setRequestInterception(true);
+    page.on("request", fakePlugin);
+    await page.goto(`${BASE}/plugin/c85/main`, { waitUntil: "load" });
+    await page.waitForSelector("iframe[title='C85 page']", { timeout: 10000 }).catch(() => {});
+    const pluginFrame = page.frames().find((f) => f !== page.mainFrame());
+    const framed = pluginFrame
+      ? await pluginFrame
+          .waitForFunction(() => window.truckbed && document.getElementById("mode") && document.getElementById("mode").textContent, { timeout: 10000 })
+          .then(() =>
+            pluginFrame.evaluate(async () => {
+              await window.truckbed.ready;
+              const echo = await (await window.truckbed.fetch("/echo")).json();
+              return {
+                mode: document.getElementById("mode").textContent,
+                policy: Boolean(document.querySelector("meta[http-equiv='Content-Security-Policy']")),
+                bg: getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(),
+                echo: echo.echo,
+              };
+            }),
+          )
+          .catch((e) => ({ error: String(e && e.message) }))
+      : { error: "no frame" };
+    const sandbox = await page.$eval("iframe[title='C85 page']", (f) => f.getAttribute("sandbox")).catch(() => null);
+    check(
+      "plugin page renders in its frame",
+      framed.mode === "CSS1Compat" && framed.policy && Boolean(framed.bg) && framed.echo === true && sandbox === "allow-scripts allow-forms",
+      JSON.stringify({ framed, sandbox }),
+    );
+    await page.screenshot({ path: `${SHOTS}/c85-tv-plugin-page.png` });
+    page.off("request", fakePlugin);
+    await page.setRequestInterception(false);
+
     // 10-foot mode (DESIGN.md §12.4) on the engine of 2022 Samsung TVs: a remote's arrows,
     // OK and Back. `?tv=1` forces it (and is remembered); `?tv=auto` puts detection back.
     await page.goto(`${BASE}/?tv=1`, { waitUntil: "load" });

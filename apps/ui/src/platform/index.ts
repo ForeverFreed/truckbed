@@ -11,9 +11,9 @@ import { resolveBridge, type PlatformFullscreen, type ShellBridge, type ShellEve
 
 /** TV engines: LG webOS, Samsung Tizen, generic smart TVs, Android/Google TV, Fire TV, Sony. */
 const TV_AGENT = /Web0S|webOS|Tizen|SMART-TV|SmartTV|Android TV|GoogleTV|Google TV|\bAFT[A-Z]|BRAVIA|HbbTV/i;
-/** Remote Back: webOS (461), Tizen (10009). */
-const BACK_CODES = [461, 10009];
-const BACK_KEYS = ["GoBack", "XF86Back", "BrowserBack"];
+/** Remote Back: webOS (461), Tizen (10009). A plugin page's frame forwards these too (`@/plugins/protocol`). */
+export const BACK_CODES = [461, 10009];
+export const BACK_KEYS = ["GoBack", "XF86Back", "BrowserBack"];
 
 /** A field the user types in (keys belong to it). */
 export const isText = (el: HTMLElement) => el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);

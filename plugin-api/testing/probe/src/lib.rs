@@ -266,58 +266,62 @@ fn search_action(request: &routes::Request) -> routes::Response {
 }
 
 /// The page extension: one document with inline CSS and JS only. It uses the bridge the app
-/// hands to pages (`window.truckbed`: `fetch` to its own routes, `navigate`, `toast`, the
-/// theme as CSS variables) and says so when there's none.
+/// hands to pages (`window.truckbed`: `fetch` to its own routes, a picture from them,
+/// `navigate`, `toast`, the theme as CSS variables) and says so when there's none. Each button
+/// writes what happened to its own status line, for the UI's tests.
 const PAGE: &str = r#"<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Probe page</title>
 <style>
-  body { font-family: var(--font-ui, system-ui, sans-serif); margin: 16px; background: var(--bg, #fff); color: var(--text-1, #000); }
-  .swatch { display: inline-block; width: 48px; height: 24px; border: 1px solid var(--border, #888); }
+  body { font: var(--text-body, 16px sans-serif); margin: var(--space-4, 16px); background: var(--bg, #fff); color: var(--text-1, #000); }
+  h1 { font: var(--text-h2, bold 20px sans-serif); margin: 0 0 var(--space-3, 12px); }
+  .swatch { display: inline-block; width: 48px; height: 24px; vertical-align: middle; border: 1px solid var(--border, #888); border-radius: var(--radius-sm, 4px); }
   #bg { background: var(--bg, transparent); }
   #fg { background: var(--text-1, transparent); }
   #accent { background: var(--accent, transparent); }
-  output { display: block; white-space: pre-wrap; font-family: monospace; margin-top: 4px; }
-  button { margin: 4px 4px 0 0; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2, 8px); margin: var(--space-2, 8px) 0; }
+  button { font: inherit; color: var(--on-accent, #000); background: var(--accent, #ccc); border: 0; border-radius: var(--radius-md, 8px); padding: var(--space-2, 8px) var(--space-4, 16px); }
+  button:focus { outline: 2px solid var(--text-1, #000); outline-offset: 2px; }
+  output { font: var(--text-mono, 13px monospace); color: var(--text-2, #444); overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
 <h1>Probe page</h1>
 <p id="bridge">Checking for the bridge…</p>
-<p>Theme: <span class="swatch" id="bg"></span> <span class="swatch" id="fg"></span> <span class="swatch" id="accent"></span></p>
-<p>
-  <button id="fetch" type="button">Fetch /echo</button>
-  <button id="direct" type="button">Fetch example.com directly</button>
-  <button id="navigate" type="button">Go to search</button>
-  <button id="toast" type="button">Show a toast</button>
-</p>
-<output id="result" aria-live="polite"></output>
-<img id="poster" src="/api/v1/plugins/probe/http/files/poster.png" alt="Probe poster" width="40" height="60">
+<p>Theme: <span id="scheme">unknown</span> <span class="swatch" id="bg"></span> <span class="swatch" id="fg"></span> <span class="swatch" id="accent"></span></p>
+<div class="row"><button id="fetch" type="button">Fetch /echo</button> <output id="fetch-status"></output></div>
+<div class="row"><button id="direct" type="button">Fetch example.com directly</button> <output id="direct-status"></output></div>
+<div class="row"><button id="navigate" type="button">Go to search</button> <output id="navigate-status"></output></div>
+<div class="row"><button id="toast" type="button">Show a toast</button> <output id="toast-status"></output></div>
+<p><img id="poster" data-truckbed-src="/files/poster.png" alt="Probe poster" width="40" height="60"></p>
 <script>
   (function () {
     var bridge = window.truckbed;
-    var out = document.getElementById("result");
-    var show = function (text) { out.textContent = text; };
+    var status = function (id, text) { document.getElementById(id + "-status").textContent = text; };
     document.getElementById("bridge").textContent = bridge ? "Bridge: present" : "Bridge: missing";
-    var need = function () { if (!bridge) { show("No bridge"); return false; } return true; };
+    if (bridge) {
+      bridge.ready.then(function () { document.getElementById("bridge").textContent = "Bridge: ready"; });
+      bridge.onTheme(function (theme) { document.getElementById("scheme").textContent = theme.colorScheme; });
+    }
+    var need = function (id) { if (!bridge) { status(id, "no bridge"); return false; } return true; };
     document.getElementById("fetch").addEventListener("click", function () {
-      if (!need()) return;
-      Promise.resolve(bridge.fetch("/echo?x=1")).then(function (r) {
-        return r.text().then(function (body) { show("fetch: " + r.status + " " + body); });
-      }, function (e) { show("fetch failed: " + e); });
+      if (!need("fetch")) return;
+      bridge.fetch("/echo?x=1").then(function (r) {
+        return r.json().then(function (body) { status("fetch", "fetch: " + r.status + " " + body.method + " " + body.path + " " + body.query); });
+      }, function (e) { status("fetch", "fetch failed: " + e.message); });
     });
     document.getElementById("direct").addEventListener("click", function () {
       try {
-        fetch("https://example.com").then(function () { show("direct: allowed"); }, function () { show("direct: blocked"); });
-      } catch (e) { show("direct: blocked"); }
+        fetch("https://example.com").then(function () { status("direct", "direct: allowed"); }, function () { status("direct", "direct: blocked"); });
+      } catch (e) { status("direct", "direct: blocked"); }
     });
     document.getElementById("navigate").addEventListener("click", function () {
-      if (need()) bridge.navigate("/search");
+      if (need("navigate")) bridge.navigate("/search").then(function () { status("navigate", "navigate: done"); }, function (e) { status("navigate", "navigate failed: " + e.message); });
     });
     document.getElementById("toast").addEventListener("click", function () {
-      if (need()) bridge.toast("Hello from the probe");
+      if (need("toast")) bridge.toast("Hello from the probe").then(function () { status("toast", "toast: shown"); }, function (e) { status("toast", "toast failed: " + e.message); });
     });
   })();
 </script>

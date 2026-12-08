@@ -22,6 +22,7 @@ import { Dialog as D } from "radix-ui";
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
+import { usePluginPages } from "@/api/extensions";
 import { usePlugins } from "@/api/plugins";
 import { useLibraries, useLibraryMutations, useLogout, useQuickSearch, useSettings } from "@/api/queries";
 import { cx } from "@/lib/cx";
@@ -98,6 +99,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const can = usePermissions();
   const fileDetails = useFileDetails();
   const playlists = usePlaylistsOn();
+  const pluginPages = usePluginPages();
   const singleKeys = useShortcutsEnabled();
   const libraries = useLibraries().data ?? [];
   const settings = useSettings(can("manage_settings"));
@@ -132,6 +134,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     { id: "go:libraries", label: t("nav.libraries"), icon: LibraryIcon, to: "/libraries", keys: goKey("/libraries") },
     ...libraries.map((l) => ({ id: `go:library:${l.id}`, label: l.name, hint: t("nav.libraries"), icon: l.kind === "movies" ? Film : Tv, to: `/library/${l.id}` })),
     ...(playlists ? [{ id: "go:playlists", label: t("nav.playlists"), icon: ListVideo, to: "/playlists" }] : []),
+    ...pluginPages.map((p) => ({ id: `go:plugin-page:${p.pluginId}:${p.pageId}`, label: p.title, hint: p.pluginName, icon: Puzzle, to: p.to })),
     { id: "go:settings", label: t("nav.mySettings"), icon: Settings, to: "/settings", keys: goKey("/settings") },
     ...myPages(t).map((p) => ({ id: `go:settings:${p.id}`, label: p.label, hint: t("nav.mySettings"), icon: Settings, to: `/settings/${p.id}` })),
     // The Server pages this user's role opens (none without a permission).

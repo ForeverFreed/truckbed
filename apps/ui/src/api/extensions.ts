@@ -23,3 +23,24 @@ export function useUiExtensions(signedIn: boolean) {
     refetchOnWindowFocus: true,
   });
 }
+
+/** A plugin page as the navigation lists it (`/plugin/:pluginId/:pageId`). */
+export type PluginPageEntry = { pluginId: string; pluginName: string; pageId: string; title: string; to: string };
+
+/** Every page the signed-in account's plugins add, in the list's order (plugins by id, pages as listed). */
+export function pluginPageEntries(extensions: UiExtensions | undefined): PluginPageEntry[] {
+  return (extensions?.plugins ?? []).flatMap((p) =>
+    p.pages.map((page) => ({
+      pluginId: p.id,
+      pluginName: p.name,
+      pageId: page.id,
+      title: page.title,
+      to: `/plugin/${encodeURIComponent(p.id)}/${encodeURIComponent(page.id)}`,
+    })),
+  );
+}
+
+/** The plugin pages for the navigation: none until the list is in, none without plugins. */
+export function usePluginPages(): PluginPageEntry[] {
+  return pluginPageEntries(useUiExtensions(true).data);
+}
