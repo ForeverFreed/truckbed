@@ -1,6 +1,6 @@
 import type { Appearance, BulkResult, components, CreateUserRequest, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { libraryQueryParams, viewKey, type LibraryViewState } from "@/lib/libraryView";
+import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call, callStatus } from "./client";
 import { isLive, setStreamsPaused, waitForRestart } from "./live";
 
@@ -19,6 +19,7 @@ export const keys = {
   latest: (libraryId: number) => ["items", "latest", libraryId] as const,
   libraryPage: (libraryId: number, view: string, page: number) => ["items", "library", libraryId, view, page] as const,
   filterOptions: (libraryId: number) => ["items", "filters", libraryId] as const,
+  genreSections: (libraryId: number, view: string) => ["items", "genres", libraryId, view] as const,
   similar: (id: number) => ["items", "similar", id] as const,
   preferences: ["preferences"] as const,
   item: (id: number) => ["items", "detail", id] as const,
@@ -213,7 +214,8 @@ export function useLibraries() {
 export function useResume() {
   return useQuery({
     queryKey: keys.resume,
-    queryFn: ({ signal }) => call(api.GET("/api/v1/items/resume", { params: { query: { limit: 20 } }, signal })),
+    // How many, and how far back, is the server's setting (playback.continue_watching_*).
+    queryFn: ({ signal }) => call(api.GET("/api/v1/items/resume", { signal })),
   });
 }
 
@@ -227,16 +229,19 @@ export function useLatest(libraryId: number) {
 
 export const LIBRARY_PAGE_SIZE = 100;
 
-/** Fetch options for one page of a library grid or list (used through `useQueries`). */
-export function libraryPageQuery(libraryId: number, view: LibraryViewState, page: number) {
+/**
+ * Fetch options for one page of a library grid or list, or of one of its genre sections
+ * (used through `useQueries`).
+ */
+export function libraryPageQuery(libraryId: number, view: LibraryViewState, page: number, section?: GenreKey) {
   return {
-    queryKey: keys.libraryPage(libraryId, viewKey(view), page),
+    queryKey: keys.libraryPage(libraryId, viewKey(view, section), page),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       call(
         api.GET("/api/v1/libraries/{id}/items", {
           params: {
             path: { id: libraryId },
-            query: { ...libraryQueryParams(view), limit: LIBRARY_PAGE_SIZE, offset: page * LIBRARY_PAGE_SIZE },
+            query: { ...libraryQueryParams(view, section), limit: LIBRARY_PAGE_SIZE, offset: page * LIBRARY_PAGE_SIZE },
           },
           signal,
         }),
@@ -249,6 +254,15 @@ export function libraryIds(libraryId: number, view: LibraryViewState): Promise<n
   return call(
     api.GET("/api/v1/libraries/{id}/items/ids", { params: { path: { id: libraryId }, query: libraryQueryParams(view) } }),
   ).then((r) => r.ids);
+}
+
+/** A view grouped by genre: its sections (genre and count), alphabetical, "No genre" last. */
+export function useGenreSections(libraryId: number, view: LibraryViewState) {
+  return useQuery({
+    queryKey: keys.genreSections(libraryId, viewKey(view)),
+    queryFn: ({ signal }) =>
+      call(api.GET("/api/v1/libraries/{id}/items/genres", { params: { path: { id: libraryId }, query: libraryQueryParams(view) }, signal })),
+  });
 }
 
 /** Values the library's filter chips can offer. */

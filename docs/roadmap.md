@@ -281,12 +281,16 @@ Touches the playback decision and the transcode slots ([decision](decisions.md#t
 
 ### 12. Library browsing and Continue watching
 
-Additions to the list query and the Home rows.
+**Built** ([decision](decisions.md#library-sorting-grouping-and-continue-watching), `DESIGN.md` §6.4, §10): a library sorts by resolution, a file detail like size: the best file's picture, a series by its best episode, titles without a file last. Sort by release date replaces sort by year, a bare year counting as its 1 January; stored smart views and remembered views are converted, and old `?sort=year` links open sorted by release date. A library groups by genre in the grid and the list: a heading with a count per genre, alphabetical, "No genre" last, each group's titles loaded as it scrolls into view; the grouping is in the URL, remembered per library and kept by smart views. `playback.continue_watching_count` (default 20) and `playback.continue_watching_weeks` (default 0, however long ago) bound Continue watching, applied without a restart.
 
-- **New:** sort by resolution.
-- **Changes:** sort by year becomes sort by release date. The full date is already stored.
-- **New:** group a library by genre: a section per genre, the chosen sort inside each. A title appears under each of its genres.
-- **Changes:** Continue watching shows the 20 most recent unfinished titles, however old. Two settings: how many weeks back it looks, and how many titles it shows.
+- API: `sort=release_date` and `sort=resolution` (`sort=year` is a 400); `GET /libraries/{id}/items/genres` (the sections and counts of a view); `genre` and `noGenre` on the items list and its ids; `group` in remembered views and smart views.
+
+**Open:**
+- The Continue watching settings are covered by API tests only: saving them in the end-to-end suite would change Home for every spec sharing its server.
+- Genres group without regard to the case of ASCII letters only, and sort by their bytes after that, so an accented first letter ("Épouvante") sorts after Z.
+- Sort by resolution, like sort by size, works out every title's files on each page request: about 45 ms per page for 3,000 titles. A very large library may want the value stored per title.
+- Group headings scroll with the page; they don't stick under the top bar.
+- Cards show the year under the title whatever the sort, also when sorted by release date or resolution.
 
 ### 13. User administration
 

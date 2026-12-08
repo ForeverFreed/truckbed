@@ -1,4 +1,4 @@
-import type { FilterGroup, ItemSummary, LibraryFilters, LibraryFilterOptions, Resolution, SmartView, SortField } from "@truckbed/api-client";
+import type { FilterGroup, GenreSection, GroupBy, ItemSummary, LibraryFilters, LibraryFilterOptions, Resolution, SmartView, SortField } from "@truckbed/api-client";
 import { useQueries } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, BookmarkPlus, Check, Ellipsis, LayoutGrid, List, Search, X } from "lucide-react";
@@ -10,6 +10,7 @@ import {
   libraryIds,
   libraryPageQuery,
   useFilterOptions,
+  useGenreSections,
   useLibraries,
   usePreferences,
   useUpdatePreferences,
@@ -28,6 +29,7 @@ import { Select } from "@/components/Select";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState, NotFound } from "@/components/States";
 import { toast } from "@/components/Toast";
+import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { codecName, formatBytes, formatDate, formatNumber, formatRuntime, hdrLabel } from "@/lib/format";
 import {
@@ -195,11 +197,13 @@ function LibraryPage({ id }: { id: number }) {
   const sortLabels: Record<SortField, string> = {
     title: t("library.sortTitle"),
     date_added: t("library.sortAdded"),
-    year: t("library.sortYear"),
+    release_date: t("library.sortReleaseDate"),
     rating: t("library.sortRating"),
     runtime: t("library.sortRuntime"),
     size: t("library.sortSize"),
+    resolution: t("library.sortResolution"),
   };
+  const groupLabels: Record<GroupBy, string> = { none: t("library.groupNone"), genre: t("library.groupGenre") };
 
   const modified = smart ? !sameQuery(view, smart.query, fileDetails) : false;
   return (
@@ -255,7 +259,7 @@ function LibraryPage({ id }: { id: number }) {
               maxLength={200}
             />
           </div>
-          <div className={s.sort}>
+          <div className={s.select}>
             <Select
               aria-label={t("library.sortBy")}
               value={view.sort}
@@ -272,6 +276,14 @@ function LibraryPage({ id }: { id: number }) {
             onClick={() => change({ order: view.order === "asc" ? "desc" : "asc" })}
             variant="secondary"
           />
+          <div className={s.select}>
+            <Select
+              aria-label={t("library.groupBy")}
+              value={view.group}
+              onValueChange={(v) => change({ group: GROUPS.find((g) => g === v) ?? "none" })}
+              options={GROUPS.map((g) => ({ value: g, label: groupLabels[g] }))}
+            />
+          </div>
           <div className={s.viewToggle} role="group" aria-label={t("library.view")}>
             <IconButton icon={LayoutGrid} label={t("library.viewGrid")} pressed={view.view === "grid"} onClick={() => change({ view: "grid" })} variant="ghost" />
             <IconButton icon={List} label={t("library.viewList")} pressed={view.view === "list"} onClick={() => change({ view: "list" })} variant="ghost" />
@@ -305,7 +317,7 @@ function LibraryPage({ id }: { id: number }) {
       )}
       <PullToRefresh />
       <Items
-        key={JSON.stringify([view.sort, view.order, view.q, view.filters, cleanFilter(view.filter)])}
+        key={JSON.stringify([view.sort, view.order, view.group, view.q, view.filters, cleanFilter(view.filter)])}
         libraryId={id}
         view={view}
         columns={fileDetails ? columns : columns.filter((c) => !isDetailColumn(c))}
@@ -318,6 +330,8 @@ function LibraryPage({ id }: { id: number }) {
     </Page>
   );
 }
+
+const GROUPS: GroupBy[] = ["none", "genre"];
 
 const FilterBuilder = lazy(() => import("@/components/FilterBuilder"));
 const SmartViewDialog = lazy(() => import("@/components/SmartViewDialog"));
@@ -427,7 +441,38 @@ function FilterBar({
   );
 }
 
-/** Pages of a library view, fetched as they come into view and cached (DESIGN.md §9). */
+/**
+ * The rows of a library view as the grid and the list draw them: titles, and in a view
+ * grouped by genre a heading before each group's titles. Rows are fetched by the page as
+ * they come into view, and cached (DESIGN.md §9).
+ */
+type ViewPages = {
+  /** Rows, headings included. */
+  count: number;
+  itemAt: (row: number) => ItemSummary | undefined;
+  /** The rows on screen (first and last), reported by the virtualizer. */
+  setRange: (first: number, last: number) => void;
+  titleOf: (id: number) => string | undefined;
+  failed: { error: Error | null; refetch: () => unknown } | undefined;
+  /** Grouped by genre: each group's heading row and how many titles follow it, in order. */
+  groups?: Group[];
+};
+
+type Group = { start: number; count: number; genre: string | null };
+
+/** The group a row is in (the last one starting at or before it). */
+function groupAt(groups: Group[], row: number): number {
+  let lo = 0;
+  let hi = groups.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (groups[mid]!.start <= row) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** Pages of an ungrouped library view. */
 function useLibraryPages(libraryId: number, view: LibraryViewState) {
   // Pages the visible rows touch (first and last), reported by the virtualizer.
   const [visiblePages, setVisiblePages] = useState<[number, number]>([0, 0]);
@@ -446,36 +491,107 @@ function useLibraryPages(libraryId: number, view: LibraryViewState) {
     const next: [number, number] = [Math.floor(firstItem / LIBRARY_PAGE_SIZE), Math.floor(lastItem / LIBRARY_PAGE_SIZE)];
     setVisiblePages((prev) => (prev[0] === next[0] && prev[1] === next[1] ? prev : next));
   };
-  const titleOf = (id: number) => {
-    for (const r of results) {
-      const hit = r.data?.items.find((i) => i.id === id);
-      if (hit) return hit.title;
-    }
-    return undefined;
-  };
-  return { first, total, itemAt, setRange, titleOf, failed: results.find((r) => r.error) };
+  const pagesOf: ViewPages = { count: total ?? 0, itemAt, setRange, titleOf: titleIn(results), failed: results.find((r) => r.error) };
+  return { first, total, pages: pagesOf };
 }
 
-function Items({
-  libraryId,
-  view,
-  columns,
-  onColumnsChange,
-  onSort,
-}: {
+/**
+ * Pages of a view grouped by genre: each group's titles are the items list narrowed to its
+ * genre, fetched by the page as its rows come into view.
+ */
+function useGroupPages(libraryId: number, view: LibraryViewState, sections: GenreSection[]): ViewPages {
+  const groups: Group[] = [];
+  let count = 0;
+  for (const g of sections) {
+    groups.push({ start: count, count: g.count, genre: g.genre ?? null });
+    count += 1 + g.count;
+  }
+  // "group:page" for every page the visible rows touch; before the first report, the first
+  // page of the groups that start near the top.
+  const [visible, setVisible] = useState<string[]>([]);
+  const wanted = (visible.length ? visible : groups.filter((g) => g.start < 60).map((_, i) => `${i}:0`)).filter((k) => Number(k.split(":")[0]) < groups.length);
+  const results = useQueries({
+    queries: wanted.map((k) => {
+      const [g, page] = k.split(":").map(Number) as [number, number];
+      return libraryPageQuery(libraryId, view, page, { genre: groups[g]!.genre });
+    }),
+  });
+  const itemAt = (row: number): ItemSummary | undefined => {
+    if (!groups.length) return undefined;
+    const gi = groupAt(groups, row);
+    const offset = row - groups[gi]!.start - 1;
+    if (offset < 0) return undefined;
+    const page = Math.floor(offset / LIBRARY_PAGE_SIZE);
+    const idx = wanted.indexOf(`${gi}:${page}`);
+    return idx >= 0 ? results[idx]?.data?.items[offset - page * LIBRARY_PAGE_SIZE] : undefined;
+  };
+  const setRange = (first: number, last: number) => {
+    if (!groups.length) return;
+    const next: string[] = [];
+    for (let gi = groupAt(groups, first); gi <= groupAt(groups, last); gi++) {
+      const g = groups[gi]!;
+      const lo = Math.max(0, first - g.start - 1);
+      const hi = Math.min(g.count - 1, last - g.start - 1);
+      for (let p = Math.floor(lo / LIBRARY_PAGE_SIZE); hi >= lo && p <= Math.floor(hi / LIBRARY_PAGE_SIZE); p++) next.push(`${gi}:${p}`);
+    }
+    if (next.length) setVisible((prev) => (prev.join() === next.join() ? prev : next));
+  };
+  return { count, itemAt, setRange, titleOf: titleIn(results), failed: results.find((r) => r.error), groups };
+}
+
+/** A title's name from the pages fetched so far (the bulk bar's messages). */
+const titleIn = (results: { data?: { items: ItemSummary[] } }[]) => (id: number) => {
+  for (const r of results) {
+    const hit = r.data?.items.find((i) => i.id === id);
+    if (hit) return hit.title;
+  }
+  return undefined;
+};
+
+type ItemsProps = {
   libraryId: number;
   view: LibraryViewState;
   columns: string[];
   onColumnsChange: (cols: string[]) => void;
   onSort: (field: string) => void;
+};
+
+function Items(props: ItemsProps) {
+  return props.view.group === "genre" ? <GroupedItems {...props} /> : <FlatItems {...props} />;
+}
+
+function FlatItems(props: ItemsProps) {
+  const { first, total, pages } = useLibraryPages(props.libraryId, props.view);
+  if (first?.error && total === null) return <ErrorState error={first.error} onRetry={() => void first.refetch()} />;
+  return <ItemsBody {...props} total={total} pages={pages} />;
+}
+
+/** A view grouped by genre (DESIGN.md §10): a heading per genre, then each genre's titles. */
+function GroupedItems(props: ItemsProps) {
+  const sections = useGenreSections(props.libraryId, props.view);
+  const pages = useGroupPages(props.libraryId, props.view, sections.data?.sections ?? []);
+  if (sections.error && !sections.data) return <ErrorState error={sections.error} onRetry={() => void sections.refetch()} />;
+  return <ItemsBody {...props} total={sections.data?.total ?? null} pages={pages} />;
+}
+
+function ItemsBody({
+  libraryId,
+  view,
+  columns,
+  onColumnsChange,
+  onSort,
+  total,
+  pages,
+}: ItemsProps & {
+  /** Titles in the view, each counted once; `null` while loading. */
+  total: number | null;
+  pages: ViewPages;
 }) {
   const { t } = useTranslation();
-  const pages = useLibraryPages(libraryId, view);
-  const { first, total, failed } = pages;
+  const { failed } = pages;
   // A fresh selection per view: this component is keyed by the view's query.
   const [selection] = useState(createSelection);
   useSelectionKeys(selection, libraryId, view);
-  if (first?.error && total === null) return <ErrorState error={first.error} onRetry={() => void first.refetch()} />;
   if (total === null)
     return (
       <Delayed>
@@ -496,22 +612,24 @@ function Items({
     <SelectionContext.Provider value={{ selection, idAt: (i) => pages.itemAt(i)?.id }}>
       <p className={s.count}>{t("library.count", { count: total, formatted: formatNumber(total) })}</p>
       {view.view === "list" ? (
-        <ItemTable
-          pages={pages}
-          total={total}
-          columns={columns}
-          onColumnsChange={onColumnsChange}
-          sort={view}
-          onSort={onSort}
-          libraryId={libraryId}
-          selection={selection}
-        />
+        <ItemTable pages={pages} columns={columns} onColumnsChange={onColumnsChange} sort={view} onSort={onSort} libraryId={libraryId} selection={selection} />
       ) : (
-        <PosterGrid pages={pages} total={total} />
+        <PosterGrid pages={pages} />
       )}
       {failed?.error && <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />}
       <SelectionBar selection={selection} libraryId={libraryId} view={view} total={total} titleOf={pages.titleOf} />
     </SelectionContext.Provider>
+  );
+}
+
+/** A group's heading: the genre (or "No genre") and how many titles it holds. */
+function GroupHeading({ group, inTable = false }: { group: Group; inTable?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <h2 className={cx(s.groupHeading, inTable && s.groupHeadingInTable)}>
+      <span className={s.groupName}>{group.genre ?? t("library.noGenre")}</span>{" "}
+      <span className={s.groupCount}>{t("library.count", { count: group.count, formatted: formatNumber(group.count) })}</span>
+    </h2>
   );
 }
 
@@ -550,8 +668,39 @@ function useSelectionKeys(selection: Selection, libraryId: number, view: Library
 const GAP = 16;
 /** Title + subtitle lines under each poster (MediaCard). */
 const CAPTION = 52;
+/** A group's heading row in the grid, at 1rem type. */
+const HEADING = 56;
 
-function PosterGrid({ pages, total }: { pages: ReturnType<typeof useLibraryPages>; total: number }) {
+/** One row of the poster grid: a group's heading, or the cards of rows `start` to `end` (exclusive). */
+type GridRow = { heading: Group } | { start: number; end: number };
+
+/** The grid's rows: `cols` cards each, and in a grouped view a heading row before each group. */
+function gridRows(pages: ViewPages, cols: number): { rowCount: number; rowAt: (r: number) => GridRow } {
+  const groups = pages.groups;
+  if (!groups) {
+    return { rowCount: Math.ceil(pages.count / cols), rowAt: (r) => ({ start: r * cols, end: Math.min(pages.count, (r + 1) * cols) }) };
+  }
+  // The grid row each group's heading is on.
+  const firstRows: Group[] = [];
+  let rowCount = 0;
+  for (const g of groups) {
+    firstRows.push({ ...g, start: rowCount });
+    rowCount += 1 + Math.ceil(g.count / cols);
+  }
+  return {
+    rowCount,
+    rowAt: (r) => {
+      const gi = groupAt(firstRows, r);
+      const g = groups[gi]!;
+      const k = r - firstRows[gi]!.start;
+      if (k === 0) return { heading: g };
+      const start = g.start + 1 + (k - 1) * cols;
+      return { start, end: Math.min(g.start + 1 + g.count, start + cols) };
+    },
+  };
+}
+
+function PosterGrid({ pages }: { pages: ViewPages }) {
   // TanStack Virtual hands back a mutable instance: opt out of the React Compiler's
   // memoization so virtual rows re-render on scroll.
   "use no memo";
@@ -575,37 +724,53 @@ function PosterGrid({ pages, total }: { pages: ReturnType<typeof useLibraryPages
   const min = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--poster-min")) || 140;
   const cols = Math.max(2, Math.floor((width + GAP) / (min + GAP)));
   const cardWidth = width > 0 ? (width - GAP * (cols - 1)) / cols : min;
-  // The caption is in rem: 10-foot mode's bigger type makes it taller.
+  // The caption and headings are in rem: 10-foot mode's bigger type makes them taller.
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
   const rowHeight = Math.round(cardWidth * 1.5 + CAPTION * rem);
-  const rowCount = Math.ceil(total / cols);
+  const headingHeight = Math.round(HEADING * rem);
+  const { rowCount, rowAt } = gridRows(pages, cols);
+  const grouped = Boolean(pages.groups);
+  const rowRange = (r: number): [number, number] => {
+    const row = rowAt(r);
+    return "heading" in row ? [row.heading.start, row.heading.start] : [row.start, Math.max(row.start, row.end - 1)];
+  };
 
   const virtualizer = useWindowVirtualizer({
     count: rowCount,
-    estimateSize: () => rowHeight + GAP + 8,
+    estimateSize: (r) => ("heading" in rowAt(r) ? headingHeight : rowHeight + GAP + 8),
     overscan: 3,
     scrollMargin: offsetTop,
     onChange: (v) => {
       const rows = v.getVirtualItems();
       if (!rows.length) return;
-      pages.setRange(rows[0]!.index * cols, Math.min(total - 1, (rows[rows.length - 1]!.index + 1) * cols - 1));
+      pages.setRange(rowRange(rows[0]!.index)[0], rowRange(rows[rows.length - 1]!.index)[1]);
     },
   });
 
+  // Row sizes come from `estimateSize`: measure again when they or the rows change.
+  const shape = `${rowHeight}:${headingHeight}:${cols}:${pages.groups?.map((g) => g.count).join() ?? ""}`;
   useEffect(() => {
     virtualizer.measure();
-  }, [rowHeight, virtualizer]);
+  }, [shape, virtualizer]);
 
   return (
     <div ref={gridRef} className={s.grid} style={{ blockSize: virtualizer.getTotalSize() }} data-nav-group="grid">
-      {virtualizer.getVirtualItems().map((row) => {
-        const start = row.index * cols;
+      {virtualizer.getVirtualItems().map((v) => {
+        const row = rowAt(v.index);
+        const transform = `translateY(${v.start - virtualizer.options.scrollMargin}px)`;
+        if ("heading" in row)
+          return (
+            <div key={v.key} className={s.groupRow} style={{ transform, blockSize: headingHeight }}>
+              <GroupHeading group={row.heading} />
+            </div>
+          );
         const cells = [];
-        for (let i = start; i < Math.min(start + cols, total); i++) {
+        for (let i = row.start; i < row.end; i++) {
           const item = pages.itemAt(i);
           cells.push(
             item ? (
-              <MediaCard key={item.id} item={item} width={cardWidth} index={i} />
+              // Grouped, one title can show up in several groups.
+              <MediaCard key={grouped ? `${i}:${item.id}` : item.id} item={item} width={cardWidth} index={i} />
             ) : (
               <div key={`s${i}`} aria-hidden="true">
                 <Skeleton className={grid.skeletonPoster} />
@@ -614,15 +779,7 @@ function PosterGrid({ pages, total }: { pages: ReturnType<typeof useLibraryPages
           );
         }
         return (
-          <div
-            key={row.key}
-            className={s.row}
-            style={{
-              transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
-              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-              blockSize: rowHeight,
-            }}
-          >
+          <div key={v.key} className={s.row} style={{ transform, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, blockSize: rowHeight }}>
             {cells}
           </div>
         );
@@ -633,7 +790,6 @@ function PosterGrid({ pages, total }: { pages: ReturnType<typeof useLibraryPages
 
 function ItemTable({
   pages,
-  total,
   columns,
   onColumnsChange,
   sort,
@@ -641,8 +797,7 @@ function ItemTable({
   libraryId,
   selection,
 }: {
-  pages: ReturnType<typeof useLibraryPages>;
-  total: number;
+  pages: ViewPages;
   columns: string[];
   onColumnsChange: (cols: string[]) => void;
   sort: LibraryViewState;
@@ -659,10 +814,10 @@ function ItemTable({
   const resLabel: Record<Resolution, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
   const every: Column<ItemSummary>[] = [
     { id: "title", label: t("library.colTitle"), width: 320, minWidth: 160, sortField: "title", required: true, render: (r) => <span className={s.cellTitle}>{r.title}</span> },
-    { id: "year", label: t("library.colYear"), width: 80, align: "end", sortField: "year", render: (r) => r.year ?? "" },
+    { id: "year", label: t("library.colYear"), width: 80, align: "end", sortField: "release_date", render: (r) => r.year ?? "" },
     { id: "runtime", label: t("library.colRuntime"), width: 96, align: "end", sortField: "runtime", render: (r) => formatRuntime(r.runtimeMs) },
     { id: "rating", label: t("library.colRating"), width: 80, align: "end", sortField: "rating", render: (r) => (r.communityRating ? r.communityRating.toFixed(1) : "") },
-    { id: "resolution", label: t("library.colResolution"), width: 104, render: (r) => (r.media.resolution ? resLabel[r.media.resolution] : "") },
+    { id: "resolution", label: t("library.colResolution"), width: 104, sortField: "resolution", render: (r) => (r.media.resolution ? resLabel[r.media.resolution] : "") },
     { id: "codec", label: t("library.colCodec"), width: 96, mono: true, render: (r) => r.media.videoCodec ?? "" },
     { id: "hdr", label: t("library.colHdr"), width: 96, render: (r) => hdrLabel(r.media.hdr) },
     { id: "size", label: t("library.colSize"), width: 104, align: "end", sortField: "size", render: (r) => (r.media.size ? formatBytes(r.media.size) : "") },
@@ -685,14 +840,16 @@ function ItemTable({
     },
   ];
   const all = fileDetails ? every : every.filter((c) => !isDetailColumn(c.id));
+  const groups = pages.groups;
   return (
     <DataTable
       label={t("library.listLabel")}
       columns={all}
       visible={columns}
       onVisibleChange={onColumnsChange}
-      count={total}
+      count={pages.count}
       rowAt={pages.itemAt}
+      headingAt={groups ? (i) => (groups[groupAt(groups, i)]?.start === i ? <GroupHeading group={groups[groupAt(groups, i)]!} inTable /> : undefined) : undefined}
       rowKey={(r) => r.id}
       onRowOpen={(r) => void navigate(`/item/${r.id}`)}
       sort={{ field: sort.sort, order: sort.order }}

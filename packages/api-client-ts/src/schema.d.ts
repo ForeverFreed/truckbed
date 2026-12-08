@@ -442,7 +442,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Partially watched movies and episodes ("Continue watching"). */
+        /**
+         * Partially watched movies and episodes ("Continue watching"), most recently played first.
+         *     The server's `playback.continue_watching_count` and `playback.continue_watching_weeks`
+         *     bound it: at most that many, played within that many weeks. `limit` can ask for fewer,
+         *     not more.
+         */
         get: operations["resume"];
         put?: never;
         post?: never;
@@ -811,6 +816,27 @@ export interface paths {
         };
         /** Top-level items (movies or series) of a library, sorted and paged. */
         get: operations["list_items"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/{id}/items/genres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The genre sections of a library view (grouping by genre): one per genre with its number
+         *     of titles, alphabetical, then the titles without a genre. Takes the same parameters as the
+         *     items list; the sort, `genre`, `noGenre`, `limit` and `offset` don't change the answer.
+         */
+        get: operations["genre_sections"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3023,6 +3049,29 @@ export interface components {
             op: components["schemas"]["FilterOp"];
             value: unknown;
         };
+        /** @description One section of a library view grouped by genre. */
+        GenreSectionDto: {
+            /**
+             * Format: int64
+             * @description Titles in it. A title with several genres is in each of their sections.
+             */
+            count: number;
+            /**
+             * @description The heading. Genres that differ only in the case of ASCII letters are one section,
+             *     spelt as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over
+             *     `sci-fi`). `null`: the titles without a genre, always the last section.
+             */
+            genre?: string | null;
+        };
+        /** @description A library view's genre sections, alphabetical (`GET /libraries/{id}/items/genres`). */
+        GenreSections: {
+            sections: components["schemas"]["GenreSectionDto"][];
+            /**
+             * Format: int64
+             * @description Titles in the view, each counted once.
+             */
+            total: number;
+        };
         /** @description What a GPU supports, as far as TruckBed cares. */
         GpuCaps: {
             /** @description Codecs the GPU decodes, with the highest bit depth (`hevc` 10 = Main10). */
@@ -3058,6 +3107,11 @@ export interface components {
          * @enum {string}
          */
         GpuVendor: "amd" | "nvidia";
+        /**
+         * @description How a library view groups its titles.
+         * @enum {string}
+         */
+        GroupBy: "none" | "genre";
         /** @description The transcoding hardware in use, for the dashboard. */
         HardwareInfo: {
             /**
@@ -3441,6 +3495,8 @@ export interface components {
              *     }
              */
             filters: components["schemas"]["LibraryFilters"];
+            /** @default none */
+            group: components["schemas"]["GroupBy"];
             /** @default asc */
             order: components["schemas"]["SortOrder"];
             /** @default title */
@@ -4226,7 +4282,10 @@ export interface components {
              */
             userCount: number;
         };
-        /** @description What a smart view shows: a library view's sort, search, chips and filter-builder rules. */
+        /**
+         * @description What a smart view shows: a library view's sort, grouping, search, chips and filter-builder
+         *     rules.
+         */
         SavedQuery: {
             /** @default null */
             filter: components["schemas"]["FilterGroup"] | null;
@@ -4241,6 +4300,8 @@ export interface components {
              *     }
              */
             filters: components["schemas"]["LibraryFilters"];
+            /** @default none */
+            group: components["schemas"]["GroupBy"];
             /** @default asc */
             order: components["schemas"]["SortOrder"];
             /**
@@ -4394,11 +4455,19 @@ export interface components {
             query: components["schemas"]["SavedQuery"];
         };
         /**
-         * @description What a library view is sorted by. `size` is a file detail: refused (403) for a caller
-         *     whose role hides them.
+         * @description What a library view is sorted by. Titles without the value sort last in either direction
+         *     (except by size, where they count as 0 bytes).
+         *     - `release_date`: the premiere date; a title with only a year counts as that year's
+         *       1 January.
+         *     - `resolution`: the largest picture among the title's files (a series: among its
+         *       episodes'): its class (SD, 720p, 1080p, 4K, as the resolution filter counts them), then
+         *       its width, then its height.
+         *
+         *     `size` and `resolution` are file details: refused (403) for a caller whose role hides
+         *     them.
          * @enum {string}
          */
-        SortField: "title" | "date_added" | "year" | "rating" | "runtime" | "size";
+        SortField: "title" | "date_added" | "release_date" | "rating" | "runtime" | "size" | "resolution";
         /** @enum {string} */
         SortOrder: "asc" | "desc";
         /** @description One account's totals for a period. */
@@ -6581,6 +6650,16 @@ export interface operations {
                 missingMetadata?: boolean;
                 /** @description The filter builder's rules: a `FilterGroup` as JSON. */
                 filter?: string;
+                /**
+                 * @description Only titles with this genre (1–200 characters), compared without regard to the case of
+                 *     ASCII letters: one section of a view grouped by genre.
+                 */
+                genre?: string;
+                /**
+                 * @description `true`: only titles without a genre (the last section of a view grouped by genre). Not
+                 *     together with `genre`.
+                 */
+                noGenre?: boolean;
                 /** @description Page size, 1–500 (default 100). */
                 limit?: number;
                 offset?: number;
@@ -6600,6 +6679,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemPage"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    genre_sections: {
+        parameters: {
+            query?: {
+                sort?: components["schemas"]["SortField"];
+                order?: components["schemas"]["SortOrder"];
+                /** @description Case-insensitive title search. */
+                search?: string;
+                /** @description `true`: watched only; `false`: not yet watched. */
+                played?: boolean;
+                /**
+                 * @description Comma-separated resolution classes (`sd,hd,fhd,uhd`); any of them matches. This,
+                 *     `codec`, `hdr`, `minSize` and `maxSize` filter by file details: 403 for a caller
+                 *     whose role hides them.
+                 */
+                resolution?: string;
+                /** @description Comma-separated video codecs (ffprobe names: `h264,hevc`); any of them matches. */
+                codec?: string;
+                /** @description `true`: HDR only; `false`: SDR only. */
+                hdr?: boolean;
+                /** @description Added in the last N days. */
+                addedWithinDays?: number;
+                /** @description Total size on disk, bytes. */
+                minSize?: number;
+                maxSize?: number;
+                /** @description `true`: items missing an overview or poster. */
+                missingMetadata?: boolean;
+                /** @description The filter builder's rules: a `FilterGroup` as JSON. */
+                filter?: string;
+                /**
+                 * @description Only titles with this genre (1–200 characters), compared without regard to the case of
+                 *     ASCII letters: one section of a view grouped by genre.
+                 */
+                genre?: string;
+                /**
+                 * @description `true`: only titles without a genre (the last section of a view grouped by genre). Not
+                 *     together with `genre`.
+                 */
+                noGenre?: boolean;
+                /** @description Page size, 1–500 (default 100). */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenreSections"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
             404: {
@@ -6640,6 +6804,16 @@ export interface operations {
                 missingMetadata?: boolean;
                 /** @description The filter builder's rules: a `FilterGroup` as JSON. */
                 filter?: string;
+                /**
+                 * @description Only titles with this genre (1–200 characters), compared without regard to the case of
+                 *     ASCII letters: one section of a view grouped by genre.
+                 */
+                genre?: string;
+                /**
+                 * @description `true`: only titles without a genre (the last section of a view grouped by genre). Not
+                 *     together with `genre`.
+                 */
+                noGenre?: boolean;
                 /** @description Page size, 1–500 (default 100). */
                 limit?: number;
                 offset?: number;

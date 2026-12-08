@@ -771,28 +771,51 @@ impl ItemSummaryDto {
     }
 }
 
-/// What a library view is sorted by. `size` is a file detail: refused (403) for a caller
-/// whose role hides them.
+/// What a library view is sorted by. Titles without the value sort last in either direction
+/// (except by size, where they count as 0 bytes).
+/// - `release_date`: the premiere date; a title with only a year counts as that year's
+///   1 January.
+/// - `resolution`: the largest picture among the title's files (a series: among its
+///   episodes'): its class (SD, 720p, 1080p, 4K, as the resolution filter counts them), then
+///   its width, then its height.
+///
+/// `size` and `resolution` are file details: refused (403) for a caller whose role hides
+/// them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SortField {
     #[default]
     Title,
     DateAdded,
-    Year,
+    ReleaseDate,
     Rating,
     Runtime,
     Size,
+    Resolution,
 }
 
 impl SortField {
     /// Sorting by it shows a file detail (size, bitrate, codecs).
     pub fn is_file_detail(self) -> bool {
         match self {
-            Self::Size => true,
-            Self::Title | Self::DateAdded | Self::Year | Self::Rating | Self::Runtime => false,
+            Self::Size | Self::Resolution => true,
+            Self::Title | Self::DateAdded | Self::ReleaseDate | Self::Rating | Self::Runtime => {
+                false
+            }
         }
     }
+}
+
+/// How a library view groups its titles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupBy {
+    /// One list.
+    #[default]
+    None,
+    /// A section per genre (`GET /libraries/{id}/items/genres`), each listed with the
+    /// items list's `genre` or `noGenre`.
+    Genre,
 }
 
 /// The 403 for sorting or filtering by a file detail when the caller's role hides them: the
@@ -840,6 +863,12 @@ pub struct ListItemsParams {
     pub missing_metadata: Option<bool>,
     /// The filter builder's rules: a `FilterGroup` as JSON.
     pub filter: Option<String>,
+    /// Only titles with this genre (1–200 characters), compared without regard to the case of
+    /// ASCII letters: one section of a view grouped by genre.
+    pub genre: Option<String>,
+    /// `true`: only titles without a genre (the last section of a view grouped by genre). Not
+    /// together with `genre`.
+    pub no_genre: Option<bool>,
     /// Page size, 1–500 (default 100).
     pub limit: Option<i64>,
     #[serde(default)]
@@ -858,6 +887,27 @@ pub struct LibraryFilterOptions {
     pub hdr: bool,
     /// Genres of the library's titles (for the filter builder).
     pub genres: Vec<String>,
+}
+
+/// One section of a library view grouped by genre.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GenreSectionDto {
+    /// The heading. Genres that differ only in the case of ASCII letters are one section,
+    /// spelt as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over
+    /// `sci-fi`). `null`: the titles without a genre, always the last section.
+    pub genre: Option<String>,
+    /// Titles in it. A title with several genres is in each of their sections.
+    pub count: i64,
+}
+
+/// A library view's genre sections, alphabetical (`GET /libraries/{id}/items/genres`).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GenreSections {
+    pub sections: Vec<GenreSectionDto>,
+    /// Titles in the view, each counted once.
+    pub total: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1393,6 +1443,7 @@ pub struct LibraryViewPrefs {
     pub view: LibraryView,
     pub sort: SortField,
     pub order: SortOrder,
+    pub group: GroupBy,
     pub filters: LibraryFilters,
     /// Visible list-view columns, in order (empty: the defaults).
     pub columns: Vec<String>,
@@ -1633,12 +1684,14 @@ impl FilterRule {
     }
 }
 
-/// What a smart view shows: a library view's sort, search, chips and filter-builder rules.
+/// What a smart view shows: a library view's sort, grouping, search, chips and filter-builder
+/// rules.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SavedQuery {
     pub sort: SortField,
     pub order: SortOrder,
+    pub group: GroupBy,
     /// Title search.
     pub search: Option<String>,
     pub filters: LibraryFilters,

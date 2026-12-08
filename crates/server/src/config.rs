@@ -45,6 +45,18 @@ pub struct PlaybackSettings {
     /// Shown to everyone watching when the server stops or restarts, up to 500 characters.
     /// Empty: a standard sentence saying the server is stopping or restarting.
     pub shutdown_message: Option<String>,
+    /// Titles in Continue watching
+    ///
+    /// The most unfinished titles the Home page's Continue watching row shows, most recently
+    /// played first, from 1 to 100.
+    #[schemars(range(min = 1, max = 100))]
+    pub continue_watching_count: u32,
+    /// Continue watching looks back
+    ///
+    /// Weeks. A title last played longer ago than this isn't shown; its progress is kept, and
+    /// playing it again brings it back. 0: however long ago.
+    #[schemars(range(max = 520))]
+    pub continue_watching_weeks: u32,
 }
 
 impl Default for PlaybackSettings {
@@ -54,6 +66,8 @@ impl Default for PlaybackSettings {
             history_min_seconds: policy.history_min_seconds,
             paused_timeout_minutes: policy.paused_timeout_minutes,
             shutdown_message: policy.shutdown_message,
+            continue_watching_count: policy.continue_watching_count,
+            continue_watching_weeks: policy.continue_watching_weeks,
         }
     }
 }
@@ -69,6 +83,12 @@ impl SettingsSection for PlaybackSettings {
             && text.trim().chars().count() > max
         {
             return Err(format!("shutdown_message must be at most {max} characters"));
+        }
+        if !(1..=100).contains(&self.continue_watching_count) {
+            return Err("continue_watching_count must be between 1 and 100".into());
+        }
+        if self.continue_watching_weeks > 520 {
+            return Err("continue_watching_weeks must be at most 520".into());
         }
         Ok(())
     }
@@ -87,6 +107,8 @@ pub fn playback_policy(
             .shutdown_message
             .map(|text| text.trim().to_owned())
             .filter(|text| !text.is_empty()),
+        continue_watching_count: playback.continue_watching_count,
+        continue_watching_weeks: playback.continue_watching_weeks,
     }
 }
 
@@ -116,6 +138,45 @@ mod playback_tests {
         assert_eq!(policy.shutdown_message.as_deref(), Some("Back soon"));
         let policy = load("[playback]\nshutdown_message = \"   \"\n");
         assert_eq!(policy.shutdown_message, None);
+    }
+
+    #[test]
+    fn continue_watching_is_bounded_and_unlimited_by_default() {
+        let defaults = PlaybackSettings::default();
+        assert_eq!(
+            (
+                defaults.continue_watching_count,
+                defaults.continue_watching_weeks
+            ),
+            (20, 0),
+            "the 20 most recent, however old"
+        );
+        let with = |count, weeks| PlaybackSettings {
+            continue_watching_count: count,
+            continue_watching_weeks: weeks,
+            ..Default::default()
+        };
+        assert!(with(1, 0).validate().is_ok());
+        assert!(with(100, 520).validate().is_ok());
+        assert!(with(0, 0).validate().is_err());
+        assert!(with(101, 0).validate().is_err());
+        assert!(with(20, 521).validate().is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        std::fs::write(
+            &file,
+            "[playback]\ncontinue_watching_count = 5\ncontinue_watching_weeks = 4\n",
+        )
+        .unwrap();
+        let policy = playback_policy(&registry().load(Some(&file)).unwrap().settings);
+        assert_eq!(
+            (
+                policy.continue_watching_count,
+                policy.continue_watching_weeks
+            ),
+            (5, 4)
+        );
     }
 }
 

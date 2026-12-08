@@ -22,7 +22,7 @@ TMP="$(mktemp -d /state/e2e.XXXXXX)"
 export E2E_BASE="$BASE" E2E_USER=admin E2E_PASSWORD="e2e-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @truckbed/ui build)" >&2; exit 1; }
-[ -d "$MEDIA/many" ] || dev/scripts/gen-media.sh "$MEDIA"
+[ -f "$MEDIA/many/Amber Archive (1980)/movie.nfo" ] || dev/scripts/gen-media.sh "$MEDIA"
 # The test plugin the plugins pages install (tests/plugins.spec.ts), built by dev/scripts/plugins.sh.
 export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-/state/plugin-target/wasm32-wasip2/release/truckbed_plugin_probe.wasm}"
 [ -f "$E2E_PROBE_PLUGIN" ] || dev/scripts/plugins.sh >/dev/null

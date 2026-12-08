@@ -161,6 +161,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::directories))
         .routes(routes!(items::list_items))
         .routes(routes!(items::list_item_ids))
+        .routes(routes!(items::genre_sections))
         .routes(routes!(views::list_views, views::create_view))
         .routes(routes!(views::update_view, views::delete_view))
         .routes(routes!(

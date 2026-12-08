@@ -533,6 +533,72 @@ mod tests {
         db.close().await;
     }
 
+    /// The release-date migration (0020) turns every stored sort by year into sort by release
+    /// date, in smart views and in each user's remembered library views, and leaves the rest
+    /// of those documents as they were.
+    #[tokio::test]
+    async fn views_sorted_by_year_sort_by_release_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 20).await;
+        for statement in [
+            "INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (1, 'Films', 'movies', 1, 1)",
+            "INSERT INTO roles (id, name, created_at, updated_at) VALUES (100, 'Viewers', 1, 1)",
+            "INSERT INTO users (id, username, display_name, password_hash, role_id, created_at, updated_at) VALUES
+                (1, 'ada', 'Ada', 'hash', 100, 1, 1), (2, 'bob', 'Bob', 'hash', 100, 1, 1),
+                (3, 'cy', 'Cy', 'hash', 100, 1, 1)",
+            r#"INSERT INTO smart_views (id, user_id, library_id, name, query, position, created_at, updated_at) VALUES
+                (1, 1, 1, 'Old first', '{"sort":"year","order":"asc","search":"x"}', 0, 1, 1),
+                (2, 1, 1, 'Big', '{"sort":"size","order":"desc"}', 1, 1, 1),
+                (3, 1, 1, 'Broken', 'not json', 2, 1, 1)"#,
+            r#"INSERT INTO user_preferences (user_id, data, updated_at) VALUES
+                (1, '{"density":"compact","libraries":{"1":{"view":"list","sort":"year","order":"desc","columns":["title"]},"2":{"sort":"title"}}}', 1),
+                (2, '{"libraries":{"1":"odd"}}', 1),
+                (3, '{"libraries":{}}', 1)"#,
+        ] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let query = |id: i64| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, String>("SELECT query FROM smart_views WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(db.pool())
+                    .await
+                    .unwrap()
+            }
+        };
+        let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        assert_eq!(
+            json(&query(1).await),
+            serde_json::json!({"sort": "release_date", "order": "asc", "search": "x"})
+        );
+        assert_eq!(json(&query(2).await)["sort"], "size");
+        assert_eq!(query(3).await, "not json");
+        let prefs = |user: i64| {
+            let db = db.clone();
+            async move {
+                user_data::preferences(&db, user)
+                    .await
+                    .unwrap()
+                    .unwrap_or_default()
+            }
+        };
+        assert_eq!(
+            json(&prefs(1).await),
+            serde_json::json!({"density": "compact", "libraries": {
+                "1": {"view": "list", "sort": "release_date", "order": "desc", "columns": ["title"]},
+                "2": {"sort": "title"},
+            }})
+        );
+        assert_eq!(prefs(2).await, r#"{"libraries":{"1":"odd"}}"#);
+        assert_eq!(prefs(3).await, r#"{"libraries":{}}"#);
+        db.close().await;
+    }
+
     /// Deleting a parent row makes SQLite look up its child rows by the foreign-key column,
     /// which scans the whole child table unless an index starts with that column.
     #[tokio::test]

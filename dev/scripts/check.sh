@@ -35,8 +35,9 @@ dev/scripts/plugins.sh check
 
 step "tests"
 # Synthetic sample media for the tests that run the real ffprobe and ffmpeg.
-# Regenerated when it predates the newest samples (the subtitle clip, the many/ library).
-if [ ! -f "/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv" ] || [ ! -d /state/media/many ]; then
+# Regenerated when it predates the newest samples (the subtitle clip, the many/ library's .nfo
+# files).
+if [ ! -f "/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv" ] || [ ! -f "/state/media/many/Amber Archive (1980)/movie.nfo" ]; then
     dev/scripts/gen-media.sh /state/media
 fi
 cargo test --workspace --locked

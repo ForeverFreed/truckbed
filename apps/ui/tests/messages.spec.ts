@@ -201,8 +201,10 @@ test("a playback the server ended for being paused too long says so, and Try aga
       await route.fulfill({ response, json: timedOut ? { ...body, sessionEnded: true, sessionStopped: false, stopReason: "paused_timeout", stopMessage: null } : body });
     });
     await playDirect(page, movie);
-    timedOut = true;
+    // Pause first: an answer that ends the session takes the controls away, Pause included.
+    // The paused player's next report gets the answer.
     await page.getByRole("button", { name: "Pause", exact: true }).click();
+    timedOut = true;
     const alert = page.getByRole("alert").filter({ hasText: "Playback stopped because it was paused for a long time." });
     await expect(alert).toBeVisible({ timeout: 15_000 });
     timedOut = false;

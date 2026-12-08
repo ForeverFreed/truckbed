@@ -11,15 +11,15 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind};
-use truckbed_db::items::{self, ListQuery, SortBy};
+use truckbed_db::items::{self, GenreSection, ListQuery, SortBy};
 use truckbed_db::user_data;
 
 use crate::dto::{
     BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ChildItemDto, ExternalId,
-    FilterGroup, HomeParams, ImageParams, ItemDetailDto, ItemIds, ItemPage, ItemSummaryDto,
-    LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef, ProgressDto, ProgressRequest,
-    Resolution, SearchParams, SortField, SortOrder, StopReason, StreamParams, UserDataDto,
-    file_details_hidden, summaries,
+    FilterGroup, GenreSectionDto, GenreSections, HomeParams, ImageParams, ItemDetailDto, ItemIds,
+    ItemPage, ItemSummaryDto, LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef,
+    ProgressDto, ProgressRequest, Resolution, SearchParams, SortField, SortOrder, StopReason,
+    StreamParams, UserDataDto, file_details_hidden, summaries,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
@@ -73,6 +73,34 @@ pub async fn list_item_ids(
     let query = library_query(&state, &current, library_id, params).await?;
     let ids = items::list_top_level_ids(&state.db, library_id, current.user.id, &query).await?;
     Ok(Json(ItemIds { ids }))
+}
+
+/// The genre sections of a library view (grouping by genre): one per genre with its number
+/// of titles, alphabetical, then the titles without a genre. Takes the same parameters as the
+/// items list; the sort, `genre`, `noGenre`, `limit` and `offset` don't change the answer.
+#[utoipa::path(get, path = "/libraries/{id}/items/genres", tag = "items",
+    params(("id" = i64, Path, description = "Library id"), ListItemsParams),
+    responses((status = 200, body = GenreSections), (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody), (status = 404, body = truckbed_core::ApiErrorBody)))]
+pub async fn genre_sections(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(library_id): Path<i64>,
+    Query(params): Query<ListItemsParams>,
+) -> ApiResult<Json<GenreSections>> {
+    let query = library_query(&state, &current, library_id, params).await?;
+    let (sections, total) =
+        items::genre_sections(&state.db, library_id, current.user.id, &query).await?;
+    Ok(Json(GenreSections {
+        sections: sections
+            .into_iter()
+            .map(|s| GenreSectionDto {
+                genre: s.genre,
+                count: s.count,
+            })
+            .collect(),
+        total,
+    }))
 }
 
 /// A library view's query from the request, after checking the library is the user's to see.
@@ -132,6 +160,19 @@ async fn library_query(
         }
         None => None,
     };
+    let genre = match (params.genre.as_deref().map(str::trim), params.no_genre) {
+        (Some(_), Some(true)) => {
+            return Err(ApiError::bad_request(
+                "genre and noGenre can't be used together",
+            ));
+        }
+        (Some(g), _) if g.is_empty() || g.chars().count() > 200 => {
+            return Err(ApiError::bad_request("genre is 1–200 characters"));
+        }
+        (Some(g), _) => Some(GenreSection::Named(g.to_owned())),
+        (None, Some(true)) => Some(GenreSection::Without),
+        (None, _) => None,
+    };
     Ok(ListQuery {
         sort: sort_by(params.sort),
         descending: matches!(params.order, SortOrder::Desc),
@@ -145,6 +186,7 @@ async fn library_query(
         max_size: params.max_size,
         missing_metadata: params.missing_metadata,
         expr,
+        genre,
         limit: params.limit.unwrap_or(100).clamp(1, 500),
         offset: params.offset.max(0),
     })
@@ -154,10 +196,11 @@ fn sort_by(field: SortField) -> SortBy {
     match field {
         SortField::Title => SortBy::Title,
         SortField::DateAdded => SortBy::DateAdded,
-        SortField::Year => SortBy::Year,
+        SortField::ReleaseDate => SortBy::ReleaseDate,
         SortField::Rating => SortBy::Rating,
         SortField::Runtime => SortBy::Runtime,
         SortField::Size => SortBy::Size,
+        SortField::Resolution => SortBy::Resolution,
     }
 }
 
@@ -304,7 +347,10 @@ fn library_scope(current: &CurrentUser, library_id: Option<i64>) -> ApiResult<Op
     }
 }
 
-/// Partially watched movies and episodes ("Continue watching").
+/// Partially watched movies and episodes ("Continue watching"), most recently played first.
+/// The server's `playback.continue_watching_count` and `playback.continue_watching_weeks`
+/// bound it: at most that many, played within that many weeks. `limit` can ask for fewer,
+/// not more.
 #[utoipa::path(get, path = "/items/resume", tag = "items", params(HomeParams),
     responses((status = 200, body = [ItemSummaryDto])))]
 pub async fn resume(
@@ -313,11 +359,17 @@ pub async fn resume(
     Query(params): Query<HomeParams>,
 ) -> ApiResult<Json<Vec<ItemSummaryDto>>> {
     let scope = library_scope(&current, params.library_id)?;
+    let policy = state.playbacks.policy();
+    let most = i64::from(policy.continue_watching_count.max(1));
+    let since = (policy.continue_watching_weeks > 0).then(|| {
+        truckbed_db::now_ms() - i64::from(policy.continue_watching_weeks) * 7 * 86_400_000
+    });
     let rows = items::resume(
         &state.db,
         current.user.id,
         scope.as_deref(),
-        params.limit.unwrap_or(20),
+        since,
+        params.limit.unwrap_or(most).min(most),
     )
     .await?;
     Ok(Json(summaries(rows, &current.user)))

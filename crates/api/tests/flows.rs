@@ -10,6 +10,7 @@ use common::{Harness, SETUP_TOKEN, wait_for};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use truckbed_api::playbacks::PlaybackPolicy;
 use truckbed_db::sqlx;
 
 #[tokio::test]
@@ -1511,6 +1512,7 @@ async fn preferences_round_trip_and_are_per_user() {
                 "subtitleColor": "yellow",
                 "subtitleEdge": "raised",
                 "libraries": {"3": {"view": "list", "sort": "date_added", "order": "desc",
+                                    "group": "genre",
                                     "filters": {"played": false, "resolutions": ["uhd"]}}},
                 "unknownField": 1
             }),
@@ -1528,6 +1530,7 @@ async fn preferences_round_trip_and_are_per_user() {
     );
     assert_eq!(got["autoplayNext"], true, "missing fields keep defaults");
     assert_eq!(got["libraries"]["3"]["view"], "list");
+    assert_eq!(got["libraries"]["3"]["group"], "genre");
     assert_eq!(got["libraries"]["3"]["filters"]["resolutions"][0], "uhd");
     assert!(
         got.get("unknownField").is_none(),
@@ -1723,13 +1726,128 @@ async fn library_filters_similar_and_bad_params() {
         json!(["Action", "Horror", "Science Fiction"])
     );
 
-    // Smart views: saved per user, validated, deleted with you.
+    // The other sorts; sort by year became sort by release date, and the old value is refused.
+    for sort in [
+        "release_date",
+        "resolution",
+        "rating",
+        "runtime",
+        "date_added",
+    ] {
+        for order in ["asc", "desc"] {
+            let r = h
+                .get(
+                    &format!("/api/v1/libraries/{lib}/items?sort={sort}&order={order}"),
+                    Some(&admin),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::OK, "{sort} {order}: {}", r.text());
+            assert_eq!(r.json()["total"], 2, "{sort} {order}");
+        }
+    }
+    assert_eq!(
+        h.get(
+            &format!("/api/v1/libraries/{lib}/items?sort=year"),
+            Some(&admin)
+        )
+        .await
+        .status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Grouping by genre: the sections with their counts, then one section's titles.
+    let sections = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items/genres?sort=title&limit=1&offset=1"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(sections.status, StatusCode::OK, "{}", sections.text());
+    assert_eq!(
+        sections.json(),
+        json!({"sections": [
+            {"genre": "Action", "count": 1},
+            {"genre": "Horror", "count": 1},
+            {"genre": "Science Fiction", "count": 2},
+        ], "total": 2})
+    );
+    let narrowed = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items/genres?search=aliens"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(
+        narrowed.json_ok(),
+        json!({"sections": [
+            {"genre": "Action", "count": 1},
+            {"genre": "Science Fiction", "count": 1},
+        ], "total": 1}),
+        "the view's search and filters apply"
+    );
+    let section = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?genre=science%20FICTION&sort=title&order=desc"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(section.status, StatusCode::OK, "{}", section.text());
+    assert_eq!(section.json()["total"], 2);
+    assert_eq!(section.json()["items"][0]["title"], "Aliens");
+    let section = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items/ids?genre=Horror"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(section.json_ok()["ids"].as_array().unwrap().len(), 1);
+    let without = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?noGenre=true"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(without.json_ok()["total"], 0);
+    for bad in [
+        "genre=x&noGenre=true",
+        "genre=%20",
+        &format!("genre={}", "x".repeat(201)),
+    ] {
+        for path in ["items", "items/genres"] {
+            let r = h
+                .get(
+                    &format!("/api/v1/libraries/{lib}/{path}?{bad}"),
+                    Some(&admin),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::BAD_REQUEST, "{path}?{bad}");
+            assert_eq!(r.json()["code"], "bad_request", "{path}?{bad}");
+        }
+    }
+    assert_eq!(
+        h.get("/api/v1/libraries/999/items/genres", Some(&admin))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Smart views: saved per user, validated, deleted with you. A view remembers its grouping.
     let view = json!({"libraryId": lib, "name": "  Horror  ", "query": {
-        "sort": "year", "order": "desc", "filters": {"played": false}, "filter": filter
+        "sort": "release_date", "order": "desc", "group": "genre", "filters": {"played": false}, "filter": filter
     }});
+    let mut by_year = view.clone();
+    by_year["query"]["sort"] = json!("year");
+    let refused = h.post("/api/v1/me/views", Some(&admin), by_year).await;
+    assert!(
+        refused.status.is_client_error(),
+        "a view sorted by year: {}",
+        refused.status
+    );
     let created = h.post("/api/v1/me/views", Some(&admin), view.clone()).await;
     assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json());
     assert_eq!(created.json()["name"], "Horror");
+    assert_eq!(created.json()["query"]["sort"], "release_date");
+    assert_eq!(created.json()["query"]["group"], "genre");
     assert_eq!(created.json()["query"]["filter"]["rules"], filter["rules"]);
     assert_eq!(created.json()["query"]["filters"]["played"], false);
     let id = created.json()["id"].as_i64().unwrap();
@@ -2335,4 +2453,93 @@ async fn sign_in_throttling_follows_the_account() {
         StatusCode::OK,
         "other accounts aren't affected"
     );
+}
+
+/// Continue watching follows `playback.continue_watching_count` and
+/// `playback.continue_watching_weeks`, applied without a restart; a client's `limit` asks for
+/// fewer, never more.
+#[tokio::test]
+async fn continue_watching_follows_the_playback_settings() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let lib = truckbed_db::libraries::create(
+        &h.state.db,
+        "Movies",
+        truckbed_core::model::LibraryKind::Movies,
+        &[h.media.path().to_string_lossy().into_owned()],
+    )
+    .await
+    .unwrap();
+    let titles = ["Today (2001)", "Last week (2002)", "Last year (2003)"];
+    for title in titles {
+        let dir = h.media.path().join(title);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{title}.mkv")), b"x").unwrap();
+    }
+    h.state.library.scan(lib, false).await.unwrap();
+    let movies =
+        truckbed_db::items::list_by_kind(&h.state.db, lib, truckbed_core::model::ItemKind::Movie)
+            .await
+            .unwrap();
+    assert_eq!(movies.len(), 3);
+    let day = 86_400_000;
+    for (title, days_ago) in [("Today", 0), ("Last week", 8), ("Last year", 365)] {
+        let id = movies.iter().find(|m| m.title == title).unwrap().id;
+        let r = h
+            .post(
+                &format!("/api/v1/items/{id}/progress"),
+                Some(&admin),
+                json!({"positionMs": 600_000, "durationMs": 6_000_000}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+        sqlx::query("UPDATE user_item_data SET last_played_at = ? WHERE item_id = ?")
+            .bind(truckbed_db::now_ms() - days_ago * day)
+            .bind(id)
+            .execute(h.state.db.pool())
+            .await
+            .unwrap();
+    }
+    let resume = |query: &'static str| {
+        let h = &h;
+        let admin = admin.clone();
+        async move {
+            let r = h
+                .get(&format!("/api/v1/items/resume{query}"), Some(&admin))
+                .await;
+            assert_eq!(r.status, StatusCode::OK, "{query}: {}", r.text());
+            r.json()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| i["title"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        }
+    };
+    // The defaults: the 20 most recent, however old.
+    assert_eq!(resume("").await, ["Today", "Last week", "Last year"]);
+    assert_eq!(resume("?limit=2").await, ["Today", "Last week"]);
+
+    h.state.playbacks.set_policy(PlaybackPolicy {
+        continue_watching_count: 2,
+        ..PlaybackPolicy::default()
+    });
+    assert_eq!(resume("").await, ["Today", "Last week"]);
+    assert_eq!(
+        resume("?limit=50").await,
+        ["Today", "Last week"],
+        "a client can't ask for more than the server's count"
+    );
+    assert_eq!(resume("?limit=1").await, ["Today"]);
+
+    h.state.playbacks.set_policy(PlaybackPolicy {
+        continue_watching_weeks: 1,
+        ..PlaybackPolicy::default()
+    });
+    assert_eq!(resume("").await, ["Today"]);
+    h.state.playbacks.set_policy(PlaybackPolicy {
+        continue_watching_weeks: 2,
+        ..PlaybackPolicy::default()
+    });
+    assert_eq!(resume("").await, ["Today", "Last week"]);
 }
