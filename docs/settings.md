@@ -262,3 +262,49 @@ Samples wait in memory and are written to the database about once a minute and w
 server stops. Samples older than a day are averaged into 5-minute points, and points older
 than `retention_days` are deleted, so 30 days take a few megabytes. Turning recording off
 keeps what was recorded until it is older than the retention.
+
+## Notification webhooks
+
+Server → Notifications sends to Discord, ntfy, Telegram, email or a webhook. A **webhook**
+destination gets a JSON `POST` for each notification:
+
+```json
+{
+  "type": "playback_started",
+  "title": "Sam started watching",
+  "text": "Alien (1979) on Living room (web) · direct play",
+  "time": 1765000000000,
+  "fields": {
+    "sessionId": "9f1c…",
+    "userId": 3,
+    "itemId": 42,
+    "mode": "direct",
+    "device": "Living room",
+    "client": "web",
+    "address": "192.168.1.20"
+  }
+}
+```
+
+- `type`: what happened: `playback_started`, `playback_stopped`, `titles_added`, `sign_up`,
+  `invite_used`, `sign_in_lockout`, `scan_failed`, `transcode_failed`, `plugin_stopped`, or
+  `test` from the Send test button.
+- `title` and `text`: the notification in words, as the other kinds show it.
+- `time`: when it happened, in Unix milliseconds.
+- `fields`: the server event's own fields, as [plugins](plugins.md#events) get them
+  (`titles_added` is a scan's `library_scan_finished`, plus `itemIds`, the titles it added).
+  New fields can appear; ignore what you don't know.
+
+Any answer from 200 to 299 counts as delivered. The URL may be on your own network.
+
+How every kind is delivered:
+
+- Nothing waits for a notification: they queue (at most 256; when full, the oldest goes) and
+  are sent in the background, one at a time per destination.
+- A network error, a `429` (its `Retry-After` honoured, up to a minute) or a `5xx` is tried
+  again after 2, 10 and 30 seconds. Any other answer is final.
+- The same title and text go to a destination at most once in 5 minutes, so a sign-in attack
+  or a flapping folder doesn't flood it.
+- A notification that couldn't be delivered shows on the problems list until one is
+  delivered, or the destination is changed, turned off or deleted. The service's answer is
+  shown without the destination's secret (its URL or token).

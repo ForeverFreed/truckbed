@@ -161,7 +161,7 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 2. Every playback is a session the server knows
 
-**Built** ([decision](decisions.md#every-playback-is-a-session)): every playback, direct play included, is a session with a start, an end, the device, the client's address and the play method; the player reports playing, paused and buffering; `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped` are server events, for plugins and for [notifications](#11-notifications). [Watch history and statistics](#6-watch-history-and-statistics) and [messages to players](#8-session-control-and-messages) are built on it; stream limits and notifications will be.
+**Built** ([decision](decisions.md#every-playback-is-a-session)): every playback, direct play included, is a session with a start, an end, the device, the client's address and the play method; the player reports playing, paused and buffering; `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped` are server events, for plugins and for [notifications](#11-notifications). [Watch history and statistics](#6-watch-history-and-statistics) and [messages to players](#8-session-control-and-messages) and [notifications](#11-notifications) are built on it; stream limits will be.
 
 **Open:**
 - Not tried in the Android shell: its native engine's `play`, `pause` and `ready` events drive the reports.
@@ -268,11 +268,16 @@ Touches the playback decision and the transcode slots ([decision](decisions.md#t
 
 ### 11. Notifications
 
-Built into the server, with its own settings page ([decision](decisions.md#notifications-are-built-in)). Subscribes to the event bus; needs group 2's playback events.
+**Built** ([decision](decisions.md#notifications-are-built-in), [webhook body and delivery](settings.md#notification-webhooks), `DESIGN.md` §11): Server → Notifications (`manage_settings`) keeps any number of named destinations, each with a kind, its own events and an on/off switch, with Send test, Edit and Delete. Kinds: Discord (webhook), ntfy (server, topic, optional access token), Telegram (bot token and chat), email (the server's SMTP setup; offered disabled until email is set up) and a generic webhook (JSON `POST`). Destinations are rows in the database (`crates/db/src/notifications.rs`); a destination's secret is write-only in the API and kept when an edit leaves it out. Events: playback started and stopped, titles added (one notification per scan), a sign-up, an invite used, a sign-in lockout, a failed scan, a failed conversion and a plugin stopped after crashing. The ones that weren't server events before (`user_signed_up`, `sign_in_locked_out`, `library_scan_failed`, `transcode_failed`, `plugin_stopped`) are published on the bus, so plugins and the live feed get them too. `crates/notifications` turns each event into one server-English message, with names looked up when it's made, and a worker delivers a bounded queue (256, oldest dropped) one delivery per destination at a time, retrying network errors, 429 and 5xx after 2, 10 and 30 s; the same text goes to a destination at most once in 5 minutes. A destination whose last notification wasn't delivered is a `notification_failing` problem until one is, or it is changed, turned off or deleted. The webhook example plugin stays as a plugin example.
 
-- **New:** destinations: Discord, ntfy, and others added as needed.
-- **New:** the first notification is "a user started playback". Which events notify is a setting.
-- The webhook example plugin stays as a plugin example.
+**Open:**
+- No destination kind has been tried against the real service; the tests use local fakes (wiremock, the in-memory mailer) and check the exact requests.
+- A destination's delivery problem lives in memory: a restart forgets it until the next notification fails again.
+- Notifications still queued when the server stops are dropped; deliveries in flight get 3 seconds.
+- Telegram and Discord messages are plain text, without links to the title on the server.
+- The texts are server English; they aren't translated with the UI.
+- The burst guard and the retry delays are fixed in code, not settings.
+- The sign-in lockout notification names the typed name and the address, not which of them (name, address or account) hit the limit.
 
 ### 12. Library browsing and Continue watching
 

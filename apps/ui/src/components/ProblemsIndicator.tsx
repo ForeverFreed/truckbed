@@ -11,7 +11,7 @@ import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import { Popover } from "./Popover";
 import s from "./ProblemsIndicator.module.css";
-// The plugin problems' strings live with the Server area's (like this indicator, not for everyone).
+// The plugin and notification problems' strings live with the Server area's (like this indicator, not for everyone).
 import "@/i18n/admin";
 
 /**
@@ -35,6 +35,7 @@ const KNOWN = [
   "plugin_misconfigured",
   "plugin_stopped",
   "plugin_file_invalid",
+  "notification_failing",
 ] as const;
 type Known = (typeof KNOWN)[number];
 
@@ -52,6 +53,7 @@ const FIX: Record<Known, string> = {
   plugin_misconfigured: "/admin/plugins",
   plugin_stopped: "/admin/plugins",
   plugin_file_invalid: "/admin/plugins",
+  notification_failing: "/admin/notifications",
 };
 
 /** Where a problem is fixed; some depend on what's missing. */
@@ -104,6 +106,8 @@ function problemText(p: Problem, t: TFunction): string {
       return t(`problems.${p.code}`, { plugin: v.plugin ?? v.pluginId ?? "" });
     case "plugin_file_invalid":
       return t("problems.plugin_file_invalid", { file: v.file ?? "" });
+    case "notification_failing":
+      return t("problems.notification_failing", { destination: v.destination ?? "" });
     default:
       return t("problems.unknown", { code: p.code });
   }
