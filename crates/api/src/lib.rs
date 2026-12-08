@@ -276,6 +276,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(plugins::enable_plugin))
         .routes(routes!(plugins::disable_plugin))
         .routes(routes!(plugins::run_plugin_task))
+        .routes(routes!(plugins::ui_extensions))
         .routes(routes!(
             plugins::get_plugin_settings,
             plugins::put_plugin_settings

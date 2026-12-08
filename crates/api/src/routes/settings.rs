@@ -132,7 +132,7 @@ async fn load_saved(s: &SettingsAdmin) -> ApiResult<truckbed_settings::Settings>
 }
 
 /// Puts settings that apply without a restart into effect (the sign-in policy, the
-/// playback settings).
+/// playback settings, whether plugin scripts may load).
 fn apply_live(state: &AppState, s: &SettingsAdmin, saved: &truckbed_settings::Settings) {
     if let Some(policy) = s.account_policy {
         match policy(saved) {
@@ -142,6 +142,11 @@ fn apply_live(state: &AppState, s: &SettingsAdmin, saved: &truckbed_settings::Se
     }
     if let Some(policy) = s.playback_policy {
         state.playbacks.set_policy(policy(saved));
+    }
+    if let Some(allowed) = s.allow_plugin_scripts {
+        state
+            .allow_plugin_scripts
+            .store(allowed(saved), std::sync::atomic::Ordering::Relaxed);
     }
 }
 

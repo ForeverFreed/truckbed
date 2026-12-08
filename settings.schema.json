@@ -464,6 +464,15 @@
     "plugins": {
       "additionalProperties": false,
       "properties": {
+        "allow_scripts": {
+          "default": false,
+          "description": "Lets the app load the scripts of plugins whose scripts an admin approved. A plugin script runs in the app with the full access of whoever is signed in, and nothing sandboxes it. Turn this on only for plugins you trust completely.",
+          "title": "Allow plugin scripts",
+          "type": "boolean",
+          "x-category": "plugins",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/plugins.md#scripts",
+          "x-env": "TRUCKBED__PLUGINS__ALLOW_SCRIPTS"
+        },
         "directory": {
           "default": null,
           "description": "Where plugin files are kept. Empty: the plugins folder in the data folder.",

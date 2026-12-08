@@ -3,7 +3,7 @@
   "name": "Probe",
   "version": "1.2.3",
   "description": "Exercises every host function, for the plugin host's tests.",
-  "provides": ["events", "metadata", "routes", "tasks"],
+  "provides": ["events", "metadata", "routes", "tasks", "ui"],
   "capabilities": {
     "network": ["127.0.0.1"],
     "storage": true,
@@ -30,8 +30,24 @@
     { "path": "/status", "methods": ["GET"] },
     { "path": "/headers", "methods": ["GET"] },
     { "path": "/page", "methods": ["GET"] },
-    { "path": "/huge", "methods": ["GET"] }
+    { "path": "/huge", "methods": ["GET"] },
+    { "path": "/search", "methods": ["GET", "POST"] },
+    { "path": "/ui/page", "methods": ["GET"] },
+    { "path": "/ui/script.js", "methods": ["GET"] },
+    { "path": "/ui/admin", "methods": ["GET"], "permission": "manage_plugins" }
   ],
+  "ui": {
+    "slots": [
+      { "slot": "search_results", "title": "Probe results", "route": "/search" }
+    ],
+    "pages": [
+      { "id": "probe_page", "title": "Probe page", "route": "/ui/page" },
+      { "id": "probe_admin", "title": "Probe admin", "route": "/ui/admin" }
+    ],
+    "scripts": [
+      { "route": "/ui/script.js" }
+    ]
+  },
   "settings": {
     "type": "object",
     "properties": {

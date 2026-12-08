@@ -1,5 +1,6 @@
 //! Plugins (the `manage_plugins` permission): install, approve and enable, settings, tasks;
-//! and the plugins' own HTTP routes, for every signed-in account. See `docs/plugins.md`.
+//! the plugins' own HTTP routes, for every signed-in account; and what running plugins add
+//! to the app (`GET /ui/extensions`). See `docs/plugins.md`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -12,9 +13,11 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use truckbed_core::model::Permission;
+use truckbed_db::users::User;
 use truckbed_plugin_host::{
     BrokenPlugin, CallError, Capabilities, PluginError, PluginHost, PluginInfo, PluginState,
-    RouteCaller, RouteError, RouteRequest, RouteResponse, RouteSpec, settings,
+    RouteCaller, RouteError, RouteRequest, RouteResponse, RouteSpec, UiPage, UiScript, UiSlot,
+    UiSpec, settings,
 };
 use utoipa::ToSchema;
 
@@ -51,6 +54,13 @@ pub struct CapabilitiesDto {
     /// It answers HTTP requests from signed-in accounts (the plugin's `routes`).
     #[serde(default)]
     pub routes: bool,
+    /// It adds slots or pages to the app (the plugin's `ui`).
+    #[serde(default)]
+    pub ui: bool,
+    /// It brings scripts the app loads with the full access of whoever is signed in
+    /// (`ui.scripts`; loaded only while `plugins.allow_scripts` is on).
+    #[serde(default)]
+    pub scripts: bool,
 }
 
 impl From<&Capabilities> for CapabilitiesDto {
@@ -60,6 +70,8 @@ impl From<&Capabilities> for CapabilitiesDto {
             storage: c.storage,
             events: c.events.iter().cloned().collect(),
             routes: c.routes,
+            ui: c.ui,
+            scripts: c.scripts,
         }
     }
 }
@@ -71,6 +83,8 @@ impl From<CapabilitiesDto> for Capabilities {
             storage: c.storage,
             events: c.events.into_iter().collect(),
             routes: c.routes,
+            ui: c.ui,
+            scripts: c.scripts,
         }
     }
 }
@@ -103,6 +117,104 @@ impl From<&RouteSpec> for PluginRouteDto {
     }
 }
 
+/// A place in the app a plugin can add to (`manifest::UI_SLOTS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiSlotName {
+    /// A section of results in search, with actions on each result.
+    SearchResults,
+}
+
+impl UiSlotName {
+    pub const ALL: [UiSlotName; 1] = [UiSlotName::SearchResults];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UiSlotName::SearchResults => "search_results",
+        }
+    }
+}
+
+/// A slot a plugin fills: TruckBed draws what the route answers (JSON).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UiSlotDto {
+    pub slot: UiSlotName,
+    /// The section's heading, shown as text.
+    pub title: String,
+    /// The route below `/api/v1/plugins/{id}/http`: `GET` the results, `POST` an action.
+    pub route: String,
+}
+
+/// A page of a plugin's own: the route answers one HTML document.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPageDto {
+    /// Unique in the plugin (lowercase letters, digits, `_`).
+    pub id: String,
+    /// Its entry in the navigation, shown as text.
+    pub title: String,
+    /// The route below `/api/v1/plugins/{id}/http` (`GET`).
+    pub route: String,
+}
+
+/// A script the app loads: the route answers JavaScript.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UiScriptDto {
+    /// The route below `/api/v1/plugins/{id}/http` (`GET`).
+    pub route: String,
+}
+
+impl UiSlotDto {
+    /// `None` for a slot this server doesn't know (the manifest was checked against the same
+    /// list when the plugin loaded).
+    fn from_spec(s: &UiSlot) -> Option<Self> {
+        Some(Self {
+            slot: UiSlotName::ALL.into_iter().find(|n| n.as_str() == s.slot)?,
+            title: s.title.clone(),
+            route: s.route.clone(),
+        })
+    }
+}
+
+impl From<&UiPage> for UiPageDto {
+    fn from(p: &UiPage) -> Self {
+        Self {
+            id: p.id.clone(),
+            title: p.title.clone(),
+            route: p.route.clone(),
+        }
+    }
+}
+
+impl From<&UiScript> for UiScriptDto {
+    fn from(s: &UiScript) -> Self {
+        Self {
+            route: s.route.clone(),
+        }
+    }
+}
+
+/// What a plugin adds to the app (its manifest's `ui`).
+#[derive(Debug, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUiDto {
+    pub slots: Vec<UiSlotDto>,
+    pub pages: Vec<UiPageDto>,
+    pub scripts: Vec<UiScriptDto>,
+}
+
+impl From<&UiSpec> for PluginUiDto {
+    fn from(ui: &UiSpec) -> Self {
+        Self {
+            slots: ui.slots.iter().filter_map(UiSlotDto::from_spec).collect(),
+            pages: ui.pages.iter().map(Into::into).collect(),
+            scripts: ui.scripts.iter().map(Into::into).collect(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginTaskDto {
@@ -123,7 +235,7 @@ pub struct PluginDto {
     pub description: String,
     pub author: Option<String>,
     pub homepage: Option<String>,
-    /// Extension points: `events`, `metadata`, `routes`, `tasks`.
+    /// Extension points: `events`, `metadata`, `routes`, `tasks`, `ui`.
     pub provides: Vec<String>,
     pub state: PluginStateDto,
     /// What this version asks for: approve exactly this to enable it.
@@ -140,6 +252,8 @@ pub struct PluginDto {
     pub tasks: Vec<PluginTaskDto>,
     /// The HTTP routes it answers (when it provides `routes`).
     pub routes: Vec<PluginRouteDto>,
+    /// What it adds to the app (when it provides `ui`; empty lists otherwise).
+    pub ui: PluginUiDto,
     /// It has settings (`GET /plugins/{id}/settings`).
     pub has_settings: bool,
 }
@@ -165,6 +279,7 @@ impl From<PluginInfo> for PluginDto {
                 })
                 .collect(),
             routes: m.routes.iter().map(Into::into).collect(),
+            ui: m.ui.as_ref().map(Into::into).unwrap_or_default(),
             capabilities: (&m.capabilities).into(),
             id: m.id,
             name: m.name,
@@ -216,6 +331,8 @@ pub struct PluginsView {
     pub plugins: Vec<PluginDto>,
     /// Files in the folder that couldn't be loaded.
     pub broken: Vec<BrokenPluginDto>,
+    /// `plugins.allow_scripts`: the app loads approved plugin scripts.
+    pub allow_scripts: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -276,6 +393,7 @@ async fn view(state: &AppState) -> ApiResult<PluginsView> {
             directory: None,
             plugins: vec![],
             broken: vec![],
+            allow_scripts: state.plugin_scripts_allowed(),
         });
     };
     Ok(PluginsView {
@@ -283,6 +401,7 @@ async fn view(state: &AppState) -> ApiResult<PluginsView> {
         directory: Some(host.dir().display().to_string()),
         plugins: host.list().await.into_iter().map(Into::into).collect(),
         broken: host.broken().into_iter().map(Into::into).collect(),
+        allow_scripts: state.plugin_scripts_allowed(),
     })
 }
 
@@ -656,6 +775,103 @@ pub async fn reload_all_settings(state: &AppState) {
         }
     }
 }
+/// What one running plugin adds to the app, for the caller.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUiExtensionsDto {
+    /// The plugin's id: its routes are at `/api/v1/plugins/{id}/http{route}`.
+    pub id: String,
+    pub name: String,
+    pub slots: Vec<UiSlotDto>,
+    pub pages: Vec<UiPageDto>,
+    /// Empty unless `plugins.allow_scripts` is on and the plugin's scripts were approved.
+    pub scripts: Vec<UiScriptDto>,
+    /// Hosts the plugin is approved to contact: pictures it names may come from these (over
+    /// `https`) or from its own routes. `*` means any host.
+    pub image_hosts: Vec<String>,
+}
+
+/// What the caller's running plugins add to the app.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UiExtensionsView {
+    /// By plugin id; each plugin's entries in its manifest's order. Plugins that add nothing
+    /// the caller may use are left out.
+    pub plugins: Vec<PluginUiExtensionsDto>,
+}
+
+/// What the caller's running plugins add to the app: slots, pages and scripts, each listed
+/// only when the caller may call its route (the same check as the route itself). Scripts are
+/// listed only while `plugins.allow_scripts` is on, for plugins whose scripts were approved.
+/// Off, waiting for approval or needing settings: not listed. Plugins turned off on the
+/// server: an empty list.
+#[utoipa::path(get, path = "/ui/extensions", tag = "plugins",
+    responses(
+        (status = 200, body = UiExtensionsView),
+        (status = 401, description = "Not signed in", body = truckbed_core::ApiErrorBody),
+    ))]
+pub async fn ui_extensions(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> Json<UiExtensionsView> {
+    let Some(host) = &state.plugins else {
+        return Json(UiExtensionsView { plugins: vec![] });
+    };
+    let allow_scripts = state.plugin_scripts_allowed();
+    let user = &current.user;
+    let plugins = host
+        .running_ui()
+        .into_iter()
+        .filter_map(|(manifest, granted)| {
+            let ui = manifest.ui.as_ref()?;
+            let routes = &manifest.routes;
+            let may = |path: &str, methods: &[&str]| {
+                methods
+                    .iter()
+                    .all(|method| authorize(routes, method, path, user).is_ok())
+            };
+            let slots: Vec<UiSlotDto> = if granted.ui {
+                ui.slots
+                    .iter()
+                    .filter(|s| may(&s.route, &["GET", "POST"]))
+                    .filter_map(UiSlotDto::from_spec)
+                    .collect()
+            } else {
+                vec![]
+            };
+            let pages: Vec<UiPageDto> = if granted.ui {
+                ui.pages
+                    .iter()
+                    .filter(|p| may(&p.route, &["GET"]))
+                    .map(Into::into)
+                    .collect()
+            } else {
+                vec![]
+            };
+            let scripts: Vec<UiScriptDto> = if allow_scripts && granted.scripts {
+                ui.scripts
+                    .iter()
+                    .filter(|s| may(&s.route, &["GET"]))
+                    .map(Into::into)
+                    .collect()
+            } else {
+                vec![]
+            };
+            (!slots.is_empty() || !pages.is_empty() || !scripts.is_empty()).then(|| {
+                PluginUiExtensionsDto {
+                    image_hosts: manifest.capabilities.network.iter().cloned().collect(),
+                    id: manifest.id,
+                    name: manifest.name,
+                    slots,
+                    pages,
+                    scripts,
+                }
+            })
+        })
+        .collect();
+    Json(UiExtensionsView { plugins })
+}
+
 /// Largest request body a plugin route is sent.
 pub const MAX_ROUTE_REQUEST_BYTES: usize = 1 << 20;
 /// Largest answer a plugin route may give.
@@ -720,14 +936,7 @@ pub async fn plugin_http(
     // The path as sent (still percent-encoded): the manifest's paths are matched against it,
     // and the plugin gets it as it is.
     let path = route_path(uri.path()).ok_or_else(not_found)?;
-    let route = routes
-        .iter()
-        .find(|r| r.matches_path(&path) && r.methods.contains(method.as_str()))
-        .ok_or_else(not_found)?;
-    if let Some(permission) = &route.permission {
-        let permission: Permission = permission.parse().map_err(|_| not_found())?;
-        crate::state::require(&current.user, permission)?;
-    }
+    authorize(&routes, method.as_str(), &path, &current.user)?;
     if plugin_state != PluginState::Enabled {
         return Err(unavailable(plugin_state));
     }
@@ -784,6 +993,25 @@ pub async fn plugin_http(
         RouteError::Failed(e @ CallError::Trap(_)) => plugin_failed(e.to_string()),
     })?;
     route_response(answer)
+}
+
+/// Whether `user` may call `method` on `path` of a plugin with these routes: the route that
+/// answers it (404 when none does), and the permission it needs (403). Plugin routes and the
+/// UI extensions list (`GET /ui/extensions`) both decide with this.
+fn authorize<'a>(
+    routes: &'a [RouteSpec],
+    method: &str,
+    path: &str,
+    user: &User,
+) -> ApiResult<&'a RouteSpec> {
+    let not_found = || ApiError::not_found("plugin route");
+    let route =
+        truckbed_plugin_host::manifest::find_route(routes, method, path).ok_or_else(not_found)?;
+    if let Some(permission) = &route.permission {
+        let permission: Permission = permission.parse().map_err(|_| not_found())?;
+        crate::state::require(user, permission)?;
+    }
+    Ok(route)
 }
 
 fn plugin_failed(message: String) -> ApiError {
@@ -891,6 +1119,18 @@ fn route_response(answer: RouteResponse) -> ApiResult<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slot_names_are_the_hosts() {
+        let names: Vec<&str> = UiSlotName::ALL.iter().map(|n| n.as_str()).collect();
+        assert_eq!(names, truckbed_plugin_host::manifest::UI_SLOTS);
+        for name in UiSlotName::ALL {
+            assert_eq!(
+                serde_json::to_value(name).unwrap(),
+                serde_json::Value::String(name.as_str().into())
+            );
+        }
+    }
 
     #[test]
     fn route_paths_are_taken_as_sent() {

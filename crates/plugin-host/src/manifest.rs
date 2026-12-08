@@ -45,7 +45,7 @@ pub const EVENT_KINDS: &[&str] = &[
 ];
 
 /// What a plugin can provide.
-pub const EXTENSION_POINTS: &[&str] = &["events", "metadata", "routes", "tasks"];
+pub const EXTENSION_POINTS: &[&str] = &["events", "metadata", "routes", "tasks", "ui"];
 
 /// Methods a route can answer.
 pub const ROUTE_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -53,6 +53,20 @@ pub const ROUTE_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
 pub const MAX_ROUTES: usize = 64;
 /// Longest route path.
 const MAX_ROUTE_PATH: usize = 200;
+
+/// Places in the app a plugin can add to (`ui.slots`): `search_results` is a section of
+/// results in search.
+pub const UI_SLOTS: &[&str] = &["search_results"];
+/// Most pages one plugin can add.
+pub const MAX_UI_PAGES: usize = 8;
+/// Most scripts one plugin can add.
+pub const MAX_UI_SCRIPTS: usize = 4;
+/// Longest slot title.
+const MAX_SLOT_TITLE: usize = 60;
+/// Longest page title.
+const MAX_PAGE_TITLE: usize = 40;
+/// Longest page id.
+const MAX_PAGE_ID: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -72,10 +86,11 @@ pub struct Manifest {
     /// refuses the plugin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_server_version: Option<String>,
-    /// Extension points: `events`, `metadata`, `routes`, `tasks`.
+    /// Extension points: `events`, `metadata`, `routes`, `tasks`, `ui`.
     #[serde(default)]
     pub provides: BTreeSet<String>,
-    /// What it may do. `routes` isn't written in the manifest: it follows from [`Self::routes`].
+    /// What it may do. `routes`, `ui` and `scripts` aren't written in the manifest: they
+    /// follow from [`Self::routes`] and [`Self::ui`].
     #[serde(default)]
     pub capabilities: Capabilities,
     #[serde(default)]
@@ -83,6 +98,9 @@ pub struct Manifest {
     /// HTTP routes it answers under `/api/v1/plugins/<id>/http`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<RouteSpec>,
+    /// What it adds to the app (slots, pages, scripts), each served by one of its routes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<UiSpec>,
     /// JSON Schema of the plugin's settings (docs/plugins.md lists what's supported).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<Value>,
@@ -104,6 +122,12 @@ pub struct Capabilities {
     /// Answering HTTP requests from signed-in accounts (its manifest lists `routes`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub routes: bool,
+    /// Adding slots or pages to the app (its manifest lists them under `ui`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ui: bool,
+    /// Scripts the app loads for signed-in accounts, with their full access (`ui.scripts`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scripts: bool,
 }
 
 impl Capabilities {
@@ -113,6 +137,8 @@ impl Capabilities {
             && (!self.storage || granted.storage)
             && self.events.is_subset(&granted.events)
             && (!self.routes || granted.routes)
+            && (!self.ui || granted.ui)
+            && (!self.scripts || granted.scripts)
     }
 
     /// Whether a request to `host` is allowed.
@@ -121,7 +147,12 @@ impl Capabilities {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.network.is_empty() && !self.storage && self.events.is_empty() && !self.routes
+        self.network.is_empty()
+            && !self.storage
+            && self.events.is_empty()
+            && !self.routes
+            && !self.ui
+            && !self.scripts
     }
 }
 
@@ -202,6 +233,59 @@ impl RouteSpec {
     }
 }
 
+/// What a plugin adds to the app (`docs/plugins.md`, UI extensions).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiSpec {
+    /// Places in the app's own screens that show what a route returns as JSON.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<UiSlot>,
+    /// Whole pages: a route returns one HTML document, shown in a sandboxed frame.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<UiPage>,
+    /// JavaScript the app loads, with the full access of whoever is signed in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scripts: Vec<UiScript>,
+}
+
+impl UiSpec {
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty() && self.pages.is_empty() && self.scripts.is_empty()
+    }
+}
+
+/// A slot the plugin fills.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiSlot {
+    /// From [`UI_SLOTS`].
+    pub slot: String,
+    /// The section's heading.
+    pub title: String,
+    /// An exact path of its `routes`, listing `GET` (the results) and `POST` (an action).
+    pub route: String,
+}
+
+/// A page of the plugin's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiPage {
+    /// Lowercase letters, digits and `_`; unique in the plugin.
+    pub id: String,
+    /// Its entry in the navigation.
+    pub title: String,
+    /// An exact path of its `routes`, listing `GET`.
+    pub route: String,
+}
+
+/// A script the app loads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiScript {
+    /// An exact path of its `routes`, listing `GET`.
+    pub route: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TaskSpec {
@@ -225,7 +309,16 @@ impl Manifest {
                 "`capabilities.routes` isn't written by hand: list the routes in `routes`".into(),
             );
         }
+        if manifest.capabilities.ui || manifest.capabilities.scripts {
+            return Err(
+                "`capabilities.ui` and `capabilities.scripts` aren't written by hand: list slots, pages and scripts in `ui`".into(),
+            );
+        }
         manifest.capabilities.routes = !manifest.routes.is_empty();
+        if let Some(ui) = &manifest.ui {
+            manifest.capabilities.ui = !ui.slots.is_empty() || !ui.pages.is_empty();
+            manifest.capabilities.scripts = !ui.scripts.is_empty();
+        }
         if let Some(Value::Object(schema)) = &mut manifest.settings {
             schema.remove("x-order");
         }
@@ -305,6 +398,7 @@ impl Manifest {
                 return Err(format!("route `{}` is listed twice", route.path));
             }
         }
+        self.validate_ui()?;
         let mut names = BTreeSet::new();
         for task in &self.tasks {
             if !is_name(&task.name, 48) {
@@ -329,17 +423,125 @@ impl Manifest {
         Ok(())
     }
 
+    /// `ui`: what it provides and, for each entry, a route that serves it.
+    fn validate_ui(&self) -> Result<(), String> {
+        let ui = match (&self.ui, self.provides.contains("ui")) {
+            (None, false) => return Ok(()),
+            (Some(_), false) => {
+                return Err("only a plugin that provides `ui` may have a `ui` section".into());
+            }
+            (Some(ui), true) if !ui.is_empty() => ui,
+            _ => {
+                return Err(
+                    "a plugin that provides `ui` must list at least one slot, page or script in `ui`"
+                        .into(),
+                );
+            }
+        };
+        if !self.provides.contains("routes") {
+            return Err("a plugin that provides `ui` must provide `routes` too".into());
+        }
+        let mut slots = BTreeSet::new();
+        for slot in &ui.slots {
+            if !UI_SLOTS.contains(&slot.slot.as_str()) {
+                return Err(format!(
+                    "unknown slot `{}` (known: {})",
+                    slot.slot,
+                    UI_SLOTS.join(", ")
+                ));
+            }
+            if !slots.insert(&slot.slot) {
+                return Err(format!("slot `{}` is listed twice", slot.slot));
+            }
+            check_title(&slot.title, MAX_SLOT_TITLE)
+                .map_err(|e| format!("slot `{}`: {e}", slot.slot))?;
+            self.check_ui_route(&slot.route, &["GET", "POST"])
+                .map_err(|e| format!("slot `{}`: {e}", slot.slot))?;
+        }
+        if ui.pages.len() > MAX_UI_PAGES {
+            return Err(format!("at most {MAX_UI_PAGES} pages"));
+        }
+        let mut ids = BTreeSet::new();
+        for page in &ui.pages {
+            if page.id.is_empty()
+                || page.id.len() > MAX_PAGE_ID
+                || !page
+                    .id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            {
+                return Err(format!(
+                    "page id `{}` must be 1-{MAX_PAGE_ID} lowercase letters, digits or `_`",
+                    page.id
+                ));
+            }
+            if !ids.insert(&page.id) {
+                return Err(format!("page `{}` is listed twice", page.id));
+            }
+            check_title(&page.title, MAX_PAGE_TITLE)
+                .map_err(|e| format!("page `{}`: {e}", page.id))?;
+            self.check_ui_route(&page.route, &["GET"])
+                .map_err(|e| format!("page `{}`: {e}", page.id))?;
+        }
+        if ui.scripts.len() > MAX_UI_SCRIPTS {
+            return Err(format!("at most {MAX_UI_SCRIPTS} scripts"));
+        }
+        let mut scripts = BTreeSet::new();
+        for script in &ui.scripts {
+            if !scripts.insert(&script.route) {
+                return Err(format!("script `{}` is listed twice", script.route));
+            }
+            self.check_ui_route(&script.route, &["GET"])
+                .map_err(|e| format!("script: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// A `ui` entry's route: exactly the path of a listed route, which lists `methods`.
+    fn check_ui_route(&self, path: &str, methods: &[&str]) -> Result<(), String> {
+        let listed = self
+            .routes
+            .iter()
+            .find(|r| r.path == path && !path.ends_with("/*"))
+            .ok_or_else(|| {
+                format!("route `{path}` must be the exact path of a route listed in `routes`")
+            })?;
+        match methods.iter().find(|m| !listed.methods.contains(**m)) {
+            Some(_) => Err(format!(
+                "route `{path}` must list {}",
+                methods.join(" and ")
+            )),
+            None => Ok(()),
+        }
+    }
+
     pub fn provides(&self, point: &str) -> bool {
         self.provides.contains(point)
     }
 
-    /// The route that answers `method` on `path`: the first listed one whose path matches
-    /// and that lists the method.
+    /// The route that answers `method` on `path` (see [`find_route`]).
     pub fn route(&self, method: &str, path: &str) -> Option<&RouteSpec> {
-        self.routes
-            .iter()
-            .find(|r| r.matches_path(path) && r.methods.contains(method))
+        find_route(&self.routes, method, path)
     }
+}
+
+/// The route that answers `method` on `path`: the first listed one whose path matches and
+/// that lists the method.
+pub fn find_route<'a>(routes: &'a [RouteSpec], method: &str, path: &str) -> Option<&'a RouteSpec> {
+    routes
+        .iter()
+        .find(|r| r.matches_path(path) && r.methods.contains(method))
+}
+
+/// A title shown in the app: 1 to `max` characters, not blank, no control characters.
+fn check_title(title: &str, max: usize) -> Result<(), String> {
+    if title.trim().is_empty() || title.chars().count() > max || title.chars().any(char::is_control)
+    {
+        return Err(format!(
+            "the title must be 1-{max} characters, without control characters"
+        ));
+    }
+    Ok(())
 }
 
 /// Just the order of `settings.properties` in a manifest.
@@ -492,7 +694,7 @@ mod tests {
             ("version", serde_json::json!("1 0"), "version"),
             (
                 "provides",
-                serde_json::json!(["events", "tasks", "ui"]),
+                serde_json::json!(["events", "tasks", "widgets"]),
                 "extension point",
             ),
             (
@@ -649,6 +851,8 @@ mod tests {
             storage: true,
             events: ["item_added".to_owned()].into(),
             routes: true,
+            ui: true,
+            scripts: true,
         };
         assert!(asked.within(&asked));
         assert!(!asked.within(&Capabilities::default()));
@@ -667,7 +871,275 @@ mod tests {
         };
         assert!(!asked.within(&without_routes));
         assert!(without_routes.within(&asked));
+        // So does one that starts to add to the app, or to bring scripts.
+        for without in [
+            Capabilities {
+                ui: false,
+                ..asked.clone()
+            },
+            Capabilities {
+                scripts: false,
+                ..asked.clone()
+            },
+        ] {
+            assert!(!asked.within(&without));
+            assert!(without.within(&asked));
+        }
+        // Approvals stored before the server knew about them read as not approved.
+        let stored: Capabilities = serde_json::from_str(
+            r#"{"network":["a.example"],"storage":true,"events":["item_added"],"routes":true}"#,
+        )
+        .unwrap();
+        assert!(!stored.ui && !stored.scripts);
+        assert!(!asked.within(&stored));
         assert!(asked.allows_host("A.Example") && !asked.allows_host("b.example"));
         assert!(any.allows_host("anything.example"));
+    }
+    fn ui_base() -> Value {
+        let mut m = base();
+        m["provides"] = serde_json::json!(["events", "routes", "tasks", "ui"]);
+        m["routes"] = serde_json::json!([
+            { "path": "/search", "methods": ["GET", "POST"] },
+            { "path": "/page", "methods": ["GET"] },
+            { "path": "/ui.js", "methods": ["GET"] },
+            { "path": "/get-only", "methods": ["GET"] },
+            { "path": "/post-only", "methods": ["POST"] },
+            { "path": "/files/*", "methods": ["GET", "POST"] },
+        ]);
+        m["ui"] = serde_json::json!({
+            "slots": [{ "slot": "search_results", "title": "Seerr", "route": "/search" }],
+            "pages": [{ "id": "requests", "title": "Requests", "route": "/page" }],
+            "scripts": [{ "route": "/ui.js" }],
+        });
+        m
+    }
+
+    #[test]
+    fn ui_extensions_parse_and_are_capabilities() {
+        let m = parse(&ui_base()).unwrap();
+        let ui = m.ui.as_ref().unwrap();
+        assert_eq!(ui.slots[0].slot, "search_results");
+        assert_eq!(ui.pages[0].route, "/page");
+        assert_eq!(ui.scripts[0].route, "/ui.js");
+        assert!(m.capabilities.ui && m.capabilities.scripts && m.capabilities.routes);
+
+        // Pages only: `ui`, not `scripts`; scripts only: the other way round.
+        let mut pages = ui_base();
+        pages["ui"] =
+            serde_json::json!({ "pages": [{ "id": "a", "title": "A", "route": "/page" }] });
+        let m = parse(&pages).unwrap();
+        assert!(m.capabilities.ui && !m.capabilities.scripts);
+        let mut scripts = ui_base();
+        scripts["ui"] = serde_json::json!({ "scripts": [{ "route": "/ui.js" }] });
+        let m = parse(&scripts).unwrap();
+        assert!(!m.capabilities.ui && m.capabilities.scripts);
+
+        // Without `ui`, neither.
+        let m = with_routes(serde_json::json!([{ "path": "/a", "methods": ["GET"] }])).unwrap();
+        assert!(!m.capabilities.ui && !m.capabilities.scripts && m.ui.is_none());
+
+        // The limits themselves are allowed.
+        let mut most = ui_base();
+        most["ui"]["pages"] = (0..MAX_UI_PAGES)
+            .map(|i| serde_json::json!({ "id": format!("p{i}"), "title": "x".repeat(40), "route": "/page" }))
+            .collect();
+        most["ui"]["slots"][0]["title"] = "x".repeat(60).into();
+        most["ui"]["pages"][0]["id"] = "a".repeat(32).into();
+        let mut routes = most["routes"].as_array().unwrap().clone();
+        routes.extend(
+            (0..MAX_UI_SCRIPTS)
+                .map(|i| serde_json::json!({ "path": format!("/s{i}"), "methods": ["GET"] })),
+        );
+        most["routes"] = routes.into();
+        most["ui"]["scripts"] = (0..MAX_UI_SCRIPTS)
+            .map(|i| serde_json::json!({ "route": format!("/s{i}") }))
+            .collect();
+        parse(&most).unwrap();
+    }
+
+    #[test]
+    fn ui_extensions_are_checked() {
+        let edit = |f: &dyn Fn(&mut Value)| {
+            let mut m = ui_base();
+            f(&mut m);
+            parse(&m)
+        };
+        let slot = |field: &str, v: Value| {
+            let field = field.to_owned();
+            move |m: &mut Value| m["ui"]["slots"][0][field.as_str()] = v.clone()
+        };
+        let page = |field: &str, v: Value| {
+            let field = field.to_owned();
+            move |m: &mut Value| m["ui"]["pages"][0][field.as_str()] = v.clone()
+        };
+        type Change = Box<dyn Fn(&mut Value)>;
+        let cases: Vec<(Change, &str)> = vec![
+            // `provides` and the section go together, and need routes.
+            (
+                Box::new(|m: &mut Value| {
+                    m["provides"] = serde_json::json!(["events", "routes", "tasks"])
+                }),
+                "provides `ui`",
+            ),
+            (
+                Box::new(|m: &mut Value| m["ui"] = serde_json::json!({})),
+                "at least one slot, page or script",
+            ),
+            (
+                Box::new(|m: &mut Value| {
+                    m["ui"] = serde_json::json!({ "slots": [], "pages": [], "scripts": [] })
+                }),
+                "at least one slot, page or script",
+            ),
+            (
+                Box::new(|m: &mut Value| {
+                    m.as_object_mut().unwrap().remove("ui");
+                }),
+                "at least one slot, page or script",
+            ),
+            (
+                Box::new(|m: &mut Value| {
+                    m["provides"] = serde_json::json!(["events", "tasks", "ui"]);
+                    m.as_object_mut().unwrap().remove("routes");
+                }),
+                "provide `routes` too",
+            ),
+            (
+                Box::new(|m: &mut Value| m["ui"]["widgets"] = serde_json::json!([])),
+                "unknown field",
+            ),
+            (
+                Box::new(|m: &mut Value| m["ui"]["slots"][0]["icon"] = "x".into()),
+                "unknown field",
+            ),
+            (
+                Box::new(|m: &mut Value| m["ui"]["pages"][0]["icon"] = "x".into()),
+                "unknown field",
+            ),
+            (
+                Box::new(|m: &mut Value| m["ui"]["scripts"][0]["title"] = "x".into()),
+                "unknown field",
+            ),
+            // Slots.
+            (Box::new(slot("slot", "home_rows".into())), "unknown slot"),
+            (
+                Box::new(|m: &mut Value| {
+                    m["ui"]["slots"] = serde_json::json!([
+                        { "slot": "search_results", "title": "A", "route": "/search" },
+                        { "slot": "search_results", "title": "B", "route": "/search" },
+                    ])
+                }),
+                "listed twice",
+            ),
+            (Box::new(slot("title", "".into())), "title must be 1-60"),
+            (Box::new(slot("title", "  ".into())), "title must be 1-60"),
+            (
+                Box::new(slot("title", "x".repeat(61).into())),
+                "title must be 1-60",
+            ),
+            (Box::new(slot("title", "a\nb".into())), "title must be 1-60"),
+            (
+                Box::new(slot("route", "/get-only".into())),
+                "must list GET and POST",
+            ),
+            (
+                Box::new(slot("route", "/post-only".into())),
+                "must list GET and POST",
+            ),
+            (Box::new(slot("route", "/nope".into())), "exact path"),
+            (Box::new(slot("route", "/files/*".into())), "exact path"),
+            (Box::new(slot("route", "/files/a".into())), "exact path"),
+            (Box::new(slot("route", "search".into())), "exact path"),
+            // Pages.
+            (Box::new(page("id", "".into())), "page id"),
+            (Box::new(page("id", "My-page".into())), "page id"),
+            (Box::new(page("id", "a b".into())), "page id"),
+            (Box::new(page("id", "a".repeat(33).into())), "page id"),
+            (
+                Box::new(|m: &mut Value| {
+                    m["ui"]["pages"] = serde_json::json!([
+                        { "id": "a", "title": "A", "route": "/page" },
+                        { "id": "a", "title": "B", "route": "/page" },
+                    ])
+                }),
+                "listed twice",
+            ),
+            (Box::new(page("title", "".into())), "title must be 1-40"),
+            (
+                Box::new(page("title", "x".repeat(41).into())),
+                "title must be 1-40",
+            ),
+            (
+                Box::new(page("title", "a\u{7}".into())),
+                "title must be 1-40",
+            ),
+            (
+                Box::new(page("route", "/post-only".into())),
+                "must list GET",
+            ),
+            (Box::new(page("route", "/missing".into())), "exact path"),
+            (
+                Box::new(|m: &mut Value| {
+                    m["ui"]["pages"] = (0..=MAX_UI_PAGES)
+                        .map(|i| serde_json::json!({ "id": format!("p{i}"), "title": "P", "route": "/page" }))
+                        .collect()
+                }),
+                "at most 8 pages",
+            ),
+            // Scripts.
+            (
+                Box::new(|m: &mut Value| m["ui"]["scripts"][0]["route"] = "/post-only".into()),
+                "must list GET",
+            ),
+            (
+                Box::new(|m: &mut Value| m["ui"]["scripts"][0]["route"] = "/files/*".into()),
+                "exact path",
+            ),
+            (
+                Box::new(|m: &mut Value| {
+                    m["ui"]["scripts"] =
+                        serde_json::json!([{ "route": "/ui.js" }, { "route": "/ui.js" }])
+                }),
+                "listed twice",
+            ),
+            (
+                Box::new(|m: &mut Value| {
+                    m["routes"] = (0..=MAX_UI_SCRIPTS)
+                        .map(
+                            |i| serde_json::json!({ "path": format!("/s{i}"), "methods": ["GET"] }),
+                        )
+                        .collect();
+                    m["ui"] = serde_json::json!({
+                        "scripts": (0..=MAX_UI_SCRIPTS).map(|i| serde_json::json!({ "route": format!("/s{i}") })).collect::<Vec<_>>()
+                    });
+                }),
+                "at most 4 scripts",
+            ),
+            // The derived capabilities aren't written by hand.
+            (
+                Box::new(|m: &mut Value| m["capabilities"]["ui"] = true.into()),
+                "capabilities.ui",
+            ),
+            (
+                Box::new(|m: &mut Value| m["capabilities"]["scripts"] = true.into()),
+                "capabilities.scripts",
+            ),
+            (
+                Box::new(|m: &mut Value| m["capabilities"]["ui"] = false.into()),
+                "",
+            ),
+        ];
+        for (i, (change, expected)) in cases.iter().enumerate() {
+            match edit(change.as_ref()) {
+                Err(err) => assert!(
+                    !expected.is_empty() && err.contains(expected),
+                    "case {i}: {err}"
+                ),
+                Ok(_) => assert!(
+                    expected.is_empty(),
+                    "case {i} parsed; expected `{expected}`"
+                ),
+            }
+        }
     }
 }

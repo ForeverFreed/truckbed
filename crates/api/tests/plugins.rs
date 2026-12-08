@@ -73,7 +73,7 @@ async fn plugins_can_be_turned_off() {
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(
         r.json(),
-        json!({"enabled": false, "directory": null, "plugins": [], "broken": []})
+        json!({"enabled": false, "directory": null, "plugins": [], "broken": [], "allowScripts": false})
     );
     let r = h
         .send_body(
@@ -142,13 +142,24 @@ async fn install_approve_configure_and_remove_a_plugin() {
     assert_eq!(p["hasSettings"], true);
     assert_eq!(
         p["provides"],
-        json!(["events", "metadata", "routes", "tasks"])
+        json!(["events", "metadata", "routes", "tasks", "ui"])
     );
     assert_eq!(
         p["capabilities"],
-        json!({"network": ["127.0.0.1"], "storage": true, "events": ["item_added", "library_scan_finished"], "routes": true})
+        json!({"network": ["127.0.0.1"], "storage": true, "events": ["item_added", "library_scan_finished"], "routes": true, "ui": true, "scripts": true})
     );
-    assert_eq!(p["routes"].as_array().unwrap().len(), 10);
+    assert_eq!(p["routes"].as_array().unwrap().len(), 14);
+    assert_eq!(
+        p["ui"],
+        json!({
+            "slots": [{"slot": "search_results", "title": "Probe results", "route": "/search"}],
+            "pages": [
+                {"id": "probe_page", "title": "Probe page", "route": "/ui/page"},
+                {"id": "probe_admin", "title": "Probe admin", "route": "/ui/admin"},
+            ],
+            "scripts": [{"route": "/ui/script.js"}],
+        })
+    );
     assert_eq!(
         p["routes"][2],
         json!({"path": "/admin", "methods": ["GET"], "permission": "manage_plugins"})
@@ -868,8 +879,9 @@ async fn plugins_built_for_interface_1_0_still_load() {
     assert_eq!(p["routes"], json!([]));
     assert_eq!(
         p["capabilities"],
-        json!({"network": [], "storage": true, "events": [], "routes": false})
+        json!({"network": [], "storage": true, "events": [], "routes": false, "ui": false, "scripts": false})
     );
+    assert_eq!(p["ui"], json!({"slots": [], "pages": [], "scripts": []}));
     let r = h
         .send(
             Method::POST,
@@ -907,4 +919,262 @@ async fn plugins_built_for_interface_1_0_still_load() {
         )
         .await;
     assert_eq!(r.json_at(StatusCode::NOT_FOUND)["code"], "not_found");
+}
+
+#[tokio::test]
+async fn ui_extensions_need_a_sign_in_and_plugins() {
+    let h = harness(false).await;
+    let admin = h.admin().await;
+    let r = h
+        .send(Method::GET, "/api/v1/ui/extensions", None, None, &[])
+        .await;
+    assert_eq!(r.json_at(StatusCode::UNAUTHORIZED)["code"], "unauthorized");
+    // Plugins turned off on the server: nothing, not an error.
+    let r = h
+        .send(
+            Method::GET,
+            "/api/v1/ui/extensions",
+            Some(&admin),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(r.json_at(StatusCode::OK), json!({"plugins": []}));
+}
+
+/// `GET /ui/extensions` for `token`.
+async fn extensions(h: &Harness, token: &str) -> Value {
+    h.send(Method::GET, "/api/v1/ui/extensions", Some(token), None, &[])
+        .await
+        .json_at(StatusCode::OK)
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn ui_extensions_list_what_the_caller_may_use() {
+    let h = harness(true).await;
+    let admin = h.admin().await;
+    let viewer = viewer(&h, &admin).await;
+    let set_scripts = |on: bool| {
+        h.state
+            .allow_plugin_scripts
+            .store(on, std::sync::atomic::Ordering::Relaxed)
+    };
+
+    // Installed but off: not listed.
+    let r = h
+        .send_body(
+            Method::POST,
+            "/api/v1/plugins",
+            Some(&admin),
+            Body::from(probe()),
+            &[],
+        )
+        .await;
+    let p = r.json_at(StatusCode::CREATED);
+    assert_eq!(extensions(&h, &viewer).await, json!({"plugins": []}));
+
+    // Adding to the app and scripts are capabilities of their own: approving everything but
+    // either is refused.
+    for flag in ["ui", "scripts"] {
+        let mut less = p["capabilities"].clone();
+        less[flag] = false.into();
+        let r = h
+            .send(
+                Method::POST,
+                "/api/v1/plugins/probe/enable",
+                Some(&admin),
+                Some(json!({"capabilities": less})),
+                &[],
+            )
+            .await;
+        assert_eq!(
+            r.json_at(StatusCode::CONFLICT)["code"],
+            "capabilities_changed",
+            "{flag}"
+        );
+    }
+    let r = h
+        .send(
+            Method::POST,
+            "/api/v1/plugins/probe/enable",
+            Some(&admin),
+            Some(json!({"capabilities": p["capabilities"]})),
+            &[],
+        )
+        .await;
+    assert_eq!(r.json_ok()["state"], "enabled");
+
+    // A plain account: the slot and the page anyone may call; not the page that needs
+    // `manage_plugins`, and no scripts while `plugins.allow_scripts` is off.
+    let slot = json!({"slot": "search_results", "title": "Probe results", "route": "/search"});
+    let page = json!({"id": "probe_page", "title": "Probe page", "route": "/ui/page"});
+    let admin_page = json!({"id": "probe_admin", "title": "Probe admin", "route": "/ui/admin"});
+    let listed = |pages: Value, scripts: Value| {
+        json!({"plugins": [{
+            "id": "probe",
+            "name": "Probe",
+            "slots": [slot.clone()],
+            "pages": pages,
+            "scripts": scripts,
+            "imageHosts": ["127.0.0.1"],
+        }]})
+    };
+    assert_eq!(
+        extensions(&h, &viewer).await,
+        listed(json!([page.clone()]), json!([]))
+    );
+    assert_eq!(
+        extensions(&h, &admin).await,
+        listed(json!([page.clone(), admin_page.clone()]), json!([]))
+    );
+
+    // Scripts: the setting and the approval both. Admins see the setting with the plugins.
+    let list = h
+        .send(Method::GET, "/api/v1/plugins", Some(&admin), None, &[])
+        .await
+        .json_ok();
+    assert_eq!(list["allowScripts"], false);
+    set_scripts(true);
+    let list = h
+        .send(Method::GET, "/api/v1/plugins", Some(&admin), None, &[])
+        .await
+        .json_ok();
+    assert_eq!(list["allowScripts"], true);
+    let script = json!([{"route": "/ui/script.js"}]);
+    assert_eq!(
+        extensions(&h, &viewer).await,
+        listed(json!([page.clone()]), script.clone())
+    );
+    set_scripts(false);
+    assert_eq!(
+        extensions(&h, &viewer).await,
+        listed(json!([page.clone()]), json!([]))
+    );
+    set_scripts(true);
+
+    // An approval from before the plugin brought scripts (or added to the app): it waits for
+    // approval again, and nothing of it is listed.
+    for flag in ["scripts", "ui"] {
+        let mut granted = p["capabilities"].clone();
+        granted[flag] = false.into();
+        let granted = serde_json::to_string(&granted).unwrap();
+        truckbed_db::plugins::set_enabled(&h.state.db, "probe", true, Some(&granted))
+            .await
+            .unwrap();
+        let r = h
+            .send(
+                Method::POST,
+                "/api/v1/plugins/rescan",
+                Some(&admin),
+                None,
+                &[],
+            )
+            .await;
+        assert_eq!(
+            r.json_at(StatusCode::OK)["plugins"][0]["state"],
+            "needs_approval",
+            "{flag}"
+        );
+        assert_eq!(
+            extensions(&h, &admin).await,
+            json!({"plugins": []}),
+            "{flag}"
+        );
+    }
+    let r = h
+        .send(
+            Method::POST,
+            "/api/v1/plugins/probe/enable",
+            Some(&admin),
+            Some(json!({"capabilities": p["capabilities"]})),
+            &[],
+        )
+        .await;
+    assert_eq!(r.json_ok()["state"], "enabled");
+    assert_eq!(
+        extensions(&h, &viewer).await,
+        listed(json!([page.clone()]), script.clone())
+    );
+
+    // What the probe's extensions answer (the app's own tests draw them).
+    let get =
+        async |path: &str, token: &str| h.send(Method::GET, path, Some(token), None, &[]).await;
+    let r = get(
+        "/api/v1/plugins/probe/http/search?q=%3Cb%3Ebold%3C%2Fb%3E",
+        &viewer,
+    )
+    .await;
+    let results = r.json_at(StatusCode::OK);
+    let items = results["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3, "{results}");
+    assert_eq!(items[0]["title"], "<b>bold</b>");
+    assert_eq!(items[0]["image"], "/files/poster.png");
+    assert_eq!(items[1]["status"], "Available");
+    assert_eq!(items[1].get("actions"), None);
+    assert_eq!(items[2]["actions"].as_array().unwrap().len(), 2);
+    let r = get("/api/v1/plugins/probe/http/search?q=empty", &viewer).await;
+    assert_eq!(r.json_at(StatusCode::OK), json!({"items": []}));
+    let r = get("/api/v1/plugins/probe/http/search?q=fail", &viewer).await;
+    assert!(
+        r.json_at(StatusCode::INTERNAL_SERVER_ERROR)["message"].is_string(),
+        "{}",
+        r.text()
+    );
+    let r = h
+        .send(
+            Method::POST,
+            "/api/v1/plugins/probe/http/search?q=Dune",
+            Some(&viewer),
+            Some(json!({"action": "request", "item": "with-actions"})),
+            &[],
+        )
+        .await;
+    let done = r.json_at(StatusCode::OK);
+    assert_eq!(done["message"], "Requested with-actions");
+    assert_eq!(done["item"]["title"], "Dune (two actions)");
+    assert_eq!(done["item"]["status"], "Requested");
+    assert_eq!(done["item"].get("actions"), None);
+    let r = h
+        .send(
+            Method::POST,
+            "/api/v1/plugins/probe/http/search",
+            Some(&viewer),
+            Some(json!({"action": "fail", "item": "with-actions"})),
+            &[],
+        )
+        .await;
+    assert_eq!(
+        r.json_at(StatusCode::CONFLICT)["message"],
+        "Already requested"
+    );
+    let r = get("/api/v1/plugins/probe/http/ui/script.js", &viewer).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        header_of(&r, "content-type"),
+        Some("text/javascript; charset=utf-8")
+    );
+    assert!(r.text().contains("__truckbedProbeScript"));
+    let r = get("/api/v1/plugins/probe/http/ui/page", &viewer).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert!(r.text().contains("window.truckbed"));
+    let r = get("/api/v1/plugins/probe/http/files/poster.png", &viewer).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(header_of(&r, "content-type"), Some("image/png"));
+    assert!(r.body.starts_with(b"\x89PNG"));
+    let r = get("/api/v1/plugins/probe/http/ui/admin", &viewer).await;
+    assert_eq!(r.json_at(StatusCode::FORBIDDEN)["code"], "forbidden");
+
+    // Turned off: not listed.
+    let r = h
+        .send(
+            Method::POST,
+            "/api/v1/plugins/probe/disable",
+            Some(&admin),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(r.json_ok()["state"], "disabled");
+    assert_eq!(extensions(&h, &admin).await, json!({"plugins": []}));
 }

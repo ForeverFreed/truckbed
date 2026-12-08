@@ -2255,6 +2255,29 @@ export interface paths {
         patch: operations["update_theme"];
         trace?: never;
     };
+    "/api/v1/ui/extensions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the caller's running plugins add to the app: slots, pages and scripts, each listed
+         *     only when the caller may call its route (the same check as the route itself). Scripts are
+         *     listed only while `plugins.allow_scripts` is on, for plugins whose scripts were approved.
+         *     Off, waiting for approval or needing settings: not listed. Plugins turned off on the
+         *     server: an empty list.
+         */
+        get: operations["ui_extensions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -2638,8 +2661,15 @@ export interface components {
             network?: string[];
             /** @description It answers HTTP requests from signed-in accounts (the plugin's `routes`). */
             routes?: boolean;
+            /**
+             * @description It brings scripts the app loads with the full access of whoever is signed in
+             *     (`ui.scripts`; loaded only while `plugins.allow_scripts` is on).
+             */
+            scripts?: boolean;
             /** @description A private key-value store. */
             storage?: boolean;
+            /** @description It adds slots or pages to the app (the plugin's `ui`). */
+            ui?: boolean;
         };
         ChangePasswordRequest: {
             currentPassword: string;
@@ -4181,7 +4211,7 @@ export interface components {
             /** Format: int64 */
             installedAt: number;
             name: string;
-            /** @description Extension points: `events`, `metadata`, `routes`, `tasks`. */
+            /** @description Extension points: `events`, `metadata`, `routes`, `tasks`, `ui`. */
             provides: string[];
             /** @description The HTTP routes it answers (when it provides `routes`). */
             routes: components["schemas"]["PluginRouteDto"][];
@@ -4189,6 +4219,8 @@ export interface components {
             size: number;
             state: components["schemas"]["PluginStateDto"];
             tasks: components["schemas"]["PluginTaskDto"][];
+            /** @description What it adds to the app (when it provides `ui`; empty lists otherwise). */
+            ui: components["schemas"]["PluginUiDto"];
             /** Format: int64 */
             updatedAt: number;
             version: string;
@@ -4235,7 +4267,30 @@ export interface components {
             name: string;
             title: string;
         };
+        /** @description What a plugin adds to the app (its manifest's `ui`). */
+        PluginUiDto: {
+            pages: components["schemas"]["UiPageDto"][];
+            scripts: components["schemas"]["UiScriptDto"][];
+            slots: components["schemas"]["UiSlotDto"][];
+        };
+        /** @description What one running plugin adds to the app, for the caller. */
+        PluginUiExtensionsDto: {
+            /** @description The plugin's id: its routes are at `/api/v1/plugins/{id}/http{route}`. */
+            id: string;
+            /**
+             * @description Hosts the plugin is approved to contact: pictures it names may come from these (over
+             *     `https`) or from its own routes. `*` means any host.
+             */
+            imageHosts: string[];
+            name: string;
+            pages: components["schemas"]["UiPageDto"][];
+            /** @description Empty unless `plugins.allow_scripts` is on and the plugin's scripts were approved. */
+            scripts: components["schemas"]["UiScriptDto"][];
+            slots: components["schemas"]["UiSlotDto"][];
+        };
         PluginsView: {
+            /** @description `plugins.allow_scripts`: the app loads approved plugin scripts. */
+            allowScripts: boolean;
             /** @description Files in the folder that couldn't be loaded. */
             broken: components["schemas"]["BrokenPluginDto"][];
             /** @description The plugins folder. */
@@ -4896,6 +4951,41 @@ export interface components {
         TrackPreferencesResponse: {
             preferences?: components["schemas"]["SeriesTrackPreferences"] | null;
         };
+        /** @description What the caller's running plugins add to the app. */
+        UiExtensionsView: {
+            /**
+             * @description By plugin id; each plugin's entries in its manifest's order. Plugins that add nothing
+             *     the caller may use are left out.
+             */
+            plugins: components["schemas"]["PluginUiExtensionsDto"][];
+        };
+        /** @description A page of a plugin's own: the route answers one HTML document. */
+        UiPageDto: {
+            /** @description Unique in the plugin (lowercase letters, digits, `_`). */
+            id: string;
+            /** @description The route below `/api/v1/plugins/{id}/http` (`GET`). */
+            route: string;
+            /** @description Its entry in the navigation, shown as text. */
+            title: string;
+        };
+        /** @description A script the app loads: the route answers JavaScript. */
+        UiScriptDto: {
+            /** @description The route below `/api/v1/plugins/{id}/http` (`GET`). */
+            route: string;
+        };
+        /** @description A slot a plugin fills: TruckBed draws what the route answers (JSON). */
+        UiSlotDto: {
+            /** @description The route below `/api/v1/plugins/{id}/http`: `GET` the results, `POST` an action. */
+            route: string;
+            slot: components["schemas"]["UiSlotName"];
+            /** @description The section's heading, shown as text. */
+            title: string;
+        };
+        /**
+         * @description A place in the app a plugin can add to (`manifest::UI_SLOTS`).
+         * @enum {string}
+         */
+        UiSlotName: "search_results";
         /** @description Changes to a notification destination; what's left out stays. Its kind can't change. */
         UpdateDestinationRequest: {
             chatId?: string | null;
@@ -10627,6 +10717,34 @@ export interface operations {
             };
             /** @description The name is taken, or the theme is built in */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    ui_extensions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UiExtensionsView"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

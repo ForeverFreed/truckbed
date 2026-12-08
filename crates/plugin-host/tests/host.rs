@@ -69,6 +69,8 @@ fn asked() -> Capabilities {
         storage: true,
         events: ["item_added".to_owned(), "library_scan_finished".to_owned()].into(),
         routes: true,
+        ui: true,
+        scripts: true,
     }
 }
 
@@ -149,6 +151,36 @@ async fn install_approve_enable_and_remove() {
         f.host.info("probe").await.unwrap().state,
         PluginState::NeedsApproval
     );
+
+    // So does one that starts to add to the app, or to bring scripts: an approval stored
+    // before either existed has neither.
+    for without in [
+        Capabilities {
+            ui: false,
+            ..asked()
+        },
+        Capabilities {
+            scripts: false,
+            ..asked()
+        },
+    ] {
+        let without = serde_json::to_string(&without).unwrap();
+        db::set_enabled(&f.db, "probe", true, Some(&without))
+            .await
+            .unwrap();
+        f.host.rescan().await.unwrap();
+        assert_eq!(
+            f.host.info("probe").await.unwrap().state,
+            PluginState::NeedsApproval,
+            "{without}"
+        );
+        assert!(f.host.running_ui().is_empty(), "{without}");
+    }
+    f.host.enable("probe", asked()).await.unwrap();
+    let running = f.host.running_ui();
+    assert_eq!(running.len(), 1);
+    assert_eq!(running[0].0.id, "probe");
+    assert!(running[0].1.ui && running[0].1.scripts);
 
     // A version that asks for more than was approved waits for approval.
     db::set_enabled(&f.db, "probe", true, Some(r#"{"storage":true}"#))
@@ -465,7 +497,7 @@ async fn routes_answer_requests() {
     .await;
     let info = f.host.install(probe()).await.unwrap();
     assert!(info.manifest.capabilities.routes);
-    assert_eq!(info.manifest.routes.len(), 10);
+    assert_eq!(info.manifest.routes.len(), 14);
     let (routes, state) = f.host.routes("probe").unwrap();
     assert_eq!(state, PluginState::Disabled);
     assert_eq!(routes[2].permission.as_deref(), Some("manage_plugins"));

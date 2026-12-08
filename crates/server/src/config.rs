@@ -299,6 +299,13 @@ pub struct PluginsSettings {
     /// Where plugin files are kept. Empty: the plugins folder in the data folder.
     #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub directory: Option<PathBuf>,
+    /// Allow plugin scripts
+    ///
+    /// Lets the app load the scripts of plugins whose scripts an admin approved. A plugin
+    /// script runs in the app with the full access of whoever is signed in, and nothing
+    /// sandboxes it. Turn this on only for plugins you trust completely.
+    #[schemars(extend("x-docs" = "plugins.md#scripts"))]
+    pub allow_scripts: bool,
 }
 
 impl Default for PluginsSettings {
@@ -306,7 +313,32 @@ impl Default for PluginsSettings {
         Self {
             enabled: true,
             directory: None,
+            allow_scripts: false,
         }
+    }
+}
+
+/// `plugins.allow_scripts` from saved settings: the API applies it without a restart.
+pub fn allow_plugin_scripts(settings: &truckbed_settings::Settings) -> bool {
+    settings.get::<PluginsSettings>().allow_scripts
+}
+
+#[cfg(test)]
+mod plugin_tests {
+    use super::*;
+
+    #[test]
+    fn plugin_scripts_are_off_unless_turned_on() {
+        assert!(!PluginsSettings::default().allow_scripts);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let load = |toml: &str| {
+            std::fs::write(&file, toml).unwrap();
+            allow_plugin_scripts(&registry().load(Some(&file)).unwrap().settings)
+        };
+        assert!(!load(""));
+        assert!(!load("[plugins]\nenabled = true\n"));
+        assert!(load("[plugins]\nallow_scripts = true\n"));
     }
 }
 

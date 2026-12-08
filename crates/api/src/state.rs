@@ -60,6 +60,9 @@ pub struct AppStateInner {
     pub accounts: crate::accounts::Accounts,
     /// The plugin host; `None` when plugins are turned off (`plugins.enabled`) or in tests.
     pub plugins: Option<Arc<truckbed_plugin_host::PluginHost>>,
+    /// `plugins.allow_scripts`: approved plugin scripts are listed for the app to load. Set
+    /// when saved ([`SettingsAdmin::allow_plugin_scripts`]).
+    pub allow_plugin_scripts: std::sync::atomic::AtomicBool,
     /// Scoped credentials for native players' stream URLs (`?st=`).
     pub stream_tokens: crate::stream_tokens::StreamTokens,
     /// Every playback in progress, direct play included.
@@ -145,6 +148,8 @@ pub struct SettingsAdmin {
     /// Builds the playback settings from saved settings, so they apply as soon as they're
     /// saved.
     pub playback_policy: Option<PlaybackPolicyFn>,
+    /// Reads `plugins.allow_scripts` from saved settings, so it applies as soon as it's saved.
+    pub allow_plugin_scripts: Option<AllowPluginScriptsFn>,
 }
 
 /// See [`SettingsAdmin::account_policy`].
@@ -153,6 +158,9 @@ pub type AccountPolicyFn =
 
 /// See [`SettingsAdmin::playback_policy`].
 pub type PlaybackPolicyFn = fn(&truckbed_settings::Settings) -> crate::playbacks::PlaybackPolicy;
+
+/// See [`SettingsAdmin::allow_plugin_scripts`].
+pub type AllowPluginScriptsFn = fn(&truckbed_settings::Settings) -> bool;
 
 /// Shared state handed to every handler. Cheap to clone.
 #[derive(Clone)]
@@ -180,6 +188,12 @@ impl AppState {
             }
             Err(e) => tracing::error!("cannot list libraries for the watcher: {e}"),
         }
+    }
+
+    /// Whether approved plugin scripts may be loaded (`plugins.allow_scripts`).
+    pub fn plugin_scripts_allowed(&self) -> bool {
+        self.allow_plugin_scripts
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Library ids the user may see; `None` means all.

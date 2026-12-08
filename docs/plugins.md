@@ -1,8 +1,8 @@
 # Plugins
 
-Plugins add to what a TruckBed server does without changing the server: they can react to what happens on the server (a title was added, someone finished watching something), look up metadata from other sources, run scheduled tasks, and answer HTTP requests from people signed in to the server. They're installed and turned on from the dashboard, with no restart.
+Plugins add to what a TruckBed server does without changing the server: they can react to what happens on the server (a title was added, someone finished watching something), look up metadata from other sources, run scheduled tasks, answer HTTP requests from people signed in to the server, and name what they add to the app (sections in search, pages, scripts). They're installed and turned on from the dashboard, with no restart.
 
-A plugin is a WebAssembly component that runs in a sandbox inside the server. It can't read files, open sockets or see the environment. It can only use what its manifest asks for and an admin approved: network access to named hosts, a private key-value store, the server events it subscribed to, and answering requests at the routes it lists.
+A plugin is a WebAssembly component that runs in a sandbox inside the server. It can't read files, open sockets or see the environment. It can only use what its manifest asks for and an admin approved: network access to named hosts, a private key-value store, the server events it subscribed to, answering requests at the routes it lists, and adding to the app.
 
 Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`plugin-api/wit/plugin.wit`) and the Rust SDK. The interface and SDK are MIT OR Apache-2.0, so a plugin can use any licence.
 
@@ -21,7 +21,7 @@ Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/exa
 - **Upload:** Server → Plugins → Install, then pick the `.wasm` file.
 - **Folder:** copy the `.wasm` file into the plugins folder (`<data>/plugins` unless `plugins.directory` says otherwise) and choose Rescan, or restart the server.
 
-A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees, whether it answers requests and at which addresses), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running. An update that starts to answer requests (a plugin installed before it had routes, or before the server knew about routes) counts as asking for more. Changing the list of routes of a plugin already approved to answer requests doesn't.
+A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees, whether it answers requests and at which addresses, what it adds to the app, and whether it brings scripts, with a warning), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running. An update that starts to answer requests (a plugin installed before it had routes, or before the server knew about routes) counts as asking for more. Changing the list of routes of a plugin already approved to answer requests doesn't. In the same way, an update that starts to add slots or pages, or starts to bring scripts, waits for approval; one that changes the slots or pages of a plugin already approved to add to the app doesn't.
 
 Removing a plugin deletes its file, its stored data and its approval. Its settings stay in `truckbed.toml` until removed there.
 
@@ -89,12 +89,13 @@ The plugin returns its manifest from the `manifest` export, as JSON (with the Ru
 | `name`, `version` | Shown in the dashboard. `version` is free-form (no spaces). |
 | `description`, `author`, `homepage` | Optional. |
 | `minServerVersion` | Optional. The oldest TruckBed version the plugin works with, as `major.minor.patch`. An older server refuses to load the plugin and says which version it needs. |
-| `provides` | Extension points: `events` (needs `capabilities.events`), `metadata`, `routes` (needs `routes`), `tasks` (needs `tasks`). |
+| `provides` | Extension points: `events` (needs `capabilities.events`), `metadata`, `routes` (needs `routes`), `tasks` (needs `tasks`), `ui` (needs `ui`, and `routes` to serve it). |
 | `capabilities.network` | Host names or IP addresses it may send requests to, any port. `*` means any host (a webhook to an address the admin types in, for example). Redirects must stay within the list. |
 | `capabilities.storage` | A private key-value store. |
 | `capabilities.events` | Events it receives (below). |
 | `tasks` | `name` (`snake_case`), `title`, and `intervalMinutes` to run it on a schedule. Without an interval a task only runs when an admin starts it. |
 | `routes` | HTTP routes it answers ([below](#routes)): `path`, `methods`, and an optional `permission`. Listing routes is a capability of its own: approving the plugin approves answering them. |
+| `ui` | What it adds to the app ([below](#ui-extensions)): `slots`, `pages` and `scripts`, each served by one of its routes. Slots and pages are one capability, scripts another. |
 | `settings` | A JSON Schema for its settings (below). |
 
 ### Settings schema
@@ -190,6 +191,116 @@ At most 64 routes.
 
 Each plugin handles one call at a time (routes, events, tasks and lookups alike); a route call waits behind the others for at most 10 s.
 
+## UI extensions
+
+A plugin that provides `ui` names what it adds to the app in its manifest. Each entry is served by one of its [routes](#routes); the plugin interface has nothing else for it.
+
+```json
+"provides": ["routes", "ui"],
+"routes": [
+  { "path": "/search", "methods": ["GET", "POST"] },
+  { "path": "/page", "methods": ["GET"] },
+  { "path": "/ui.js", "methods": ["GET"] }
+],
+"ui": {
+  "slots":   [ { "slot": "search_results", "title": "Seerr", "route": "/search" } ],
+  "pages":   [ { "id": "requests", "title": "Requests", "route": "/page" } ],
+  "scripts": [ { "route": "/ui.js" } ]
+}
+```
+
+| Field | |
+|---|---|
+| `slots` | `slot`: where (`search_results`); `title`: 1-60 characters; `route`. At most one entry per slot. |
+| `pages` | `id`: 1-32 lowercase letters, digits or `_`, unique in the plugin; `title`: 1-40 characters; `route`. At most 8. |
+| `scripts` | `route`, listed once. At most 4. |
+
+Each `route` is the exact path of a route the manifest lists (not one ending in `/*`). A slot's route lists `GET` and `POST`; a page's and a script's list `GET`. Titles have no control characters. A manifest that breaks any of this, has a `ui` section without providing `ui`, or provides `ui` with nothing in it isn't loaded.
+
+What the server does is in place: it checks the manifest, the admin approves what it adds, and [`GET /ui/extensions`](#who-sees-what) lists it. The app's side is *(planned)*: drawing slots, showing pages with their bridge, and loading scripts. Until then, a plugin's extensions don't show in the app.
+
+Text from a plugin (titles, labels, messages) is shown as text, never as markup, and isn't translated by the app. The plugin gets the viewer's `Accept-Language` with every call.
+
+### Slots
+
+The plugin names a slot and a route, and TruckBed's own components draw what the route answers. No plugin code runs in the browser. `search_results` is a section of results in search, under the slot's `title`, with actions on each result.
+
+`GET <route>?q=<what was typed>` answers the results:
+
+```json
+{
+  "items": [
+    {
+      "id": "tmdb-438631",
+      "title": "Dune",
+      "subtitle": "2021 · Movie",
+      "image": "https://image.tmdb.org/t/p/w342/abc.jpg",
+      "status": "Available",
+      "actions": [ { "id": "request", "label": "Request" } ]
+    }
+  ]
+}
+```
+
+| Field | |
+|---|---|
+| `id` | Required, at most 200 characters. Sent back with an action. |
+| `title` | Required. |
+| `subtitle`, `status` | Optional. |
+| `image` | Optional: a path of the plugin's own routes starting with `/` (`/files/poster.png`), or an `https` URL on one of its approved hosts. Anything else isn't shown. |
+| `actions` | Optional, at most 3, each an `id` and a `label`. |
+
+At most 50 items are shown; fields the app doesn't know are ignored. An answer other than 2xx shows its `message` (`{ "message": "..." }`) when it has one.
+
+`POST <route>` (with the same `?q=`) runs an action. The body is `{ "action": "<action id>", "item": "<item id>" }` as JSON. A 2xx answer is `{ "message": "Requested Dune", "item": { ... } }`: the message is shown, and `item`, when present, replaces the item acted on (a new `status`, other actions or none). Any other status shows its `message` as an error (`409 { "message": "Already requested" }`).
+
+### Pages
+
+A page is one HTML document its route answers, under its own entry (`title`) in the navigation. The app fetches the document and shows it in a sandboxed frame without the app's origin, under a policy that allows inline scripts and styles only, so the page can't reach the network by itself. Pictures come from the plugin's approved hosts or its own routes.
+
+The page talks to the app through a bridge, `window.truckbed` *(planned)*: `fetch` to its own plugin's routes only, the theme (the app's colours and fonts as CSS variables), `navigate` to a place in the app, and `toast` to show a short message.
+
+### Scripts
+
+A script is JavaScript its route answers. The app loads it for every signed-in account that may call the route *(planned)*.
+
+> **A script runs inside the app with the full access of whoever is signed in, and nothing sandboxes it.** It can do anything that person can: read their data, act as them, and change the server if they're an admin. Approve a plugin's scripts only if you trust the plugin's author completely.
+
+Scripts are off twice over. Without both of these, nothing is loaded:
+
+- **The server setting** `plugins.allow_scripts` (Server → Plugins, under Plugin settings; off by default). It applies when saved.
+- **The plugin's approval.** Scripts are a capability of their own, shown with that warning when the plugin is turned on. A plugin that starts to bring scripts waits for approval again.
+
+A script gets the page and the HTTP API. The app's components and page structure are not a stable interface and can change in any release.
+
+### Who sees what
+
+Whoever may call an entry's route sees the entry: a route with a `permission` hides its slot, page or script from accounts without that permission. The app asks `GET /api/v1/ui/extensions` (any signed-in account), which lists what the caller's running plugins add, already filtered to what the caller may use:
+
+```json
+{
+  "plugins": [
+    {
+      "id": "seerr",
+      "name": "Seerr",
+      "slots": [ { "slot": "search_results", "title": "Seerr", "route": "/search" } ],
+      "pages": [ { "id": "requests", "title": "Requests", "route": "/page" } ],
+      "scripts": [ { "route": "/ui.js" } ],
+      "imageHosts": [ "image.tmdb.org" ]
+    }
+  ]
+}
+```
+
+- Only running plugins are listed: one that's off, waits for approval or needs settings isn't.
+- A slot is listed when the caller may call both its `GET` and its `POST`; a page or a script when the caller may call its `GET`.
+- `scripts` is empty unless `plugins.allow_scripts` is on and the plugin's scripts were approved.
+- `imageHosts` are the hosts the plugin may contact (`*`: any host).
+- A plugin with nothing the caller may use is left out. Plugins come in id order, their entries in the manifest's order.
+- With plugins turned off on the server (`plugins.enabled`), the list is empty.
+
+Other open clients see a plugin's new extensions at their next load or when they come back to the app.
+
 ## Limits
 
 | | |
@@ -198,6 +309,7 @@ Each plugin handles one call at a time (routes, events, tasks and lookups alike)
 | Memory per plugin | 128 MiB |
 | Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 45 s (after waiting at most 10 s for the plugin to be free) |
 | Routes | 64 per plugin; requests up to 1 MiB, answers up to 16 MiB |
+| UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; 50 items per slot answer, 3 actions per item |
 | HTTP | 30 s per request, 16 MiB per response, 5 redirects; `http`/`https` only |
 | Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |
 | Log lines | 4 KiB; `stdout` and `stderr` go to the server log too |
@@ -210,5 +322,7 @@ The interface is versioned (`truckbed:plugin@1.1.0`). Within version 1 nothing i
 |---|---|
 | 1.0 | `host`, `plugin`, `metadata` |
 | 1.1 | `routes` (answering HTTP requests) |
+
+UI extensions need no interface of their own: the manifest names them and `routes` serves them, so they need 1.1.
 
 A plugin built against 1.0 has no `routes` export; it loads and runs as before, and can't list routes. The server's tests load one (`plugin-api/testing/legacy`).

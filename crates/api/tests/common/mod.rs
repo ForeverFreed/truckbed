@@ -154,6 +154,7 @@ impl HarnessBuilder {
             write_lock: tokio::sync::Mutex::new(()),
             account_policy: None,
             playback_policy: None,
+            allow_plugin_scripts: None,
         });
         let (mailer, outbox) = Mailer::memory();
         // Retries without waiting, and a Telegram that's local (and closed): no test reaches
@@ -209,6 +210,7 @@ impl HarnessBuilder {
             startup_problems: vec![],
             accounts: Accounts::new(self.account_policy, mailer),
             plugins,
+            allow_plugin_scripts: Default::default(),
             stream_tokens: Default::default(),
             playbacks: Default::default(),
             metrics: Default::default(),

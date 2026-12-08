@@ -1,5 +1,6 @@
 //! Test plugin for the plugin host's tests (`crates/plugin-host/tests`, `crates/api/tests`).
-//! Each task and route exercises one host function or one way of misbehaving.
+//! Each task and route exercises one host function or one way of misbehaving. Its UI
+//! extensions (a `search_results` slot, two pages, a script) are what the app's tests draw.
 
 use truckbed_plugin_sdk::{
     Event, Image, ImageKind, ItemMetadata, LookupQuery, Plugin, export_plugin, http, log, routes,
@@ -139,7 +140,20 @@ impl Plugin for Probe {
         let path = request.path.as_str();
         match path {
             "/echo" | "/admin" => Ok(echo()),
+            "/files/poster.png" => Ok(routes::Response::new(200, "image/png", POSTER.to_vec())
+                .with_header("cache-control", "max-age=3600")),
             _ if path.starts_with("/files") => Ok(echo()),
+            "/search" if request.method == "POST" => Ok(search_action(&request)),
+            "/search" => Ok(search(&request.query_param("q").unwrap_or_default())),
+            "/ui/page" => Ok(routes::Response::html(PAGE)),
+            "/ui/admin" => Ok(routes::Response::html(
+                "<!doctype html><title>Probe admin</title><p>Probe admin page</p>",
+            )),
+            "/ui/script.js" => Ok(routes::Response::new(
+                200,
+                "text/javascript; charset=utf-8",
+                "window.__truckbedProbeScript = true;\n",
+            )),
             "/slow" => loop {
                 std::hint::spin_loop();
             },
@@ -178,5 +192,146 @@ impl Plugin for Probe {
         }
     }
 }
+
+/// The `search_results` slot's answer for `q`: three items, each showing one part of the
+/// item shape (`docs/plugins.md`, Slots). `fail` is a 500, `empty` has no items.
+fn search(q: &str) -> routes::Response {
+    match q {
+        "fail" => routes::Response::json(
+            500,
+            &serde_json::json!({ "message": "The probe failed on purpose" }),
+        ),
+        "empty" => routes::Response::json(200, &serde_json::json!({ "items": [] })),
+        _ => routes::Response::json(200, &serde_json::json!({ "items": items(q) })),
+    }
+}
+
+/// The items for `q`. The first one's title is `q` itself, markup and all, so a test can see
+/// it shown as text.
+fn items(q: &str) -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({
+            "id": "with-image",
+            "title": q,
+            "subtitle": "A poster from the plugin's own route",
+            "image": "/files/poster.png",
+            "actions": [{ "id": "request", "label": "Request" }],
+        }),
+        serde_json::json!({
+            "id": "with-status",
+            "title": format!("{q} (available)"),
+            "status": "Available",
+        }),
+        serde_json::json!({
+            "id": "with-actions",
+            "title": format!("{q} (two actions)"),
+            "subtitle": "2026",
+            "actions": [
+                { "id": "request", "label": "Request" },
+                { "id": "fail", "label": "Request again" },
+            ],
+            "unknownField": "ignored",
+        }),
+    ]
+}
+
+/// `POST /search` with `{ "action": "<id>", "item": "<id>" }` (and the search's `?q=`): the
+/// item, now requested. Action `fail` is a 409.
+fn search_action(request: &routes::Request) -> routes::Response {
+    let message = |status: u16, text: &str| {
+        routes::Response::json(status, &serde_json::json!({ "message": text }))
+    };
+    let body: serde_json::Value = match request.json() {
+        Ok(body) => body,
+        Err(e) => return message(400, &e),
+    };
+    let (Some(action), Some(id)) = (body["action"].as_str(), body["item"].as_str()) else {
+        return message(400, "send { \"action\": \"<id>\", \"item\": \"<id>\" }");
+    };
+    if action == "fail" {
+        return message(409, "Already requested");
+    }
+    let q = request.query_param("q").unwrap_or_default();
+    let Some(mut item) = items(&q).into_iter().find(|item| item["id"] == id) else {
+        return message(404, &format!("No item `{id}`"));
+    };
+    item["status"] = "Requested".into();
+    if let Some(item) = item.as_object_mut() {
+        item.remove("actions");
+    }
+    routes::Response::json(
+        200,
+        &serde_json::json!({ "message": format!("Requested {id}"), "item": item }),
+    )
+}
+
+/// The page extension: one document with inline CSS and JS only. It uses the bridge the app
+/// hands to pages (`window.truckbed`: `fetch` to its own routes, `navigate`, `toast`, the
+/// theme as CSS variables) and says so when there's none.
+const PAGE: &str = r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Probe page</title>
+<style>
+  body { font-family: var(--font-ui, system-ui, sans-serif); margin: 16px; background: var(--bg, #fff); color: var(--text-1, #000); }
+  .swatch { display: inline-block; width: 48px; height: 24px; border: 1px solid var(--border, #888); }
+  #bg { background: var(--bg, transparent); }
+  #fg { background: var(--text-1, transparent); }
+  #accent { background: var(--accent, transparent); }
+  output { display: block; white-space: pre-wrap; font-family: monospace; margin-top: 4px; }
+  button { margin: 4px 4px 0 0; }
+</style>
+</head>
+<body>
+<h1>Probe page</h1>
+<p id="bridge">Checking for the bridge…</p>
+<p>Theme: <span class="swatch" id="bg"></span> <span class="swatch" id="fg"></span> <span class="swatch" id="accent"></span></p>
+<p>
+  <button id="fetch" type="button">Fetch /echo</button>
+  <button id="direct" type="button">Fetch example.com directly</button>
+  <button id="navigate" type="button">Go to search</button>
+  <button id="toast" type="button">Show a toast</button>
+</p>
+<output id="result" aria-live="polite"></output>
+<img id="poster" src="/api/v1/plugins/probe/http/files/poster.png" alt="Probe poster" width="40" height="60">
+<script>
+  (function () {
+    var bridge = window.truckbed;
+    var out = document.getElementById("result");
+    var show = function (text) { out.textContent = text; };
+    document.getElementById("bridge").textContent = bridge ? "Bridge: present" : "Bridge: missing";
+    var need = function () { if (!bridge) { show("No bridge"); return false; } return true; };
+    document.getElementById("fetch").addEventListener("click", function () {
+      if (!need()) return;
+      Promise.resolve(bridge.fetch("/echo?x=1")).then(function (r) {
+        return r.text().then(function (body) { show("fetch: " + r.status + " " + body); });
+      }, function (e) { show("fetch failed: " + e); });
+    });
+    document.getElementById("direct").addEventListener("click", function () {
+      try {
+        fetch("https://example.com").then(function () { show("direct: allowed"); }, function () { show("direct: blocked"); });
+      } catch (e) { show("direct: blocked"); }
+    });
+    document.getElementById("navigate").addEventListener("click", function () {
+      if (need()) bridge.navigate("/search");
+    });
+    document.getElementById("toast").addEventListener("click", function () {
+      if (need()) bridge.toast("Hello from the probe");
+    });
+  })();
+</script>
+</body>
+</html>
+"#;
+
+/// A 2×3 PNG for the slot item's and the page's picture.
+const POSTER: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x08, 0x02, 0x00, 0x00, 0x00, 0x36, 0x88, 0x49,
+    0xd6, 0x00, 0x00, 0x00, 0x10, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xb0, 0x6e, 0xfa, 0x06,
+    0x44, 0x0c, 0x28, 0x14, 0x00, 0x66, 0xc0, 0x0a, 0x33, 0x8b, 0xf2, 0x3a, 0xe9, 0x00, 0x00, 0x00,
+    0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
 
 export_plugin!(Probe);

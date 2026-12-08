@@ -7,7 +7,8 @@
 //! more, it stops until they're approved again.
 //!
 //! What plugins can do: receive server events, answer metadata lookups, run scheduled
-//! tasks, answer HTTP requests from signed-in accounts. What they can reach: the hosts,
+//! tasks, answer HTTP requests from signed-in accounts, and add slots, pages and scripts to
+//! the app through those requests. What they can reach: the hosts,
 //! storage and events they were allowed, nothing else (no files, no sockets, no
 //! environment).
 
@@ -26,7 +27,7 @@ pub mod manifest;
 pub mod runtime;
 pub mod settings;
 
-pub use manifest::{Capabilities, Manifest, RouteSpec, TaskSpec};
+pub use manifest::{Capabilities, Manifest, RouteSpec, TaskSpec, UiPage, UiScript, UiSlot, UiSpec};
 use runtime::Sandbox;
 pub use runtime::{
     CallError, Image, ImageKind, ItemMetadata, Limits, LookupQuery, MediaKind, PluginContext,
@@ -465,6 +466,22 @@ impl PluginHost {
     pub fn routes(&self, id: &str) -> Option<(Vec<RouteSpec>, PluginState)> {
         let plugin = self.loaded(id)?;
         Some((plugin.manifest.routes.clone(), plugin.state()))
+    }
+
+    /// The manifests of the running plugins that add to the app (`provides: ["ui"]`), with
+    /// what was approved for each, in id order.
+    pub fn running_ui(&self) -> Vec<(Manifest, Capabilities)> {
+        self.inner
+            .plugins
+            .read()
+            .expect("plugins lock")
+            .values()
+            .filter(|p| p.manifest.provides("ui") && p.running())
+            .map(|p| {
+                let granted = p.status.lock().expect("status lock").granted.clone();
+                (p.manifest.clone(), granted)
+            })
+            .collect()
     }
 
     /// Calls a plugin's `routes` export. The caller has already checked that the manifest

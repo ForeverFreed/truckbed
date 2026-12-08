@@ -7171,6 +7171,36 @@
         }
       }
     },
+    "/api/v1/ui/extensions": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "What the caller's running plugins add to the app: slots, pages and scripts, each listed\nonly when the caller may call its route (the same check as the route itself). Scripts are\nlisted only while `plugins.allow_scripts` is on, for plugins whose scripts were approved.\nOff, waiting for approval or needing settings: not listed. Plugins turned off on the\nserver: an empty list.",
+        "operationId": "ui_extensions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UiExtensionsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -8385,9 +8415,17 @@
             "type": "boolean",
             "description": "It answers HTTP requests from signed-in accounts (the plugin's `routes`)."
           },
+          "scripts": {
+            "type": "boolean",
+            "description": "It brings scripts the app loads with the full access of whoever is signed in\n(`ui.scripts`; loaded only while `plugins.allow_scripts` is on)."
+          },
           "storage": {
             "type": "boolean",
             "description": "A private key-value store."
+          },
+          "ui": {
+            "type": "boolean",
+            "description": "It adds slots or pages to the app (the plugin's `ui`)."
           }
         }
       },
@@ -12313,6 +12351,7 @@
           "updatedAt",
           "tasks",
           "routes",
+          "ui",
           "hasSettings"
         ],
         "properties": {
@@ -12369,7 +12408,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Extension points: `events`, `metadata`, `routes`, `tasks`."
+            "description": "Extension points: `events`, `metadata`, `routes`, `tasks`, `ui`."
           },
           "routes": {
             "type": "array",
@@ -12391,6 +12430,10 @@
             "items": {
               "$ref": "#/components/schemas/PluginTaskDto"
             }
+          },
+          "ui": {
+            "$ref": "#/components/schemas/PluginUiDto",
+            "description": "What it adds to the app (when it provides `ui`; empty lists otherwise)."
           },
           "updatedAt": {
             "type": "integer",
@@ -12512,14 +12555,95 @@
           }
         }
       },
+      "PluginUiDto": {
+        "type": "object",
+        "description": "What a plugin adds to the app (its manifest's `ui`).",
+        "required": [
+          "slots",
+          "pages",
+          "scripts"
+        ],
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiPageDto"
+            }
+          },
+          "scripts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiScriptDto"
+            }
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiSlotDto"
+            }
+          }
+        }
+      },
+      "PluginUiExtensionsDto": {
+        "type": "object",
+        "description": "What one running plugin adds to the app, for the caller.",
+        "required": [
+          "id",
+          "name",
+          "slots",
+          "pages",
+          "scripts",
+          "imageHosts"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin's id: its routes are at `/api/v1/plugins/{id}/http{route}`."
+          },
+          "imageHosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hosts the plugin is approved to contact: pictures it names may come from these (over\n`https`) or from its own routes. `*` means any host."
+          },
+          "name": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiPageDto"
+            }
+          },
+          "scripts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiScriptDto"
+            },
+            "description": "Empty unless `plugins.allow_scripts` is on and the plugin's scripts were approved."
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiSlotDto"
+            }
+          }
+        }
+      },
       "PluginsView": {
         "type": "object",
         "required": [
           "enabled",
           "plugins",
-          "broken"
+          "broken",
+          "allowScripts"
         ],
         "properties": {
+          "allowScripts": {
+            "type": "boolean",
+            "description": "`plugins.allow_scripts`: the app loads approved plugin scripts."
+          },
           "broken": {
             "type": "array",
             "items": {
@@ -14154,6 +14278,87 @@
             ]
           }
         }
+      },
+      "UiExtensionsView": {
+        "type": "object",
+        "description": "What the caller's running plugins add to the app.",
+        "required": [
+          "plugins"
+        ],
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginUiExtensionsDto"
+            },
+            "description": "By plugin id; each plugin's entries in its manifest's order. Plugins that add nothing\nthe caller may use are left out."
+          }
+        }
+      },
+      "UiPageDto": {
+        "type": "object",
+        "description": "A page of a plugin's own: the route answers one HTML document.",
+        "required": [
+          "id",
+          "title",
+          "route"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique in the plugin (lowercase letters, digits, `_`)."
+          },
+          "route": {
+            "type": "string",
+            "description": "The route below `/api/v1/plugins/{id}/http` (`GET`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its entry in the navigation, shown as text."
+          }
+        }
+      },
+      "UiScriptDto": {
+        "type": "object",
+        "description": "A script the app loads: the route answers JavaScript.",
+        "required": [
+          "route"
+        ],
+        "properties": {
+          "route": {
+            "type": "string",
+            "description": "The route below `/api/v1/plugins/{id}/http` (`GET`)."
+          }
+        }
+      },
+      "UiSlotDto": {
+        "type": "object",
+        "description": "A slot a plugin fills: TruckBed draws what the route answers (JSON).",
+        "required": [
+          "slot",
+          "title",
+          "route"
+        ],
+        "properties": {
+          "route": {
+            "type": "string",
+            "description": "The route below `/api/v1/plugins/{id}/http`: `GET` the results, `POST` an action."
+          },
+          "slot": {
+            "$ref": "#/components/schemas/UiSlotName"
+          },
+          "title": {
+            "type": "string",
+            "description": "The section's heading, shown as text."
+          }
+        }
+      },
+      "UiSlotName": {
+        "type": "string",
+        "description": "A place in the app a plugin can add to (`manifest::UI_SLOTS`).",
+        "enum": [
+          "search_results"
+        ]
       },
       "UpdateDestinationRequest": {
         "type": "object",

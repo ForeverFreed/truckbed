@@ -46,6 +46,18 @@ impl Plugin for Hello {
 export_plugin!(Hello);
 ```
 
+## Adding to the app
+
+A plugin that provides `ui` names in its manifest what it adds to the app: a slot (a section of results in search), pages, or scripts, each served by one of its routes. There's nothing to export for it beyond `routes`. The manifest's `ui` section, the JSON a slot's route answers, and the trust rules for scripts are in [`docs/plugins.md`](../docs/plugins.md#ui-extensions). The app drawing them is *(planned)*.
+
+```json
+"provides": ["routes", "ui"],
+"routes": [{ "path": "/search", "methods": ["GET", "POST"] }],
+"ui": { "slots": [{ "slot": "search_results", "title": "My results", "route": "/search" }] }
+```
+
+`testing/probe/` has one of each, with the answers the app's tests expect.
+
 ## A plugin outside this repo
 
 The SDK isn't on crates.io yet, so depend on it from git. A plugin is a `cdylib` crate:
