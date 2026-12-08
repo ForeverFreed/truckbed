@@ -57,6 +57,7 @@ What works today:
 - Optional open sign-up, invite links, email confirmation and password reset over SMTP.
 - Two-step sign-in with an authenticator app (plus recovery codes) or passkeys, optionally required for admins or everyone. Passwordless sign-in with a passkey.
 - Quick connect: a TV shows a code, you approve it from your phone.
+- Admins see when each account was last active, list the accounts inactive for 3, 6 or 12 months, and can email someone a password reset link.
 
 **Dashboard**
 - Every server setting in one place, rendered from the typed settings registry, so nothing can be missing: search, defaults and reset per field, a restart flow, an audit log, export/import.
