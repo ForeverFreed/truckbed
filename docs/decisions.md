@@ -127,11 +127,24 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 ### Local and remote networks
 
-*2026-12-06*
+*2026-12-06, limits 2026-12-07*
 
-- **Decision:** a local-networks setting *(planned)*, private address ranges by default, decides which streams are remote. Remote stream counts and the remote bitrate limit apply only to those.
-- **Rejected:** fixed private ranges (a VPN or a routed network couldn't be counted as local), and limits on every stream alike.
-- **Consequences:** the client's address comes from the same trusted-proxy handling as the sign-in throttle.
+- **Decision:** `server.local_networks` *(planned)*, a list of address ranges, decides which streams are remote. Default: the private IPv4 ranges, loopback, link-local and IPv6 unique-local. It applies when saved.
+- **Not in the default:** `100.64.0.0/10`. Carriers use it as well as overlay VPNs, so an owner whose VPN uses it adds it.
+- **A playback is local or remote for its whole life**, by the address it started from. A playback whose address isn't known is remote.
+- **Remote stream count** *(planned)*: a role says how many remote playbacks one of its accounts may run at once (0 for no limit; the Admin role has none). One more is refused with 429 `remote_stream_limit`. A stream that replaces the caller's own (`replacesSession`) doesn't count twice.
+- **Remote bitrate limit** *(planned)*: one server setting, in Mbit/s, 0 for none. It caps what a remote client may be sent, like the client's own limit: a file above it is converted, and an adaptive stream offers no rendition above it.
+- **Rejected:** fixed private ranges (a VPN or a routed network couldn't be counted as local), limits on every stream alike, and a bitrate limit per role.
+- **Consequences:** the client's address comes from the same trusted-proxy handling as the sign-in throttle. The count is checked and taken in one step, like the transcode slots.
+
+### Branding
+
+*2026-12-07*
+
+- **Decision** *(planned)*: the app shell, the signed-out pages and the browser tab show `server.name`. An uploaded logo replaces TruckBed's mark in the same places. The About page keeps TruckBed's name and notices.
+- **The logo** is a PNG, JPEG or WebP file of at most 1 MiB, uploaded on Server → Appearance (`manage_settings`) and kept in the data folder. Anyone can fetch it, since the sign-in page shows it.
+- **Not offered:** SVG logos (a file anyone can fetch from the server's own address must not be able to carry scripts), a logo per theme, and replacing the favicon or the installed app's icon.
+- **Consequences:** `GET /system/info` says whether there is a logo. Open clients pick up a new one without a reload.
 
 ### Watch history and statistics
 
@@ -207,6 +220,9 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Rejected:** one slot per ffmpeg process. A quality switch briefly needs two encoders, so a full server couldn't switch quality at all.
 - **Refused, not queued:** a start over either limit gets 503 with `Retry-After`.
 - **Replacing a session:** a playback request can name the caller's session it replaces (`replacesSession`). That one ends first, so changing quality, audio or burned-in subtitles needs no second slot.
+- **A cap per encoder kind** *(planned)*: `max_transcodes` splits into one cap for videos the software encoder converts and one for videos the graphics card encodes. A video counts by the encoder it starts with. The per-user cap counts both.
+- **A full kind is refused** *(planned)*: with every graphics-card slot taken the next such transcode gets 503, even when a software slot is free. Rejected: running it on the software encoder, and a setting to choose.
+- **The old key** `transcoding.max_transcodes` in a `truckbed.toml` still starts the server *(planned)*: it sets both caps and is dropped at the next save.
 
 ### Every playback is a session
 
@@ -300,7 +316,17 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Upgrade:** old admins join the Admin role and everyone else the default role, which starts with every library, file details and no permission. An account that saw every library follows the role; a restricted one keeps its list as mode `own`. Invites are mapped the same way.
 - **Live streams** end when what their account may see changes, also when that comes from an edit to its role. Roles publish `role_created`, `role_updated` and `role_deleted` events.
 - **Rejected:** roles with no per-user override; roles for feature switches only with library access left per user; a built-in kids role; one event per member when a role changes.
+- **Remote streams** *(planned)*: a role holds how many [remote playbacks](#local-and-remote-networks) one of its accounts may run at once.
 - **Offline downloads** are one of the permissions *(planned)*. There is no "download the original file" button in the browser; the permission covers only downloads in the apps *(planned)*.
+
+### Inactive accounts and reset emails
+
+*2026-12-07*
+
+- **Decision** *(planned)*: an account records when it was last active (a signed-in request, at most once a minute), and keeps that when its devices are signed out. The Users page filters to accounts inactive for 3, 6 or 12 months.
+- **Never active** counts from when the account was made. On upgrade the time comes from the account's remaining devices.
+- **Reset email** *(planned)*: someone with `manage_users` sends the password-reset email to an account's saved address. It follows the rules for setting that account's password, and is offered only where email links can be sent.
+- **Rejected:** deleting inactive accounts automatically, and working activity out from devices alone (signing a device out would make the account look unused).
 
 ### Account settings apply when saved
 
@@ -348,6 +374,31 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Sandbox:** network access is a host function (`http-fetch`) checked against the approved hosts, redirects included; WASI sockets, files and environment stay off. Each plugin runs in its own store with a memory cap (all of its memories and tables together) and a time budget per call; three crashes in a row turn it off.
 - **Ids** are `snake_case`, because they name the settings table (`[plugin.<id>]`) and env vars (`TRUCKBED__PLUGIN__<ID>__<KEY>`).
 - **Examples:** a webhook notifier, Wikidata metadata, and TheTVDB metadata with the owner's own key (a plugin setting). There is no project TVDB key.
+
+### Plugin routes
+
+*2026-12-07*
+
+- **Decision** *(planned)*: interface 1.1 adds an HTTP export. A plugin that provides `routes` lists them in its manifest (path, methods, an optional permission) and answers them under `/api/v1/plugins/{id}/http/…`.
+- **Who may call:** signed-in accounts only. A route can also require one of the four permissions. A path the manifest doesn't list is a 404 the plugin never sees.
+- **Rejected:** unauthenticated routes (also as an approved capability), and admin-only by default.
+- **The plugin is told who calls** (account id, username, display name, permissions) and gets the method, path, query, a short list of headers and the body. It never sees cookies or tokens.
+- **Answers can't run in the app's origin:** every answer carries `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`, so a plugin's HTML opened in a tab has no access to the viewer's session.
+- **Approval:** answering requests is a capability. A plugin that starts to provide `routes` waits for approval again.
+- **Compatibility:** plugins built for 1.0 keep loading; a test loads one built against the 1.0 interface.
+
+### Plugin UI extensions
+
+*2026-12-07*
+
+- **Decision** *(planned)*: a plugin adds to the UI in three ways, each named in its manifest and each built on its [routes](#plugin-routes).
+- **Slots:** the plugin names a slot and a route; TruckBed's own components draw what the route returns as JSON. No plugin code runs in the browser. The first slot is a section of results in search, with actions on each result.
+- **Pages:** a route returns one HTML document, shown in a sandboxed frame without the app's origin, under its own entry in the navigation. It reaches only its own plugin's routes, through a message bridge that also hands it the theme.
+- **Scripts:** a route returns JavaScript the app loads for every signed-in account. It runs with that account's full access and nothing sandboxes it. It is for plugins the server's owner trusts completely.
+- **Scripts are off twice over:** `plugins.allow_scripts` (default off) and a capability of its own, approved per plugin behind a warning that says what it can do. Without both nothing is loaded.
+- **No promised script API:** a script gets the page and the HTTP API. The app's components and DOM are not a stable interface, and the docs say so.
+- **Rejected:** slots only (whole pages need more than fixed shapes), and scripts as an ordinary capability beside network and storage.
+- **Consequences:** slots work on TVs and follow the theme by construction; pages must style themselves from the tokens the bridge hands over.
 
 ### Seerr is a plugin
 

@@ -85,7 +85,9 @@ When work changes the status of an area, update this file in the same commit.
 
 **Done:** the WebAssembly plugin host with event hooks, metadata providers, scheduled tasks and settings; capability approval; install by upload or plugins folder; the Rust SDK; example plugins (webhook, Wikidata, TheTVDB); the Server → Plugins pages. Reference: [`docs/plugins.md`](plugins.md).
 
-**Later**, as new 1.x interfaces: custom HTTP routes, auth providers (LDAP, OIDC), UI extensions, and installing from repositories with signing.
+**Next**, as new 1.x interfaces *(planned)*: [custom HTTP routes](decisions.md#plugin-routes), then [UI extensions](decisions.md#plugin-ui-extensions).
+
+**Later:** auth providers (LDAP, OIDC), and installing from repositories with signing.
 
 ### Player and platform interfaces
 
@@ -181,7 +183,7 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 4. Stream limits and transcode caps
 
-Touches the playback decision and the transcode slots ([decision](decisions.md#transcode-slots)). Needs groups 1 and 2.
+Touches the playback decision and the transcode slots (decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.md#local-and-remote-networks)). Needs groups 1 and 2.
 
 - **New:** a local-networks setting, private address ranges by default. A stream from any other address is remote ([decision](decisions.md#local-and-remote-networks)).
 - **New:** a bitrate limit for each remote stream.
@@ -294,12 +296,14 @@ Touches the playback decision and the transcode slots ([decision](decisions.md#t
 
 ### 13. User administration
 
-Additions to the Users pages.
+Additions to the Users pages ([decision](decisions.md#inactive-accounts-and-reset-emails)).
 
 - **New:** a list of users who haven't been active for 3, 6 or 12 months, for pruning. Sessions already record when they were last seen.
 - **Changes:** an admin can set a user's password. A button also sends the password-reset email to the user's saved address, where email is set up.
 
 ### 14. Branding
+
+[Decision](decisions.md#branding).
 
 - **Changes:** `server.name` exists and shows in emails, invites and authenticator apps, but the app shell shows "TruckBed". The shell and the signed-out pages show the server's name.
 - **New:** the owner uploads a logo that replaces TruckBed's in the same places.
