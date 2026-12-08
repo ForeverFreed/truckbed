@@ -2502,6 +2502,8 @@ export interface components {
             events?: string[];
             /** @description Hosts it may send requests to (any port); `*` means any host. */
             network?: string[];
+            /** @description It answers HTTP requests from signed-in accounts (the plugin's `routes`). */
+            routes?: boolean;
             /** @description A private key-value store. */
             storage?: boolean;
         };
@@ -4039,8 +4041,10 @@ export interface components {
             /** Format: int64 */
             installedAt: number;
             name: string;
-            /** @description Extension points: `events`, `metadata`, `tasks`. */
+            /** @description Extension points: `events`, `metadata`, `routes`, `tasks`. */
             provides: string[];
+            /** @description The HTTP routes it answers (when it provides `routes`). */
+            routes: components["schemas"]["PluginRouteDto"][];
             /** Format: int64 */
             size: number;
             state: components["schemas"]["PluginStateDto"];
@@ -4048,6 +4052,14 @@ export interface components {
             /** Format: int64 */
             updatedAt: number;
             version: string;
+        };
+        /** @description An HTTP route a plugin answers, at `/api/v1/plugins/{id}/http{path}`. */
+        PluginRouteDto: {
+            /** @description `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. */
+            methods: string[];
+            /** @description `/search` (exactly that path), or `/items/*` (`/items` and every path below it). */
+            path: string;
+            permission?: components["schemas"]["Permission"] | null;
         };
         PluginSettingsView: {
             /** @description Settings set by environment variables: they can't be changed here. */

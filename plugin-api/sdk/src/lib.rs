@@ -23,6 +23,9 @@
 //! Build it with `cargo build --release --target wasm32-wasip2`; the `.wasm` file in
 //! `target/wasm32-wasip2/release` is the plugin. `docs/plugins.md` describes the manifest.
 //!
+//! A plugin that provides `routes` answers HTTP requests in [`Plugin::handle`]; see
+//! [`routes`] for the request and response and a few helpers.
+//!
 //! The server runs each plugin in its own sandbox and calls it one call at a time, so plain
 //! `static` state (a `Mutex`, `OnceLock`) is fine. The sandbox may be restarted at any time
 //! (after an error, an update, a settings change), so keep anything that must survive in
@@ -77,6 +80,14 @@ pub trait Plugin {
         let _ = query;
         Ok(None)
     }
+
+    /// An HTTP request to one of the manifest's `routes` (`provides: ["routes"]`). The server
+    /// has already checked the method, the path and the caller's permission. An error is
+    /// sent to the caller as 502 `plugin_failed`. Without an implementation: 404.
+    fn handle(request: routes::Request) -> Result<routes::Response, String> {
+        let _ = request;
+        Ok(routes::Response::not_found())
+    }
 }
 
 /// Exports a [`Plugin`] implementation as the component's entry points. Use it once, at the
@@ -118,6 +129,14 @@ macro_rules! export_plugin {
                 ::std::string::String,
             > {
                 <$plugin as $crate::Plugin>::lookup(query)
+            }
+        }
+
+        impl $crate::bindings::exports::truckbed::plugin::routes::Guest for __TruckBedPluginExport {
+            fn handle(
+                request: $crate::routes::Request,
+            ) -> ::std::result::Result<$crate::routes::Response, ::std::string::String> {
+                <$plugin as $crate::Plugin>::handle(request)
             }
         }
 
@@ -231,6 +250,105 @@ pub mod http {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect()
+    }
+}
+
+/// Answering HTTP requests (`provides: ["routes"]`, the manifest's `routes`). The server
+/// serves them at `/api/v1/plugins/<id>/http/<path>` to signed-in accounts.
+pub mod routes {
+    pub use super::bindings::exports::truckbed::plugin::routes::{Caller, Request, Response};
+
+    impl Request {
+        /// A request header (`content-type`, `accept` or `accept-language`; the server passes
+        /// no others).
+        pub fn header(&self, name: &str) -> Option<&str> {
+            self.headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.as_str())
+        }
+
+        /// The body as text (lossy UTF-8).
+        pub fn text(&self) -> String {
+            String::from_utf8_lossy(&self.body).into_owned()
+        }
+
+        /// The body parsed as JSON.
+        pub fn json<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
+            serde_json::from_slice(&self.body).map_err(|e| format!("bad JSON body: {e}"))
+        }
+
+        /// A query parameter's first value, decoded (`+` is a space).
+        pub fn query_param(&self, name: &str) -> Option<String> {
+            self.query.split('&').find_map(|pair| {
+                let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+                (decode(key) == name).then(|| decode(value))
+            })
+        }
+    }
+
+    impl Response {
+        /// `status` with `body` of type `content_type`.
+        pub fn new(status: u16, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+            Self {
+                status,
+                headers: vec![("content-type".into(), content_type.into())],
+                body: body.into(),
+            }
+        }
+
+        /// `status` with `value` as JSON.
+        pub fn json(status: u16, value: &serde_json::Value) -> Self {
+            Self::new(status, "application/json", value.to_string())
+        }
+
+        /// `status` with plain text.
+        pub fn text(status: u16, text: &str) -> Self {
+            Self::new(status, "text/plain; charset=utf-8", text)
+        }
+
+        /// 200 with an HTML document. The server serves it sandboxed: no scripts, and no
+        /// access to the viewer's session.
+        pub fn html(html: &str) -> Self {
+            Self::new(200, "text/html; charset=utf-8", html)
+        }
+
+        /// 404 with a JSON body like the server's own (`{"code":"not_found",...}`).
+        pub fn not_found() -> Self {
+            Self::json(
+                404,
+                &serde_json::json!({ "code": "not_found", "message": "not found" }),
+            )
+        }
+
+        /// Adds a header (only the ones the server passes on reach the caller: see the WIT).
+        pub fn with_header(mut self, name: &str, value: &str) -> Self {
+            self.headers.push((name.into(), value.into()));
+            self
+        }
+    }
+
+    /// Percent-decodes a query component (`+` is a space). Invalid escapes are kept as they are.
+    pub fn decode(s: &str) -> String {
+        let bytes = s.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        let hex = |b: u8| (b as char).to_digit(16);
+        while i < bytes.len() {
+            match bytes[i] {
+                b'+' => out.push(b' '),
+                b'%' if i + 2 < bytes.len() => match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                    (Some(high), Some(low)) => {
+                        out.push((high * 16 + low) as u8);
+                        i += 2;
+                    }
+                    _ => out.push(b'%'),
+                },
+                b => out.push(b),
+            }
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
     }
 }
 

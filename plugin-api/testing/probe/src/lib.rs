@@ -1,8 +1,8 @@
-//! Test plugin for the plugin host's tests (`crates/plugin-host/tests`). Each task exercises
-//! one host function or one way of misbehaving.
+//! Test plugin for the plugin host's tests (`crates/plugin-host/tests`, `crates/api/tests`).
+//! Each task and route exercises one host function or one way of misbehaving.
 
 use truckbed_plugin_sdk::{
-    Event, Image, ImageKind, ItemMetadata, LookupQuery, Plugin, export_plugin, http, log,
+    Event, Image, ImageKind, ItemMetadata, LookupQuery, Plugin, export_plugin, http, log, routes,
     serde_json, settings_json, storage,
 };
 
@@ -110,6 +110,72 @@ impl Plugin for Probe {
                 None => vec![],
             },
         }))
+    }
+
+    fn handle(request: routes::Request) -> Result<routes::Response, String> {
+        // Counts every call, so tests can tell the server answered without calling it.
+        let calls = storage::get_string("http_calls")
+            .and_then(|n| n.parse::<u32>().ok())
+            .unwrap_or(0);
+        storage::set("http_calls", (calls + 1).to_string().as_bytes())?;
+        let echo = || {
+            routes::Response::json(
+                200,
+                &serde_json::json!({
+                    "method": request.method,
+                    "path": request.path,
+                    "query": request.query,
+                    "headers": request.headers,
+                    "body": request.text(),
+                    "caller": {
+                        "userId": request.caller.user_id,
+                        "username": request.caller.username,
+                        "displayName": request.caller.display_name,
+                        "permissions": request.caller.permissions,
+                    },
+                }),
+            )
+        };
+        let path = request.path.as_str();
+        match path {
+            "/echo" | "/admin" => Ok(echo()),
+            _ if path.starts_with("/files") => Ok(echo()),
+            "/slow" => loop {
+                std::hint::spin_loop();
+            },
+            "/panic" => panic!("probe panicked in a route"),
+            "/fail" => Err("probe route failed".into()),
+            // Any status, `?code=302`.
+            "/status" => {
+                let code = request
+                    .query_param("code")
+                    .and_then(|c| c.parse().ok())
+                    .unwrap_or(200);
+                Ok(routes::Response::text(code, "status")
+                    .with_header("location", "https://example.com/"))
+            }
+            "/headers" => Ok(routes::Response::text(200, "headers")
+                .with_header("set-cookie", "truckbed_session=stolen")
+                .with_header("location", "https://example.com/")
+                .with_header("content-security-policy", "default-src *")
+                .with_header("access-control-allow-origin", "*")
+                .with_header("x-probe", "1")
+                .with_header("Cache-Control", "max-age=60")
+                .with_header("etag", "\"probe\"")
+                .with_header("content-language", "en")
+                .with_header("content-disposition", "inline")
+                .with_header("last-modified", "Mon, 07 Dec 2026 00:00:00 GMT")),
+            "/page" => Ok(routes::Response::html(
+                "<!doctype html><title>Probe</title><script>document.title = 'ran'</script><p>Probe page</p>",
+            )),
+            // One byte over the 16 MiB a route may answer.
+            "/huge" => Ok(routes::Response::new(
+                200,
+                "application/octet-stream",
+                vec![b'x'; (16 << 20) + 1],
+            )),
+            _ => Ok(routes::Response::not_found()),
+        }
     }
 }
 

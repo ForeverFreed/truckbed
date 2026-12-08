@@ -9,8 +9,10 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use truckbed_core::model::Permission;
 use truckbed_plugin_host::{
-    BrokenPlugin, Capabilities, PluginError, PluginHost, PluginInfo, PluginState, settings,
+    BrokenPlugin, Capabilities, PluginError, PluginHost, PluginInfo, PluginState, RouteSpec,
+    settings,
 };
 use utoipa::ToSchema;
 
@@ -44,6 +46,9 @@ pub struct CapabilitiesDto {
     /// Server events it receives (`item_added`, ...).
     #[serde(default)]
     pub events: Vec<String>,
+    /// It answers HTTP requests from signed-in accounts (the plugin's `routes`).
+    #[serde(default)]
+    pub routes: bool,
 }
 
 impl From<&Capabilities> for CapabilitiesDto {
@@ -52,6 +57,7 @@ impl From<&Capabilities> for CapabilitiesDto {
             network: c.network.iter().cloned().collect(),
             storage: c.storage,
             events: c.events.iter().cloned().collect(),
+            routes: c.routes,
         }
     }
 }
@@ -62,6 +68,35 @@ impl From<CapabilitiesDto> for Capabilities {
             network: c.network.into_iter().collect(),
             storage: c.storage,
             events: c.events.into_iter().collect(),
+            routes: c.routes,
+        }
+    }
+}
+
+/// An HTTP route a plugin answers, at `/api/v1/plugins/{id}/http{path}`.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginRouteDto {
+    /// `/search` (exactly that path), or `/items/*` (`/items` and every path below it).
+    pub path: String,
+    /// `GET`, `POST`, `PUT`, `PATCH`, `DELETE`.
+    pub methods: Vec<String>,
+    /// The permission a caller needs; `null`: every signed-in account.
+    pub permission: Option<Permission>,
+}
+
+impl From<&RouteSpec> for PluginRouteDto {
+    fn from(r: &RouteSpec) -> Self {
+        Self {
+            path: r.path.clone(),
+            // In the usual order (GET, POST, ...), not sorted.
+            methods: truckbed_plugin_host::manifest::ROUTE_METHODS
+                .iter()
+                .filter(|m| r.methods.contains(**m))
+                .map(|m| (*m).to_owned())
+                .collect(),
+            // The manifest was checked against the same list when the plugin loaded.
+            permission: r.permission.as_deref().and_then(|p| p.parse().ok()),
         }
     }
 }
@@ -86,7 +121,7 @@ pub struct PluginDto {
     pub description: String,
     pub author: Option<String>,
     pub homepage: Option<String>,
-    /// Extension points: `events`, `metadata`, `tasks`.
+    /// Extension points: `events`, `metadata`, `routes`, `tasks`.
     pub provides: Vec<String>,
     pub state: PluginStateDto,
     /// What this version asks for: approve exactly this to enable it.
@@ -101,6 +136,8 @@ pub struct PluginDto {
     pub installed_at: i64,
     pub updated_at: i64,
     pub tasks: Vec<PluginTaskDto>,
+    /// The HTTP routes it answers (when it provides `routes`).
+    pub routes: Vec<PluginRouteDto>,
     /// It has settings (`GET /plugins/{id}/settings`).
     pub has_settings: bool,
 }
@@ -125,6 +162,7 @@ impl From<PluginInfo> for PluginDto {
                     last_run_at: info.task_runs.get(&t.name).copied(),
                 })
                 .collect(),
+            routes: m.routes.iter().map(Into::into).collect(),
             capabilities: (&m.capabilities).into(),
             id: m.id,
             name: m.name,

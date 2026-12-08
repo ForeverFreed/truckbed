@@ -7621,6 +7621,10 @@
             },
             "description": "Hosts it may send requests to (any port); `*` means any host."
           },
+          "routes": {
+            "type": "boolean",
+            "description": "It answers HTTP requests from signed-in accounts (the plugin's `routes`)."
+          },
           "storage": {
             "type": "boolean",
             "description": "A private key-value store."
@@ -11541,6 +11545,7 @@
           "installedAt",
           "updatedAt",
           "tasks",
+          "routes",
           "hasSettings"
         ],
         "properties": {
@@ -11597,7 +11602,14 @@
             "items": {
               "type": "string"
             },
-            "description": "Extension points: `events`, `metadata`, `tasks`."
+            "description": "Extension points: `events`, `metadata`, `routes`, `tasks`."
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginRouteDto"
+            },
+            "description": "The HTTP routes it answers (when it provides `routes`)."
           },
           "size": {
             "type": "integer",
@@ -11619,6 +11631,38 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "PluginRouteDto": {
+        "type": "object",
+        "description": "An HTTP route a plugin answers, at `/api/v1/plugins/{id}/http{path}`.",
+        "required": [
+          "path",
+          "methods"
+        ],
+        "properties": {
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`GET`, `POST`, `PUT`, `PATCH`, `DELETE`."
+          },
+          "path": {
+            "type": "string",
+            "description": "`/search` (exactly that path), or `/items/*` (`/items` and every path below it)."
+          },
+          "permission": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Permission",
+                "description": "The permission a caller needs; `null`: every signed-in account."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

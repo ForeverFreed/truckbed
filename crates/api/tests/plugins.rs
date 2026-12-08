@@ -12,11 +12,15 @@ use axum::http::{Method, StatusCode};
 use common::{Harness, wait_for};
 use serde_json::{Value, json};
 
-fn probe() -> Vec<u8> {
+fn built(name: &str) -> Vec<u8> {
     let dir = std::env::var_os("TRUCKBED_TEST_PLUGINS")
         .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let file = PathBuf::from(dir).join("truckbed_plugin_probe.wasm");
+    let file = PathBuf::from(dir).join(format!("truckbed_plugin_{name}.wasm"));
     std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+fn probe() -> Vec<u8> {
+    built("probe")
 }
 
 /// The settings API with the `plugin` section, and a plugin host when `with_plugins`.
@@ -124,10 +128,22 @@ async fn install_approve_configure_and_remove_a_plugin() {
     assert_eq!(p["id"], "probe");
     assert_eq!(p["state"], "disabled");
     assert_eq!(p["hasSettings"], true);
-    assert_eq!(p["provides"], json!(["events", "metadata", "tasks"]));
+    assert_eq!(
+        p["provides"],
+        json!(["events", "metadata", "routes", "tasks"])
+    );
     assert_eq!(
         p["capabilities"],
-        json!({"network": ["127.0.0.1"], "storage": true, "events": ["item_added", "library_scan_finished"]})
+        json!({"network": ["127.0.0.1"], "storage": true, "events": ["item_added", "library_scan_finished"], "routes": true})
+    );
+    assert_eq!(p["routes"].as_array().unwrap().len(), 10);
+    assert_eq!(
+        p["routes"][2],
+        json!({"path": "/admin", "methods": ["GET"], "permission": "manage_plugins"})
+    );
+    assert_eq!(
+        p["routes"][0],
+        json!({"path": "/echo", "methods": ["GET", "POST", "PUT", "PATCH", "DELETE"], "permission": null})
     );
     assert_eq!(
         p["tasks"][0],
@@ -160,6 +176,20 @@ async fn install_approve_configure_and_remove_a_plugin() {
             "/api/v1/plugins/probe/enable",
             Some(&admin),
             Some(json!({"capabilities": {"network": ["127.0.0.1"], "storage": true}})),
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    assert_eq!(r.json()["code"], "capabilities_changed");
+    // Everything but answering requests isn't enough either.
+    let mut without_routes = p["capabilities"].clone();
+    without_routes["routes"] = false.into();
+    let r = h
+        .send(
+            Method::POST,
+            "/api/v1/plugins/probe/enable",
+            Some(&admin),
+            Some(json!({"capabilities": without_routes})),
             &[],
         )
         .await;
