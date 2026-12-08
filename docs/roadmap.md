@@ -85,7 +85,9 @@ When work changes the status of an area, update this file in the same commit.
 
 **Done:** the WebAssembly plugin host with event hooks, metadata providers, scheduled tasks and settings; capability approval; install by upload or plugins folder; the Rust SDK; example plugins (webhook, Wikidata, TheTVDB); the Server → Plugins pages. Reference: [`docs/plugins.md`](plugins.md).
 
-**Next**, as new 1.x interfaces *(planned)*: [custom HTTP routes](decisions.md#plugin-routes), then [UI extensions](decisions.md#plugin-ui-extensions).
+**Built** as interface 1.1: [HTTP routes](decisions.md#plugin-routes) under `/api/v1/plugins/{id}/http/…` ([reference](plugins.md#routes)).
+
+**Next**, as a new 1.x interface *(planned)*: [UI extensions](decisions.md#plugin-ui-extensions).
 
 **Later:** auth providers (LDAP, OIDC), and installing from repositories with signing.
 
@@ -150,11 +152,11 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 1. Roles and permissions
 
-**Built**, except the per-role settings below ([decision](decisions.md#roles-and-permissions)); the per-role theme rule is built with [themes](#3-themes), and the role's default languages with [group 7](#7-default-audio-and-subtitle-languages): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
+**Built**, except offline downloads below ([decision](decisions.md#roles-and-permissions)); the per-role theme rule is built with [themes](#3-themes), and the role's default languages with [group 7](#7-default-audio-and-subtitle-languages): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
 
 - **New**, set per role, each built with the feature it belongs to:
   - Playlists on or off: **built** with [playlists](#9-playlists).
-  - How many remote streams a user may run at once.
+  - How many remote streams a user may run at once: **built** with [stream limits](#4-stream-limits-and-transcode-caps).
   - Offline downloads on or off (takes effect when [downloads](#later) exist).
 
 **Open:**
@@ -183,12 +185,12 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 4. Stream limits and transcode caps
 
-Touches the playback decision and the transcode slots (decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.md#local-and-remote-networks)). Needs groups 1 and 2.
+**Built** (decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.md#local-and-remote-networks); settings: [local networks](settings.md#local-networks), [remote bitrate](settings.md#bitrate-limit-for-remote-streams), [conversions at once](settings.md#conversions-at-once)): `server.local_networks` decides which playbacks are remote; `playback.remote_max_bitrate_mbps` caps what a remote playback is sent; a role's remote stream count is taken in one step and refused with 429 `remote_stream_limit`; `transcoding.max_cpu_transcodes` and `transcoding.max_gpu_transcodes` replace `max_transcodes`, which an old config file may still set. Server → Activity marks remote streams.
 
-- **New:** a local-networks setting, private address ranges by default. A stream from any other address is remote ([decision](decisions.md#local-and-remote-networks)).
-- **New:** a bitrate limit for each remote stream.
-- **New:** the per-role remote stream count is enforced, atomically like the transcode slots.
-- **Changes:** `transcoding.max_transcodes` is one number for every encoder. It splits into a cap for CPU transcodes and a cap for GPU transcodes. The per-user cap stays.
+**Open:**
+- A graphics-card encoder falling back to software in mid-session is covered by a unit test of the slots only, not on a real card.
+- The two API tests that start playbacks at once use a stand-in ffmpeg script and run on Unix only.
+- A file whose bitrate isn't known is not converted for the remote limit, as for the client's own limit.
 
 ### 5. Hardware codec switches
 
@@ -296,22 +298,20 @@ Touches the playback decision and the transcode slots (decisions: [slots](decisi
 
 ### 13. User administration
 
-Additions to the Users pages ([decision](decisions.md#inactive-accounts-and-reset-emails)).
-
-- **New:** a list of users who haven't been active for 3, 6 or 12 months, for pruning. Sessions already record when they were last seen.
-- **Changes:** an admin can set a user's password. A button also sends the password-reset email to the user's saved address, where email is set up.
+**Built** ([decision](decisions.md#inactive-accounts-and-reset-emails), `DESIGN.md` §11): accounts record when they were last active; Server → Users shows it and filters to accounts inactive for 3, 6 or 12 months (`GET /users?inactiveMonths=`); Send reset email in the user dialog (`POST /users/{id}/password-reset`) mails the reset link to the account's confirmed address.
 
 ### 14. Branding
 
-[Decision](decisions.md#branding).
+**Built** ([decision](decisions.md#branding), `DESIGN.md` §5.1 and §11): the shell, the signed-out pages and the browser tab show `server.name`; Server → Appearance uploads a logo (`PUT`, `DELETE` and a public `GET /system/logo`; `logoUrl` in `GET /system/info`) that replaces TruckBed's mark in the same places. The About page and first-run setup keep TruckBed's name.
 
-- **Changes:** `server.name` exists and shows in emails, invites and authenticator apps, but the app shell shows "TruckBed". The shell and the signed-out pages show the server's name.
-- **New:** the owner uploads a logo that replaces TruckBed's in the same places.
-- The About page keeps TruckBed's name, licence notices and the TMDB notice.
+**Open:**
+- The page's built-in title shows "TruckBed" until the app has loaded.
+- No end-to-end test uploads a real logo; the upload is covered by the API tests and the UI by faked answers.
+- The Android shell is untested with a logo.
 
 ### 15. Seerr requests in search
 
-Waits for plugin UI extensions and custom routes ([Plugins](#plugins)), then is built as a plugin ([decision](decisions.md#seerr-is-a-plugin)).
+Waits for plugin UI extensions ([Plugins](#plugins)); plugin routes are built. Then it is built as a plugin ([decision](decisions.md#seerr-is-a-plugin)).
 
 - **New:** search also shows Seerr's results, to request a title. A title already in the library isn't listed twice.
 

@@ -196,7 +196,7 @@ Each plugin handles one call at a time (routes, events, tasks and lookups alike)
 |---|---|
 | Plugin file | 64 MiB |
 | Memory per plugin | 128 MiB |
-| Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 30 s (after waiting at most 10 s for the plugin to be free) |
+| Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 45 s (after waiting at most 10 s for the plugin to be free) |
 | Routes | 64 per plugin; requests up to 1 MiB, answers up to 16 MiB |
 | HTTP | 30 s per request, 16 MiB per response, 5 redirects; `http`/`https` only |
 | Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |

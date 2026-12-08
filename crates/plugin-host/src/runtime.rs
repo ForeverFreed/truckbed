@@ -85,7 +85,9 @@ impl Default for Limits {
             event: Duration::from_secs(60),
             lookup: Duration::from_secs(60),
             task: Duration::from_secs(10 * 60),
-            route: Duration::from_secs(30),
+            // Above `HTTP_TIMEOUT`: a route that waits on a server that never answers gets
+            // the fetch's error and can still answer, instead of running out of time.
+            route: Duration::from_secs(45),
             route_wait: Duration::from_secs(10),
             extra_hosts: Vec::new(),
         }
