@@ -32,7 +32,9 @@ import s from "./Ops.module.css";
  * progress and the full library index with Pause / Resume (for `manage_libraries`), and what's
  * playing right now, direct play included (for `manage_users`): who, on which device, from
  * where, since when and how, with a way to message a viewer, message everyone watching, or
- * stop a stream with an optional message. Updates live (events), polling as a fallback.
+ * stop a stream with an optional message. A remote stream (from outside the local networks) is
+ * marked, since it counts toward its account's remote stream limit. Updates live (events),
+ * polling as a fallback.
  */
 
 /** The longest message to a player, as the server allows it. */
@@ -65,7 +67,7 @@ export default function Activity() {
   /** Who the message dialog writes to: one playback's viewer, or everyone watching. */
   const [messaging, setMessaging] = useState<ActiveSession | "everyone" | null>(null);
   const hintId = useId();
-  const [visible, setVisible] = useState(["what", "who", "state", "device", "how", "quality", "speed", "progress", "stop"]);
+  const [visible, setVisible] = useState(["what", "who", "state", "network", "device", "how", "quality", "speed", "progress", "stop"]);
   const list = libraries.data ?? [];
   const nameOf = (id: number) => list.find((l) => l.id === id)?.name ?? "";
   const busy = Boolean(activity.data?.running || activity.data?.queued.length);
@@ -76,6 +78,12 @@ export default function Activity() {
     { id: "what", label: t("activity.colWhat"), width: 260, required: true, render: (x) => <span className={s.truncate} title={titleOf(x)}>{titleOf(x)}</span> },
     { id: "who", label: t("activity.colWho"), width: 130, render: (x) => x.username ?? "" },
     { id: "state", label: t("admin.activity.colState"), width: 120, render: (x) => <Badge tone={STATES[x.state].tone}>{t(STATES[x.state].label)}</Badge> },
+    {
+      id: "network",
+      label: t("admin.activity.colNetwork"),
+      width: 110,
+      render: (x) => (x.remote ? <Badge tone="info">{t("admin.activity.remote")}</Badge> : <span className={shared.muted}>{t("admin.activity.local")}</span>),
+    },
     {
       id: "device",
       label: t("admin.activity.colDevice"),

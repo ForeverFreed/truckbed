@@ -588,6 +588,8 @@ export const en = {
     noPicture: "This browser can't show this video.",
     cantPlay: "This video can't play on this device.",
     cantStart: "Couldn't start playback.",
+    remoteLimit: "You're already watching as many videos from outside the local network as your account allows.",
+    remoteLimitHelp: "Stop one of them, then try again.",
     interrupted: "Playback stopped. The connection to the server was interrupted.",
     stoppedByAdmin: "Playback was stopped by someone who manages this server.",
     pausedTooLong: "Playback stopped because it was paused for a long time.",

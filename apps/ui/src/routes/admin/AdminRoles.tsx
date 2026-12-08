@@ -35,14 +35,17 @@ import "@/i18n/languages";
 
 /**
  * Server → Roles (DESIGN.md §11): what each kind of account sees and manages. A role holds its
- * accounts' libraries, whether they see file details, whether they have playlists, which themes
- * they may pick, their default audio and subtitle languages, and up to four permissions. The built-in
+ * accounts' libraries, whether they see file details, whether they have playlists, how many
+ * streams from outside the local network each may run, which themes they may pick, their
+ * default audio and subtitle languages, and up to four permissions. The built-in
  * Admin role only takes a new name; the default role (what new sign-ups get) can't be deleted,
  * and neither can a role that still has users. Nobody changes a role that holds a permission
  * their own role lacks, or gives such a permission out.
  */
 
 const MAX_NAME = 64;
+/** The most remote streams a role can allow per account, as the server takes it. */
+const MAX_REMOTE_STREAMS = 100;
 
 /** A permission as a word in a list: "users", "libraries". */
 const SHORT = {
@@ -132,6 +135,7 @@ export default function AdminRoles() {
                       librariesText(t, role, libraries),
                       role.fileDetails ? t("admin.roles.detailsShown") : t("admin.roles.detailsHidden"),
                       !role.playlists && t("admin.roles.playlistsOff"),
+                      role.remoteStreams > 0 && t("admin.roles.remoteStreamsCount", { count: role.remoteStreams }),
                       managesText(t, role),
                       t("admin.roles.userCount", { count: role.userCount }),
                     ])}
@@ -200,13 +204,14 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
   const [libraryIds, setLibraryIds] = useState<number[]>(role?.libraryIds ?? []);
   const [fileDetails, setFileDetails] = useState(role?.fileDetails ?? true);
   const [playlists, setPlaylists] = useState(role?.playlists ?? true);
+  const [remoteStreams, setRemoteStreams] = useState(String(role?.remoteStreams ?? 0));
   const [permissions, setPermissions] = useState<Permission[]>(role?.permissions ?? []);
   const [chooseTheme, setChooseTheme] = useState(role?.chooseTheme ?? true);
   const [themeAccess, setThemeAccess] = useState<"all" | "some">(role?.allThemes === false ? "some" : "all");
   const [themeIds, setThemeIds] = useState<string[]>(role?.themeIds ?? []);
   const [languages, setLanguages] = useState<LanguageDefaults>(role?.languages ?? NO_LANGUAGES);
   const themes = useThemes().data?.themes ?? [];
-  const [errors, setErrors] = useState<{ name?: string; form?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string; remoteStreams?: string; form?: string }>({});
   const pending = create.isPending || update.isPending;
   // Managing libraries means every library: nothing to choose.
   const everyLibrary = permissions.includes("manage_libraries");
@@ -218,6 +223,9 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
     const errs: typeof errors = {};
     if (!trimmed) errs.name = t("admin.roles.nameRequired");
     else if (trimmed.length > MAX_NAME) errs.name = t("admin.roles.nameTooLong", { max: MAX_NAME });
+    const remote = Number(remoteStreams.trim());
+    if (!admin && (remoteStreams.trim() === "" || !Number.isInteger(remote) || remote < 0 || remote > MAX_REMOTE_STREAMS))
+      errs.remoteStreams = t("admin.roles.remoteStreamsInvalid", { max: MAX_REMOTE_STREAMS });
     setErrors(errs);
     if (Object.keys(errs).length) return;
     const body = {
@@ -231,7 +239,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       themeIds,
       languages,
       playlists,
-      remoteStreams: role?.remoteStreams ?? 0,
+      remoteStreams: remote,
     };
     const failed = (err: unknown) =>
       setErrors(
@@ -279,6 +287,8 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
               <dd>{t("admin.roles.detailsShown")}</dd>
               <dt>{t("admin.roles.playlists")}</dt>
               <dd>{t("admin.roles.playlistsOn")}</dd>
+              <dt>{t("admin.roles.remoteStreams")}</dt>
+              <dd>{t("admin.roles.remoteStreamsNoLimit")}</dd>
               <dt>{t("admin.roles.manageLabel")}</dt>
               <dd>{PERMISSIONS.map((p) => t(SHORT[p])).join(", ")}</dd>
               <dt>{t("admin.roles.themes")}</dt>
@@ -301,6 +311,20 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
             {!allLibraries && <LibraryChecklist libraries={libraries} ids={libraryIds} onChange={setLibraryIds} />}
             <Switch label={t("admin.roles.fileDetails")} description={t("admin.roles.fileDetailsHelp")} checked={fileDetails} onCheckedChange={setFileDetails} />
             <Switch label={t("admin.roles.playlists")} description={t("admin.roles.playlistsHelp")} checked={playlists} onCheckedChange={setPlaylists} />
+            <Field label={t("admin.roles.remoteStreams")} helper={t("admin.roles.remoteStreamsHelp")} error={errors.remoteStreams}>
+              {(p) => (
+                <TextInput
+                  {...p}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={MAX_REMOTE_STREAMS}
+                  step={1}
+                  value={remoteStreams}
+                  onChange={(e) => setRemoteStreams(e.target.value)}
+                />
+              )}
+            </Field>
             <Switch label={t("admin.roles.chooseTheme")} description={t("admin.roles.chooseThemeHelp")} checked={chooseTheme} onCheckedChange={setChooseTheme} />
             {chooseTheme && (
               <RadioGroup<"all" | "some">

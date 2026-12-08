@@ -106,7 +106,7 @@ type Choice = {
 };
 
 type Failure = {
-  kind: "unsupported" | "network" | "server" | "stopped" | "pausedTimeout";
+  kind: "unsupported" | "network" | "server" | "remoteLimit" | "stopped" | "pausedTimeout";
   detail?: string;
   /** The message someone stopped the session with. */
   message?: PlayerMessage | null;
@@ -397,7 +397,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       return;
     }
     setReconnect(null);
-    setFailure({ kind: "server", detail: errorDetail(e) });
+    setFailure({ kind: hasCode(e, "remote_stream_limit") ? "remoteLimit" : "server", detail: errorDetail(e) });
   });
 
   // Start (or restart) a playback session whenever something that shapes the stream changes.
@@ -1212,7 +1212,9 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
                 ? t("player.cantPlay")
                 : failure.kind === "server"
                   ? t("player.cantStart")
-                  : failure.kind === "stopped"
+                  : failure.kind === "remoteLimit"
+                    ? t("player.remoteLimit")
+                    : failure.kind === "stopped"
                     ? t("player.stoppedByAdmin")
                     : failure.kind === "pausedTimeout"
                       ? t("player.pausedTooLong")
@@ -1224,6 +1226,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
                 <p className={s.failureText}>{failure.message.text}</p>
               </div>
             )}
+            {failure.kind === "remoteLimit" && <p className={s.failureHelp}>{t("player.remoteLimitHelp")}</p>}
             {failure.kind === "unsupported" && (
               <p className={s.failureBody}>
                 {joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), codecName(audios.find((a) => a.index === choice.audio)?.codec)])}
