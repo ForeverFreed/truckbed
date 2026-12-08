@@ -23,6 +23,8 @@ pub struct User {
     pub permissions: Permissions,
     /// The role shows file details (size, bitrate, codecs).
     pub file_details: bool,
+    /// The role gives its accounts playlists.
+    pub playlists: bool,
     /// Where the libraries come from: the role, the role plus `own_library_ids`, or only
     /// `own_library_ids`.
     pub library_access: LibraryAccess,
@@ -120,6 +122,7 @@ struct UserRow {
     builtin: Option<String>,
     role_all_libraries: bool,
     file_details: bool,
+    playlists: bool,
     manage_users: bool,
     manage_libraries: bool,
     manage_settings: bool,
@@ -138,7 +141,7 @@ struct UserRow {
 /// A user row with its role's settings, read in one query.
 const SELECT: &str = "SELECT users.id, users.username, users.display_name, users.role_id,
     r.name AS role_name, r.builtin, r.all_libraries AS role_all_libraries, r.file_details,
-    r.manage_users, r.manage_libraries, r.manage_settings, r.manage_plugins,
+    r.playlists, r.manage_users, r.manage_libraries, r.manage_settings, r.manage_plugins,
     users.library_access, users.disabled, users.created_at,
     (SELECT updated_at FROM user_avatars a WHERE a.user_id = users.id) AS avatar_at,
     users.email, users.email_verified,
@@ -190,6 +193,7 @@ async fn hydrate(db: &Db, row: UserRow) -> Result<User> {
         builtin,
         permissions,
         file_details: row.file_details,
+        playlists: row.playlists,
         library_access,
         own_library_ids,
         all_libraries,
@@ -778,6 +782,7 @@ mod tests {
                 permissions,
                 themes: Default::default(),
                 languages: Default::default(),
+                playlists: false,
             },
             Permissions::ALL,
         )
@@ -807,7 +812,7 @@ mod tests {
         let user = get(&db, id).await.unwrap().unwrap();
         assert_eq!((user.role_id, user.role_name.as_str()), (kids, "Kids"));
         assert_eq!(user.builtin, None);
-        assert!(!user.file_details && !user.permissions.any());
+        assert!(!user.file_details && !user.playlists && !user.permissions.any());
         assert_eq!(user.library_access, LibraryAccess::Role);
         assert_eq!(
             (user.all_libraries, user.library_ids.as_slice()),

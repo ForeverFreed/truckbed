@@ -280,6 +280,7 @@ mod tests {
                     ids: vec![ThemeId::Custom(first), BuiltinTheme::Light.into()],
                 },
                 languages: Default::default(),
+                playlists: true,
             },
             Permissions::ALL,
         )

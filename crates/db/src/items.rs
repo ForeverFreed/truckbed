@@ -785,7 +785,7 @@ fn push_summary_select(qb: &mut QueryBuilder<Sqlite>, user_id: i64) {
 
 /// [`push_summary_select`] with extra columns, pushed (with their binds) by `extra` as
 /// `, expr AS name`.
-fn push_summary_select_with(
+pub(crate) fn push_summary_select_with(
     qb: &mut QueryBuilder<Sqlite>,
     user_id: i64,
     extra: impl FnOnce(&mut QueryBuilder<Sqlite>),
@@ -838,7 +838,7 @@ fn push_summary_select_with(
     qb.push_bind(user_id);
 }
 
-fn push_library_filter(qb: &mut QueryBuilder<Sqlite>, libraries: Option<&[i64]>) {
+pub(crate) fn push_library_filter(qb: &mut QueryBuilder<Sqlite>, libraries: Option<&[i64]>) {
     if let Some(ids) = libraries {
         qb.push(" AND i.library_id IN (");
         if ids.is_empty() {

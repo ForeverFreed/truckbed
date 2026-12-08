@@ -29,6 +29,8 @@ pub struct Role {
     pub themes: ThemePolicy,
     /// Default audio and subtitle languages for its accounts; each `None` for no default.
     pub languages: LanguageDefaults,
+    /// Its users have playlists.
+    pub playlists: bool,
     /// Accounts in the role.
     pub user_count: i64,
     pub created_at: i64,
@@ -106,6 +108,7 @@ pub struct NewRole {
     pub themes: ThemePolicy,
     /// Languages are stored as given: the caller hands in canonical codes.
     pub languages: LanguageDefaults,
+    pub playlists: bool,
 }
 
 /// Fields to change; `None` leaves a field as is.
@@ -120,6 +123,7 @@ pub struct RoleUpdate {
     pub themes: Option<ThemePolicy>,
     /// Replaces all three language defaults.
     pub languages: Option<LanguageDefaults>,
+    pub playlists: Option<bool>,
 }
 
 impl RoleUpdate {
@@ -131,6 +135,7 @@ impl RoleUpdate {
             || self.permissions.is_some()
             || self.themes.is_some()
             || self.languages.is_some()
+            || self.playlists.is_some()
     }
 }
 
@@ -150,6 +155,7 @@ pub(crate) struct RoleRow {
     pub audio_language: Option<String>,
     pub subtitle_language: Option<String>,
     pub subtitle_mode: Option<String>,
+    pub playlists: bool,
     pub created_at: i64,
 }
 
@@ -187,7 +193,7 @@ impl RoleRow {
 /// The permission columns are named after [`Permission`]'s strings (a test holds them to it).
 const COLUMNS: &str = "id, name, builtin, all_libraries, file_details, manage_users,
     manage_libraries, manage_settings, manage_plugins, choose_theme, all_themes, audio_language,
-    subtitle_language, subtitle_mode, created_at";
+    subtitle_language, subtitle_mode, playlists, created_at";
 
 /// The role a [`RoleRef`] names, read inside the caller's transaction.
 pub(crate) async fn resolve(
@@ -295,6 +301,7 @@ async fn hydrate(db: &Db, row: RoleRow) -> Result<Role> {
         name: row.name,
         all_libraries: row.all_libraries,
         file_details: row.file_details,
+        playlists: row.playlists,
         user_count,
         created_at: row.created_at,
     })
@@ -424,8 +431,8 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO roles (name, all_libraries, file_details, manage_users, manage_libraries,
              manage_settings, manage_plugins, choose_theme, all_themes, audio_language,
-             subtitle_language, subtitle_mode, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             subtitle_language, subtitle_mode, playlists, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&new.name)
     .bind(new.all_libraries)
@@ -439,6 +446,7 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     .bind(&new.languages.audio_language)
     .bind(&new.languages.subtitle_language)
     .bind(new.languages.subtitle_mode.map(SubtitleMode::as_str))
+    .bind(new.playlists)
     .bind(now)
     .bind(now)
     .fetch_one(&mut *tx)
@@ -482,6 +490,7 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
             manage_users = ?, manage_libraries = ?, manage_settings = ?, manage_plugins = ?,
             choose_theme = COALESCE(?, choose_theme),
             all_themes = COALESCE(?, all_themes),
+            playlists = COALESCE(?, playlists),
             updated_at = ?
          WHERE id = ?",
     )
@@ -494,6 +503,7 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
     .bind(permissions.has(Permission::ManagePlugins))
     .bind(update.themes.as_ref().map(|t| t.choose))
     .bind(update.themes.as_ref().map(|t| t.all))
+    .bind(update.playlists)
     .bind(now_ms())
     .bind(id)
     .execute(&mut *tx)
@@ -584,6 +594,7 @@ mod tests {
             permissions,
             themes: ThemePolicy::default(),
             languages: LanguageDefaults::default(),
+            playlists: true,
         }
     }
 
@@ -637,6 +648,7 @@ mod tests {
                 permissions: Permissions::NONE,
                 themes: ThemePolicy::default(),
                 languages: LanguageDefaults::default(),
+                playlists: false,
             },
             Permissions::ALL,
         )
@@ -646,7 +658,7 @@ mod tests {
         assert_eq!(role.name, "Kids");
         assert_eq!(role.builtin, None);
         assert_eq!(role.library_ids, vec![lib]);
-        assert!(!role.all_libraries && !role.file_details);
+        assert!(!role.all_libraries && !role.file_details && !role.playlists);
         assert_eq!(role.user_count, 0);
 
         let dup = create(&db, &new_role("kids", Permissions::NONE), Permissions::ALL)
@@ -942,6 +954,10 @@ mod tests {
                 library_ids: Some(vec![]),
                 ..Default::default()
             },
+            RoleUpdate {
+                playlists: Some(false),
+                ..Default::default()
+            },
         ] {
             let e = update(&db, admin.id, &change, Permissions::ALL)
                 .await
@@ -951,6 +967,8 @@ mod tests {
         let after = builtin(&db, BuiltinRole::Admin).await.unwrap();
         assert_eq!(after.name, "Owner");
         assert_eq!(after.permissions, Permissions::ALL);
+        assert!(after.playlists);
+        assert!(default.playlists, "a new server's roles have playlists");
         // The default role can be edited.
         assert!(
             update(
@@ -958,6 +976,7 @@ mod tests {
                 default.id,
                 &RoleUpdate {
                     file_details: Some(false),
+                    playlists: Some(false),
                     ..Default::default()
                 },
                 Permissions::ALL,
@@ -965,12 +984,8 @@ mod tests {
             .await
             .unwrap()
         );
-        assert!(
-            !builtin(&db, BuiltinRole::Default)
-                .await
-                .unwrap()
-                .file_details
-        );
+        let default = builtin(&db, BuiltinRole::Default).await.unwrap();
+        assert!(!default.file_details && !default.playlists);
     }
 
     #[tokio::test]

@@ -1383,6 +1383,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/playlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your playlists, by name. Counts and running times leave out the titles in libraries you
+         *     can't see.
+         */
+        get: operations["list_playlists"];
+        put?: never;
+        /** Makes an empty playlist. */
+        post: operations["create_playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of your playlists with its titles in order. Titles in libraries you can't see are
+         *     left out, not removed.
+         */
+        get: operations["get_playlist"];
+        put?: never;
+        post?: never;
+        /** Deletes one of your playlists. The titles stay in the library. */
+        delete: operations["delete_playlist"];
+        options?: never;
+        head?: never;
+        /** Renames one of your playlists. */
+        patch: operations["rename_playlist"];
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adds titles to one of your playlists: movies and episodes as they are, a series or a
+         *     season as its episodes in order. A title already in the playlist stays where it is and
+         *     counts as `alreadyThere`; that's no error. The new entries go before the entry `before`
+         *     names, or at the end.
+         */
+        post: operations["add_to_playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/items/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Takes a title out of one of your playlists. The title stays in the library. */
+        delete: operations["remove_from_playlist"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/items/{item}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Moves an entry of one of your playlists before another, or to the end. Entries you can't
+         *     see keep their places among the others.
+         */
+        post: operations["move_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plugins": {
         parameters: {
             query?: never;
@@ -2133,6 +2235,33 @@ export interface components {
             state: components["schemas"]["PlaybackState"];
             username?: string | null;
         };
+        /** @description Titles to add to a playlist. */
+        AddToPlaylistRequest: {
+            /**
+             * Format: int64
+             * @description The entry the new ones go before; `null`, or a title that isn't in the playlist,
+             *     adds them at the end.
+             */
+            before?: number | null;
+            /**
+             * @description Movies, episodes, seasons and series, in the order to add them. A season or series
+             *     adds its episodes in order.
+             */
+            itemIds: number[];
+        };
+        /** @description What adding titles to a playlist did. */
+        AddToPlaylistResponse: {
+            /**
+             * Format: int64
+             * @description Movies and episodes added.
+             */
+            added: number;
+            /**
+             * Format: int64
+             * @description Ones it already held, which stayed where they were.
+             */
+            alreadyThere: number;
+        };
         /** @description Error body returned by every API endpoint on failure. */
         ApiErrorBody: {
             /** @description Stable, machine-readable error code (e.g. `not_found`). */
@@ -2426,6 +2555,8 @@ export interface components {
             name: string;
             /** @description Default: none. */
             permissions?: components["schemas"]["Permission"][];
+            /** @description The role's accounts have playlists. Default: true. */
+            playlists?: boolean;
             /** @description The themes they may pick, for `allThemes: false`. */
             themeIds?: string[];
         };
@@ -3251,6 +3382,14 @@ export interface components {
             movies: components["schemas"]["RankedTitle"][];
             series: components["schemas"]["RankedTitle"][];
         };
+        /** @description Where an entry moves. */
+        MoveEntryRequest: {
+            /**
+             * Format: int64
+             * @description The entry it goes before; `null` moves it to the end.
+             */
+            before?: number | null;
+        };
         NextEpisodeResponse: {
             episode?: components["schemas"]["ItemSummaryDto"] | null;
         };
@@ -3436,6 +3575,52 @@ export interface components {
              */
             sentAt: number;
             text: string;
+        };
+        /** @description A playlist and its titles, in playing order. */
+        PlaylistDetailDto: {
+            entries: components["schemas"]["PlaylistEntryDto"][];
+            playlist: components["schemas"]["PlaylistDto"];
+        };
+        /** @description A playlist: one account's own ordered list of movies and episodes. */
+        PlaylistDto: {
+            /** Format: int64 */
+            createdAt: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Titles in it you can see. Titles in libraries you can't see stay in the playlist but
+             *     aren't counted or listed.
+             */
+            itemCount: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Their running times added up (0 for a title without one).
+             */
+            runtimeMs: number;
+            /**
+             * Format: int64
+             * @description When it was renamed or its titles last changed.
+             */
+            updatedAt: number;
+        };
+        /** @description One title in a playlist. */
+        PlaylistEntryDto: {
+            /** @description A movie or an episode. Its id names the entry: a title is in a playlist once. */
+            item: components["schemas"]["ItemSummaryDto"];
+            /**
+             * Format: int32
+             * @description An episode's season number; `null` for a movie.
+             */
+            seasonNumber?: number | null;
+            /** @description An episode's series; `null` for a movie. */
+            seriesTitle?: string | null;
+        };
+        /** @description A new playlist, or a playlist's new name. */
+        PlaylistRequest: {
+            /** @description 1-80 characters, on one line. Names needn't be unique. */
+            name: string;
         };
         PluginDto: {
             author?: string | null;
@@ -3688,6 +3873,8 @@ export interface components {
             name: string;
             /** @description What the role's accounts may manage. */
             permissions: components["schemas"]["Permission"][];
+            /** @description The role's accounts have playlists. Turning it off hides them without deleting them. */
+            playlists: boolean;
             /** @description The themes they may pick, when `allThemes` is `false`. */
             themeIds: string[];
             /**
@@ -4163,6 +4350,7 @@ export interface components {
             name?: string | null;
             /** @description Replaces the role's permissions. */
             permissions?: components["schemas"]["Permission"][] | null;
+            playlists?: boolean | null;
             /** @description Replaces the role's theme list. */
             themeIds?: string[] | null;
         };
@@ -4267,6 +4455,11 @@ export interface components {
             passkeys: number;
             /** @description What the role lets the account manage. Empty for a role that only watches. */
             permissions: components["schemas"]["Permission"][];
+            /**
+             * @description The role gives the account playlists. When `false`, the playlist routes answer 403
+             *     and a client shows nothing about playlists; the account's playlists are kept.
+             */
+            playlists: boolean;
             /**
              * @description `admin` for an account in the built-in Admin role, `user` for every other role. From
              *     before roles were configurable: read `roleId` and `permissions` instead.
@@ -7297,6 +7490,357 @@ export interface operations {
             };
             /** @description Not ready in time; retry */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_playlists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistDto"][];
+                };
+            };
+            /** @description Your role doesn't have playlists */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_playlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaylistRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Your role doesn't have playlists */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `playlist_limit`: you keep as many playlists as an account may */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_playlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playlist id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistDetailDto"];
+                };
+            };
+            /** @description Your role doesn't have playlists */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_playlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playlist id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Your role doesn't have playlists */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    rename_playlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playlist id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaylistRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Your role doesn't have playlists */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    add_to_playlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playlist id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddToPlaylistRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddToPlaylistResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Your role doesn't have playlists */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such playlist of yours, or a title you can't see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `playlist_full`: the playlist would hold more titles than it may; nothing was added */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    remove_from_playlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playlist id */
+                id: number;
+                /** @description The entry's title (item id) */
+                item: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Your role doesn't have playlists */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    move_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Playlist id */
+                id: number;
+                /** @description The entry's title (item id) */
+                item: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Moved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Your role doesn't have playlists */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such playlist of yours, or a title that isn't in it */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

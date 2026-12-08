@@ -144,6 +144,12 @@ impl From<truckbed_db::DbError> for ApiError {
                 R::TooManyThemes => {
                     ApiError::new(StatusCode::CONFLICT, "theme_limit", refusal.to_string())
                 }
+                R::TooManyPlaylists => {
+                    ApiError::new(StatusCode::CONFLICT, "playlist_limit", refusal.to_string())
+                }
+                R::PlaylistFull => {
+                    ApiError::new(StatusCode::CONFLICT, "playlist_full", refusal.to_string())
+                }
             },
             e => ApiError::internal(e),
         }

@@ -3856,6 +3856,460 @@
         }
       }
     },
+    "/api/v1/playlists": {
+      "get": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Your playlists, by name. Counts and running times leave out the titles in libraries you\ncan't see.",
+        "operationId": "list_playlists",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaylistDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Your role doesn't have playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Makes an empty playlist.",
+        "operationId": "create_playlist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Your role doesn't have playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`playlist_limit`: you keep as many playlists as an account may",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}": {
+      "get": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "One of your playlists with its titles in order. Titles in libraries you can't see are\nleft out, not removed.",
+        "operationId": "get_playlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Playlist id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistDetailDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Your role doesn't have playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Deletes one of your playlists. The titles stay in the library.",
+        "operationId": "delete_playlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Playlist id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "Your role doesn't have playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Renames one of your playlists.",
+        "operationId": "rename_playlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Playlist id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Your role doesn't have playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}/items": {
+      "post": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Adds titles to one of your playlists: movies and episodes as they are, a series or a\nseason as its episodes in order. A title already in the playlist stays where it is and\ncounts as `alreadyThere`; that's no error. The new entries go before the entry `before`\nnames, or at the end.",
+        "operationId": "add_to_playlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Playlist id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddToPlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddToPlaylistResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Your role doesn't have playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such playlist of yours, or a title you can't see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`playlist_full`: the playlist would hold more titles than it may; nothing was added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}/items/{item}": {
+      "delete": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Takes a title out of one of your playlists. The title stays in the library.",
+        "operationId": "remove_from_playlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Playlist id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The entry's title (item id)",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "Your role doesn't have playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}/items/{item}/move": {
+      "post": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Moves an entry of one of your playlists before another, or to the end. Entries you can't\nsee keep their places among the others.",
+        "operationId": "move_entry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Playlist id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The entry's title (item id)",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveEntryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Moved"
+          },
+          "403": {
+            "description": "Your role doesn't have playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such playlist of yours, or a title that isn't in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/plugins": {
       "get": {
         "tags": [
@@ -6223,6 +6677,51 @@
         ],
         "description": "A playback in progress, for the admin sessions view."
       },
+      "AddToPlaylistRequest": {
+        "type": "object",
+        "description": "Titles to add to a playlist.",
+        "required": [
+          "itemIds"
+        ],
+        "properties": {
+          "before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The entry the new ones go before; `null`, or a title that isn't in the playlist,\nadds them at the end."
+          },
+          "itemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Movies, episodes, seasons and series, in the order to add them. A season or series\nadds its episodes in order."
+          }
+        }
+      },
+      "AddToPlaylistResponse": {
+        "type": "object",
+        "description": "What adding titles to a playlist did.",
+        "required": [
+          "added",
+          "alreadyThere"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Movies and episodes added."
+          },
+          "alreadyThere": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ones it already held, which stayed where they were."
+          }
+        }
+      },
       "ApiErrorBody": {
         "type": "object",
         "description": "Error body returned by every API endpoint on failure.",
@@ -6911,6 +7410,10 @@
               "$ref": "#/components/schemas/Permission"
             },
             "description": "Default: none."
+          },
+          "playlists": {
+            "type": "boolean",
+            "description": "The role's accounts have playlists. Default: true."
           },
           "themeIds": {
             "type": "array",
@@ -9243,6 +9746,20 @@
           }
         }
       },
+      "MoveEntryRequest": {
+        "type": "object",
+        "description": "Where an entry moves.",
+        "properties": {
+          "before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The entry it goes before; `null` moves it to the end."
+          }
+        }
+      },
       "NextEpisodeResponse": {
         "type": "object",
         "properties": {
@@ -9651,6 +10168,106 @@
           },
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "PlaylistDetailDto": {
+        "type": "object",
+        "description": "A playlist and its titles, in playing order.",
+        "required": [
+          "playlist",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistEntryDto"
+            }
+          },
+          "playlist": {
+            "$ref": "#/components/schemas/PlaylistDto"
+          }
+        }
+      },
+      "PlaylistDto": {
+        "type": "object",
+        "description": "A playlist: one account's own ordered list of movies and episodes.",
+        "required": [
+          "id",
+          "name",
+          "itemCount",
+          "runtimeMs",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "itemCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Titles in it you can see. Titles in libraries you can't see stay in the playlist but\naren't counted or listed."
+          },
+          "name": {
+            "type": "string"
+          },
+          "runtimeMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their running times added up (0 for a title without one)."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was renamed or its titles last changed."
+          }
+        }
+      },
+      "PlaylistEntryDto": {
+        "type": "object",
+        "description": "One title in a playlist.",
+        "required": [
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/ItemSummaryDto",
+            "description": "A movie or an episode. Its id names the entry: a title is in a playlist once."
+          },
+          "seasonNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "An episode's season number; `null` for a movie."
+          },
+          "seriesTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An episode's series; `null` for a movie."
+          }
+        }
+      },
+      "PlaylistRequest": {
+        "type": "object",
+        "description": "A new playlist, or a playlist's new name.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1-80 characters, on one line. Names needn't be unique."
           }
         }
       },
@@ -10250,6 +10867,7 @@
           "allThemes",
           "themeIds",
           "languages",
+          "playlists",
           "userCount"
         ],
         "properties": {
@@ -10306,6 +10924,10 @@
               "$ref": "#/components/schemas/Permission"
             },
             "description": "What the role's accounts may manage."
+          },
+          "playlists": {
+            "type": "boolean",
+            "description": "The role's accounts have playlists. Turning it off hides them without deleting them."
           },
           "themeIds": {
             "type": "array",
@@ -11555,6 +12177,12 @@
             },
             "description": "Replaces the role's permissions."
           },
+          "playlists": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "themeIds": {
             "type": [
               "array",
@@ -11705,6 +12333,7 @@
           "roleName",
           "permissions",
           "fileDetails",
+          "playlists",
           "libraryAccess",
           "ownLibraryIds",
           "allLibraries",
@@ -11808,6 +12437,10 @@
               "$ref": "#/components/schemas/Permission"
             },
             "description": "What the role lets the account manage. Empty for a role that only watches."
+          },
+          "playlists": {
+            "type": "boolean",
+            "description": "The role gives the account playlists. When `false`, the playlist routes answer 403\nand a client shows nothing about playlists; the account's playlists are kept."
           },
           "role": {
             "$ref": "#/components/schemas/Role",
@@ -12119,6 +12752,10 @@
     {
       "name": "history",
       "description": "Watch history and statistics"
+    },
+    {
+      "name": "playlists",
+      "description": "Your own playlists (when your role has them)"
     },
     {
       "name": "settings",

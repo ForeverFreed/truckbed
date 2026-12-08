@@ -228,6 +228,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       allThemes: themeAccess === "all",
       themeIds,
       languages,
+      playlists: role?.playlists ?? true,
     };
     const failed = (err: unknown) =>
       setErrors(

@@ -37,6 +37,9 @@ pub struct UserDto {
     /// The role shows file details (size, bitrate, codecs). When `false`, the server leaves
     /// them out of what it sends this account and refuses sorting and filtering by them.
     pub file_details: bool,
+    /// The role gives the account playlists. When `false`, the playlist routes answer 403
+    /// and a client shows nothing about playlists; the account's playlists are kept.
+    pub playlists: bool,
     /// Where the account's libraries come from: the role (`role`), the role plus
     /// `ownLibraryIds` (`role_plus`), or only `ownLibraryIds` (`own`).
     pub library_access: LibraryAccess,
@@ -87,6 +90,7 @@ impl From<User> for UserDto {
             role_name: u.role_name,
             permissions: u.permissions.list(),
             file_details: u.file_details,
+            playlists: u.playlists,
             library_access: u.library_access,
             own_library_ids: u.own_library_ids,
             all_libraries: u.all_libraries,
@@ -140,6 +144,8 @@ pub struct RoleDto {
     /// Default audio and subtitle languages for the role's accounts; an account's own
     /// setting wins over each.
     pub languages: LanguageDefaults,
+    /// The role's accounts have playlists. Turning it off hides them without deleting them.
+    pub playlists: bool,
     /// Accounts in the role. A role with accounts (or invites) can't be deleted.
     pub user_count: i64,
 }
@@ -158,6 +164,7 @@ impl From<truckbed_db::roles::Role> for RoleDto {
             all_themes: r.themes.all,
             theme_ids: r.themes.ids,
             languages: r.languages,
+            playlists: r.playlists,
             user_count: r.user_count,
         }
     }
@@ -196,6 +203,9 @@ pub struct CreateRoleRequest {
     /// any form of an ISO 639 code (`de`, `ger`, `deu`, `de-AT`) and is stored as ISO 639-2/B.
     #[serde(default)]
     pub languages: LanguageDefaults,
+    /// The role's accounts have playlists. Default: true.
+    #[serde(default = "default_true")]
+    pub playlists: bool,
 }
 
 /// Changes to a role; fields left out stay as they are. A field sent with the value it
@@ -217,6 +227,7 @@ pub struct UpdateRoleRequest {
     pub theme_ids: Option<Vec<ThemeId>>,
     /// Replaces all three default languages; a field sent as `null` (or left out) clears it.
     pub languages: Option<LanguageDefaults>,
+    pub playlists: Option<bool>,
 }
 
 // ---- themes -------------------------------------------------------------------------------
@@ -1657,6 +1668,84 @@ pub struct SmartViewRequest {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ItemIds {
     pub ids: Vec<i64>,
+}
+
+// ---- playlists ----------------------------------------------------------------------------
+
+/// A playlist: one account's own ordered list of movies and episodes.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistDto {
+    pub id: i64,
+    pub name: String,
+    /// Titles in it you can see. Titles in libraries you can't see stay in the playlist but
+    /// aren't counted or listed.
+    pub item_count: i64,
+    /// Their running times added up (0 for a title without one).
+    pub runtime_ms: i64,
+    pub created_at: i64,
+    /// When it was renamed or its titles last changed.
+    pub updated_at: i64,
+}
+
+/// One title in a playlist.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistEntryDto {
+    /// A movie or an episode. Its id names the entry: a title is in a playlist once.
+    pub item: ItemSummaryDto,
+    /// An episode's series; `null` for a movie.
+    pub series_title: Option<String>,
+    /// An episode's season number; `null` for a movie.
+    pub season_number: Option<i32>,
+}
+
+/// A playlist and its titles, in playing order.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistDetailDto {
+    pub playlist: PlaylistDto,
+    pub entries: Vec<PlaylistEntryDto>,
+}
+
+/// A new playlist, or a playlist's new name.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistRequest {
+    /// 1-80 characters, on one line. Names needn't be unique.
+    pub name: String,
+}
+
+/// Titles to add to a playlist.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AddToPlaylistRequest {
+    /// Movies, episodes, seasons and series, in the order to add them. A season or series
+    /// adds its episodes in order.
+    pub item_ids: Vec<i64>,
+    /// The entry the new ones go before; `null`, or a title that isn't in the playlist,
+    /// adds them at the end.
+    #[serde(default)]
+    pub before: Option<i64>,
+}
+
+/// What adding titles to a playlist did.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AddToPlaylistResponse {
+    /// Movies and episodes added.
+    pub added: i64,
+    /// Ones it already held, which stayed where they were.
+    pub already_there: i64,
+}
+
+/// Where an entry moves.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveEntryRequest {
+    /// The entry it goes before; `null` moves it to the end.
+    #[serde(default)]
+    pub before: Option<i64>,
 }
 
 // ---- system: problems, devices, live events, bulk actions ----------------------------------

@@ -5,6 +5,7 @@ pub mod invites;
 pub mod items;
 pub mod libraries;
 pub mod playback;
+pub mod playlists;
 pub mod plugins;
 pub mod roles;
 pub mod security;
