@@ -81,6 +81,40 @@ use routes::{
 )]
 struct ApiDoc;
 
+/// The contract of the plugins' own routes (registered by hand in [`api_router`]).
+#[derive(OpenApi)]
+#[openapi(paths(plugins::plugin_http), modifiers(&PluginRoutesDoc))]
+struct PluginRoutesDoc;
+
+/// One handler serves every method: each gets an operation id of its own, and only the
+/// methods that send a body have one.
+impl Modify for PluginRoutesDoc {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            for (method, operation, body) in [
+                ("get", &mut item.get, false),
+                ("post", &mut item.post, true),
+                ("put", &mut item.put, true),
+                ("patch", &mut item.patch, true),
+                ("delete", &mut item.delete, false),
+            ] {
+                if let Some(operation) = operation {
+                    operation.operation_id = Some(format!("plugin_http_{method}"));
+                    if body {
+                        if let Some(utoipa::openapi::RefOr::T(request_body)) =
+                            &mut operation.request_body
+                        {
+                            request_body.required = Some(utoipa::openapi::Required::False);
+                        }
+                    } else {
+                        operation.request_body = None;
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct Security;
 
 impl Modify for Security {
@@ -243,6 +277,12 @@ fn api_router() -> OpenApiRouter<AppState> {
             plugins::get_plugin_settings,
             plugins::put_plugin_settings
         ))
+        // A plugin's own routes. The wildcard is registered by hand, since a documented path
+        // can't hold one; the contract gets the same handler as `/plugins/{id}/http/{path}`.
+        // Every method reaches the handler, so one no route lists is a 404 like an unlisted
+        // path.
+        .route("/plugins/{id}/http/{*path}", any(plugins::plugin_http))
+        .merge(OpenApiRouter::with_openapi(PluginRoutesDoc::openapi()))
         // Plugin files are larger than the default body limit.
         .merge(
             OpenApiRouter::new()

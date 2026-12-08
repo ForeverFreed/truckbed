@@ -79,9 +79,16 @@ fn with_layers(
         .layer(CompressionLayer::new().compress_when(compress))
         // A file is what its Content-Type says, never what its bytes look like.
         .layer(fixed(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
-        .layer(SetResponseHeaderLayer::if_not_present(
-            header::CONTENT_SECURITY_POLICY,
-            ancestors,
+        // A response with a policy of its own (a plugin's answer: `sandbox`) keeps it and
+        // gets the frame rule added.
+        .layer(axum::middleware::map_response(
+            move |mut response: axum::response::Response| {
+                let ancestors = ancestors.clone();
+                async move {
+                    add_frame_ancestors(response.headers_mut(), ancestors);
+                    response
+                }
+            },
         ))
         // Links to other sites don't tell them this server's address.
         .layer(fixed(header::REFERRER_POLICY, "same-origin"))
@@ -90,6 +97,25 @@ fn with_layers(
             counters,
             truckbed_metrics::bandwidth::count,
         ))
+}
+
+/// Sets the `frame-ancestors` policy: as the whole `Content-Security-Policy`, or added to the
+/// one a response already has unless that one names its own.
+fn add_frame_ancestors(headers: &mut HeaderMap, ancestors: HeaderValue) {
+    let combined = match headers.get(header::CONTENT_SECURITY_POLICY) {
+        None => Some(ancestors),
+        Some(own) => match own.to_str() {
+            Ok(own) if !own.contains("frame-ancestors") => HeaderValue::from_str(&format!(
+                "{own}; {}",
+                ancestors.to_str().unwrap_or_default()
+            ))
+            .ok(),
+            _ => None,
+        },
+    };
+    if let Some(value) = combined {
+        headers.insert(header::CONTENT_SECURITY_POLICY, value);
+    }
 }
 
 /// Whether a response of this type shrinks when compressed: text, JSON, playlists and the
@@ -472,6 +498,140 @@ mod tests {
         assert!(
             dirs.config.join("setup-token").is_file(),
             "fresh install writes a setup token"
+        );
+    }
+
+    #[test]
+    fn frame_ancestors_join_a_policy_of_its_own() {
+        let ancestors = HeaderValue::from_static("frame-ancestors 'self'");
+        let policy = |own: Option<&'static str>| {
+            let mut headers = HeaderMap::new();
+            if let Some(own) = own {
+                headers.insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    HeaderValue::from_static(own),
+                );
+            }
+            add_frame_ancestors(&mut headers, ancestors.clone());
+            let all: Vec<_> = headers
+                .get_all(header::CONTENT_SECURITY_POLICY)
+                .iter()
+                .collect();
+            assert_eq!(all.len(), 1);
+            all[0].to_str().unwrap().to_owned()
+        };
+        assert_eq!(policy(None), "frame-ancestors 'self'");
+        assert_eq!(policy(Some("sandbox")), "sandbox; frame-ancestors 'self'");
+        assert_eq!(
+            policy(Some("frame-ancestors 'none'")),
+            "frame-ancestors 'none'"
+        );
+    }
+
+    /// Sends a request and returns the response head (lowercase) and body.
+    async fn exchange(addr: SocketAddr, request: String) -> (String, String) {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        let end = response
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .expect("a response head");
+        (
+            String::from_utf8_lossy(&response[..end]).to_ascii_lowercase(),
+            String::from_utf8_lossy(&response[end + 4..]).into_owned(),
+        )
+    }
+
+    /// A plugin's answer as it leaves the server: sandboxed, with the frame rule of every
+    /// response, and without the headers the plugin may not set.
+    #[tokio::test]
+    #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+    async fn plugin_answers_are_sandboxed_on_the_wire() {
+        let plugins = std::path::PathBuf::from(
+            std::env::var_os("TRUCKBED_TEST_PLUGINS")
+                .expect("TRUCKBED_TEST_PLUGINS points at the built plugins"),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = config::Dirs::resolve(
+            Some(dir.path().join("config")),
+            Some(dir.path().join("data")),
+            Some(dir.path().join("cache")),
+        )
+        .unwrap();
+        std::fs::create_dir_all(dirs.data.join("plugins")).unwrap();
+        std::fs::copy(
+            plugins.join("truckbed_plugin_probe.wasm"),
+            dirs.data.join("plugins/probe.wasm"),
+        )
+        .unwrap();
+        let settings = config::registry().load(None).unwrap().settings;
+        let started = startup::start(&dirs, &settings, Default::default())
+            .await
+            .unwrap();
+        let host = started.state.plugins.clone().expect("plugins are on");
+        let asked = host.info("probe").await.unwrap().manifest.capabilities;
+        host.enable("probe", asked).await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = app(started.state.clone(), &ServerSettings::default());
+        tokio::spawn(axum::serve(listener, app).into_future());
+
+        let setup_token = std::fs::read_to_string(dirs.config.join("setup-token")).unwrap();
+        let body = format!(
+            r#"{{"setupToken":"{}","username":"admin","password":"correct horse battery"}}"#,
+            setup_token.trim()
+        );
+        let (head, body) = exchange(
+            addr,
+            format!(
+                "POST /api/v1/setup HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            ),
+        )
+        .await;
+        assert!(head.starts_with("http/1.1 201"), "{head}\n{body}");
+        let token = body
+            .split_once(r#""token":""#)
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(token, _)| token.to_owned())
+            .unwrap_or_else(|| panic!("no token in {body}"));
+        let get = |path: &str| {
+            format!(
+                "GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nAccept-Encoding: gzip, br\r\nConnection: close\r\n\r\n"
+            )
+        };
+
+        for path in [
+            "/api/v1/plugins/probe/http/page",
+            "/api/v1/plugins/probe/http/headers",
+        ] {
+            let (head, _) = exchange(addr, get(path)).await;
+            assert!(head.starts_with("http/1.1 200"), "{path}: {head}");
+            assert!(
+                head.contains("\r\ncontent-security-policy: sandbox; frame-ancestors 'self'\r\n"),
+                "{path}: {head}"
+            );
+            assert_eq!(head.matches("content-security-policy").count(), 1, "{head}");
+            assert_eq!(
+                head.matches("x-content-type-options: nosniff").count(),
+                1,
+                "{head}"
+            );
+            assert!(head.contains("x-frame-options: sameorigin"), "{head}");
+            for dropped in ["set-cookie", "location", "access-control", "x-probe"] {
+                assert!(!head.contains(dropped), "{path}: {dropped} in {head}");
+            }
+        }
+        let (head, _) = exchange(addr, get("/api/v1/plugins/probe/http/page")).await;
+        assert!(head.contains("content-type: text/html"), "{head}");
+        // The server's own answers keep their policy.
+        let (head, _) = exchange(addr, get("/api/v1/plugins/probe")).await;
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert!(
+            head.contains("\r\ncontent-security-policy: frame-ancestors 'self'\r\n"),
+            "{head}"
         );
     }
 

@@ -106,7 +106,9 @@ Reference: [`docs/plugins.md`](plugins.md); writing one: [`plugin-api/README.md`
 - **WebAssembly components** run by `wasmtime`, with the interface in WIT (`plugin-api/wit/`).
 - **Why not native Rust plugins:** Rust has no stable ABI, so native plugins break with every compiler or server update. WebAssembly is sandboxed, language-agnostic, and can be loaded and unloaded without a restart.
 - **Extension points:** event hooks, metadata providers, scheduled tasks and settings. Custom HTTP routes, auth providers (LDAP, OIDC) and UI extensions *(planned)*, as new 1.x interfaces.
-- **Sandbox:** no files, sockets or environment. Network only to approved hosts, through a host function. Memory cap and time budget per call ([decision](decisions.md#plugin-model)).
+- **Sandbox:** no files, sockets or environment. Network only to approved hosts, through a host function. Memory cap and time budget per call ([decision](decisions.md#plugin-model)). Running wasm yields to the async runtime every 10 ms, so a plugin that computes for long doesn't hold a server thread.
+- **Routes:** a plugin can answer HTTP requests under `/api/v1/plugins/{id}/http/…` for signed-in accounts ([decision](decisions.md#plugin-routes)). The server checks the manifest's route list and permissions first, passes the plugin a filtered request, and sandboxes the answer (`Content-Security-Policy: sandbox`). Calls queue behind the plugin's other calls, one at a time, with a bounded wait.
+- **Compatibility:** the host binds the newest interface (1.1). Plugins built for an older 1.x link by semver-compatible names; exports added later (`routes`) are looked up one by one and may be missing.
 - **Out-of-process plugins** over HTTP for work WebAssembly can't do (e.g. machine learning) *(planned)*.
 
 ## Clients
@@ -157,7 +159,7 @@ truckbed/
 │   ├── auth/                  # passwords, sessions, TOTP, passkeys, email
 │   ├── notifications/         # notifications: bus events to Discord, ntfy, Telegram, email, webhooks
 │   ├── settings/              # settings registry and schema export
-│   └── plugin-host/           # wasmtime host: sandbox, manifests, capabilities, events, tasks
+│   └── plugin-host/           # wasmtime host: sandbox, manifests, capabilities, events, tasks, routes
 ├── plugin-api/                # WIT interface, Rust SDK, example and test plugins (MIT OR Apache-2.0, own workspace)
 ├── apps/
 │   ├── ui/                    # React UI shared by every client (layout: DESIGN.md §18)

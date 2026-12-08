@@ -1690,6 +1690,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins/{id}/http/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A plugin's own HTTP route (`provides: ["routes"]`): the request goes to the plugin and
+         *     its answer comes back, for signed-in accounts only. Which methods and paths exist, and
+         *     the permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);
+         *     anything else is 404 without the plugin being asked.
+         * @description The plugin sees the method, the path below `/http` (as sent), the query (without stream
+         *     tokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is
+         *     calling (id, username, display name, permissions); never cookies or tokens. Its answer
+         *     keeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`
+         *     and `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and
+         *     `X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.
+         */
+        get: operations["plugin_http_get"];
+        /**
+         * A plugin's own HTTP route (`provides: ["routes"]`): the request goes to the plugin and
+         *     its answer comes back, for signed-in accounts only. Which methods and paths exist, and
+         *     the permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);
+         *     anything else is 404 without the plugin being asked.
+         * @description The plugin sees the method, the path below `/http` (as sent), the query (without stream
+         *     tokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is
+         *     calling (id, username, display name, permissions); never cookies or tokens. Its answer
+         *     keeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`
+         *     and `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and
+         *     `X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.
+         */
+        put: operations["plugin_http_put"];
+        /**
+         * A plugin's own HTTP route (`provides: ["routes"]`): the request goes to the plugin and
+         *     its answer comes back, for signed-in accounts only. Which methods and paths exist, and
+         *     the permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);
+         *     anything else is 404 without the plugin being asked.
+         * @description The plugin sees the method, the path below `/http` (as sent), the query (without stream
+         *     tokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is
+         *     calling (id, username, display name, permissions); never cookies or tokens. Its answer
+         *     keeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`
+         *     and `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and
+         *     `X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.
+         */
+        post: operations["plugin_http_post"];
+        /**
+         * A plugin's own HTTP route (`provides: ["routes"]`): the request goes to the plugin and
+         *     its answer comes back, for signed-in accounts only. Which methods and paths exist, and
+         *     the permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);
+         *     anything else is 404 without the plugin being asked.
+         * @description The plugin sees the method, the path below `/http` (as sent), the query (without stream
+         *     tokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is
+         *     calling (id, username, display name, permissions); never cookies or tokens. Its answer
+         *     keeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`
+         *     and `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and
+         *     `X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.
+         */
+        delete: operations["plugin_http_delete"];
+        options?: never;
+        head?: never;
+        /**
+         * A plugin's own HTTP route (`provides: ["routes"]`): the request goes to the plugin and
+         *     its answer comes back, for signed-in accounts only. Which methods and paths exist, and
+         *     the permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);
+         *     anything else is 404 without the plugin being asked.
+         * @description The plugin sees the method, the path below `/http` (as sent), the query (without stream
+         *     tokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is
+         *     calling (id, username, display name, permissions); never cookies or tokens. Its answer
+         *     keeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`
+         *     and `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and
+         *     `X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.
+         */
+        patch: operations["plugin_http_patch"];
+        trace?: never;
+    };
     "/api/v1/plugins/{id}/settings": {
         parameters: {
             query?: never;
@@ -8845,6 +8921,416 @@ export interface operations {
             };
             /** @description Asks for capabilities that weren't approved */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    plugin_http_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+                /** @description The route's path without its leading `/` (it can contain `/`) */
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The route needs a permission the caller's role doesn't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such plugin, or a method and path its manifest doesn't list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The body is larger than 1 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    plugin_http_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+                /** @description The route's path without its leading `/` (it can contain `/`) */
+                path: string;
+            };
+            cookie?: never;
+        };
+        /** @description Passed to the plugin as it is, up to 1 MiB */
+        requestBody?: {
+            content: {
+                "*/*": components["schemas"]["BinaryBody"];
+            };
+        };
+        responses: {
+            /** @description The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The route needs a permission the caller's role doesn't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such plugin, or a method and path its manifest doesn't list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The body is larger than 1 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    plugin_http_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+                /** @description The route's path without its leading `/` (it can contain `/`) */
+                path: string;
+            };
+            cookie?: never;
+        };
+        /** @description Passed to the plugin as it is, up to 1 MiB */
+        requestBody?: {
+            content: {
+                "*/*": components["schemas"]["BinaryBody"];
+            };
+        };
+        responses: {
+            /** @description The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The route needs a permission the caller's role doesn't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such plugin, or a method and path its manifest doesn't list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The body is larger than 1 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    plugin_http_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+                /** @description The route's path without its leading `/` (it can contain `/`) */
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The route needs a permission the caller's role doesn't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such plugin, or a method and path its manifest doesn't list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The body is larger than 1 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    plugin_http_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plugin id */
+                id: string;
+                /** @description The route's path without its leading `/` (it can contain `/`) */
+                path: string;
+            };
+            cookie?: never;
+        };
+        /** @description Passed to the plugin as it is, up to 1 MiB */
+        requestBody?: {
+            content: {
+                "*/*": components["schemas"]["BinaryBody"];
+            };
+        };
+        responses: {
+            /** @description The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The route needs a permission the caller's role doesn't hold */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such plugin, or a method and path its manifest doesn't list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The body is larger than 1 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,8 +1,8 @@
 # Plugins
 
-Plugins add to what a TruckBed server does without changing the server: they can react to what happens on the server (a title was added, someone finished watching something), look up metadata from other sources, and run scheduled tasks. They're installed and turned on from the dashboard, with no restart.
+Plugins add to what a TruckBed server does without changing the server: they can react to what happens on the server (a title was added, someone finished watching something), look up metadata from other sources, run scheduled tasks, and answer HTTP requests from people signed in to the server. They're installed and turned on from the dashboard, with no restart.
 
-A plugin is a WebAssembly component that runs in a sandbox inside the server. It can't read files, open sockets or see the environment. It can only use what its manifest asks for and an admin approved: network access to named hosts, a private key-value store, and the server events it subscribed to.
+A plugin is a WebAssembly component that runs in a sandbox inside the server. It can't read files, open sockets or see the environment. It can only use what its manifest asks for and an admin approved: network access to named hosts, a private key-value store, the server events it subscribed to, and answering requests at the routes it lists.
 
 Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`plugin-api/wit/plugin.wit`) and the Rust SDK. The interface and SDK are MIT OR Apache-2.0, so a plugin can use any licence.
 
@@ -21,7 +21,7 @@ Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/exa
 - **Upload:** Server → Plugins → Install, then pick the `.wasm` file.
 - **Folder:** copy the `.wasm` file into the plugins folder (`<data>/plugins` unless `plugins.directory` says otherwise) and choose Rescan, or restart the server.
 
-A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running.
+A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees, whether it answers requests and at which addresses), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running. An update that starts to answer requests (a plugin installed before it had routes, or before the server knew about routes) counts as asking for more. Changing the list of routes of a plugin already approved to answer requests doesn't.
 
 Removing a plugin deletes its file, its stored data and its approval. Its settings stay in `truckbed.toml` until removed there.
 
@@ -89,11 +89,12 @@ The plugin returns its manifest from the `manifest` export, as JSON (with the Ru
 | `name`, `version` | Shown in the dashboard. `version` is free-form (no spaces). |
 | `description`, `author`, `homepage` | Optional. |
 | `minServerVersion` | Optional. The oldest TruckBed version the plugin works with, as `major.minor.patch`. An older server refuses to load the plugin and says which version it needs. |
-| `provides` | Extension points: `events` (needs `capabilities.events`), `metadata`, `tasks` (needs `tasks`). |
+| `provides` | Extension points: `events` (needs `capabilities.events`), `metadata`, `routes` (needs `routes`), `tasks` (needs `tasks`). |
 | `capabilities.network` | Host names or IP addresses it may send requests to, any port. `*` means any host (a webhook to an address the admin types in, for example). Redirects must stay within the list. |
 | `capabilities.storage` | A private key-value store. |
 | `capabilities.events` | Events it receives (below). |
 | `tasks` | `name` (`snake_case`), `title`, and `intervalMinutes` to run it on a schedule. Without an interval a task only runs when an admin starts it. |
+| `routes` | HTTP routes it answers ([below](#routes)): `path`, `methods`, and an optional `permission`. Listing routes is a capability of its own: approving the plugin approves answering them. |
 | `settings` | A JSON Schema for its settings (below). |
 
 ### Settings schema
@@ -151,17 +152,63 @@ New events and new fields can appear in later versions; ignore what you don't kn
 
 A plugin that provides `metadata` is asked after the server's own sources (local NFO files, then TMDB) whenever an item's metadata is refreshed. It gets the item's kind, title, year, the ids already known, and for seasons and episodes the series' ids and numbers. What it returns fills fields the other sources left empty, adds ids (stored with the item), and suggests artwork, which the server downloads only from the plugin's approved hosts. With several metadata plugins, they're asked in id order and the first answer for a field wins.
 
+## Routes
+
+A plugin that provides `routes` answers HTTP requests at `/api/v1/plugins/<id>/http/<path>`, through its `routes` export (`handle` in the SDK). The manifest lists them:
+
+```json
+"provides": ["routes"],
+"routes": [
+  { "path": "/search", "methods": ["GET"] },
+  { "path": "/requests/*", "methods": ["GET", "POST", "DELETE"], "permission": "manage_users" }
+]
+```
+
+| Field | |
+|---|---|
+| `path` | Starts with `/`; segments of letters, digits, `-`, `_`, `.` and `~` (no `.` or `..` segment), at most 200 characters. Exact, or ending in `/*`: `/requests/*` matches `/requests` and every path below it, and `/*` matches every path. A path is listed once; when several match, the first listed wins. |
+| `methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. |
+| `permission` | Optional: `manage_users`, `manage_libraries`, `manage_settings` or `manage_plugins`. Without it, every signed-in account may call the route. |
+
+At most 64 routes.
+
+**Who may call:** signed-in accounts only, with the same sign-in as the rest of the API (the session cookie, with its same-origin rule for anything but `GET`, or `Authorization: Bearer`). The server checks before the plugin is asked:
+
+| Answer | When |
+|---|---|
+| 401 `unauthorized` | Not signed in. |
+| 404 `not_found` | No such plugin, or a method and path its manifest doesn't list. The plugin isn't asked. |
+| 403 `forbidden` | The route's permission isn't one the caller's role holds. |
+| 503 `plugin_unavailable` | The plugin is off, waits for approval of an update, or needs settings. |
+| 413 `payload_too_large` | The body is over 1 MiB. |
+| 503 `plugin_busy` | The plugin was busy with other calls for 10 s. |
+| 502 `plugin_failed` | The plugin returned an error, crashed or ran out of time (a crash counts towards turning it off; an error doesn't), or answered what it may not: a redirect, a status outside 200-599, more than 16 MiB. |
+
+**What the plugin gets:** the method; the path below `/http`, as sent (still percent-encoded; a `.` or `..` segment or an encoded `/` is refused with 404 first); the raw query, without stream tokens (`st=`); only the `Content-Type`, `Accept` and `Accept-Language` headers; the body; and who is calling: account id, username, display name and the permissions their role holds. Never cookies, `Authorization` or tokens.
+
+**What the caller gets:** the plugin's status and body, and of its headers only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language` and `Content-Disposition`. Every answer also carries `Content-Security-Policy: sandbox` (plus the server's usual `frame-ancestors`) and `X-Content-Type-Options: nosniff`, so an HTML page a plugin returns, even opened in its own tab, runs no scripts and has no access to the viewer's session.
+
+Each plugin handles one call at a time (routes, events, tasks and lookups alike); a route call waits behind the others for at most 10 s.
+
 ## Limits
 
 | | |
 |---|---|
 | Plugin file | 64 MiB |
 | Memory per plugin | 128 MiB |
-| Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min |
+| Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 30 s (after waiting at most 10 s for the plugin to be free) |
+| Routes | 64 per plugin; requests up to 1 MiB, answers up to 16 MiB |
 | HTTP | 30 s per request, 16 MiB per response, 5 redirects; `http`/`https` only |
 | Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |
 | Log lines | 4 KiB; `stdout` and `stderr` go to the server log too |
 
 ## Compatibility
 
-The interface is versioned (`truckbed:plugin@1.0.0`). Within version 1 nothing is changed or removed: later 1.x versions only add interfaces and functions, and a server keeps loading plugins built for any 1.x it knows. Events are JSON with a kind name for the same reason.
+The interface is versioned (`truckbed:plugin@1.1.0`). Within version 1 nothing is changed or removed: later 1.x versions only add interfaces and functions, and a server keeps loading plugins built for any 1.x it knows. Events are JSON with a kind name for the same reason.
+
+| Version | Added |
+|---|---|
+| 1.0 | `host`, `plugin`, `metadata` |
+| 1.1 | `routes` (answering HTTP requests) |
+
+A plugin built against 1.0 has no `routes` export; it loads and runs as before, and can't list routes. The server's tests load one (`plugin-api/testing/legacy`).

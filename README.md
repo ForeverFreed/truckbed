@@ -65,7 +65,7 @@ What works today:
 - Live activity (scans, what's playing, conversion speed), a live log tail and a single "problems" indicator for admins. Admins can message someone watching (or everyone), stop a stream with a message, end playbacks left paused, and leave a message for players when the server restarts. Graphs show the server's processor, memory, graphics card and network use over the last hour up to 30 days.
 
 **Plugins**
-- WebAssembly plugins in a sandbox: they react to server events, add metadata sources and run scheduled tasks, and reach only the sites, storage and events an admin approved when turning them on. Install by upload in the dashboard or by dropping a file into the plugins folder; no restart.
+- WebAssembly plugins in a sandbox: they react to server events, add metadata sources, run scheduled tasks and answer HTTP requests from signed-in accounts, and reach only the sites, storage and events an admin approved when turning them on. Install by upload in the dashboard or by dropping a file into the plugins folder; no restart.
 - Three example plugins are in the source, not in the server or its image: a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). Build them with `dev/truckbed dev/scripts/plugins.sh` and upload the `.wasm` files. The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any licence ([`docs/plugins.md`](docs/plugins.md)).
 
 **One UI for every screen**
@@ -160,7 +160,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `crates/metrics` | System metrics: CPU, memory, GPU and bandwidth sampling |
 | `crates/notifications` | Notifications: events to Discord, ntfy, Telegram, email or a webhook |
 | `crates/settings` | Typed settings registry: file/env layering, JSON Schema |
-| `crates/plugin-host` | WebAssembly plugin host (wasmtime): sandbox, manifests, capabilities, events, tasks |
+| `crates/plugin-host` | WebAssembly plugin host (wasmtime): sandbox, manifests, capabilities, events, tasks, routes |
 | `plugin-api/` | Plugin interface (WIT), Rust SDK, example plugins. MIT OR Apache-2.0, a Cargo workspace of its own |
 | `apps/ui` | React UI shared by every client (web, TV and the Android shell today; desktop and iOS shells later) |
 | `apps/capacitor` | The Android shell: server picker, native player (Media3) and the bridge to the UI. Emulator-tested only ([its README](apps/capacitor/README.md)) |

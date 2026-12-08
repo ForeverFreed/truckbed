@@ -5111,6 +5111,541 @@
         }
       }
     },
+    "/api/v1/plugins/{id}/http/{path}": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "A plugin's own HTTP route (`provides: [\"routes\"]`): the request goes to the plugin and\nits answer comes back, for signed-in accounts only. Which methods and paths exist, and\nthe permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);\nanything else is 404 without the plugin being asked.",
+        "description": "The plugin sees the method, the path below `/http` (as sent), the query (without stream\ntokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is\ncalling (id, username, display name, permissions); never cookies or tokens. Its answer\nkeeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`\nand `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and\n`X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.",
+        "operationId": "plugin_http_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "The route's path without its leading `/` (it can contain `/`)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The route needs a permission the caller's role doesn't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plugin, or a method and path its manifest doesn't list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "A plugin's own HTTP route (`provides: [\"routes\"]`): the request goes to the plugin and\nits answer comes back, for signed-in accounts only. Which methods and paths exist, and\nthe permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);\nanything else is 404 without the plugin being asked.",
+        "description": "The plugin sees the method, the path below `/http` (as sent), the query (without stream\ntokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is\ncalling (id, username, display name, permissions); never cookies or tokens. Its answer\nkeeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`\nand `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and\n`X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.",
+        "operationId": "plugin_http_put",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "The route's path without its leading `/` (it can contain `/`)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Passed to the plugin as it is, up to 1 MiB",
+          "content": {
+            "*/*": {
+              "schema": {
+                "$ref": "#/components/schemas/BinaryBody"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The route needs a permission the caller's role doesn't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plugin, or a method and path its manifest doesn't list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "A plugin's own HTTP route (`provides: [\"routes\"]`): the request goes to the plugin and\nits answer comes back, for signed-in accounts only. Which methods and paths exist, and\nthe permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);\nanything else is 404 without the plugin being asked.",
+        "description": "The plugin sees the method, the path below `/http` (as sent), the query (without stream\ntokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is\ncalling (id, username, display name, permissions); never cookies or tokens. Its answer\nkeeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`\nand `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and\n`X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.",
+        "operationId": "plugin_http_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "The route's path without its leading `/` (it can contain `/`)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Passed to the plugin as it is, up to 1 MiB",
+          "content": {
+            "*/*": {
+              "schema": {
+                "$ref": "#/components/schemas/BinaryBody"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The route needs a permission the caller's role doesn't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plugin, or a method and path its manifest doesn't list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "A plugin's own HTTP route (`provides: [\"routes\"]`): the request goes to the plugin and\nits answer comes back, for signed-in accounts only. Which methods and paths exist, and\nthe permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);\nanything else is 404 without the plugin being asked.",
+        "description": "The plugin sees the method, the path below `/http` (as sent), the query (without stream\ntokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is\ncalling (id, username, display name, permissions); never cookies or tokens. Its answer\nkeeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`\nand `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and\n`X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.",
+        "operationId": "plugin_http_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "The route's path without its leading `/` (it can contain `/`)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The route needs a permission the caller's role doesn't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plugin, or a method and path its manifest doesn't list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "A plugin's own HTTP route (`provides: [\"routes\"]`): the request goes to the plugin and\nits answer comes back, for signed-in accounts only. Which methods and paths exist, and\nthe permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);\nanything else is 404 without the plugin being asked.",
+        "description": "The plugin sees the method, the path below `/http` (as sent), the query (without stream\ntokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is\ncalling (id, username, display name, permissions); never cookies or tokens. Its answer\nkeeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`\nand `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and\n`X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.",
+        "operationId": "plugin_http_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plugin id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "The route's path without its leading `/` (it can contain `/`)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Passed to the plugin as it is, up to 1 MiB",
+          "content": {
+            "*/*": {
+              "schema": {
+                "$ref": "#/components/schemas/BinaryBody"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The route needs a permission the caller's role doesn't hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plugin, or a method and path its manifest doesn't list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/plugins/{id}/settings": {
       "get": {
         "tags": [

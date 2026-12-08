@@ -20,6 +20,32 @@ dev/truckbed dev/scripts/plugins.sh
 
 The `.wasm` files land in `dev/state/plugin-target/wasm32-wasip2/release/`. Install one by uploading it in Server → Plugins, or by copying it into the server's plugins folder.
 
+## Answering HTTP requests
+
+A plugin that lists `routes` in its manifest (and `"routes"` in `provides`) answers them in `Plugin::handle`. The server has already checked the method, the path and the caller's permission; [`docs/plugins.md`](../docs/plugins.md#routes) says what the plugin gets and what it may answer.
+
+```rust
+use truckbed_plugin_sdk::{Plugin, export_plugin, routes, serde_json};
+
+struct Hello;
+
+impl Plugin for Hello {
+    const MANIFEST: &'static str = include_str!("../plugin.json");
+
+    fn handle(request: routes::Request) -> Result<routes::Response, String> {
+        match request.path.as_str() {
+            "/hello" => Ok(routes::Response::json(
+                200,
+                &serde_json::json!({ "hello": request.caller.display_name }),
+            )),
+            _ => Ok(routes::Response::not_found()),
+        }
+    }
+}
+
+export_plugin!(Hello);
+```
+
 ## A plugin outside this repo
 
 The SDK isn't on crates.io yet, so depend on it from git. A plugin is a `cdylib` crate:

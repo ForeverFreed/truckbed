@@ -1,23 +1,25 @@
-//! Plugins (the `manage_plugins` permission): install, approve and enable, settings, tasks. See `docs/plugins.md`.
+//! Plugins (the `manage_plugins` permission): install, approve and enable, settings, tasks;
+//! and the plugins' own HTTP routes, for every signed-in account. See `docs/plugins.md`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use truckbed_core::model::Permission;
 use truckbed_plugin_host::{
-    BrokenPlugin, Capabilities, PluginError, PluginHost, PluginInfo, PluginState, RouteSpec,
-    settings,
+    BrokenPlugin, CallError, Capabilities, PluginError, PluginHost, PluginInfo, PluginState,
+    RouteCaller, RouteError, RouteRequest, RouteResponse, RouteSpec, settings,
 };
 use utoipa::ToSchema;
 
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AppState, ManagePlugins};
+use crate::state::{AppState, CurrentUser, ManagePlugins};
 
 /// Where a plugin stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -652,5 +654,324 @@ pub async fn reload_all_settings(state: &AppState) {
         for (id, _) in host.settings_schemas() {
             host.reload_settings(&id).await;
         }
+    }
+}
+/// Largest request body a plugin route is sent.
+pub const MAX_ROUTE_REQUEST_BYTES: usize = 1 << 20;
+/// Largest answer a plugin route may give.
+const MAX_ROUTE_RESPONSE_BYTES: usize = 16 << 20;
+/// The only request headers a plugin sees: never cookies, `Authorization` or the like.
+static ROUTE_REQUEST_HEADERS: [HeaderName; 3] = [
+    header::CONTENT_TYPE,
+    header::ACCEPT,
+    header::ACCEPT_LANGUAGE,
+];
+/// The only response headers a plugin can set. Everything else (cookies, redirects, CORS,
+/// its own security policy) is dropped.
+static ROUTE_RESPONSE_HEADERS: [HeaderName; 6] = [
+    header::CONTENT_TYPE,
+    header::CACHE_CONTROL,
+    header::ETAG,
+    header::LAST_MODIFIED,
+    header::CONTENT_LANGUAGE,
+    header::CONTENT_DISPOSITION,
+];
+
+/// A plugin's own HTTP route (`provides: ["routes"]`): the request goes to the plugin and
+/// its answer comes back, for signed-in accounts only. Which methods and paths exist, and
+/// the permission each needs, are in the plugin's manifest (`GET /plugins/{id}`, `routes`);
+/// anything else is 404 without the plugin being asked.
+///
+/// The plugin sees the method, the path below `/http` (as sent), the query (without stream
+/// tokens), the `Content-Type`, `Accept` and `Accept-Language` headers, the body and who is
+/// calling (id, username, display name, permissions); never cookies or tokens. Its answer
+/// keeps only `Content-Type`, `Cache-Control`, `ETag`, `Last-Modified`, `Content-Language`
+/// and `Content-Disposition`, and always carries `Content-Security-Policy: sandbox` and
+/// `X-Content-Type-Options: nosniff`, so a page it returns can't act as the signed-in viewer.
+#[utoipa::path(method(get, post, put, patch, delete), path = "/plugins/{id}/http/{path}", tag = "plugins",
+    params(
+        ("id" = String, Path, description = "Plugin id"),
+        ("path" = String, Path, description = "The route's path without its leading `/` (it can contain `/`)"),
+    ),
+    request_body(content = crate::dto::BinaryBody, content_type = "*/*", description = "Passed to the plugin as it is, up to 1 MiB"),
+    responses(
+        (status = 200, description = "The plugin's answer: any status from 200 to 599 except redirects, with the body and content type it chose", content_type = "*/*", body = crate::dto::BinaryBody),
+        (status = 401, description = "Not signed in", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The route needs a permission the caller's role doesn't hold", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "No such plugin, or a method and path its manifest doesn't list", body = truckbed_core::ApiErrorBody),
+        (status = 413, description = "The body is larger than 1 MiB", body = truckbed_core::ApiErrorBody),
+        (status = 502, description = "`plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB)", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`", body = truckbed_core::ApiErrorBody),
+    ))]
+pub async fn plugin_http(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    method: Method,
+    uri: Uri,
+    Path((id, _path)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Body,
+) -> ApiResult<Response> {
+    let host = host(&state)?;
+    let not_found = || ApiError::not_found("plugin route");
+    let (routes, plugin_state) = host
+        .routes(&id)
+        .ok_or_else(|| ApiError::not_found("plugin"))?;
+    // The path as sent (still percent-encoded): the manifest's paths are matched against it,
+    // and the plugin gets it as it is.
+    let path = route_path(uri.path()).ok_or_else(not_found)?;
+    let route = routes
+        .iter()
+        .find(|r| r.matches_path(&path) && r.methods.contains(method.as_str()))
+        .ok_or_else(not_found)?;
+    if let Some(permission) = &route.permission {
+        let permission: Permission = permission.parse().map_err(|_| not_found())?;
+        crate::state::require(&current.user, permission)?;
+    }
+    if plugin_state != PluginState::Enabled {
+        return Err(unavailable(plugin_state));
+    }
+    let body = axum::body::to_bytes(body, MAX_ROUTE_REQUEST_BYTES)
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                format!(
+                    "plugin routes accept at most {} MiB",
+                    MAX_ROUTE_REQUEST_BYTES >> 20
+                ),
+            )
+        })?;
+    let user = &current.user;
+    let request = RouteRequest {
+        method: method.as_str().to_owned(),
+        path,
+        query: route_query(uri.query()),
+        headers: ROUTE_REQUEST_HEADERS
+            .iter()
+            .flat_map(|name| {
+                headers.get_all(name).iter().filter_map(|v| {
+                    v.to_str()
+                        .ok()
+                        .map(|v| (name.as_str().to_owned(), v.to_owned()))
+                })
+            })
+            .collect(),
+        body: body.to_vec(),
+        caller: RouteCaller {
+            user_id: user.id,
+            username: user.username.clone(),
+            display_name: user.display_name.clone(),
+            permissions: Permission::ALL
+                .iter()
+                .filter(|p| user.can(**p))
+                .map(|p| p.as_str().to_owned())
+                .collect(),
+        },
+    };
+    let answer = host.handle_http(&id, request).await.map_err(|e| match e {
+        RouteError::NotFound(_) => ApiError::not_found("plugin"),
+        RouteError::Unavailable(state) => unavailable(state),
+        RouteError::Busy => ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "plugin_busy",
+            "the plugin is busy; try again in a moment",
+        ),
+        RouteError::Failed(CallError::Plugin(message)) => {
+            plugin_failed(format!("the plugin couldn't answer: {message}"))
+        }
+        RouteError::Failed(e @ CallError::Trap(_)) => plugin_failed(e.to_string()),
+    })?;
+    route_response(answer)
+}
+
+fn plugin_failed(message: String) -> ApiError {
+    ApiError::new(StatusCode::BAD_GATEWAY, "plugin_failed", message)
+}
+
+fn unavailable(state: PluginState) -> ApiError {
+    let why = match state {
+        PluginState::Disabled => "the plugin is turned off",
+        PluginState::NeedsApproval => "the plugin waits for an admin to approve its update",
+        PluginState::Misconfigured => "the plugin's settings need attention",
+        PluginState::Enabled => "the plugin isn't running",
+    };
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "plugin_unavailable", why)
+}
+
+/// The part of `/…/plugins/{id}/http/<rest>` after `/http`, as sent. `None` for a path with
+/// `.` or `..` segments or an encoded slash or backslash, which a plugin might resolve into
+/// another route than the one whose permission was checked.
+fn route_path(full: &str) -> Option<String> {
+    let (_, after) = full.split_once("/plugins/")?;
+    let (_, rest) = after.split_once('/')?;
+    let rest = rest.strip_prefix("http")?;
+    if !rest.starts_with('/') {
+        return None;
+    }
+    let safe = rest[1..].split('/').all(|segment| {
+        let decoded = percent_decode(segment);
+        decoded != "." && decoded != ".." && !decoded.contains(['/', '\\'])
+    });
+    safe.then(|| rest.to_owned())
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match (bytes[i], bytes.get(i + 1), bytes.get(i + 2)) {
+            (b'%', Some(&h), Some(&l)) if hex(h).is_some() && hex(l).is_some() => {
+                out.push((hex(h).unwrap_or(0) * 16 + hex(l).unwrap_or(0)) as u8);
+                i += 3;
+            }
+            (b, _, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The query as sent, without stream tokens (`st=`).
+fn route_query(query: Option<&str>) -> String {
+    query
+        .unwrap_or_default()
+        .split('&')
+        .filter(|pair| !pair.is_empty() && *pair != "st" && !pair.starts_with("st="))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// The plugin's answer as the caller gets it: checked, filtered, sandboxed.
+fn route_response(answer: RouteResponse) -> ApiResult<Response> {
+    let status = StatusCode::from_u16(answer.status)
+        .ok()
+        .filter(|s| (200..600).contains(&s.as_u16()) && !s.is_redirection())
+        .ok_or_else(|| {
+            plugin_failed(format!(
+                "the plugin answered with status {}, which routes can't use",
+                answer.status
+            ))
+        })?;
+    if answer.body.len() > MAX_ROUTE_RESPONSE_BYTES {
+        return Err(plugin_failed(format!(
+            "the plugin's answer is larger than {} MiB",
+            MAX_ROUTE_RESPONSE_BYTES >> 20
+        )));
+    }
+    let mut headers = HeaderMap::new();
+    for (name, value) in &answer.headers {
+        let (Ok(name), Ok(value)) = (
+            HeaderName::from_bytes(name.as_bytes()),
+            HeaderValue::from_str(value),
+        ) else {
+            continue;
+        };
+        if ROUTE_RESPONSE_HEADERS.contains(&name) {
+            headers.append(name, value);
+        }
+    }
+    // No access to the app's origin (scripts, cookies, storage), even opened in a tab.
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("sandbox"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok((status, headers, answer.body).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn route_paths_are_taken_as_sent() {
+        let path = |p: &str| route_path(p);
+        assert_eq!(
+            path("/plugins/seerr/http/search").as_deref(),
+            Some("/search")
+        );
+        assert_eq!(
+            path("/api/v1/plugins/seerr/http/a/b%20c").as_deref(),
+            Some("/a/b%20c")
+        );
+        assert_eq!(path("/plugins/seerr/http/").as_deref(), Some("/"));
+        assert_eq!(path("/plugins/seerr/httpx/a"), None);
+        assert_eq!(path("/plugins/seerr/enable"), None);
+        // Segments a plugin might resolve elsewhere.
+        for bad in [
+            "/plugins/p/http/a/../admin",
+            "/plugins/p/http/a/./b",
+            "/plugins/p/http/a/%2e%2E/admin",
+            "/plugins/p/http/a/.%2e",
+            "/plugins/p/http/a%2Fb",
+            "/plugins/p/http/a%5cb",
+        ] {
+            assert_eq!(path(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn stream_tokens_stay_out_of_the_query() {
+        assert_eq!(route_query(None), "");
+        assert_eq!(route_query(Some("q=a+b&st=secret&x=%26")), "q=a+b&x=%26");
+        assert_eq!(route_query(Some("st&first=1&last=st")), "first=1&last=st");
+    }
+
+    #[test]
+    fn answers_are_checked_and_sandboxed() {
+        let answer = |status: u16, headers: &[(&str, &str)], body: Vec<u8>| RouteResponse {
+            status,
+            headers: headers
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            body,
+        };
+        for bad in [0, 100, 199, 301, 302, 304, 399, 600, 999] {
+            let err = route_response(answer(bad, &[], vec![])).unwrap_err();
+            assert_eq!(err.code(), "plugin_failed", "{bad}");
+        }
+        let err =
+            route_response(answer(200, &[], vec![0; MAX_ROUTE_RESPONSE_BYTES + 1])).unwrap_err();
+        assert_eq!(err.code(), "plugin_failed");
+
+        let ok = route_response(answer(
+            418,
+            &[
+                ("Content-Type", "text/html"),
+                ("set-cookie", "a=b"),
+                ("location", "/"),
+                ("content-security-policy", "default-src *"),
+                ("x-content-type-options", "sniff"),
+                ("access-control-allow-origin", "*"),
+                ("etag", "\"1\""),
+                ("bad header", "x"),
+            ],
+            b"hi".to_vec(),
+        ))
+        .unwrap();
+        assert_eq!(ok.status(), StatusCode::IM_A_TEAPOT);
+        let mut names: Vec<&str> = ok.headers().keys().map(HeaderName::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "content-security-policy",
+                "content-type",
+                "etag",
+                "x-content-type-options"
+            ]
+        );
+        assert_eq!(ok.headers()[header::CONTENT_SECURITY_POLICY], "sandbox");
+        assert_eq!(ok.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     }
 }
