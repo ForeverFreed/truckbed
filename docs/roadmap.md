@@ -87,7 +87,13 @@ When work changes the status of an area, update this file in the same commit.
 
 **Built** as interface 1.1: [HTTP routes](decisions.md#plugin-routes) under `/api/v1/plugins/{id}/http/…` ([reference](plugins.md#routes)).
 
-**Next**, as a new 1.x interface *(planned)*: [UI extensions](decisions.md#plugin-ui-extensions).
+**Built** on the routes, with no interface change: [UI extensions](decisions.md#plugin-ui-extensions) ([reference](plugins.md#ui-extensions)). A plugin adds a section of results with actions to search, pages shown in a sandboxed frame with a bridge to its own routes, and, with `plugins.allow_scripts` on and its own approval, scripts that run in the app.
+
+**Open:**
+- No end-to-end test loads a real plugin's script or draws a real plugin's search section; both run against faked answers, and the server's side has API tests.
+- On a TV the arrows can't leave a plugin page; Back does.
+- Other open clients see a plugin's new extensions at their next load or return to the app.
+- The Android shell is untested with plugin pages and scripts.
 
 **Later:** auth providers (LDAP, OIDC), and installing from repositories with signing.
 
@@ -311,7 +317,7 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 15. Seerr requests in search
 
-Waits for plugin UI extensions ([Plugins](#plugins)); plugin routes are built. Then it is built as a plugin ([decision](decisions.md#seerr-is-a-plugin)).
+Nothing blocks it: plugin routes and the `search_results` slot are built ([Plugins](#plugins)). It is built as a plugin ([decision](decisions.md#seerr-is-a-plugin)).
 
 - **New:** search also shows Seerr's results, to request a title. A title already in the library isn't listed twice.
 

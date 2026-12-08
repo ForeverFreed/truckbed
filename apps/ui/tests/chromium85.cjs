@@ -230,7 +230,7 @@ async function main() {
 
     // A plugin page (docs/plugins.md, Pages) with the server's answers replaced: srcdoc, the
     // sandbox, the policy in a meta element and the postMessage bridge, on the oldest engine.
-    const fakePlugin = (req) => {
+    const fakePluginPage = (req) => {
       const path = new URL(req.url()).pathname;
       if (path === "/api/v1/ui/extensions")
         return req.respond({
@@ -244,7 +244,7 @@ async function main() {
       return req.continue();
     };
     await page.setRequestInterception(true);
-    page.on("request", fakePlugin);
+    page.on("request", fakePluginPage);
     await page.goto(`${BASE}/plugin/c85/main`, { waitUntil: "load" });
     await page.waitForSelector("iframe[title='C85 page']", { timeout: 10000 }).catch(() => {});
     const pluginFrame = page.frames().find((f) => f !== page.mainFrame());
@@ -272,7 +272,7 @@ async function main() {
       JSON.stringify({ framed, sandbox }),
     );
     await page.screenshot({ path: `${SHOTS}/c85-tv-plugin-page.png` });
-    page.off("request", fakePlugin);
+    page.off("request", fakePluginPage);
     await page.setRequestInterception(false);
 
     // 10-foot mode (DESIGN.md §12.4) on the engine of 2022 Samsung TVs: a remote's arrows,

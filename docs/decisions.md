@@ -391,10 +391,10 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07, contract 2026-12-08*
 
-- **Decision** *(planned)*: a plugin adds to the UI in three ways, each named under `ui` in its manifest (`provides: ["ui"]`) and each built on its [routes](#plugin-routes). The plugin interface itself doesn't change.
+- **Decision:** a plugin adds to the UI in three ways, each named under `ui` in its manifest (`provides: ["ui"]`) and each built on its [routes](#plugin-routes). The plugin interface itself doesn't change.
 - **Slots:** the plugin names a slot and a route; TruckBed's own components draw what the route returns as JSON. No plugin code runs in the browser. The first slot, `search_results`, is a section of results in search, with actions on each result.
 - **Pages:** a route returns one HTML document, shown in a sandboxed frame without the app's origin, under its own entry in the navigation. It reaches only its own plugin's routes, through a message bridge that also hands it the theme.
-- **A page can't reach the network itself:** the app fetches the document and frames it with a policy that allows inline scripts and styles only. Pictures come from the plugin's approved hosts or its routes.
+- **A page can't reach the network itself:** the app fetches the document and frames it with a policy that allows inline scripts and styles only. Pictures come from the plugin's approved hosts or its routes. A page that navigates its frame elsewhere is replaced by an error.
 - **Scripts:** a route returns JavaScript the app loads for every signed-in account that may call the route. It runs with that account's full access and nothing sandboxes it. It is for plugins the server's owner trusts completely.
 - **Scripts are off twice over:** `plugins.allow_scripts` (default off) and a capability of its own, approved per plugin behind a warning that says what it can do. Without both nothing is loaded.
 - **No promised script API:** a script gets the page and the HTTP API. The app's components and DOM are not a stable interface, and the docs say so.
@@ -402,13 +402,14 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Approval:** adding to the UI is a capability, and scripts are another. A plugin that starts to use either waits for approval again.
 - **Text from plugins** (titles, labels, messages) is shown as text, never as markup, and isn't translated by the app. A plugin gets `Accept-Language`.
 - **Rejected:** slots only (whole pages need more than fixed shapes), scripts as an ordinary capability beside network and storage, framing a page straight from its URL (it would need a looser policy on every plugin answer), and a new WIT interface (the manifest and routes carry everything).
-- **Consequences:** slots work on TVs and follow the theme by construction; pages must style themselves from the tokens the bridge hands over. Other open clients see a plugin's new extensions at their next load or return to the app.
+- **Scripts can't be unloaded:** when one that ran is no longer listed (the setting turned off, the plugin removed, a sign-out), the app reloads.
+- **Consequences:** slots work on TVs and follow the theme by construction; pages must style themselves from the tokens the bridge hands over, and a TV remote's arrows can't leave a page (Back does). Other open clients see a plugin's new extensions at their next load or return to the app.
 
 ### Seerr is a plugin
 
 *2026-12-06*
 
-- **Decision:** Seerr requests in search *(planned)* are built as a plugin, once plugins can add UI and routes.
+- **Decision:** Seerr requests in search *(planned)* are built as a plugin, on its routes and the `search_results` slot.
 - **Rejected:** a built-in integration, and building it in the core first to move it out later.
 
 ## UI
