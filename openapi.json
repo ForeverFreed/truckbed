@@ -759,7 +759,7 @@
           "system"
         ],
         "summary": "Live updates, as Server-Sent Events. Each message's `event` is one of:",
-        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Everyone gets their own watch\n  state and account changes (from any device), changes to their own role, and changes to\n  libraries they can see. `manage_users` adds every account's, role's and playback's\n  events; `manage_libraries` adds scan starts, item updates and metadata refreshes.\n  `playback_message` goes to the playback's viewer only. When the server begins to stop or\n  restart, every stream gets `server_stopping` as its last message;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (`manage_libraries`): the library worker's state, as\n  `GET /libraries/activity`, when it changes;\n* `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;\n* `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when what the account may see changes: its role, the role's permissions or file\ndetails, or its libraries. Reconnect to get the new view.",
+        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Everyone gets their own watch\n  state and account changes (from any device), changes to their own role, and changes to\n  libraries they can see. `manage_users` adds every account's, role's and playback's\n  events, sign-ups, sign-in lockouts and failed conversions; `manage_libraries` adds scan\n  starts, failed scans, item updates and metadata refreshes; `manage_plugins` adds plugins\n  stopped after crashing.\n  `playback_message` goes to the playback's viewer only. When the server begins to stop or\n  restart, every stream gets `server_stopping` as its last message;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (`manage_libraries`): the library worker's state, as\n  `GET /libraries/activity`, when it changes;\n* `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;\n* `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when what the account may see changes: its role, the role's permissions or file\ndetails, or its libraries. Reconnect to get the new view.",
         "operationId": "events",
         "parameters": [
           {
@@ -3449,6 +3449,292 @@
         "responses": {
           "204": {},
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/destinations": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Every notification destination, by name.",
+        "operationId": "list_destinations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationDestination"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Adds a notification destination. An email destination needs the server's email to be\nset up.",
+        "operationId": "create_destination",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDestinationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDestination"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Something its kind needs is missing or wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken, or `destination_limit`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/destinations/{id}": {
+      "delete": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Deletes a notification destination.",
+        "operationId": "delete_destination",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Changes a notification destination. A secret left out stays as it is. Any change clears\nits delivery problem and drops what was waiting to be sent to it.",
+        "operationId": "update_destination",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDestinationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDestination"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/destinations/{id}/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Sends a test notification to a destination now (whether it's on or off), once, and says\nhow it went: `ok`, or the service's error. A success clears its delivery problem.",
+        "operationId": "test_destination",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationTestResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/options": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "What the notifications page offers: the events that can notify, the kinds of\ndestination, and whether email works.",
+        "operationId": "notification_options",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationOptions"
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -7329,6 +7615,68 @@
           "light"
         ]
       },
+      "CreateDestinationRequest": {
+        "type": "object",
+        "description": "A new notification destination. Which fields it needs depends on `kind`; the others are\nignored.",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "chatId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Telegram: the chat's id, or `@channel`."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email: the recipient."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            }
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DestinationKind"
+          },
+          "name": {
+            "type": "string",
+            "description": "1-64 characters, unique."
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Discord and webhook: the URL. Telegram: the bot token. ntfy: an access token\n(optional)."
+          },
+          "serverUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ntfy: the server's URL (`https://ntfy.sh` or your own)."
+          },
+          "topic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ntfy: the topic."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateInviteRequest": {
         "type": "object",
         "description": "A new invite. Its role must be one whose permissions the person creating it holds.",
@@ -7569,6 +7917,17 @@
         "enum": [
           "comfortable",
           "compact"
+        ]
+      },
+      "DestinationKind": {
+        "type": "string",
+        "description": "Where a notification destination sends to.",
+        "enum": [
+          "discord",
+          "ntfy",
+          "telegram",
+          "email",
+          "webhook"
         ]
       },
       "DeviceDto": {
@@ -8291,6 +8650,153 @@
               "userId": {
                 "type": "integer",
                 "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Someone created their own account: with an invite (`inviteId`), or through open\nsign-up (`None`). Accounts created by someone who manages users, and the first admin,\npublish only `user_created`.",
+            "required": [
+              "userId",
+              "type"
+            ],
+            "properties": {
+              "inviteId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "user_signed_up"
+                ]
+              },
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Too many failed sign-ins: sign-in is refused for a while for the name typed, the\nclient's address or the account. Published once, when the attempt that starts the\nlock fails. `name` is what was typed (at most 64 characters), `address` the client's\naddress through trusted proxies, `userId` the account the name belongs to, if any.",
+            "required": [
+              "name",
+              "type"
+            ],
+            "properties": {
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sign_in_locked_out"
+                ]
+              },
+              "userId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A scan stopped on an error (`error`), or some of the library's folders couldn't be\nread (`unavailableFolders`), so their titles were kept as they were. The second case\nfollows the scan's `library_scan_finished`.",
+            "required": [
+              "libraryId",
+              "unavailableFolders",
+              "type"
+            ],
+            "properties": {
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "libraryId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "library_scan_failed"
+                ]
+              },
+              "unavailableFolders": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A playback's conversion failed for good (after any fallback to another encoder).\n`error` is ffmpeg's last line of output.",
+            "required": [
+              "sessionId",
+              "userId",
+              "itemId",
+              "error",
+              "type"
+            ],
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "itemId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "transcode_failed"
+                ]
+              },
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A plugin was turned off after crashing several times in a row.",
+            "required": [
+              "pluginId",
+              "error",
+              "type"
+            ],
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "pluginId": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "plugin_stopped"
+                ]
               }
             }
           },
@@ -10057,6 +10563,178 @@
           }
         }
       },
+      "NotificationDestination": {
+        "type": "object",
+        "description": "A notification destination (Server → Notifications). Its secret (the webhook URL, bot\ntoken or access token) is never sent back: `secretSet` says whether it has one.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "enabled",
+          "events",
+          "secretSet",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "chatId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Telegram: the chat's id (or `@channel`)."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email: the recipient."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            },
+            "description": "What it's told about, in [`NotificationOptions::events`]' order."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DestinationKind"
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why its last notification couldn't be delivered; `null` while it works."
+          },
+          "name": {
+            "type": "string"
+          },
+          "secretSet": {
+            "type": "boolean",
+            "description": "Whether the webhook URL (Discord, webhook), bot token (Telegram) or access token\n(ntfy) is set."
+          },
+          "serverUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ntfy: the server's URL."
+          },
+          "topic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ntfy: the topic."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "NotificationEvent": {
+        "type": "string",
+        "description": "What can send a notification (Server → Notifications). A destination lists the ones it\nwants.",
+        "enum": [
+          "playback_started",
+          "playback_stopped",
+          "titles_added",
+          "sign_up",
+          "invite_used",
+          "sign_in_lockout",
+          "scan_failed",
+          "transcode_failed",
+          "plugin_stopped"
+        ]
+      },
+      "NotificationEventInfo": {
+        "type": "object",
+        "description": "An event a destination can be told about.",
+        "required": [
+          "event",
+          "group"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/NotificationEvent"
+          },
+          "group": {
+            "$ref": "#/components/schemas/NotificationGroup"
+          }
+        }
+      },
+      "NotificationGroup": {
+        "type": "string",
+        "description": "How the dashboard groups [`NotificationEvent`]s.",
+        "enum": [
+          "playback",
+          "library",
+          "accounts",
+          "problems"
+        ]
+      },
+      "NotificationOptions": {
+        "type": "object",
+        "description": "What the notifications page offers.",
+        "required": [
+          "events",
+          "kinds",
+          "emailAvailable"
+        ],
+        "properties": {
+          "emailAvailable": {
+            "type": "boolean",
+            "description": "Email destinations work only once the server's email is set up (`email.smtp_host`)."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationEventInfo"
+            },
+            "description": "Every event that can notify, in the order to show them."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DestinationKind"
+            },
+            "description": "Every kind of destination, in the order to show them."
+          }
+        }
+      },
+      "NotificationTestResult": {
+        "type": "object",
+        "description": "How a test notification went.",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong, in the service's words where it gave any."
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
       "ParentRef": {
         "type": "object",
         "required": [
@@ -10774,7 +11452,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,\n`plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,\n`plugin_stopped`, `plugin_file_invalid`. New codes may be added; show a generic text\nfor unknown ones."
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,\n`plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,\n`plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be\nadded; show a generic text for unknown ones."
           },
           "detail": {
             "type": [
@@ -12351,6 +13029,69 @@
             ]
           }
         }
+      },
+      "UpdateDestinationRequest": {
+        "type": "object",
+        "description": "Changes to a notification destination; what's left out stays. Its kind can't change.",
+        "properties": {
+          "chatId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clearSecret": {
+            "type": "boolean",
+            "description": "Removes the secret: an ntfy destination's access token, the only one that's optional."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "events": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            }
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new secret. Left out or empty: the secret stays as it is."
+          },
+          "serverUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "UpdateLibraryRequest": {
         "type": "object",

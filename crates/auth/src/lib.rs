@@ -248,13 +248,18 @@ impl LoginLimiter {
         Ok(())
     }
 
-    pub fn record_failure(&self, username: &str, ip: Option<IpAddr>) {
+    /// Counts a failed attempt. `true` when it starts a lock: the name or the address
+    /// reached the limit with this failure.
+    pub fn record_failure(&self, username: &str, ip: Option<IpAddr>) -> bool {
         let mut state = self.state.lock().expect("limiter lock");
         let now = Instant::now();
+        let mut locked = false;
         for key in Self::keys(username, ip) {
             let entry = state.entry(key).or_insert((0, now));
             entry.0 += 1;
+            locked |= entry.0 == self.max_failures;
         }
+        locked
     }
 
     pub fn record_success(&self, username: &str) {
@@ -316,8 +321,15 @@ mod tests {
         let limiter = LoginLimiter::new(2, Duration::from_secs(60));
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
         assert!(limiter.check("bob", Some(ip)).is_ok());
-        limiter.record_failure("bob", Some(ip));
-        limiter.record_failure(" BOB ", Some(ip));
+        assert!(!limiter.record_failure("bob", Some(ip)));
+        assert!(
+            limiter.record_failure(" BOB ", Some(ip)),
+            "the failure that starts the lock says so"
+        );
+        assert!(
+            !limiter.record_failure("bob", Some(ip)),
+            "once, not again while it lasts"
+        );
         assert!(
             limiter.check("bob", None).is_err(),
             "username locked, whatever its case or padding"

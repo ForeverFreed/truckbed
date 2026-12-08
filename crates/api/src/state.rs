@@ -66,6 +66,8 @@ pub struct AppStateInner {
     pub playbacks: crate::playbacks::Playbacks,
     /// CPU, memory, GPU and bandwidth sampling (Server → Metrics).
     pub metrics: truckbed_metrics::Metrics,
+    /// Notifications (Server → Notifications); started by [`crate::router`].
+    pub notifications: truckbed_notifications::Notifier,
 }
 
 /// Lets an admin restart the server from the dashboard. The binary's serve loop waits on

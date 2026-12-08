@@ -271,9 +271,88 @@ string_enum! {
     }
 }
 
+string_enum! {
+    /// What can send a notification (Server → Notifications). A destination lists the ones it
+    /// wants.
+    NotificationEvent {
+        /// Someone started watching.
+        PlaybackStarted => "playback_started",
+        /// A playback ended.
+        PlaybackStopped => "playback_stopped",
+        /// A scan added titles to a library: one notification per scan.
+        TitlesAdded => "titles_added",
+        /// Someone created an account through open sign-up (no invite).
+        SignUp => "sign_up",
+        /// Someone created an account with an invite.
+        InviteUsed => "invite_used",
+        /// Too many failed sign-ins paused signing in for a name, an address or an account.
+        SignInLockout => "sign_in_lockout",
+        /// A scan stopped on an error, or a library's folder was unavailable.
+        ScanFailed => "scan_failed",
+        /// A playback's conversion failed.
+        TranscodeFailed => "transcode_failed",
+        /// A plugin was turned off after crashing.
+        PluginStopped => "plugin_stopped",
+    }
+}
+
+string_enum! {
+    /// How the dashboard groups [`NotificationEvent`]s.
+    NotificationGroup {
+        Playback => "playback",
+        Library => "library",
+        Accounts => "accounts",
+        Problems => "problems",
+    }
+}
+
+impl NotificationEvent {
+    pub fn group(self) -> NotificationGroup {
+        match self {
+            Self::PlaybackStarted | Self::PlaybackStopped => NotificationGroup::Playback,
+            Self::TitlesAdded => NotificationGroup::Library,
+            Self::SignUp | Self::InviteUsed | Self::SignInLockout => NotificationGroup::Accounts,
+            Self::ScanFailed | Self::TranscodeFailed | Self::PluginStopped => {
+                NotificationGroup::Problems
+            }
+        }
+    }
+}
+
+string_enum! {
+    /// Where a notification destination sends to.
+    DestinationKind {
+        /// A Discord channel's webhook.
+        Discord => "discord",
+        /// A topic on an ntfy server.
+        Ntfy => "ntfy",
+        /// A Telegram chat, through a bot.
+        Telegram => "telegram",
+        /// An email address, through the server's email settings.
+        Email => "email",
+        /// Any URL, as a JSON `POST`.
+        Webhook => "webhook",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notification_events_round_trip_and_have_a_group() {
+        for event in NotificationEvent::ALL {
+            assert_eq!(event.as_str().parse::<NotificationEvent>().unwrap(), *event);
+            assert_eq!(
+                serde_json::to_value(event).unwrap(),
+                serde_json::Value::String(event.as_str().into())
+            );
+            assert!(NotificationGroup::ALL.contains(&event.group()));
+        }
+        for kind in DestinationKind::ALL {
+            assert_eq!(kind.as_str().parse::<DestinationKind>().unwrap(), *kind);
+        }
+    }
 
     #[test]
     fn round_trips_through_strings_and_serde() {

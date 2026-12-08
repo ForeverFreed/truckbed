@@ -156,6 +156,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `crates/metadata` | NFO and local artwork, TMDB |
 | `crates/transcode` | Playback decision, ffmpeg driver, GPU backends, HLS sessions, ABR ladder |
 | `crates/metrics` | System metrics: CPU, memory, GPU and bandwidth sampling |
+| `crates/notifications` | Notifications: events to Discord, ntfy, Telegram, email or a webhook |
 | `crates/settings` | Typed settings registry: file/env layering, JSON Schema |
 | `crates/plugin-host` | WebAssembly plugin host (wasmtime): sandbox, manifests, capabilities, events, tasks |
 | `plugin-api/` | Plugin interface (WIT), Rust SDK, example plugins. MIT OR Apache-2.0, a Cargo workspace of its own |

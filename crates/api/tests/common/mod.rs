@@ -140,6 +140,20 @@ impl HarnessBuilder {
             playback_policy: None,
         });
         let (mailer, outbox) = Mailer::memory();
+        // Retries without waiting, and a Telegram that's local (and closed): no test reaches
+        // the internet.
+        let notifications = truckbed_notifications::Notifier::new(
+            db.clone(),
+            Arc::new(truckbed_notifications::HttpTransport::new(mailer.clone())),
+            truckbed_notifications::Options {
+                server_name: "Test".into(),
+                backoff: vec![Duration::from_millis(1); 3],
+                endpoints: truckbed_notifications::Endpoints {
+                    telegram: "http://127.0.0.1:9".into(),
+                },
+                ..Default::default()
+            },
+        );
         let state = AppState(Arc::new(AppStateInner {
             server_name: "Test".into(),
             db,
@@ -180,6 +194,7 @@ impl HarnessBuilder {
             stream_tokens: Default::default(),
             playbacks: Default::default(),
             metrics: Default::default(),
+            notifications,
         }));
         Harness {
             app: truckbed_api::router(state.clone()),

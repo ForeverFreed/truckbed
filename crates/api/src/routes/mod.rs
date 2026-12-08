@@ -5,6 +5,7 @@ pub mod invites;
 pub mod items;
 pub mod libraries;
 pub mod metrics;
+pub mod notifications;
 pub mod playback;
 pub mod playlists;
 pub mod plugins;

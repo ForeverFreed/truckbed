@@ -28,6 +28,7 @@ pub use decision::{ClientCapabilities, Decision, PlayMode, Reason};
 pub use hardware::{CodecSwitch, CodecUnavailable, GpuCaps, HardwareInfo, VideoCodec};
 pub use nvenc::Nvenc;
 pub use session::{
-    RenditionInfo, SessionError, SessionInfo, SessionSpec, TranscodeConfig, TranscodeManager,
+    FailureHook, RenditionInfo, SessionError, SessionInfo, SessionSpec, TranscodeConfig,
+    TranscodeFailure, TranscodeManager,
 };
 pub use vaapi::Vaapi;

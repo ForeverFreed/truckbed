@@ -150,6 +150,11 @@ impl From<truckbed_db::DbError> for ApiError {
                 R::PlaylistFull => {
                     ApiError::new(StatusCode::CONFLICT, "playlist_full", refusal.to_string())
                 }
+                R::TooManyDestinations => ApiError::new(
+                    StatusCode::CONFLICT,
+                    "destination_limit",
+                    refusal.to_string(),
+                ),
             },
             e => ApiError::internal(e),
         }

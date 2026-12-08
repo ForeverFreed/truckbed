@@ -20,6 +20,7 @@ truckbed-events = { path = "crates/events" }
 truckbed-library = { path = "crates/library" }
 truckbed-metadata = { path = "crates/metadata" }
 truckbed-metrics = { path = "crates/metrics" }
+truckbed-notifications = { path = "crates/notifications" }
 truckbed-plugin-host = { path = "crates/plugin-host" }
 truckbed-transcode = { path = "crates/transcode" }
 

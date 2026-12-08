@@ -393,9 +393,20 @@ async fn misbehaving_plugins_are_stopped() {
     );
     // A success in between resets the count; three crashes in a row turn it off.
     f.host.run_task("probe", "counter").await.unwrap();
+    let mut events = f.bus.subscribe();
     for _ in 0..3 {
         let _ = f.host.run_task("probe", "panic").await;
     }
+    // Turning it off is announced once, after the third crash only.
+    let stopped: Vec<Event> = std::iter::from_fn(|| events.try_recv().ok())
+        .map(|e| (*e).clone())
+        .filter(|e| matches!(e, Event::PluginStopped { .. }))
+        .collect();
+    assert!(
+        matches!(&stopped[..], [Event::PluginStopped { plugin_id, error }]
+            if plugin_id == "probe" && error.contains("panic")),
+        "{stopped:?}"
+    );
     let info = f.host.info("probe").await.unwrap();
     assert_eq!(info.state, PluginState::Disabled);
     assert!(

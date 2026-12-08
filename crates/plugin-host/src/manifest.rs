@@ -37,6 +37,11 @@ pub const EVENT_KINDS: &[&str] = &[
     "playback_stopped",
     "watch_history_cleared",
     "playback_message",
+    "user_signed_up",
+    "sign_in_locked_out",
+    "library_scan_failed",
+    "transcode_failed",
+    "plugin_stopped",
 ];
 
 /// What a plugin can provide.

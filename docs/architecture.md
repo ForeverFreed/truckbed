@@ -42,6 +42,7 @@ From the original brief ([`IDEA.md`](../IDEA.md)):
 - **Background work:** library scans and metadata refreshes go through a de-duplicated queue (`crates/library`), and a second worker, the library index, reads the files beside it; plugins' scheduled tasks run in the plugin host. Progress shows in the dashboard's Activity page.
 - **Single binary:** the web UI is embedded with `rust-embed`, so `truckbed-server` alone gives a working server and UI.
 - **Event bus:** a tokio broadcast bus (`crates/events`) carries events such as `ItemAdded`, `PlaybackProgress` and `UserCreated`. Server features, the live event stream (`GET /events`) and plugins all subscribe to it.
+- **Notifications** (`crates/notifications`) follow the bus too. Each event that can notify becomes one message, queued for the destinations that want it (rows in the database); a worker delivers the bounded queue with a few retries, so nothing that causes a notification waits for it ([decision](decisions.md#notifications-are-built-in)).
 
 ### Deployment
 
@@ -154,6 +155,7 @@ truckbed/
 │   ├── metadata/              # local NFO and artwork, TMDB, plugin providers
 │   ├── transcode/             # playback decision, ffmpeg driver, GPU backends, HLS sessions, ABR ladder
 │   ├── auth/                  # passwords, sessions, TOTP, passkeys, email
+│   ├── notifications/         # notifications: bus events to Discord, ntfy, Telegram, email, webhooks
 │   ├── settings/              # settings registry and schema export
 │   └── plugin-host/           # wasmtime host: sandbox, manifests, capabilities, events, tasks
 ├── plugin-api/                # WIT interface, Rust SDK, example and test plugins (MIT OR Apache-2.0, own workspace)

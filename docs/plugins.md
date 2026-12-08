@@ -131,6 +131,11 @@ Subscribing to an event means it's delivered to `on-event` with its kind and a J
 | `playback_stopped` | `sessionId`, `userId`, `itemId`, `positionMs`, `startedAt` |
 | `watch_history_cleared` (the user's watch history, watched marks and resume positions were cleared) | `userId` |
 | `playback_message` (someone who manages users sent the viewer of a playback a message; the text isn't in the event) | `sessionId`, `userId` |
+| `user_signed_up` (someone created their own account; `inviteId` is `null` for open sign-up) | `userId`, `inviteId` |
+| `sign_in_locked_out` (too many failed sign-ins paused signing in; sent once, when the lock starts) | `name` (as typed), `address`, `userId` (the account the name belongs to, or `null`) |
+| `library_scan_failed` (a scan stopped on an error, or some of the library's folders were unavailable) | `libraryId`, `unavailableFolders`, `error` |
+| `transcode_failed` (a playback's conversion failed for good) | `sessionId`, `userId`, `itemId`, `error` |
+| `plugin_stopped` (a plugin was turned off after crashing 3 times in a row) | `pluginId`, `error` |
 
 A change of quality, audio track or burned-in subtitles carries the same playback on under a new `sessionId`, without a `playback_stopped` and a `playback_started`. `address` is the viewer's network address.
 

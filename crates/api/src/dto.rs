@@ -1767,8 +1767,8 @@ pub struct Problem {
     /// `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
     /// `scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,
     /// `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
-    /// `plugin_stopped`, `plugin_file_invalid`. New codes may be added; show a generic text
-    /// for unknown ones.
+    /// `plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be
+    /// added; show a generic text for unknown ones.
     pub code: String,
     pub severity: Severity,
     /// Values for the message, e.g. `library` and `path`.
@@ -1891,3 +1891,107 @@ pub struct BulkResult {
 #[derive(ToSchema)]
 #[schema(value_type = String, format = Binary)]
 pub struct BinaryBody(#[allow(dead_code)] Vec<u8>);
+
+/// A notification destination (Server → Notifications). Its secret (the webhook URL, bot
+/// token or access token) is never sent back: `secretSet` says whether it has one.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationDestination {
+    pub id: i64,
+    pub name: String,
+    pub kind: truckbed_core::model::DestinationKind,
+    pub enabled: bool,
+    /// What it's told about, in [`NotificationOptions::events`]' order.
+    pub events: Vec<truckbed_core::model::NotificationEvent>,
+    /// ntfy: the server's URL.
+    pub server_url: Option<String>,
+    /// ntfy: the topic.
+    pub topic: Option<String>,
+    /// Telegram: the chat's id (or `@channel`).
+    pub chat_id: Option<String>,
+    /// Email: the recipient.
+    pub email: Option<String>,
+    /// Whether the webhook URL (Discord, webhook), bot token (Telegram) or access token
+    /// (ntfy) is set.
+    pub secret_set: bool,
+    /// Why its last notification couldn't be delivered; `null` while it works.
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// A new notification destination. Which fields it needs depends on `kind`; the others are
+/// ignored.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateDestinationRequest {
+    /// 1-64 characters, unique.
+    pub name: String,
+    pub kind: truckbed_core::model::DestinationKind,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub events: Vec<truckbed_core::model::NotificationEvent>,
+    /// ntfy: the server's URL (`https://ntfy.sh` or your own).
+    pub server_url: Option<String>,
+    /// ntfy: the topic.
+    pub topic: Option<String>,
+    /// Telegram: the chat's id, or `@channel`.
+    pub chat_id: Option<String>,
+    /// Email: the recipient.
+    pub email: Option<String>,
+    /// Discord and webhook: the URL. Telegram: the bot token. ntfy: an access token
+    /// (optional).
+    pub secret: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Changes to a notification destination; what's left out stays. Its kind can't change.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateDestinationRequest {
+    pub name: Option<String>,
+    pub enabled: Option<bool>,
+    pub events: Option<Vec<truckbed_core::model::NotificationEvent>>,
+    pub server_url: Option<String>,
+    pub topic: Option<String>,
+    pub chat_id: Option<String>,
+    pub email: Option<String>,
+    /// A new secret. Left out or empty: the secret stays as it is.
+    pub secret: Option<String>,
+    /// Removes the secret: an ntfy destination's access token, the only one that's optional.
+    #[serde(default)]
+    pub clear_secret: bool,
+}
+
+/// An event a destination can be told about.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationEventInfo {
+    pub event: truckbed_core::model::NotificationEvent,
+    pub group: truckbed_core::model::NotificationGroup,
+}
+
+/// What the notifications page offers.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationOptions {
+    /// Every event that can notify, in the order to show them.
+    pub events: Vec<NotificationEventInfo>,
+    /// Every kind of destination, in the order to show them.
+    pub kinds: Vec<truckbed_core::model::DestinationKind>,
+    /// Email destinations work only once the server's email is set up (`email.smtp_host`).
+    pub email_available: bool,
+}
+
+/// How a test notification went.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationTestResult {
+    pub ok: bool,
+    /// What went wrong, in the service's words where it gave any.
+    pub error: Option<String>,
+}

@@ -295,8 +295,24 @@ impl LibraryManager {
 
     /// Scans a library now (find files → metadata) and returns what changed. The files
     /// themselves are read by the index worker, which this wakes.
+    ///
+    /// A scan that stops on an error, or finds some of the library's folders unavailable,
+    /// also publishes `library_scan_failed`.
     pub async fn scan(&self, library_id: i64, refresh_all: bool) -> Result<ScanReport, DbError> {
         let _guard = self.inner.scan_lock.lock().await;
+        let result = self.scan_locked(library_id, refresh_all).await;
+        if let Err(e) = &result {
+            self.inner.bus.publish(Event::LibraryScanFailed {
+                library_id,
+                unavailable_folders: 0,
+                error: Some(e.to_string()),
+            });
+        }
+        result
+    }
+
+    /// [`Self::scan`], with the scan lock held.
+    async fn scan_locked(&self, library_id: i64, refresh_all: bool) -> Result<ScanReport, DbError> {
         let db = &self.inner.db;
         let bus = &self.inner.bus;
         let Some(library) = libraries::get(db, library_id).await? else {
@@ -394,6 +410,13 @@ impl LibraryManager {
             removed: report.removed,
             failed: report.failed,
         });
+        if missing_roots > 0 {
+            bus.publish(Event::LibraryScanFailed {
+                library_id,
+                unavailable_folders: missing_roots,
+                error: None,
+            });
+        }
         Ok(report)
     }
 
@@ -653,6 +676,88 @@ mod tests {
             manager.queue_scan(1, true); // a full refresh is more than the queued plain scan
             assert_eq!(manager.status().1, vec![1, 2, 1]);
         }
+    }
+
+    /// Every event a receiver has waiting, oldest first.
+    fn drain(rx: &mut truckbed_events::Receiver) -> Vec<Event> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|e| (*e).clone())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn failed_scans_are_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::in_memory().await.unwrap();
+        let root = dir.path().to_string_lossy().into_owned();
+        let bus = EventBus::default();
+        let manager = LibraryManager::new(
+            db.clone(),
+            bus.clone(),
+            ScanOptions::default(),
+            Arc::new(NoMetadata),
+        );
+        let mut rx = bus.subscribe();
+
+        // Every folder there: no failure.
+        let fine = libraries::create(
+            &db,
+            "Fine",
+            LibraryKind::Movies,
+            std::slice::from_ref(&root),
+        )
+        .await
+        .unwrap();
+        manager.scan(fine, false).await.unwrap();
+        let events = drain(&mut rx);
+        assert!(
+            matches!(
+                &events[..],
+                [
+                    Event::LibraryScanStarted { .. },
+                    Event::LibraryScanFinished { .. }
+                ]
+            ),
+            "{events:?}"
+        );
+
+        // A folder that's gone: the scan finishes, then says what it couldn't read.
+        let gone = libraries::create(
+            &db,
+            "Gone",
+            LibraryKind::Movies,
+            &[root, "/definitely/not/here".into()],
+        )
+        .await
+        .unwrap();
+        manager.scan(gone, false).await.unwrap();
+        let events = drain(&mut rx);
+        assert_eq!(
+            events.last(),
+            Some(&Event::LibraryScanFailed {
+                library_id: gone,
+                unavailable_folders: 1,
+                error: None,
+            }),
+            "{events:?}"
+        );
+        assert!(matches!(
+            events[events.len() - 2],
+            Event::LibraryScanFinished { library_id, .. } if library_id == gone
+        ));
+
+        // A scan that stops on an error.
+        db.close().await;
+        assert!(manager.scan(fine, false).await.is_err());
+        let events = drain(&mut rx);
+        assert!(
+            matches!(
+                &events[..],
+                [Event::LibraryScanFailed { library_id, unavailable_folders: 0, error: Some(_) }]
+                    if *library_id == fine
+            ),
+            "{events:?}"
+        );
     }
 
     #[tokio::test]
