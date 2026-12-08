@@ -5175,6 +5175,55 @@
         }
       }
     },
+    "/api/v1/system/metrics": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "CPU, memory, graphics card and bandwidth use over the last hour, day, week or 30 days, as\nat most a few hundred averaged points, with what this server measures. Needs the\n`manage_settings` permission.",
+        "operationId": "metrics",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "How far back: `hour` (the default), `day`, `week` or `month` (30 days).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MetricsRange"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/problems": {
       "get": {
         "tags": [
@@ -7926,6 +7975,48 @@
           }
         }
       },
+      "GpuSource": {
+        "type": "object",
+        "description": "A graphics card that is measured.",
+        "required": [
+          "vendor",
+          "memory"
+        ],
+        "properties": {
+          "memory": {
+            "type": "boolean",
+            "description": "Its memory use is measured too."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The card's model, when its driver tells."
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/GpuVendor"
+          }
+        }
+      },
+      "GpuUnavailable": {
+        "type": "string",
+        "description": "Why no graphics card is measured.",
+        "enum": [
+          "noCard",
+          "intel",
+          "unreadable",
+          "unsupported"
+        ]
+      },
+      "GpuVendor": {
+        "type": "string",
+        "description": "Who made a measured graphics card.",
+        "enum": [
+          "amd",
+          "nvidia"
+        ]
+      },
       "HardwareInfo": {
         "type": "object",
         "description": "The transcoding hardware in use, for the dashboard.",
@@ -9164,6 +9255,197 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "MetricPoint": {
+        "type": "object",
+        "description": "The averages over one step of a range. `null`: not measured then.",
+        "required": [
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms the step starts at."
+          },
+          "cpu": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Percent of the processor time the server's environment may use."
+          },
+          "gpuBusy": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Percent of the time the graphics card was busy."
+          },
+          "gpuMemoryTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "gpuMemoryUsed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes of the graphics card's own memory."
+          },
+          "memoryTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "memoryUsed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes."
+          },
+          "received": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Bytes per second the server received and sent over HTTP (request and response\nbodies)."
+          },
+          "sent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "MetricSources": {
+        "type": "object",
+        "description": "What this server measures.",
+        "required": [
+          "cpu",
+          "memory",
+          "memoryLimit"
+        ],
+        "properties": {
+          "cpu": {
+            "type": "boolean",
+            "description": "CPU use is measured."
+          },
+          "gpu": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GpuSource",
+                "description": "The graphics card that is measured; `null` when none is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gpuUnavailable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GpuUnavailable",
+                "description": "Why no graphics card is measured, when none is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory": {
+            "type": "boolean",
+            "description": "Memory use is measured."
+          },
+          "memoryLimit": {
+            "type": "boolean",
+            "description": "The memory total is a limit set on the server's container (its cgroup), not all of\nthe machine's memory."
+          }
+        }
+      },
+      "MetricsRange": {
+        "type": "string",
+        "description": "How far back a metrics report reaches.",
+        "enum": [
+          "hour",
+          "day",
+          "week",
+          "month"
+        ]
+      },
+      "MetricsReport": {
+        "type": "object",
+        "description": "The server's use of its resources over a time range.",
+        "required": [
+          "range",
+          "from",
+          "to",
+          "stepSeconds",
+          "enabled",
+          "sampleSeconds",
+          "retentionDays",
+          "sources",
+          "points"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "The running server takes samples (`metrics.enabled`)."
+          },
+          "from": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms the range starts and ends at."
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricPoint"
+            },
+            "description": "Oldest first; times without a measurement have no point."
+          },
+          "range": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "retentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days samples are kept (`metrics.retention_days`).",
+            "minimum": 0
+          },
+          "sampleSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds between samples (`metrics.sample_seconds`): new figures arrive this often.",
+            "minimum": 0
+          },
+          "sources": {
+            "$ref": "#/components/schemas/MetricSources",
+            "description": "What this server measures."
+          },
+          "stepSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds each point stands for: points are averages over that long. Points further\napart than this have a gap between them (nothing was measured)."
+          },
+          "to": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

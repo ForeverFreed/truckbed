@@ -451,6 +451,7 @@ const GUARDED: &[(&str, &str, Permission)] = &[
     ("DELETE", "/api/v1/themes/{id}", Permission::ManageSettings),
     ("POST", "/api/v1/system/restart", Permission::ManageSettings),
     ("GET", "/api/v1/system/logs", Permission::ManageSettings),
+    ("GET", "/api/v1/system/metrics", Permission::ManageSettings),
     ("GET", "/api/v1/system/problems", Permission::ManageSettings),
     (
         "GET",

@@ -19,6 +19,7 @@ truckbed-db = { path = "crates/db" }
 truckbed-events = { path = "crates/events" }
 truckbed-library = { path = "crates/library" }
 truckbed-metadata = { path = "crates/metadata" }
+truckbed-metrics = { path = "crates/metrics" }
 truckbed-plugin-host = { path = "crates/plugin-host" }
 truckbed-transcode = { path = "crates/transcode" }
 
@@ -27,10 +28,12 @@ argon2 = { version = "0.5", features = ["std"] }
 async-trait = "0.1"
 base64 = "0.23"
 futures = "0.3"
+http-body = "1"
 http-body-util = "0.1"
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1-rustls-tls"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 notify = "9"
+nvml-wrapper = "0.13"
 p256 = "0.14"
 qrcodegen = "1"
 quick-xml = { version = "0.42", features = ["serialize"] }

@@ -1818,6 +1818,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * CPU, memory, graphics card and bandwidth use over the last hour, day, week or 30 days, as
+         *     at most a few hundred averaged points, with what this server measures. Needs the
+         *     `manage_settings` permission.
+         */
+        get: operations["metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/problems": {
         parameters: {
             query?: never;
@@ -2739,6 +2760,24 @@ export interface components {
              */
             tonemap: boolean;
         };
+        /** @description A graphics card that is measured. */
+        GpuSource: {
+            /** @description Its memory use is measured too. */
+            memory: boolean;
+            /** @description The card's model, when its driver tells. */
+            name?: string | null;
+            vendor: components["schemas"]["GpuVendor"];
+        };
+        /**
+         * @description Why no graphics card is measured.
+         * @enum {string}
+         */
+        GpuUnavailable: "noCard" | "intel" | "unreadable" | "unsupported";
+        /**
+         * @description Who made a measured graphics card.
+         * @enum {string}
+         */
+        GpuVendor: "amd" | "nvidia";
         /** @description The transcoding hardware in use, for the dashboard. */
         HardwareInfo: {
             /**
@@ -3226,6 +3265,98 @@ export interface components {
         MessageSent: {
             /** Format: int32 */
             sent: number;
+        };
+        /** @description The averages over one step of a range. `null`: not measured then. */
+        MetricPoint: {
+            /**
+             * Format: int64
+             * @description Unix ms the step starts at.
+             */
+            at: number;
+            /**
+             * Format: double
+             * @description Percent of the processor time the server's environment may use.
+             */
+            cpu?: number | null;
+            /**
+             * Format: double
+             * @description Percent of the time the graphics card was busy.
+             */
+            gpuBusy?: number | null;
+            /** Format: int64 */
+            gpuMemoryTotal?: number | null;
+            /**
+             * Format: int64
+             * @description Bytes of the graphics card's own memory.
+             */
+            gpuMemoryUsed?: number | null;
+            /** Format: int64 */
+            memoryTotal?: number | null;
+            /**
+             * Format: int64
+             * @description Bytes.
+             */
+            memoryUsed?: number | null;
+            /**
+             * Format: double
+             * @description Bytes per second the server received and sent over HTTP (request and response
+             *     bodies).
+             */
+            received?: number | null;
+            /** Format: double */
+            sent?: number | null;
+        };
+        /** @description What this server measures. */
+        MetricSources: {
+            /** @description CPU use is measured. */
+            cpu: boolean;
+            gpu?: components["schemas"]["GpuSource"] | null;
+            gpuUnavailable?: components["schemas"]["GpuUnavailable"] | null;
+            /** @description Memory use is measured. */
+            memory: boolean;
+            /**
+             * @description The memory total is a limit set on the server's container (its cgroup), not all of
+             *     the machine's memory.
+             */
+            memoryLimit: boolean;
+        };
+        /**
+         * @description How far back a metrics report reaches.
+         * @enum {string}
+         */
+        MetricsRange: "hour" | "day" | "week" | "month";
+        /** @description The server's use of its resources over a time range. */
+        MetricsReport: {
+            /** @description The running server takes samples (`metrics.enabled`). */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Unix ms the range starts and ends at.
+             */
+            from: number;
+            /** @description Oldest first; times without a measurement have no point. */
+            points: components["schemas"]["MetricPoint"][];
+            range: components["schemas"]["MetricsRange"];
+            /**
+             * Format: int32
+             * @description Days samples are kept (`metrics.retention_days`).
+             */
+            retentionDays: number;
+            /**
+             * Format: int32
+             * @description Seconds between samples (`metrics.sample_seconds`): new figures arrive this often.
+             */
+            sampleSeconds: number;
+            /** @description What this server measures. */
+            sources: components["schemas"]["MetricSources"];
+            /**
+             * Format: int64
+             * @description Seconds each point stands for: points are averages over that long. Points further
+             *     apart than this have a gap between them (nothing was measured).
+             */
+            stepSeconds: number;
+            /** Format: int64 */
+            to: number;
         };
         /** @description The password was right; finish signing in with one of `methods`. */
         MfaChallenge: {
@@ -8306,6 +8437,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogLine"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    metrics: {
+        parameters: {
+            query?: {
+                /** @description How far back: `hour` (the default), `day`, `week` or `month` (30 days). */
+                range?: components["schemas"]["MetricsRange"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricsReport"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
             403: {

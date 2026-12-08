@@ -32,8 +32,8 @@ pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use routes::{
-    account, auth, history, invites, items, libraries, playback, plugins, roles, security, series,
-    settings, system, themes, users, views,
+    account, auth, history, invites, items, libraries, metrics, playback, plugins, roles, security,
+    series, settings, system, themes, users, views,
 };
 
 #[derive(OpenApi)]
@@ -72,6 +72,8 @@ use routes::{
         dto::FilterField,
         dto::FilterOp,
         dto::FilterMatch,
+        // Only referenced from the `range` query parameter.
+        metrics::MetricsRange,
     )),
     modifiers(&Security),
     security(("bearer" = []), ("cookie" = [])),
@@ -205,6 +207,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::restart))
         .routes(routes!(system::logs))
         .routes(routes!(system::problems))
+        .routes(routes!(metrics::metrics))
         .routes(routes!(system::events))
         .routes(routes!(plugins::list_plugins))
         .routes(routes!(plugins::rescan_plugins))

@@ -24,6 +24,7 @@ pub mod history;
 pub mod items;
 pub mod libraries;
 pub mod meta;
+pub mod metrics;
 pub mod plugins;
 pub mod roles;
 pub mod series;

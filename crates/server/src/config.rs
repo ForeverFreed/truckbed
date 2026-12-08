@@ -21,6 +21,7 @@ pub fn registry() -> SettingsRegistry {
         .register::<TranscodingSettings>()
         .register::<PlaybackSettings>()
         .register::<PluginsSettings>()
+        .register::<MetricsSettings>()
         // Each plugin's own settings: `[plugin.<id>]`, checked by the plugin host.
         .reserve("plugin");
     registry
@@ -115,6 +116,103 @@ mod playback_tests {
         assert_eq!(policy.shutdown_message.as_deref(), Some("Back soon"));
         let policy = load("[playback]\nshutdown_message = \"   \"\n");
         assert_eq!(policy.shutdown_message, None);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct MetricsSettings {
+    /// Record system metrics
+    ///
+    /// Measure the server's processor, memory, graphics card and network use for the graphs
+    /// on this page. Off: nothing new is recorded, and what was recorded is still deleted
+    /// once it's older than the time it is kept for.
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#system-metrics"))]
+    pub enabled: bool,
+    /// Measure every
+    ///
+    /// Seconds between two measurements.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 5, max = 300))]
+    pub sample_seconds: u32,
+    /// Keep metrics for
+    ///
+    /// Days measurements are kept. After a day they are averaged over 5 minutes.
+    #[schemars(extend("x-restart" = true), range(min = 1, max = 365))]
+    pub retention_days: u32,
+}
+
+impl Default for MetricsSettings {
+    fn default() -> Self {
+        let config = truckbed_metrics::MetricsConfig::default();
+        Self {
+            enabled: config.enabled,
+            sample_seconds: config.sample_seconds(),
+            retention_days: config.retention_days,
+        }
+    }
+}
+
+impl SettingsSection for MetricsSettings {
+    const KEY: &'static str = "metrics";
+    const TITLE: &'static str = "Metrics";
+    const CATEGORY: &'static str = "metrics";
+
+    fn validate(&self) -> Result<(), String> {
+        if !(5..=300).contains(&self.sample_seconds) {
+            return Err("sample_seconds must be between 5 and 300".into());
+        }
+        if !(1..=365).contains(&self.retention_days) {
+            return Err("retention_days must be between 1 and 365".into());
+        }
+        Ok(())
+    }
+}
+
+impl MetricsSettings {
+    /// What the sampler runs with.
+    pub fn config(&self) -> truckbed_metrics::MetricsConfig {
+        truckbed_metrics::MetricsConfig {
+            enabled: self.enabled,
+            sample_every: std::time::Duration::from_secs(self.sample_seconds.into()),
+            retention_days: self.retention_days,
+            ..truckbed_metrics::MetricsConfig::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod metrics_tests {
+    use super::*;
+
+    #[test]
+    fn metrics_settings_are_bounded() {
+        assert!(MetricsSettings::default().validate().is_ok());
+        let config = MetricsSettings::default().config();
+        assert_eq!(config, truckbed_metrics::MetricsConfig::default());
+        for (sample_seconds, retention_days) in [(4, 30), (301, 30), (10, 0), (10, 366)] {
+            let bad = MetricsSettings {
+                sample_seconds,
+                retention_days,
+                ..Default::default()
+            };
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let save = |values: serde_json::Value| {
+            registry().save_section(&file, "metrics", values.as_object().unwrap())
+        };
+        let loaded = save(serde_json::json!({
+            "enabled": false, "sample_seconds": 30, "retention_days": 7,
+        }))
+        .unwrap();
+        let config = loaded.settings.get::<MetricsSettings>().config();
+        assert!(!config.enabled);
+        assert_eq!(config.sample_seconds(), 30);
+        assert_eq!(config.retention_days, 7);
+        let e = save(serde_json::json!({ "sample_seconds": 1 })).unwrap_err();
+        assert!(e.to_string().contains("sample_seconds"), "{e}");
     }
 }
 

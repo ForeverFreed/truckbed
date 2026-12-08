@@ -15,8 +15,8 @@ use truckbed_metadata::{MetadataOptions, MetadataService, built_in_tmdb_key};
 use truckbed_settings::Settings;
 
 use crate::config::{
-    AuthSettings, Dirs, LibrarySettings, MetadataSettings, PluginsSettings, ServerSettings,
-    TranscodingSettings,
+    AuthSettings, Dirs, LibrarySettings, MetadataSettings, MetricsSettings, PluginsSettings,
+    ServerSettings, TranscodingSettings,
 };
 
 pub struct Started {
@@ -41,6 +41,7 @@ pub async fn start(
     let metadata: MetadataSettings = settings.get();
     let transcoding: TranscodingSettings = settings.get();
     let plugin_settings: PluginsSettings = settings.get();
+    let metrics_settings: MetricsSettings = settings.get();
     let registry = Arc::new(crate::config::registry());
 
     let db_path = dirs.data.join("truckbed.db");
@@ -238,6 +239,8 @@ pub async fn start(
             );
         }
     }
+    let metrics = truckbed_metrics::Metrics::new(metrics_settings.config());
+    start_metrics(&metrics, &db, &hardware).await;
     if let Some(problem) = &hardware.problem {
         problems.push(Problem::new("gpu_unavailable", Severity::Warning).detail(problem.clone()));
     }
@@ -284,6 +287,7 @@ pub async fn start(
         plugins,
         stream_tokens: Default::default(),
         playbacks: Default::default(),
+        metrics,
     }));
     state
         .playbacks
@@ -306,6 +310,39 @@ pub async fn start(
     });
 
     Ok(Started { state, db })
+}
+
+/// Finds what this machine lets the server measure (the GPU among the cards the transcoder
+/// found), then starts the metrics sampler.
+async fn start_metrics(
+    metrics: &truckbed_metrics::Metrics,
+    db: &Db,
+    hardware: &truckbed_transcode::HardwareInfo,
+) {
+    use truckbed_metrics::{SystemProbe, gpu};
+    let nvidia = truckbed_transcode::nvenc::present().await;
+    let hardware = hardware.clone();
+    let probe = tokio::task::spawn_blocking(move || {
+        let root = std::path::Path::new("/");
+        SystemProbe::detect(root, gpu::detect(root, &hardware, nvidia))
+    })
+    .await;
+    match probe {
+        Ok(probe) => {
+            let sources = truckbed_metrics::Probe::sources(&probe);
+            tracing::info!(
+                enabled = metrics.config().enabled,
+                cpu = sources.cpu,
+                memory = sources.memory,
+                memory_limit = sources.memory_limit,
+                gpu = ?sources.gpu.as_ref().map(|g| g.vendor),
+                no_gpu = ?sources.gpu_unavailable,
+                "system metrics"
+            );
+            metrics.start(db.clone(), Box::new(probe));
+        }
+        Err(e) => tracing::warn!("system metrics can't be measured: {e}"),
+    }
 }
 
 type Gpu = (

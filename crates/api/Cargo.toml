@@ -17,6 +17,7 @@ truckbed-core.workspace = true
 truckbed-db.workspace = true
 truckbed-events.workspace = true
 truckbed-library.workspace = true
+truckbed-metrics.workspace = true
 truckbed-plugin-host.workspace = true
 truckbed-settings.workspace = true
 truckbed-transcode.workspace = true
