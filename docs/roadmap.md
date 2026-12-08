@@ -151,7 +151,7 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 **Built**, except the per-role settings below ([decision](decisions.md#roles-and-permissions)); the per-role theme rule is built with [themes](#3-themes), and the role's default languages with [group 7](#7-default-audio-and-subtitle-languages): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
 
 - **New**, set per role, each built with the feature it belongs to:
-  - Playlists on or off.
+  - Playlists on or off: **built** with [playlists](#9-playlists).
   - How many remote streams a user may run at once.
   - Offline downloads on or off (takes effect when [downloads](#later) exist).
 
@@ -239,11 +239,19 @@ Touches the playback decision and the transcode slots ([decision](decisions.md#t
 
 ### 9. Playlists
 
-New tables, routes and screens, and a queue in the player. Little existing code changes.
+**Built** ([decision](decisions.md#playlists), `DESIGN.md` §5.1, §6.4, §6.6, §8): each account makes its own playlists of movies and episodes, at most 500 of them with up to 5000 titles each, both caps enforced in one statement or one transaction. Titles go in from a card's menu, the details page's menu or a selection's bar, through one add-to picker that also makes a new playlist; a series goes in as its episodes in order, and a title is in a playlist once. Playlists sit in the sidebar after the libraries and, on phones, under the Libraries tab. A playlist's page plays it from the start or from any entry, moves entries by dragging, from their menu or with `Alt+↑/↓`, removes them with Undo, and renames or deletes the playlist. The player holds the playlist as its queue: the next entry comes next, through the next-episode prompt, never the series' next episode. A role's Playlists switch (on for every role, existing ones included) hides all of it, the routes answer 403, and nothing is deleted; `GET /auth/me` carries it, and a change reaches open clients without a reload. A title that leaves the library leaves its playlists; one in a library the account can't see is hidden, not removed.
 
-- **New:** users make playlists of movies and episodes and play them in order.
-- **New:** the per-role switch from group 1 hides them.
-- Shares its add-to menu and reordering with collections, which aren't built either ([Library and metadata](#library-and-metadata)).
+- API: `/api/v1/playlists` (list, make), `/playlists/{id}` (read with its entries, rename, delete), `/playlists/{id}/items` (add, before an entry or at the end), `/playlists/{id}/items/{item}` (remove), `/playlists/{id}/items/{item}/move`; 409 `playlist_limit` and `playlist_full` at the caps.
+- The add-to picker (`AddToDialog`) and the reordering (`VirtualList`) are shared components, for collections to use when they are built ([Library and metadata](#library-and-metadata)).
+
+**Open:**
+- A playlist's page loads every entry at once (up to 5000); the list is virtualized, but the answer isn't paged.
+- The add-to picker lists every playlist (up to 500) without virtualizing them.
+- A single season can only be added through the API: seasons have no card or details page of their own, and the series page has no Add to playlist for one season.
+- No live updates: a playlist changed on another device shows the change at the next refetch (focus, reconnect), not at once.
+- The player shows no "2 of 12" or list of what's queued, and has no previous entry.
+- The autoplay setting's wording ("Play the next episode automatically") covers a playlist's next entry too, without saying so.
+- Dragging is tested with a mouse only; touch dragging and the remote's Move up/Move down are untested on real devices.
 
 ### 10. System metrics
 

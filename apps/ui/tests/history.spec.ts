@@ -46,7 +46,7 @@ async function sampleMovie(page: Page): Promise<number> {
 /** Plays the movie from its page until the position moves, then leaves, which ends the playback. */
 async function watchABit(page: Page, movie: number) {
   await page.goto(`/item/${movie}`);
-  await page.getByRole("link", { name: /^(Play|Resume)/ }).first().click();
+  await page.getByRole("main").getByRole("link", { name: /^(Play|Resume)/ }).first().click();
   await expect(page).toHaveURL(/\/play\/\d+/);
   await expect.poll(() => page.evaluate(() => document.querySelector("video")?.currentTime ?? 0), { timeout: 15_000 }).toBeGreaterThan(1);
   await expect(async () => {

@@ -1,6 +1,6 @@
 import type { ItemSummary } from "@truckbed/api-client";
 import { Check, Ellipsis, Play } from "lucide-react";
-import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { lazy, Suspense, useContext, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { usePreferences, useRefreshItem } from "@/api/queries";
@@ -8,7 +8,7 @@ import { i18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta } from "@/lib/format";
-import { useCan, useFileDetails } from "@/lib/session";
+import { useCan, useFileDetails, usePlaylistsOn } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
 import { SelectionContext, useIsSelected, useSelecting } from "@/lib/selection";
@@ -19,6 +19,9 @@ import { Icon } from "./Icon";
 import s from "./MediaCard.module.css";
 import { Menu, MenuItem, MenuSeparator } from "./Menu";
 import { toast } from "./Toast";
+
+// The add-to-playlist picker loads when a menu opens it.
+const AddToPlaylist = lazy(() => import("./AddToPlaylist"));
 
 /** Fraction watched, for the progress bar (0 when unstarted or finished). */
 export function progressOf(item: Pick<ItemSummary, "userData" | "runtimeMs">): number {
@@ -134,6 +137,7 @@ export function MediaCard({
   const prefs = usePreferences().data;
   const fileDetails = useFileDetails();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const press = useRef<number | null>(null);
   const linkRef = useRef<HTMLAnchorElement>(null);
   // Holding OK: a timer while it's down, or "done" once the menu opened (swallow the release).
@@ -208,81 +212,90 @@ export function MediaCard({
   };
 
   return (
-    <div
-      className={cx(s.card, menuOpen && s.active, selecting && s.selecting, selected && s.selected)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        setMenuOpen(true);
-      }}
-      onPointerDown={onPointerDown}
-      onPointerUp={cancelPress}
-      onPointerCancel={cancelPress}
-      onPointerLeave={cancelPress}
-    >
-      <div className={s.media}>
-        {/* The name comes from the content (title, subtitle, then the watched state), so
-            voice-control users can say what they see. */}
-        <Link
-          to={href}
-          className={s.link}
-          title={item.title}
-          onClick={onClick}
-          onKeyDown={onKeyDown}
-          onKeyUp={onKeyUp}
-          onBlur={() => {
-            if (typeof ok.current === "number") window.clearTimeout(ok.current);
-            ok.current = null;
-          }}
-          ref={linkRef}
-          aria-keyshortcuts={shortcuts ? (list ? "W X . Shift+F10" : "W . Shift+F10") : "Shift+F10"}
-        >
-          <span className={s.srOnly}>{label}</span>
-          <span className={s.art} aria-hidden="true">
-            <Artwork item={item} kind={imageKind} shape={shape} width={width} />
-          </span>
-          <WatchOverlay item={item} />
-          {prefs?.showTechBadges && fileDetails && <TechBadges item={item} />}
-          <ProgressBar value={progressOf(item)} />
-        </Link>
-        {playable(item) && !playOnOpen && !selecting && <PlayButton item={item} />}
-        {list && (
-          // A pointer shortcut: keyboards use X, touch and remotes the menu's "Select".
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={selected}
-            aria-hidden="true"
-            tabIndex={-1}
-            className={s.selectBox}
-            title={t("select.selectTitle", { title: item.title })}
-            onClick={(e) => {
-              e.preventDefault();
-              toggleSelected(e.shiftKey);
+    <>
+      <div
+        className={cx(s.card, menuOpen && s.active, selecting && s.selecting, selected && s.selected)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenuOpen(true);
+        }}
+        onPointerDown={onPointerDown}
+        onPointerUp={cancelPress}
+        onPointerCancel={cancelPress}
+        onPointerLeave={cancelPress}
+      >
+        <div className={s.media}>
+          {/* The name comes from the content (title, subtitle, then the watched state), so
+              voice-control users can say what they see. */}
+          <Link
+            to={href}
+            className={s.link}
+            title={item.title}
+            onClick={onClick}
+            onKeyDown={onKeyDown}
+            onKeyUp={onKeyUp}
+            onBlur={() => {
+              if (typeof ok.current === "number") window.clearTimeout(ok.current);
+              ok.current = null;
             }}
+            ref={linkRef}
+            aria-keyshortcuts={shortcuts ? (list ? "W X . Shift+F10" : "W . Shift+F10") : "Shift+F10"}
           >
-            {selected && <Icon icon={Check} size="sm" />}
-          </button>
-        )}
-        {playOnOpen && (
-          <span className={s.playHint} aria-hidden="true">
-            <Icon icon={Play} size="lg" />
-          </span>
-        )}
-        <CardMenu
-          item={item}
-          open={menuOpen}
-          onOpenChange={setMenuOpen}
-          onToggleWatched={toggleWatched}
-          onSelect={list ? () => toggleSelected() : undefined}
-          selected={selected}
-          focusOnClose={() => linkRef.current}
-        />
+            <span className={s.srOnly}>{label}</span>
+            <span className={s.art} aria-hidden="true">
+              <Artwork item={item} kind={imageKind} shape={shape} width={width} />
+            </span>
+            <WatchOverlay item={item} />
+            {prefs?.showTechBadges && fileDetails && <TechBadges item={item} />}
+            <ProgressBar value={progressOf(item)} />
+          </Link>
+          {playable(item) && !playOnOpen && !selecting && <PlayButton item={item} />}
+          {list && (
+            // A pointer shortcut: keyboards use X, touch and remotes the menu's "Select".
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={selected}
+              aria-hidden="true"
+              tabIndex={-1}
+              className={s.selectBox}
+              title={t("select.selectTitle", { title: item.title })}
+              onClick={(e) => {
+                e.preventDefault();
+                toggleSelected(e.shiftKey);
+              }}
+            >
+              {selected && <Icon icon={Check} size="sm" />}
+            </button>
+          )}
+          {playOnOpen && (
+            <span className={s.playHint} aria-hidden="true">
+              <Icon icon={Play} size="lg" />
+            </span>
+          )}
+          <CardMenu
+            item={item}
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            onToggleWatched={toggleWatched}
+            onSelect={list ? () => toggleSelected() : undefined}
+            onAddToPlaylist={() => setAdding(true)}
+            selected={selected}
+            focusOnClose={() => linkRef.current}
+          />
+        </div>
+        <Link to={href} className={s.caption} tabIndex={-1} aria-hidden="true" onClick={onClick}>
+          <span className={s.title}>{item.title}</span>
+          <span className={s.sub}>{sub || "\u00a0"}</span>
+        </Link>
       </div>
-      <Link to={href} className={s.caption} tabIndex={-1} aria-hidden="true" onClick={onClick}>
-        <span className={s.title}>{item.title}</span>
-        <span className={s.sub}>{sub || "\u00a0"}</span>
-      </Link>
-    </div>
+      {/* Outside the card: its long-press and right-click mustn't reach into the dialog. */}
+      {adding && (
+        <Suspense fallback={null}>
+          <AddToPlaylist itemIds={[item.id]} title={item.title} onClose={() => setAdding(false)} />
+        </Suspense>
+      )}
+    </>
   );
 }
 
@@ -302,6 +315,7 @@ function CardMenu({
   onOpenChange,
   onToggleWatched,
   onSelect,
+  onAddToPlaylist,
   selected,
   focusOnClose,
 }: {
@@ -311,12 +325,14 @@ function CardMenu({
   onToggleWatched: () => void;
   /** Selectable lists: pick (or drop) this card for a bulk action. */
   onSelect?: () => void;
+  onAddToPlaylist: () => void;
   selected: boolean;
   focusOnClose: () => HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const refreshes = useCan("manage_libraries");
+  const playlists = usePlaylistsOn();
   const refresh = useRefreshItem();
   const label = t("media.menuFor", { title: item.title });
   return (
@@ -343,6 +359,7 @@ function CardMenu({
           {selected ? t("select.unselect") : t("select.select")}
         </MenuItem>
       )}
+      {playlists && <MenuItem onSelect={onAddToPlaylist}>{t("playlists.add")}</MenuItem>}
       <MenuItem onSelect={() => void navigate(`/item/${item.id}`)}>{t("media.details")}</MenuItem>
       {item.kind === "episode" && item.parentId != null && (
         <MenuItem onSelect={() => void navigate(`/item/${item.parentId}`)}>{t("media.goToSeason")}</MenuItem>

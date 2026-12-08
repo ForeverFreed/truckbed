@@ -1,20 +1,22 @@
 import type { BulkResult } from "@truckbed/api-client";
-import { Check, EyeOff, RefreshCw, X } from "lucide-react";
-import { useState } from "react";
+import { Check, EyeOff, ListPlus, RefreshCw, X } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { libraryIds, useBulkActions } from "@/api/queries";
 import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/format";
 import type { LibraryViewState } from "@/lib/libraryView";
 import { useSelectedCount, type Selection } from "@/lib/selection";
-import { useCan } from "@/lib/session";
+import { useCan, usePlaylistsOn } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./BulkBar.module.css";
 import { Button, IconButton } from "./Button";
 import { Dialog } from "./Dialog";
 import { toast } from "./Toast";
 
-type Action = "watched" | "unwatched" | "refresh";
+const AddToPlaylist = lazy(() => import("./AddToPlaylist"));
+
+type Action = "watched" | "unwatched" | "refresh" | "playlist";
 
 /**
  * The bulk action bar (DESIGN.md §10 multi-select): shown while anything is selected, pinned
@@ -40,12 +42,15 @@ export default function BulkBar({
   const { t } = useTranslation();
   const count = useSelectedCount(selection);
   const refreshes = useCan("manage_libraries");
+  const playlists = usePlaylistsOn();
   const compact = !useMediaQuery("(min-width: 900px)");
   const bulk = useBulkActions();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [selectingAll, setSelectingAll] = useState(false);
   const [failed, setFailed] = useState<{ result: BulkResult; total: number } | null>(null);
   const [details, setDetails] = useState(false);
+  /** The selection being added to a playlist, while the picker is open. */
+  const [adding, setAdding] = useState<number[] | null>(null);
   const busy = progress !== null || selectingAll;
 
   const selectAll = () => {
@@ -58,6 +63,10 @@ export default function BulkBar({
 
   const run = (action: Action) => {
     const ids = selection.ids();
+    if (action === "playlist") {
+      setAdding(ids);
+      return;
+    }
     setFailed(null);
     setProgress({ done: 0, total: ids.length });
     const onProgress = (done: number) => setProgress({ done, total: ids.length });
@@ -91,6 +100,7 @@ export default function BulkBar({
   const actions: { id: Action; label: string; icon: typeof Check }[] = [
     { id: "watched", label: t("select.markWatched"), icon: Check },
     { id: "unwatched", label: t("select.markUnwatched"), icon: EyeOff },
+    ...(playlists ? [{ id: "playlist" as const, label: t("select.addToPlaylist"), icon: ListPlus }] : []),
     ...(refreshes ? [{ id: "refresh" as const, label: t("select.refresh"), icon: RefreshCw }] : []),
   ];
 
@@ -130,6 +140,11 @@ export default function BulkBar({
           ),
         )}
       </div>
+      {adding && (
+        <Suspense fallback={null}>
+          <AddToPlaylist itemIds={adding} onAdded={() => selection.clear()} onClose={() => setAdding(null)} />
+        </Suspense>
+      )}
       {failed && (
         <Dialog open={details} onOpenChange={setDetails} title={t("select.failuresTitle")}>
           <ul className={s.failures}>

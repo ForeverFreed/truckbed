@@ -249,6 +249,7 @@ export const enAdmin = {
       noLibraries: "No libraries",
       detailsShown: "File details shown",
       detailsHidden: "File details hidden",
+      playlistsOff: "No playlists",
       manages: "Manages {{list}}",
       managesNothing: "Manages nothing",
       short: {
@@ -289,6 +290,9 @@ export const enAdmin = {
       detailsLabel: "File details",
       fileDetails: "Show file details (size, bitrate, codecs)",
       fileDetailsHelp: "When off, its users don't see file names, sizes, bitrates or codecs, and can't sort or filter by them. Everything plays the same.",
+      playlists: "Playlists",
+      playlistsHelp: "When off, its users don't see playlists or add to them. Their playlists are kept and come back when it's on again.",
+      playlistsOn: "On",
       manageLabel: "What this role manages",
       manageHelp: "Leave all of these off for a role that only watches.",
       perm: {

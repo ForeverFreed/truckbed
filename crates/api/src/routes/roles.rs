@@ -126,6 +126,7 @@ pub async fn create_role(
                 ids: theme_list(req.theme_ids)?,
             },
             languages: req.languages.canonical().map_err(ApiError::bad_request)?,
+            playlists: req.playlists,
         },
         actor.user.permissions,
     )
@@ -203,6 +204,7 @@ pub async fn update_role(
         permissions,
         themes: Some(themes).filter(|t| *t != existing.themes),
         languages,
+        playlists: req.playlists.filter(|p| *p != existing.playlists),
     };
     if !roles::update(&state.db, id, &update, actor.user.permissions).await? {
         return Err(ApiError::not_found("role"));

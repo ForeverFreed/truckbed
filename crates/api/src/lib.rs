@@ -32,8 +32,8 @@ pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
 use routes::{
-    account, auth, history, invites, items, libraries, playback, plugins, roles, security, series,
-    settings, system, themes, users, views,
+    account, auth, history, invites, items, libraries, playback, playlists, plugins, roles,
+    security, series, settings, system, themes, users, views,
 };
 
 #[derive(OpenApi)]
@@ -51,6 +51,7 @@ use routes::{
         (name = "items", description = "Browsing movies and shows"),
         (name = "playback", description = "Streaming and watch state"),
         (name = "history", description = "Watch history and statistics"),
+        (name = "playlists", description = "Your own playlists (when your role has them)"),
         (name = "settings", description = "Server settings (the `manage_settings` permission)"),
         (name = "plugins", description = "Plugins (the `manage_plugins` permission)"),
     ),
@@ -160,6 +161,18 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(items::list_item_ids))
         .routes(routes!(views::list_views, views::create_view))
         .routes(routes!(views::update_view, views::delete_view))
+        .routes(routes!(
+            playlists::list_playlists,
+            playlists::create_playlist
+        ))
+        .routes(routes!(
+            playlists::get_playlist,
+            playlists::rename_playlist,
+            playlists::delete_playlist
+        ))
+        .routes(routes!(playlists::add_to_playlist))
+        .routes(routes!(playlists::remove_from_playlist))
+        .routes(routes!(playlists::move_entry))
         .routes(routes!(items::filter_options))
         .routes(routes!(items::similar))
         .routes(routes!(items::get_item))

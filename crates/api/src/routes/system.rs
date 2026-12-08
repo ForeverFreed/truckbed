@@ -226,12 +226,13 @@ async fn still_entitled(state: &AppState, user: &User, session_id: i64) -> bool 
 }
 
 /// Whether two readings of an account get the same stream: the same role with the same
-/// permissions and file details, and the same libraries (both lists are sorted).
+/// permissions, file details and playlists, and the same libraries (both lists are sorted).
 fn same_view(a: &User, b: &User) -> bool {
     a.role_id == b.role_id
         && a.builtin == b.builtin
         && a.permissions == b.permissions
         && a.file_details == b.file_details
+        && a.playlists == b.playlists
         && a.all_libraries == b.all_libraries
         && a.library_ids == b.library_ids
 }

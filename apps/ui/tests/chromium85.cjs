@@ -123,6 +123,46 @@ async function main() {
     const results = await page.$$eval("a[href^='/item/']", (a) => a.length);
     check("search finds sample titles", results > 0, String(results));
 
+    // A playlist (DESIGN.md §6.4): its rows render, and dragging a row's handle, with pointer
+    // events rather than the drag-and-drop API, reorders it on the server.
+    const made = await page.evaluate(async () => {
+      const found = await (await fetch("/api/v1/search?q=Test%20Pattern&limit=20")).json();
+      const ids = found.filter((i) => i.kind === "movie").map((i) => i.id).slice(0, 2);
+      const res = await fetch("/api/v1/playlists", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `c85-${Date.now()}` }) });
+      if (res.status !== 201) return { error: `create ${res.status}` };
+      const { id } = await res.json();
+      const add = await fetch(`/api/v1/playlists/${id}/items`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ itemIds: ids }) });
+      return add.status === 200 && ids.length === 2 ? { id, ids } : { error: `add ${add.status} of ${ids.length}` };
+    });
+    check("playlist made", !made.error, made.error);
+    if (!made.error) {
+      await page.goto(`${BASE}/playlist/${made.id}`, { waitUntil: "load" });
+      await page.waitForSelector("main li[aria-posinset='2'] [title^='Drag to move']", { timeout: 10000 }).catch(() => {});
+      const handle = await page.$("main li[aria-posinset='2'] [title^='Drag to move']");
+      const top = await page.$("main li[aria-posinset='1']");
+      check("playlist rows render", Boolean(handle && top));
+      if (handle && top) {
+        const from = await handle.boundingBox();
+        const to = await top.boundingBox();
+        const x = from.x + from.width / 2;
+        await page.mouse.move(x, from.y + from.height / 2);
+        await page.mouse.down();
+        for (let step = 1; step <= 10; step += 1) await page.mouse.move(x, from.y + from.height / 2 + ((to.y + 4 - from.y) * step) / 10);
+        await page.mouse.up();
+        const moved = await page
+          .waitForFunction(
+            async (id, first) => (await (await fetch(`/api/v1/playlists/${id}`)).json()).entries[0].item.id === first,
+            { timeout: 5000, polling: 200 },
+            made.id,
+            made.ids[1],
+          )
+          .then(() => true)
+          .catch(() => false);
+        check("dragging reorders a playlist", moved);
+        await page.screenshot({ path: `${SHOTS}/c85-tv-playlist.png` });
+      }
+    }
+
     // Admin: settings are generated from the schema (the old /admin/settings URL redirects).
     await page.goto(`${BASE}/admin/settings`, { waitUntil: "load" });
     await page.waitForFunction(() => location.pathname === "/admin/general", { timeout: 10000 }).catch(() => {});

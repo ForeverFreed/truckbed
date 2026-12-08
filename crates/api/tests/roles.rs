@@ -73,11 +73,13 @@ async fn role_crud_and_validation() {
              "libraryIds": [], "fileDetails": true, "userCount": 1,
              "chooseTheme": true, "allThemes": true, "themeIds": [],
              "languages": {"audioLanguage": null, "subtitleLanguage": null, "subtitleMode": null},
+             "playlists": true,
              "permissions": ["manage_users", "manage_libraries", "manage_settings", "manage_plugins"]},
             {"id": roles[1]["id"], "name": "User", "builtin": "default", "allLibraries": true,
              "libraryIds": [], "fileDetails": true, "userCount": 0, "permissions": [],
              "chooseTheme": true, "allThemes": true, "themeIds": [],
-             "languages": {"audioLanguage": null, "subtitleLanguage": null, "subtitleMode": null}},
+             "languages": {"audioLanguage": null, "subtitleLanguage": null, "subtitleMode": null},
+             "playlists": true},
         ])
     );
     let (admin_role, default_role) = builtin_roles(&h, &admin).await;
@@ -95,6 +97,7 @@ async fn role_crud_and_validation() {
     assert_eq!(plain["builtin"], Value::Null);
     assert_eq!(plain["allLibraries"], true);
     assert_eq!(plain["fileDetails"], true);
+    assert_eq!(plain["playlists"], true);
     assert_eq!(plain["permissions"], json!([]));
     assert_eq!(plain["userCount"], 0);
 
@@ -796,6 +799,7 @@ async fn a_role_edit_ends_its_members_event_streams() {
         json!({"permissions": ["manage_plugins"]}),
         json!({"allLibraries": false, "libraryIds": []}),
         json!({"libraryIds": [lib]}),
+        json!({"playlists": false}),
     ] {
         let mut body = open_events(&h, &token, "").await;
         // Another role changing, and this one's name, leave the stream open; the member is
@@ -826,6 +830,7 @@ async fn a_role_edit_ends_its_members_event_streams() {
     assert_eq!(me["permissions"], json!(["manage_plugins"]));
     assert_eq!(me["allLibraries"], false);
     assert_eq!(me["libraryIds"], json!([lib]));
+    assert_eq!(me["playlists"], false);
 
     // Moving the user to another role ends it too.
     let mut body = open_events(&h, &token, "").await;

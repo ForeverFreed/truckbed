@@ -9,11 +9,13 @@ import s from "./NextEpisodePrompt.module.css";
 /**
  * Bottom-right next-episode prompt (DESIGN.md §8). Respects `autoplayNext`: counts down
  * and triggers `onPlay` when enabled, or waits for the viewer when off; cancel stops it.
+ * A playlist's next entry uses it too (`queue`), with its own button label.
  */
 export function NextEpisodePrompt({
   episode,
   label,
   autoplayNext,
+  queue = false,
   seconds = 10,
   onPlay,
   onCancel,
@@ -22,6 +24,8 @@ export function NextEpisodePrompt({
   /** e.g. "S1 · E5 · Title"; defaults to the episode title. */
   label?: string;
   autoplayNext: boolean;
+  /** What comes next is a playlist's next entry, not necessarily an episode. */
+  queue?: boolean;
   seconds?: number;
   onPlay: () => void;
   onCancel: () => void;
@@ -56,7 +60,7 @@ export function NextEpisodePrompt({
       <p className={s.title}>{label ?? episode.title}</p>
       <div className={s.actions}>
         <Button variant="primary" size="md" icon={Play} onClick={onPlay} autoFocus>
-          {t("player.playNext")}
+          {queue ? t("player.playNextInQueue") : t("player.playNext")}
         </Button>
       </div>
     </aside>

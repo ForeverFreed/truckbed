@@ -24,6 +24,7 @@ pub mod history;
 pub mod items;
 pub mod libraries;
 pub mod meta;
+pub mod playlists;
 pub mod plugins;
 pub mod roles;
 pub mod series;
@@ -84,6 +85,16 @@ pub enum Refusal {
         max = themes::MAX_CUSTOM_THEMES
     )]
     TooManyThemes,
+    #[error(
+        "you can keep at most {max} playlists: delete one first",
+        max = playlists::MAX_PLAYLISTS
+    )]
+    TooManyPlaylists,
+    #[error(
+        "a playlist holds at most {max} titles: remove some or start another playlist",
+        max = playlists::MAX_ENTRIES
+    )]
+    PlaylistFull,
 }
 
 impl DbError {
@@ -489,6 +500,29 @@ mod tests {
             !kids.themes.choose && !kids.file_details,
             "the rest of the row stays"
         );
+        db.close().await;
+    }
+
+    /// The playlists migration (0017) gives every existing role playlists.
+    #[tokio::test]
+    async fn roles_from_before_playlists_have_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 17).await;
+        sqlx::query(
+            "INSERT INTO roles (name, all_libraries, file_details, manage_users, manage_libraries,
+                 manage_settings, manage_plugins, choose_theme, all_themes, created_at, updated_at)
+             VALUES ('Kids', 0, 0, 0, 0, 0, 0, 0, 1, 1, 1)",
+        )
+        .execute(&old)
+        .await
+        .unwrap();
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let all = roles::list(&db).await.unwrap();
+        assert_eq!(all.len(), 3, "{all:?}");
+        assert!(all.iter().all(|r| r.playlists), "{all:?}");
         db.close().await;
     }
 
