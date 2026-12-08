@@ -148,8 +148,9 @@ export function installFakeShell(version: number) {
 export const fakeLog = (page: Page) => page.evaluate(() => (window as unknown as { __fakeLog: FakeLog }).__fakeLog);
 
 /**
- * Leaves the player so its session ends now: the server converts at most `max_transcodes` (4)
- * streams at once, and an abandoned one lingers until its idle timeout.
+ * Leaves the player so its session ends now: the server converts at most `max_cpu_transcodes` (4)
+ * streams at once on the processor the e2e server uses, and an abandoned one lingers until its
+ * idle timeout.
  */
 export async function leavePlayer(page: Page) {
   // Escape closes an open menu first, then goes back to the details page, in the app, so the

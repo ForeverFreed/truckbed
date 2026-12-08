@@ -57,6 +57,13 @@ pub struct PlaybackSettings {
     /// playing it again brings it back. 0: however long ago.
     #[schemars(range(max = 520))]
     pub continue_watching_weeks: u32,
+    /// Bitrate limit for remote streams
+    ///
+    /// Mbit/s. A stream to an address outside the local networks is sent at most this much:
+    /// a file above it is converted, and a stream with several qualities offers none above
+    /// it. 0: no limit.
+    #[schemars(extend("x-docs" = "settings.md#bitrate-limit-for-remote-streams"))]
+    pub remote_max_bitrate_mbps: u32,
 }
 
 impl Default for PlaybackSettings {
@@ -68,6 +75,7 @@ impl Default for PlaybackSettings {
             shutdown_message: policy.shutdown_message,
             continue_watching_count: policy.continue_watching_count,
             continue_watching_weeks: policy.continue_watching_weeks,
+            remote_max_bitrate_mbps: policy.remote_max_bitrate_mbps,
         }
     }
 }
@@ -109,6 +117,7 @@ pub fn playback_policy(
             .filter(|text| !text.is_empty()),
         continue_watching_count: playback.continue_watching_count,
         continue_watching_weeks: playback.continue_watching_weeks,
+        remote_max_bitrate_mbps: playback.remote_max_bitrate_mbps,
     }
 }
 
@@ -535,6 +544,11 @@ pub fn account_policy(
             .iter()
             .map(|p| IpNet::parse(p))
             .collect::<Result<_, _>>()?,
+        local_networks: server
+            .local_networks
+            .iter()
+            .map(|p| IpNet::parse(p))
+            .collect::<Result<_, _>>()?,
         smtp: email.smtp()?,
     })
 }
@@ -722,6 +736,17 @@ pub struct ServerSettings {
         "x-docs" = "settings.md#trusted-proxies"
     ))]
     pub trusted_proxies: Vec<String>,
+    /// Local networks
+    ///
+    /// Address ranges (like 192.168.0.0/16) whose streams are local. A stream from any other
+    /// address is remote: the bitrate limit for remote streams and each role's remote stream
+    /// count apply to it.
+    #[schemars(extend(
+        "x-category" = "networking",
+        "x-advanced" = true,
+        "x-docs" = "settings.md#local-networks"
+    ))]
+    pub local_networks: Vec<String>,
     /// Sites that may embed TruckBed
     ///
     /// Web addresses (like https://dash.example.com) that may show TruckBed inside their own
@@ -744,6 +769,10 @@ impl Default for ServerSettings {
             shutdown_grace_secs: 10,
             public_url: None,
             trusted_proxies: truckbed_api::accounts::DEFAULT_TRUSTED_PROXIES
+                .iter()
+                .map(|net| (*net).to_owned())
+                .collect(),
+            local_networks: truckbed_api::accounts::DEFAULT_LOCAL_NETWORKS
                 .iter()
                 .map(|net| (*net).to_owned())
                 .collect(),
@@ -822,6 +851,10 @@ impl SettingsSection for ServerSettings {
         self.public_url()?;
         for proxy in &self.trusted_proxies {
             truckbed_api::accounts::IpNet::parse(proxy)?;
+        }
+        for network in &self.local_networks {
+            truckbed_api::accounts::IpNet::parse(network)
+                .map_err(|e| format!("local_networks: {e}"))?;
         }
         self.frame_ancestors()?;
         Ok(())
@@ -982,6 +1015,104 @@ mod tests {
         };
         assert!(settings.validate().unwrap_err().contains("localhost"));
     }
+
+    #[test]
+    fn the_old_transcode_cap_sets_both_and_goes_at_the_next_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let defaults = TranscodingSettings::default();
+        assert_eq!(
+            (defaults.max_cpu_transcodes, defaults.max_gpu_transcodes),
+            (4, 4)
+        );
+        std::fs::write(&file, "[transcoding]\nmax_transcodes = 2\n").unwrap();
+        let loaded = registry().load(Some(&file)).unwrap();
+        let t: TranscodingSettings = loaded.settings.get();
+        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (2, 2));
+        assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
+        assert!(loaded.warnings[0].contains("max_transcodes"));
+
+        std::fs::write(
+            &file,
+            "[transcoding]\nmax_transcodes = 2\nmax_gpu_transcodes = 6\n",
+        )
+        .unwrap();
+        let t: TranscodingSettings = registry().load(Some(&file)).unwrap().settings.get();
+        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (2, 6));
+        std::fs::write(&file, "[transcoding]\nmax_transcodes = 0\n").unwrap();
+        let e = registry().load(Some(&file)).unwrap_err().to_string();
+        assert!(e.contains("max_cpu_transcodes must be at least 1"), "{e}");
+
+        // Saved the way the settings API saves a section: the old key's value is kept.
+        std::fs::write(&file, "[transcoding]\nmax_transcodes = 2\n").unwrap();
+        let loaded = registry()
+            .save_section(
+                &file,
+                "transcoding",
+                serde_json::json!({ "max_cpu_transcodes": 3 })
+                    .as_object()
+                    .unwrap(),
+            )
+            .unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        let t: TranscodingSettings = loaded.settings.get();
+        assert_eq!((t.max_cpu_transcodes, t.max_gpu_transcodes), (3, 2));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("max_transcodes ="), "{text}");
+        let bad = TranscodingSettings {
+            max_gpu_transcodes: 0,
+            ..Default::default()
+        };
+        assert!(bad.validate().unwrap_err().contains("max_gpu_transcodes"));
+    }
+
+    #[test]
+    fn local_networks_and_the_remote_bitrate_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let defaults = registry().load(Some(&file)).unwrap().settings;
+        let policy = account_policy(&defaults).unwrap();
+        assert!(!policy.is_remote(Some("192.168.1.2".parse().unwrap())));
+        assert!(policy.is_remote(Some("100.64.0.1".parse().unwrap())));
+        assert_eq!(playback_policy(&defaults).remote_max_bitrate(), None);
+
+        let loaded = registry()
+            .save_sections(
+                &file,
+                &[
+                    (
+                        "server".to_owned(),
+                        serde_json::json!({ "local_networks": ["100.64.0.0/10"] }),
+                    ),
+                    (
+                        "playback".to_owned(),
+                        serde_json::json!({ "remote_max_bitrate_mbps": 8 }),
+                    ),
+                ]
+                .into_iter()
+                .map(|(k, v)| (k, v.as_object().unwrap().clone()))
+                .collect(),
+            )
+            .unwrap();
+        let policy = account_policy(&loaded.settings).unwrap();
+        assert!(!policy.is_remote(Some("100.64.0.1".parse().unwrap())));
+        assert!(policy.is_remote(Some("192.168.1.2".parse().unwrap())));
+        assert_eq!(
+            playback_policy(&loaded.settings).remote_max_bitrate(),
+            Some(8_000_000)
+        );
+        let e = registry()
+            .save_section(
+                &file,
+                "server",
+                serde_json::json!({ "local_networks": ["10.0.0.0/33"] })
+                    .as_object()
+                    .unwrap(),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("local_networks"), "{e}");
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1037,16 +1168,29 @@ pub struct TranscodingSettings {
     /// is. Empty: no limit.
     #[schemars(extend("x-restart" = true), range(min = 144))]
     pub max_height: Option<u32>,
-    /// Conversions at once
+    /// Conversions at once on the processor
     ///
-    /// How many videos can be converted at the same time. Playing a file as it is, or
-    /// repackaging it, doesn't count.
-    #[schemars(extend("x-restart" = true), range(min = 1))]
-    pub max_transcodes: u32,
+    /// How many videos the processor can convert at the same time. Playing a file as it is,
+    /// or repackaging it, doesn't count.
+    #[schemars(
+        extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"),
+        range(min = 1)
+    )]
+    pub max_cpu_transcodes: u32,
+    /// Conversions at once on the graphics card
+    ///
+    /// How many videos the graphics card can convert at the same time. With every one
+    /// taken, the next video is refused rather than converted on the processor.
+    #[schemars(
+        extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"),
+        range(min = 1)
+    )]
+    pub max_gpu_transcodes: u32,
     /// Conversions per person
     ///
-    /// How many videos one account can have converting at the same time, so one person
-    /// can't use up every conversion. 0: no limit per person.
+    /// How many videos one account can have converting at the same time, on the processor
+    /// and the graphics card together, so one person can't use up every conversion. 0: no
+    /// limit per person.
     #[schemars(extend("x-restart" = true))]
     pub max_transcodes_per_user: u32,
     /// Segment length
@@ -1140,7 +1284,8 @@ impl Default for TranscodingSettings {
             hardware_encode_off: Vec::new(),
             software_preset: SoftwarePreset::Veryfast,
             max_height: None,
-            max_transcodes: 4,
+            max_cpu_transcodes: 4,
+            max_gpu_transcodes: 4,
             max_transcodes_per_user: 3,
             segment_seconds: 6,
             throttle_seconds: 90,
@@ -1155,13 +1300,32 @@ impl SettingsSection for TranscodingSettings {
     const KEY: &'static str = "transcoding";
     const TITLE: &'static str = "Transcoding";
     const CATEGORY: &'static str = "transcoding";
+    /// One cap for every encoder, before it split into one per kind.
+    const RETIRED: &'static [&'static str] = &["max_transcodes"];
+
+    fn upgrade(values: &mut serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+        let Some(both) = values.get("max_transcodes").cloned() else {
+            return Vec::new();
+        };
+        for key in ["max_cpu_transcodes", "max_gpu_transcodes"] {
+            values.entry(key).or_insert_with(|| both.clone());
+        }
+        vec![format!(
+            "transcoding.max_transcodes is now two settings, max_cpu_transcodes and \
+             max_gpu_transcodes; {both} is used for each one that isn't set. The old key is \
+             removed the next time the transcoding settings are saved."
+        )]
+    }
 
     fn validate(&self) -> Result<(), String> {
         if !(2..=10).contains(&self.segment_seconds) {
             return Err("segment_seconds must be between 2 and 10".into());
         }
-        if self.max_transcodes == 0 {
-            return Err("max_transcodes must be at least 1".into());
+        if self.max_cpu_transcodes == 0 {
+            return Err("max_cpu_transcodes must be at least 1".into());
+        }
+        if self.max_gpu_transcodes == 0 {
+            return Err("max_gpu_transcodes must be at least 1".into());
         }
         if self.max_height.is_some_and(|h| h < 144) {
             return Err("max_height must be at least 144".into());

@@ -352,6 +352,10 @@ impl VideoEncoder for Nvenc {
         "nvenc"
     }
 
+    fn kind(&self) -> crate::command::EncoderKind {
+        crate::command::EncoderKind::Gpu
+    }
+
     fn input_args(&self, t: &EncodeTarget) -> Vec<String> {
         let mut a = Vec::new();
         if t.tonemap && self.caps.tonemap {

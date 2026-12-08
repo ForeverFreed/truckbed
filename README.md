@@ -49,11 +49,12 @@ What works today:
 **Playback**
 - Direct play when the device can, repackaging (remux) when only the container is wrong, and conversion (transcode) only when it must. The player's info overlay says which, and why.
 - **Adaptive bitrate streaming** (HLS, fMP4): a ladder of qualities per playback, where only the quality a player is actually pulling gets converted. All qualities share one segment timeline, so switching is seamless, and the server stops offering a quality its converter can't keep up with.
-- **GPU conversion** through VAAPI (AMD and Intel on Linux) and NVENC (NVIDIA), falling back to the processor automatically, with a switch per codec for decoding and encoding on the card. HDR → SDR tone-mapping, and burned-in image (PGS/VobSub) or styled ASS subtitles when a device can't draw them itself.
+- **GPU conversion** through VAAPI (AMD and Intel on Linux) and NVENC (NVIDIA), falling back to the processor automatically, with a switch per codec for decoding and encoding on the card, and separate caps on conversions at once for the card and the processor. HDR → SDR tone-mapping, and burned-in image (PGS/VobSub) or styled ASS subtitles when a device can't draw them itself.
 - A player that matches the app: audio, subtitle and quality menus with readable track names, subtitle timing and styling, chapter ticks, keyboard shortcuts, and casting where the browser supports it.
 
 **Accounts**
-- First-run setup with a one-time token. Roles you define: which libraries a role sees, whether it sees file details, and which parts of the server it manages.
+- First-run setup with a one-time token. Roles you define: which libraries a role sees, whether it sees file details, which parts of the server it manages, and how many streams from outside your local network each of its accounts may run at once.
+- Remote streams: you say which networks are local; streams from anywhere else can be held to a bitrate limit, and Activity shows which streams are remote.
 - Optional open sign-up, invite links, email confirmation and password reset over SMTP.
 - Two-step sign-in with an authenticator app (plus recovery codes) or passkeys, optionally required for admins or everyone. Passwordless sign-in with a passkey.
 - Quick connect: a TV shows a code, you approve it from your phone.

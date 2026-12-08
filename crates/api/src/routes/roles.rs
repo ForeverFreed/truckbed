@@ -38,6 +38,18 @@ fn check_library_scope(permissions: Permissions, all_libraries: bool) -> ApiResu
     Ok(())
 }
 
+/// The most remote playbacks a role can allow per account.
+const MAX_REMOTE_STREAMS: u32 = 100;
+
+fn remote_streams(n: u32) -> ApiResult<u32> {
+    if n > MAX_REMOTE_STREAMS {
+        return Err(ApiError::bad_request(format!(
+            "remote streams must be 0 (no limit) to {MAX_REMOTE_STREAMS}"
+        )));
+    }
+    Ok(n)
+}
+
 /// The most themes a role's list takes: every built-in and every custom theme fits.
 const MAX_ROLE_THEMES: usize = 100;
 
@@ -101,7 +113,7 @@ pub async fn list_roles(
 #[utoipa::path(post, path = "/roles", tag = "users", request_body = CreateRoleRequest,
     responses(
         (status = 201, body = RoleDto),
-        (status = 400, description = "A bad name, a library or theme that doesn't exist, or a language that is no language code", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken", body = truckbed_core::ApiErrorBody),
     ))]
@@ -127,6 +139,7 @@ pub async fn create_role(
             },
             languages: req.languages.canonical().map_err(ApiError::bad_request)?,
             playlists: req.playlists,
+            remote_streams: remote_streams(req.remote_streams)?,
         },
         actor.user.permissions,
     )
@@ -146,7 +159,7 @@ pub async fn create_role(
     params(("id" = i64, Path, description = "Role id")),
     responses(
         (status = 200, body = RoleDto),
-        (status = 400, description = "A bad name, a library or theme that doesn't exist, or a language that is no language code", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has, or would get, a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken, or the built-in Admin role would change in more than its name", body = truckbed_core::ApiErrorBody),
@@ -205,6 +218,11 @@ pub async fn update_role(
         themes: Some(themes).filter(|t| *t != existing.themes),
         languages,
         playlists: req.playlists.filter(|p| *p != existing.playlists),
+        remote_streams: req
+            .remote_streams
+            .map(remote_streams)
+            .transpose()?
+            .filter(|n| *n != existing.remote_streams),
     };
     if !roles::update(&state.db, id, &update, actor.user.permissions).await? {
         return Err(ApiError::not_found("role"));

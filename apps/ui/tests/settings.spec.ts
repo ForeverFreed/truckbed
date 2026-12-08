@@ -40,7 +40,7 @@ test("an edit shows the save bar; Discard puts the value back", async ({ page })
 test("numbers are checked on blur and on save", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/transcoding");
-  const conversions = page.getByLabel("Conversions at once");
+  const conversions = page.getByLabel("Conversions at once on the processor");
   await conversions.fill("0");
   await conversions.blur();
   await expect(page.getByText("Enter 1 or more.")).toBeVisible();
@@ -175,7 +175,7 @@ const focusRing = (page: Page) =>
 test("a focused text field shows the focus ring, valid or not", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/transcoding");
-  const conversions = page.getByLabel("Conversions at once");
+  const conversions = page.getByLabel("Conversions at once on the processor");
   await conversions.focus();
   await expect.poll(() => focusRing(page)).toBe("input[role=null][aria-invalid=null] solid 2px accent");
   await conversions.fill("0");

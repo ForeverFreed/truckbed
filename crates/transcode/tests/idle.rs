@@ -9,9 +9,26 @@ use std::time::Duration;
 
 use tokio::time::sleep;
 use truckbed_transcode::decision::{AudioPlan, Decision, PlayMode, Reason, VideoPlan};
-use truckbed_transcode::{SessionError, SessionSpec, Software, TranscodeConfig, TranscodeManager};
+use truckbed_transcode::{
+    EncoderKind, GpuCaps, SessionError, SessionSpec, Software, TranscodeConfig, TranscodeManager,
+    Vaapi, VideoEncoder,
+};
 
 fn manager(work_dir: PathBuf, config: TranscodeConfig) -> TranscodeManager {
+    manager_with(
+        work_dir,
+        config,
+        Arc::new(Software {
+            preset: "ultrafast".into(),
+        }),
+    )
+}
+
+fn manager_with(
+    work_dir: PathBuf,
+    config: TranscodeConfig,
+    encoder: Arc<dyn VideoEncoder>,
+) -> TranscodeManager {
     TranscodeManager::start(
         TranscodeConfig {
             ffmpeg_path: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/idle-ffmpeg.sh")
@@ -19,9 +36,7 @@ fn manager(work_dir: PathBuf, config: TranscodeConfig) -> TranscodeManager {
             work_dir,
             ..config
         },
-        Arc::new(Software {
-            preset: "ultrafast".into(),
-        }),
+        encoder,
     )
     .unwrap()
 }
@@ -88,7 +103,7 @@ async fn a_session_no_player_asks_for_is_ended() {
         work.path().to_path_buf(),
         TranscodeConfig {
             idle_timeout: Duration::from_secs(60),
-            max_transcodes: 1,
+            max_cpu_transcodes: 1,
             ..Default::default()
         },
     );
@@ -96,7 +111,10 @@ async fn a_session_no_player_asks_for_is_ended() {
     let folder = session.dir().parent().unwrap().to_path_buf();
     assert!(folder.is_dir());
     assert!(
-        matches!(m.create(spec()).await, Err(SessionError::Busy(1))),
+        matches!(
+            m.create(spec()).await,
+            Err(SessionError::Busy(1, EncoderKind::Cpu))
+        ),
         "it holds the only slot"
     );
 
@@ -170,4 +188,33 @@ async fn a_rendition_no_player_fetches_loses_its_encoder() {
     assert!(active(&m, &session.id).await.is_empty());
     assert!(m.get(&session.id).is_some());
     m.stop(&session.id).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_graphics_card_transcode_takes_a_graphics_card_slot() {
+    let work = tempfile::tempdir().unwrap();
+    let m = manager_with(
+        work.path().to_path_buf(),
+        TranscodeConfig {
+            max_cpu_transcodes: 4,
+            max_gpu_transcodes: 1,
+            ..Default::default()
+        },
+        Arc::new(Vaapi {
+            device: "/dev/dri/renderD128".into(),
+            caps: GpuCaps::default(),
+            cpu_decode: false,
+            decode_off: Vec::new(),
+        }),
+    );
+    let first = m.create(spec()).await.unwrap();
+    assert!(
+        matches!(
+            m.create(spec()).await,
+            Err(SessionError::Busy(1, EncoderKind::Gpu))
+        ),
+        "refused, though every processor slot is free"
+    );
+    m.stop(&first.id).await;
+    m.create(spec()).await.unwrap();
 }

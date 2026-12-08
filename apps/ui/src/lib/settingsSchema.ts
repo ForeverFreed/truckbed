@@ -48,7 +48,7 @@ export const SERVER_PAGES = ["general", "libraries", "users", "transcoding", "pl
 /** Secrets read back as this; it means "a value is saved". */
 export const MASK = "********";
 
-/** `max_transcodes` → "Max transcodes" (when a setting has no title). */
+/** `max_cpu_transcodes` → "Max cpu transcodes" (when a setting has no title). */
 export function humanize(key: string): string {
   const text = key.replace(/[_-]+/g, " ").trim();
   return text.charAt(0).toUpperCase() + text.slice(1);

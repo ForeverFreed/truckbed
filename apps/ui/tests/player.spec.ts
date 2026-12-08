@@ -391,7 +391,19 @@ async function asAdmin(request: APIRequestContext) {
   return request;
 }
 
-type Listed = { id: string; mode: string; state: string; username: string | null; itemId: number; device: string; client: string; address: string | null; startedAt: number; positionMs: number | null };
+type Listed = {
+  id: string;
+  mode: string;
+  state: string;
+  username: string | null;
+  itemId: number;
+  device: string;
+  client: string;
+  address: string | null;
+  remote: boolean;
+  startedAt: number;
+  positionMs: number | null;
+};
 
 /** What the admin sees playing (`GET /api/v1/playback`). */
 async function playing(admin: APIRequestContext): Promise<Listed[]> {
@@ -542,6 +554,35 @@ test("a session an admin stops stays stopped and says so, and Try again starts i
   await leavePlayer(page);
 });
 
+test("a start the remote stream limit refuses says why, and Try again asks again", async ({ page }) => {
+  const movie = await setUp(page, "player-remote-limit");
+  await installDirectShell(page);
+  // The e2e server is reached from this machine (a local network), so its answer stands in.
+  let refuse = true;
+  await page.route("**/api/v1/items/*/playback", (route) =>
+    refuse
+      ? route.fulfill({
+          status: 429,
+          json: { code: "remote_stream_limit", message: "your account already runs 2 of the 2 streams its role allows from outside the local network; stop one and try again" },
+        })
+      : route.fallback(),
+  );
+  await openPlayer(page, movie);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("You're already watching as many videos from outside the local network as your account allows.");
+  await expect(alert).toContainText("Stop one of them, then try again.");
+  await expect(alert).not.toContainText("Couldn't start playback.");
+  expect((await fakeLog(page)).loads).toHaveLength(0);
+  await alert.getByRole("button", { name: "Details" }).click();
+  await expect(alert).toContainText("stop one and try again");
+
+  refuse = false;
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(async () => (await fakeLog(page)).loads.length, { message: "a stream after Try again" }).toBe(1);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await leavePlayer(page);
+});
+
 test("the Activity table shows a direct play's state and device, and its address and start on request", async ({ page, browser }, info) => {
   // A viewer per repeat: the row is found by its user.
   const username = `player-activity-${info.repeatEachIndex}`;
@@ -563,6 +604,7 @@ test("the Activity table shows a direct play's state and device, and its address
     const row = table.getByRole("row").filter({ hasText: username });
     await expect(table.getByRole("columnheader", { name: "State" })).toBeVisible();
     await expect(table.getByRole("columnheader", { name: "Device" })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "Network" })).toBeVisible();
     // The newest playback is the last row, and with other tests' streams listed the table
     // only renders the rows near the viewport.
     await expect(async () => {
@@ -575,6 +617,8 @@ test("the Activity table shows a direct play's state and device, and its address
     await expect(row).toContainText("Direct");
     await expect(row).toContainText("Original");
     await expect(row).toContainText("Not converting");
+    // From this machine: a local stream, which no remote stream limit counts.
+    await expect(row).toContainText("Local");
     await page.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(row).toContainText("Paused");
 
@@ -591,6 +635,7 @@ test("the Activity table shows a direct play's state and device, and its address
     }
     const listed = (await playing(admin)).find((x) => x.id === session);
     expect(listed?.address, "the server knows the viewer's address").toBeTruthy();
+    expect(listed?.remote, "an address in the local networks").toBe(false);
     await expect(row).toContainText(listed!.address!);
     await expect(row).toContainText(/now|minutes? ago/);
   } finally {

@@ -403,6 +403,8 @@ test("Roles page: make a role, give it to a new user, and delete only what's unu
     await expect(editAdmin.getByRole("checkbox")).toHaveCount(0);
     await expect(editAdmin.getByRole("switch")).toHaveCount(0);
     await expect(editAdmin.getByRole("radio")).toHaveCount(0);
+    await expect(editAdmin.getByRole("spinbutton")).toHaveCount(0);
+    await expect(editAdmin).toContainText("No limit");
     await editAdmin.getByRole("button", { name: "Save" }).click();
     await expect(editAdmin).toBeHidden();
     expect((await admin.listRoles()).find((r) => r.builtin === "admin")).toMatchObject({ name: "Admin", allLibraries: true, fileDetails: true });
@@ -421,14 +423,22 @@ test("Roles page: make a role, give it to a new user, and delete only what's unu
     await dialog.getByRole("radio", { name: "Only the libraries chosen below" }).click();
     await dialog.getByRole("checkbox", { name: "Movies" }).click();
     await dialog.getByRole("switch", { name: "Show file details (size, bitrate, codecs)" }).click();
+    // Remote streams per user: a whole number up to 100, checked in the form.
+    const remote = dialog.getByRole("spinbutton", { name: "Remote streams per user" });
+    await expect(remote).toHaveValue("0");
+    await remote.fill("101");
+    await dialog.getByRole("button", { name: "Create role" }).click();
+    await expect(dialog.getByText("Enter a whole number from 0 to 100.")).toBeVisible();
+    await expect(remote).toHaveAttribute("aria-invalid", "true");
+    await remote.fill("2");
     await dialog.getByRole("button", { name: "Create role" }).click();
     await expect(dialog).toBeHidden();
     const kids = row(page, name);
-    await expect(kids).toContainText("Movies · File details hidden · Manages nothing · 0 users");
+    await expect(kids).toContainText("Movies · File details hidden · 2 remote streams per user · Manages nothing · 0 users");
     const made = (await admin.listRoles()).find((r) => r.name === name);
     expect(made, "the new role").toBeTruthy();
     admin.track("roles", made!.id);
-    expect(made).toMatchObject({ allLibraries: false, libraryIds: [admin.libraries.Movies], fileDetails: false, permissions: [], builtin: null });
+    expect(made).toMatchObject({ allLibraries: false, libraryIds: [admin.libraries.Movies], fileDetails: false, permissions: [], builtin: null, remoteStreams: 2 });
 
     // The same name again is refused in the form, input kept.
     await page.getByRole("button", { name: "Add role" }).click();

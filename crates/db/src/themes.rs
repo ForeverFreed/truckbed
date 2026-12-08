@@ -281,6 +281,7 @@ mod tests {
                 },
                 languages: Default::default(),
                 playlists: true,
+                remote_streams: 0,
             },
             Permissions::ALL,
         )

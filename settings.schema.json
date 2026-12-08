@@ -434,6 +434,17 @@
           "x-category": "playback",
           "x-env": "TRUCKBED__PLAYBACK__PAUSED_TIMEOUT_MINUTES"
         },
+        "remote_max_bitrate_mbps": {
+          "default": 0,
+          "description": "Mbit/s. A stream to an address outside the local networks is sent at most this much: a file above it is converted, and a stream with several qualities offers none above it. 0: no limit.",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Bitrate limit for remote streams",
+          "type": "integer",
+          "x-category": "playback",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#bitrate-limit-for-remote-streams",
+          "x-env": "TRUCKBED__PLAYBACK__REMOTE_MAX_BITRATE_MBPS"
+        },
         "shutdown_message": {
           "default": null,
           "description": "Shown to everyone watching when the server stops or restarts, up to 500 characters. Empty: a standard sentence saying the server is stopping or restarting.",
@@ -507,6 +518,28 @@
           "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#sites-that-may-embed-truckbed",
           "x-env": "TRUCKBED__SERVER__FRAME_ANCESTORS",
           "x-restart": true
+        },
+        "local_networks": {
+          "default": [
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "127.0.0.0/8",
+            "::1",
+            "169.254.0.0/16",
+            "fe80::/10",
+            "fc00::/7"
+          ],
+          "description": "Address ranges (like 192.168.0.0/16) whose streams are local. A stream from any other address is remote: the bitrate limit for remote streams and each role's remote stream count apply to it.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Local networks",
+          "type": "array",
+          "x-advanced": true,
+          "x-category": "networking",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#local-networks",
+          "x-env": "TRUCKBED__SERVER__LOCAL_NETWORKS"
         },
         "name": {
           "default": "TruckBed",
@@ -671,6 +704,30 @@
           "x-env": "TRUCKBED__TRANSCODING__IDLE_TIMEOUT_SECONDS",
           "x-restart": true
         },
+        "max_cpu_transcodes": {
+          "default": 4,
+          "description": "How many videos the processor can convert at the same time. Playing a file as it is, or repackaging it, doesn't count.",
+          "format": "uint32",
+          "minimum": 1,
+          "title": "Conversions at once on the processor",
+          "type": "integer",
+          "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#conversions-at-once",
+          "x-env": "TRUCKBED__TRANSCODING__MAX_CPU_TRANSCODES",
+          "x-restart": true
+        },
+        "max_gpu_transcodes": {
+          "default": 4,
+          "description": "How many videos the graphics card can convert at the same time. With every one taken, the next video is refused rather than converted on the processor.",
+          "format": "uint32",
+          "minimum": 1,
+          "title": "Conversions at once on the graphics card",
+          "type": "integer",
+          "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#conversions-at-once",
+          "x-env": "TRUCKBED__TRANSCODING__MAX_GPU_TRANSCODES",
+          "x-restart": true
+        },
         "max_height": {
           "default": null,
           "description": "Never convert video above this height in pixels (e.g. 1080), whatever the original is. Empty: no limit.",
@@ -685,20 +742,9 @@
           "x-env": "TRUCKBED__TRANSCODING__MAX_HEIGHT",
           "x-restart": true
         },
-        "max_transcodes": {
-          "default": 4,
-          "description": "How many videos can be converted at the same time. Playing a file as it is, or repackaging it, doesn't count.",
-          "format": "uint32",
-          "minimum": 1,
-          "title": "Conversions at once",
-          "type": "integer",
-          "x-category": "transcoding",
-          "x-env": "TRUCKBED__TRANSCODING__MAX_TRANSCODES",
-          "x-restart": true
-        },
         "max_transcodes_per_user": {
           "default": 3,
-          "description": "How many videos one account can have converting at the same time, so one person can't use up every conversion. 0: no limit per person.",
+          "description": "How many videos one account can have converting at the same time, on the processor and the graphics card together, so one person can't use up every conversion. 0: no limit per person.",
           "format": "uint32",
           "minimum": 0,
           "title": "Conversions per person",

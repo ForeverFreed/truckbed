@@ -783,6 +783,7 @@ mod tests {
                 themes: Default::default(),
                 languages: Default::default(),
                 playlists: false,
+                remote_streams: 0,
             },
             Permissions::ALL,
         )

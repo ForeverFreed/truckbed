@@ -127,9 +127,40 @@ impl EncodeTarget {
 
 /// A video encoding backend: software, VAAPI, NVENC, ... Each decides how frames are decoded,
 /// filtered (scale, tone-map, subtitle overlay) and encoded.
+/// What does the encoding: the processor or the graphics card. Each kind has its own cap on
+/// videos converted at once ([`crate::slots`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EncoderKind {
+    Cpu,
+    Gpu,
+}
+
+impl EncoderKind {
+    /// Every kind, in the order slot counts are kept.
+    pub const ALL: [Self; 2] = [Self::Cpu, Self::Gpu];
+
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Cpu => 0,
+            Self::Gpu => 1,
+        }
+    }
+}
+
+impl std::fmt::Display for EncoderKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Cpu => "processor",
+            Self::Gpu => "graphics card",
+        })
+    }
+}
+
 pub trait VideoEncoder: Send + Sync + std::fmt::Debug {
     /// Short name for logs and the API (`software`, `vaapi`, `nvenc`).
     fn name(&self) -> &'static str;
+    /// Whether the processor or the graphics card encodes.
+    fn kind(&self) -> EncoderKind;
     /// Arguments placed before `-i` (hardware device and decoding setup).
     fn input_args(&self, target: &EncodeTarget) -> Vec<String>;
     /// A `-filter_complex` graph from `video` (a label like `[0:0]`), with an optional
@@ -173,6 +204,10 @@ pub const SOFTWARE_TONEMAP: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zsc
 impl VideoEncoder for Software {
     fn name(&self) -> &'static str {
         "software"
+    }
+
+    fn kind(&self) -> EncoderKind {
+        EncoderKind::Cpu
     }
 
     fn input_args(&self, _: &EncodeTarget) -> Vec<String> {

@@ -67,6 +67,28 @@ picture at the same bitrate. `veryfast` keeps several 1080p streams realtime on 
 desktop processor. Go slower only if the processor has headroom: a conversion that can't keep
 up with playback stutters (the server then offers lower qualities first).
 
+## Conversions at once
+
+`transcoding.max_cpu_transcodes` and `transcoding.max_gpu_transcodes`: at least 1 each,
+default 4 each. `transcoding.max_transcodes_per_user`: default 3, 0 for no limit.
+
+A conversion is one video being converted, however many qualities of it are encoded. A video
+counts against the processor's cap or the graphics card's by the encoder it starts with; if
+the card fails on it and it carries on on the processor, it keeps the slot it started with.
+Playing a file as it is doesn't count, and a repackaged (remuxed) one only while a lower
+quality of it is encoded.
+
+When every slot of a kind is taken, the next video of that kind is refused (the player says
+so and can try again), even when the other kind has room: TruckBed doesn't move a conversion
+the card would make onto the processor, which could slow every other one down. While a card
+is in use, all new conversions are the card's, so `max_cpu_transcodes` only matters without
+one (or with H.264 encoding on the card turned off). The per-person cap counts both kinds
+together.
+
+An older `truckbed.toml` with `max_transcodes` still works: it sets both caps (each one the
+file doesn't set), the server log says so at startup, and the next save of the transcoding
+settings writes the two new keys and drops the old one. Changes apply after a restart.
+
 ## Qualities per playback
 
 `transcoding.abr_renditions`: 1–5, default 4.
@@ -160,6 +182,43 @@ trusted_proxies = ["127.0.0.0/8", "::1", "172.18.0.0/16"]
 The proxy must set `X-Forwarded-For` itself (append to it, or replace it); most do by
 default. When the header arrives from an address that isn't in the list, the server log says
 so once.
+
+## Local networks
+
+`server.local_networks`: address ranges, default the private IPv4 ranges (`10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`), loopback (`127.0.0.0/8`, `::1`), link-local
+(`169.254.0.0/16`, `fe80::/10`) and IPv6 unique-local (`fc00::/7`).
+
+A playback from an address in these ranges is local; one from anywhere else, or from an
+address the server can't tell, is remote. Remote playbacks get the
+[bitrate limit for remote streams](#bitrate-limit-for-remote-streams), and count toward the
+remote streams a role allows each of its accounts (Server → Roles). Server → Activity marks
+them. A playback stays local or remote for as long as it runs, by the address it started
+from, also when its quality changes.
+
+The address is the one sign-in throttling uses, so behind a reverse proxy the proxy must be
+in [trusted proxies](#trusted-proxies), or every playback seems to come from the proxy.
+
+`100.64.0.0/10` isn't in the default: mobile carriers use it as well as overlay VPNs such as
+Tailscale. Add it if your VPN uses it and its streams should count as local:
+
+```toml
+[server]
+local_networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1",
+                  "169.254.0.0/16", "fe80::/10", "fc00::/7", "100.64.0.0/10"]
+```
+
+Changes apply when saved, to playbacks started after that.
+
+## Bitrate limit for remote streams
+
+`playback.remote_max_bitrate_mbps`: Mbit/s, default 0 (no limit).
+
+It caps what a [remote](#local-networks) playback is sent, like a device's own limit: a file
+above it is converted to fit, and a stream with several qualities offers none above it. The
+player's Playback info gives the server's limit as the reason. Local playbacks aren't
+affected. Set it a little below your upload speed, divided by how many remote streams you
+expect at once. Changes apply when saved, to playbacks started after that.
 
 ## Sites that may embed TruckBed
 

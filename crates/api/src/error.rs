@@ -103,7 +103,7 @@ impl From<truckbed_transcode::SessionError> for ApiError {
         match e {
             E::NotFound => ApiError::not_found("playback session"),
             E::NoSuchSegment => ApiError::not_found("segment"),
-            E::Busy(_) | E::UserBusy(_) => ApiError::unavailable(e.to_string(), 30),
+            E::Busy(..) | E::UserBusy(_) => ApiError::unavailable(e.to_string(), 30),
             // Players retry segment requests that fail with 503.
             E::Timeout => ApiError::unavailable(e.to_string(), 1),
             E::Failed(_) => ApiError::new(

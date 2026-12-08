@@ -2348,6 +2348,12 @@ export interface components {
              * @description Where the player last reported it was, in ms.
              */
             positionMs?: number | null;
+            /**
+             * @description From outside `server.local_networks` (or an unknown address), decided when the
+             *     playback started: it counts toward its account's remote stream limit and gets the
+             *     remote bitrate limit.
+             */
+            remote: boolean;
             /** Format: int64 */
             runtimeMs?: number | null;
             /**
@@ -2712,6 +2718,12 @@ export interface components {
             permissions?: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Default: true. */
             playlists?: boolean;
+            /**
+             * Format: int32
+             * @description Remote playbacks one of its accounts may run at once, 0 to 100; 0 (the default) for
+             *     no limit.
+             */
+            remoteStreams?: number;
             /** @description The themes they may pick, for `allThemes: false`. */
             themeIds?: string[];
         };
@@ -4189,7 +4201,7 @@ export interface components {
          * @description Why a file can't be played as-is.
          * @enum {string}
          */
-        Reason: "container_not_supported" | "video_codec_not_supported" | "video_bit_depth_not_supported" | "hdr_not_supported" | "resolution_too_high" | "bitrate_too_high" | "audio_codec_not_supported" | "too_many_audio_channels" | "audio_track_selected" | "subtitle_burn_in" | "no_keyframe_index" | "transcode_requested" | "adaptive_requested";
+        Reason: "container_not_supported" | "video_codec_not_supported" | "video_bit_depth_not_supported" | "hdr_not_supported" | "resolution_too_high" | "bitrate_too_high" | "remote_bitrate_limit" | "audio_codec_not_supported" | "too_many_audio_channels" | "audio_track_selected" | "subtitle_burn_in" | "no_keyframe_index" | "transcode_requested" | "adaptive_requested";
         RecoveryCodes: {
             /** @description Each works once, instead of a code from the app. Shown only now. */
             codes: string[];
@@ -4274,6 +4286,12 @@ export interface components {
             permissions: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Turning it off hides them without deleting them. */
             playlists: boolean;
+            /**
+             * Format: int32
+             * @description How many remote playbacks (from outside `server.local_networks`) one of the role's
+             *     accounts may run at once; 0 for no limit. Always 0 for the `admin` role.
+             */
+            remoteStreams: number;
             /** @description The themes they may pick, when `allThemes` is `false`. */
             themeIds: string[];
             /**
@@ -4777,6 +4795,11 @@ export interface components {
             /** @description Replaces the role's permissions. */
             permissions?: components["schemas"]["Permission"][] | null;
             playlists?: boolean | null;
+            /**
+             * Format: int32
+             * @description Remote playbacks one of its accounts may run at once, 0 to 100; 0 for no limit.
+             */
+            remoteStreams?: number | null;
             /** @description Replaces the role's theme list. */
             themeIds?: string[] | null;
         };
@@ -6105,7 +6128,16 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Too many videos are being converted, on the server or by this user */
+            /** @description `remote_stream_limit`: from outside the local networks, the account already runs as many playbacks as its role allows */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Too many videos are being converted, of this encoder kind on the server or by this user */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9018,7 +9050,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoleDto"];
                 };
             };
-            /** @description A bad name, a library or theme that doesn't exist, or a language that is no language code */
+            /** @description A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9118,7 +9150,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoleDto"];
                 };
             };
-            /** @description A bad name, a library or theme that doesn't exist, or a language that is no language code */
+            /** @description A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -77,7 +77,11 @@ pub enum Reason {
     VideoBitDepthNotSupported,
     HdrNotSupported,
     ResolutionTooHigh,
+    /// Above the client's own bitrate limit (`maxBitrate`).
     BitrateTooHigh,
+    /// Above the server's limit for streams outside the local networks
+    /// ([`Request::remote_max_bitrate`]).
+    RemoteBitrateLimit,
     AudioCodecNotSupported,
     TooManyAudioChannels,
     /// A non-default audio track was picked; files played as-is only give the default one.
@@ -181,6 +185,10 @@ pub struct Request {
     pub has_keyframes: bool,
     /// Server-wide cap on transcode height.
     pub max_transcode_height: Option<u32>,
+    /// Bits per second a remote playback may be sent (`playback.remote_max_bitrate_mbps`),
+    /// for a playback from outside the local networks. It caps what is sent like the
+    /// client's own `max_bitrate` does.
+    pub remote_max_bitrate: Option<u64>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -327,6 +335,16 @@ pub fn decide(
     {
         video_reasons.push(Reason::BitrateTooHigh);
     }
+    if let (Some(max), Some(br)) = (req.remote_max_bitrate, file.bitrate)
+        && br as u64 > max
+    {
+        video_reasons.push(Reason::RemoteBitrateLimit);
+    }
+    // What the connection may carry: the lower of the client's and the server's limits.
+    let max_bitrate = match (caps.max_bitrate, req.remote_max_bitrate) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
     if burn.is_some() {
         video_reasons.push(Reason::SubtitleBurnIn);
     }
@@ -442,7 +460,7 @@ pub fn decide(
         None => 0,
     };
     let mut bitrate = video_bitrate_for(target_h);
-    if let Some(max) = caps.max_bitrate {
+    if let Some(max) = max_bitrate {
         bitrate = bitrate.min(max.saturating_sub(audio_bits).max(300_000));
     }
     let target_h = even(target_h);
@@ -683,6 +701,66 @@ mod tests {
         );
         assert!(d.reasons.contains(&Reason::HdrNotSupported));
         assert!(d.reasons.contains(&Reason::ResolutionTooHigh));
+    }
+
+    #[test]
+    fn the_remote_limit_caps_like_the_clients_own() {
+        let s = [
+            stream(0, StreamKind::Video, "h264"),
+            stream(1, StreamKind::Audio, "aac"),
+        ];
+        // The file is 6 Mbit/s.
+        let remote = |mbps: u64| Request {
+            remote_max_bitrate: Some(mbps * 1_000_000),
+            ..keyed()
+        };
+        let d = decide(&file("mov,mp4"), &s, &browser(), &remote(8)).unwrap();
+        assert_eq!(d.mode, PlayMode::Direct, "under the limit: played as it is");
+
+        let d = decide(&file("mov,mp4"), &s, &browser(), &remote(3)).unwrap();
+        assert_eq!(d.mode, PlayMode::Transcode);
+        assert_eq!(d.reasons, [Reason::RemoteBitrateLimit]);
+        let VideoPlan::Encode { bitrate, .. } = d.video else {
+            panic!("converted: {:?}", d.video);
+        };
+        assert_eq!(
+            bitrate,
+            3_000_000 - 640_000,
+            "the limit, less the copied audio (640 kbit/s when its bitrate isn't known)"
+        );
+        let ladder = crate::ladder::ladder(
+            &d,
+            &crate::ladder::LadderSource {
+                width: 1920,
+                height: 1080,
+                hdr: false,
+                bitrate: Some(6_000_000),
+                h264: true,
+                codec_switch: true,
+            },
+            4,
+        );
+        assert!(ladder.len() > 1);
+        for rung in &ladder {
+            let VideoPlan::Encode { bitrate, .. } = rung.video else {
+                panic!("{:?}", rung.video);
+            };
+            assert!(bitrate <= 3_000_000, "{bitrate}");
+        }
+
+        // The lower limit wins, and each one over says so.
+        let caps = ClientCapabilities {
+            max_bitrate: Some(2_000_000),
+            ..browser()
+        };
+        let d = decide(&file("mov,mp4"), &s, &caps, &remote(3)).unwrap();
+        assert_eq!(
+            d.reasons,
+            [Reason::BitrateTooHigh, Reason::RemoteBitrateLimit]
+        );
+        assert!(matches!(d.video, VideoPlan::Encode { bitrate, .. } if bitrate == 1_360_000));
+        let d = decide(&file("mov,mp4"), &s, &browser(), &remote(8)).unwrap();
+        assert_eq!(d.mode, PlayMode::Direct);
     }
 
     #[test]
