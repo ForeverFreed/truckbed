@@ -242,7 +242,7 @@ test("a role with one library, no file details and no permissions: only that lib
     expect(items.status()).toBe(200);
     const itemId = ((await items.json()) as { items: { id: number }[] }).items[0]!.id;
     await page.goto(`/item/${itemId}`);
-    await expect(page.getByRole("link", { name: /^(Play|Resume from)/ })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: /^(Play|Resume from)/ })).toBeVisible();
     await expect(page.getByRole("button", { name: "Technical details" }), "the details page shows the technical panel").toHaveCount(0);
     await expect(page.getByText("Container")).toHaveCount(0);
 

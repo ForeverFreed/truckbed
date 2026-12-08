@@ -110,7 +110,8 @@ export function PlayerControls(props: {
   audioMenu: (trigger: ReactNode) => ReactNode;
   qualityMenu: (trigger: ReactNode) => ReactNode;
   subtitlesOn: boolean;
-  next?: { label: string; onPlay: () => void; highlight: boolean } | null;
+  /** What plays next: the series' next episode, or (`queue`) a playlist's next entry. */
+  next?: { label: string; onPlay: () => void; highlight: boolean; queue?: boolean } | null;
   /** The connection is lost and the buffer is empty: which retry is running. */
   reconnecting?: { attempt: number; total: number } | null;
 }) {
@@ -202,7 +203,7 @@ export function PlayerControls(props: {
         <span className={s.spacer} />
         {props.next && (
           <Button variant={props.next.highlight ? "primary" : "ghost"} icon={SkipForward} onClick={props.next.onPlay} title={props.next.label} className={s.next}>
-            {t("player.nextEpisode")}
+            {props.next.queue ? t("player.nextInQueue") : t("player.nextEpisode")}
           </Button>
         )}
         <span className={s.break} />

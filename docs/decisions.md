@@ -163,7 +163,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision:** a playlist *(planned)* is private to the account that made it. It holds movies and episodes in an order the owner sets; adding a series or a season adds its episodes in order. A title is in a playlist once.
+- **Decision:** a playlist is private to the account that made it. It holds movies and episodes in an order the owner sets; adding a series or a season adds its episodes in order. A title is in a playlist once.
 - **Rejected for now:** a per-playlist "visible to everyone" switch, sharing with chosen users, shuffle and repeat.
 - **Playing** a playlist starts at the chosen entry and carries on down the list: the player holds the queue, and the queue's next entry wins over a series' next episode.
 - **A role's Playlists switch** (on by default) hides them and makes the routes answer 403. Turning it off deletes nothing.

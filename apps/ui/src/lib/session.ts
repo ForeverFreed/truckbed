@@ -39,10 +39,15 @@ export function useFileDetails(): boolean {
   return useUser().fileDetails;
 }
 
+/** Whether the user's role gives them playlists: when not, nothing about playlists shows. */
+export function usePlaylistsOn(): boolean {
+  return useUser().playlists;
+}
+
 /**
  * What decides which data the server gives this user. When it changes, everything cached is
  * out of date (`components/LiveEvents.tsx`).
  */
 export function accessKey(user: User): string {
-  return JSON.stringify([user.id, user.roleId, [...user.permissions].sort(), user.fileDetails, user.allLibraries, [...user.libraryIds].sort()]);
+  return JSON.stringify([user.id, user.roleId, [...user.permissions].sort(), user.fileDetails, user.playlists, user.allLibraries, [...user.libraryIds].sort()]);
 }

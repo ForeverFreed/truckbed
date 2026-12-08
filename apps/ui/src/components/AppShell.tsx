@@ -5,6 +5,7 @@ import {
   House,
   Library as LibraryIcon,
   ListFilter,
+  ListVideo,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -21,7 +22,7 @@ import { cx } from "@/lib/cx";
 import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalShortcuts";
 import { hasPreviousEntry, isPreviousEntry } from "@/lib/historyTrail";
 import { useCurrentPage, usePageParent, type PageParent } from "@/lib/pageTitle";
-import { useCan } from "@/lib/session";
+import { useCan, usePlaylistsOn } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { platform } from "@/platform";
 import type { ShellTab, ShellTabBar } from "@/platform/bridge";
@@ -42,8 +43,8 @@ const LiveEvents = lazy(() => import("./LiveEvents"));
 const CommandPalette = lazy(() => import("./CommandPalette"));
 const ShortcutSheet = lazy(() => import("./ShortcutSheet"));
 
-/** The phone Libraries tab covers the libraries themselves, which phones reach through it. */
-const inLibraries = (path: string) => path === "/libraries" || path.startsWith("/library/");
+/** The phone Libraries tab covers the libraries and playlists, which phones reach through it. */
+const inLibraries = (path: string) => path === "/libraries" || path.startsWith("/library/") || path === "/playlists" || path.startsWith("/playlist/");
 /** The phone Profile tab covers both settings areas (DESIGN.md §5.1: overflow goes in Profile). */
 const inSettings = (path: string) => path.startsWith("/settings") || path.startsWith("/admin");
 
@@ -150,6 +151,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
   const { t } = useTranslation();
   const libraries = useLibraries().data ?? [];
   const views = useViews().data ?? [];
+  const playlists = usePlaylistsOn();
   return (
     <aside className={s.sidebar} aria-label={t("nav.sidebar")}>
       <Brand collapsed={collapsed} />
@@ -171,6 +173,17 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
                 match={(path, q) => path === `/library/${lib.id}` && !q.has("sv")}
               />
             ))}
+          </ul>
+        )}
+        {playlists && (
+          <ul className={s.sideList}>
+            <SideLink
+              to="/playlists"
+              icon={ListVideo}
+              label={t("nav.playlists")}
+              collapsed={collapsed}
+              match={(path) => path === "/playlists" || path.startsWith("/playlist/")}
+            />
           </ul>
         )}
         {views.length > 0 && (

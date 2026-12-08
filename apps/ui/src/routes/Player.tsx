@@ -7,6 +7,7 @@ import { hasCode } from "@/api/client";
 import { serverAnswers } from "@/api/connection";
 import { reportProgress, sessionInfo, startPlayback, stopPlayback, type PlaybackState, type PlayerMessage, type SessionFate } from "@/api/playback";
 import { usePlayerEvents } from "@/api/playerEvents";
+import { usePlaylist } from "@/api/playlists";
 import { useItem, usePreferences } from "@/api/queries";
 import { useNextEpisode, useSeriesTrackPreferences, useSaveSeriesTrackPreferences } from "@/api/seriesPlayback";
 import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
@@ -288,7 +289,17 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   /** Shortcut targets from the latest render (the key listener below is long-lived). */
   const keyActionsRef = useRef<PlayerKeyActions>({ cycleSubtitles: () => {}, cycleAudio: () => {}, next: () => {}, chapters: [] });
   const [params] = useSearchParams();
-  const next = useNextEpisode(item.kind === "episode" ? item.id : undefined).data?.episode ?? null;
+  const user = useUser();
+  // Playing from a playlist (`?playlist=`): the player holds it as its queue, and the queue's
+  // next entry is what comes next, not the series' next episode (docs/decisions.md#playlists).
+  // At the playlist's end nothing comes next.
+  const queueId = Number(params.get("playlist"));
+  const inQueue = Number.isInteger(queueId) && queueId > 0 && user.playlists;
+  const queue = usePlaylist(inQueue ? queueId : undefined).data;
+  const queueAt = queue?.entries.findIndex((e) => e.item.id === item.id) ?? -1;
+  const queueNext = queueAt >= 0 ? (queue?.entries[queueAt + 1] ?? null) : null;
+  const seriesNext = useNextEpisode(item.kind === "episode" && !inQueue ? item.id : undefined).data?.episode ?? null;
+  const next = inQueue ? (queueNext?.item ?? null) : seriesNext;
   const userPreferences = usePreferences();
   const savePreferences = useSaveSeriesTrackPreferences(item.parents.find((p) => p.kind === "series")?.id);
   const saved = useRef<SeriesTrackPreferences>(initialPreferences ?? { audio: null, subtitle: null });
@@ -297,7 +308,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   /** A subtitle choice is remembered for the series (`saved.subtitle` means something). */
   const subtitleRemembered = useRef(initialPreferences !== null);
   // The default languages as playback starts; a change made meanwhile applies to the next title.
-  const user = useUser();
   const [languageDefaults] = useState(() => user.languageDefaults ?? null);
   const [promptCancelled, setPromptCancelled] = useState(false);
   /** Subtitle timing (positive = later). WebVTT shifts at once; burn-in waits for the user to stop stepping. */
@@ -902,10 +912,17 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   }, [player]);
 
   const goNext = () => {
-    if (next) void navigate(`/play/${next.id}?t=0`, { replace: true });
+    if (next) void navigate(`/play/${next.id}?t=0${inQueue ? `&playlist=${queueId}` : ""}`, { replace: true });
   };
   // The next episode may open the next season; its season number is only known if it's this one.
-  const nextLabel = next ? joinMeta([episodeLabel(next.parentId === season?.id ? season?.indexNumber : undefined, next.indexNumber, next.indexNumberEnd), next.title]) : "";
+  // A queue's entry says its series and season itself.
+  const nextLabel = queueNext
+    ? queueNext.item.kind === "episode"
+      ? joinMeta([queueNext.seriesTitle, episodeLabel(queueNext.seasonNumber, queueNext.item.indexNumber, queueNext.item.indexNumberEnd), queueNext.item.title])
+      : queueNext.item.title
+    : next
+      ? joinMeta([episodeLabel(next.parentId === season?.id ? season?.indexNumber : undefined, next.indexNumber, next.indexNumberEnd), next.title])
+      : "";
 
   /** Choose a subtitle (`null` = off) and remember it for the series. */
   const selectSubtitle = (key: string | null, burn: boolean) => {
@@ -1140,7 +1157,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
             subtitlesMenu={subtitlesMenu}
             audioMenu={audioMenu}
             qualityMenu={qualityMenu}
-            next={next ? { label: nextLabel, onPlay: goNext, highlight: ended } : null}
+            next={next ? { label: nextLabel, onPlay: goNext, highlight: ended, queue: inQueue } : null}
           />
         )}
         {showPlaybackInfo && info && (
@@ -1245,6 +1262,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
             episode={next}
             label={nextLabel}
             autoplayNext={userPreferences.data?.autoplayNext ?? false}
+            queue={inQueue}
             onPlay={goNext}
             onCancel={() => setPromptCancelled(true)}
           />

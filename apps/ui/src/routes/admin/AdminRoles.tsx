@@ -35,8 +35,8 @@ import "@/i18n/languages";
 
 /**
  * Server → Roles (DESIGN.md §11): what each kind of account sees and manages. A role holds its
- * accounts' libraries, whether they see file details, which themes they may pick, their default
- * audio and subtitle languages, and up to four permissions. The built-in
+ * accounts' libraries, whether they see file details, whether they have playlists, which themes
+ * they may pick, their default audio and subtitle languages, and up to four permissions. The built-in
  * Admin role only takes a new name; the default role (what new sign-ups get) can't be deleted,
  * and neither can a role that still has users. Nobody changes a role that holds a permission
  * their own role lacks, or gives such a permission out.
@@ -131,6 +131,7 @@ export default function AdminRoles() {
                     {joinMeta([
                       librariesText(t, role, libraries),
                       role.fileDetails ? t("admin.roles.detailsShown") : t("admin.roles.detailsHidden"),
+                      !role.playlists && t("admin.roles.playlistsOff"),
                       managesText(t, role),
                       t("admin.roles.userCount", { count: role.userCount }),
                     ])}
@@ -198,6 +199,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
   const [access, setAccess] = useState<"all" | "some">(role?.allLibraries === false ? "some" : "all");
   const [libraryIds, setLibraryIds] = useState<number[]>(role?.libraryIds ?? []);
   const [fileDetails, setFileDetails] = useState(role?.fileDetails ?? true);
+  const [playlists, setPlaylists] = useState(role?.playlists ?? true);
   const [permissions, setPermissions] = useState<Permission[]>(role?.permissions ?? []);
   const [chooseTheme, setChooseTheme] = useState(role?.chooseTheme ?? true);
   const [themeAccess, setThemeAccess] = useState<"all" | "some">(role?.allThemes === false ? "some" : "all");
@@ -228,7 +230,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       allThemes: themeAccess === "all",
       themeIds,
       languages,
-      playlists: role?.playlists ?? true,
+      playlists,
     };
     const failed = (err: unknown) =>
       setErrors(
@@ -274,6 +276,8 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
               <dd>{t("admin.users.allLibraries")}</dd>
               <dt>{t("admin.roles.detailsLabel")}</dt>
               <dd>{t("admin.roles.detailsShown")}</dd>
+              <dt>{t("admin.roles.playlists")}</dt>
+              <dd>{t("admin.roles.playlistsOn")}</dd>
               <dt>{t("admin.roles.manageLabel")}</dt>
               <dd>{PERMISSIONS.map((p) => t(SHORT[p])).join(", ")}</dd>
               <dt>{t("admin.roles.themes")}</dt>
@@ -295,6 +299,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
             />
             {!allLibraries && <LibraryChecklist libraries={libraries} ids={libraryIds} onChange={setLibraryIds} />}
             <Switch label={t("admin.roles.fileDetails")} description={t("admin.roles.fileDetailsHelp")} checked={fileDetails} onCheckedChange={setFileDetails} />
+            <Switch label={t("admin.roles.playlists")} description={t("admin.roles.playlistsHelp")} checked={playlists} onCheckedChange={setPlaylists} />
             <Switch label={t("admin.roles.chooseTheme")} description={t("admin.roles.chooseThemeHelp")} checked={chooseTheme} onCheckedChange={setChooseTheme} />
             {chooseTheme && (
               <RadioGroup<"all" | "some">

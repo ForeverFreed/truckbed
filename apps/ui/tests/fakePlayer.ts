@@ -43,6 +43,7 @@ export function installFakeShell(version: number) {
     load(source: FakeLog["loads"][number]) {
       log.loads.push(source);
       fake.error = null;
+      fake.ended = false;
       fake.currentTime = source.startSec;
       fake.duration = 60;
       fake.levels = (window as unknown as { __fakeNoLevels?: boolean }).__fakeNoLevels ? [] : levels;
@@ -102,6 +103,15 @@ export function installFakeShell(version: number) {
     /** Test hook: the engine runs out of buffer while playing (`true`), or has the picture back. */
     stall(on: boolean) {
       fake.loading = on;
+      emit("state");
+    },
+    /** Test hook: the title plays to its end. */
+    finish() {
+      fake.currentTime = fake.duration;
+      fake.bufferedEnd = fake.duration;
+      fake.paused = true;
+      fake.ended = true;
+      emit("ended");
       emit("state");
     },
     /** Test hook: the engine fails the way a native player would report it. */

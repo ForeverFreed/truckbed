@@ -1,4 +1,4 @@
-import { ChevronRight, Film, ListFilter, Tv } from "lucide-react";
+import { ChevronRight, Film, ListFilter, ListVideo, Tv } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useLibraries, useViews } from "@/api/queries";
@@ -7,16 +7,18 @@ import { Page, Section } from "@/components/Page";
 import { savedQueryParams } from "@/lib/libraryView";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
+import { usePlaylistsOn } from "@/lib/session";
 import s from "./Libraries.module.css";
 
 /**
- * Every library and your smart views, as lists: the phone "Libraries" tab (the sidebar shows
- * them on larger screens).
+ * Every library, your playlists and your smart views, as lists: the phone "Libraries" tab (the
+ * sidebar shows them on larger screens).
  */
 export default function Libraries() {
   const { t } = useTranslation();
   const libraries = useLibraries();
   const views = useViews().data ?? [];
+  const playlists = usePlaylistsOn();
   const libraryName = (id: number) => libraries.data?.find((l) => l.id === id)?.name ?? "";
   return (
     <Page title={t("nav.libraries")}>
@@ -39,6 +41,17 @@ export default function Libraries() {
               </Link>
             </li>
           ))}
+        </ul>
+      )}
+      {playlists && (
+        <ul className={s.list}>
+          <li>
+            <Link to="/playlists" className={s.link}>
+              <Icon icon={ListVideo} size="lg" className={s.icon} />
+              <span className={s.name}>{t("nav.playlists")}</span>
+              <Icon icon={ChevronRight} size="md" className={s.chevron} />
+            </Link>
+          </li>
         </ul>
       )}
       {views.length > 0 && (

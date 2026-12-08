@@ -1,0 +1,55 @@
+/* VirtualList (DESIGN.md §6.4): rows placed by the virtualizer, in their own stacking context so
+   a dragged row rises above the others but never above the top bar. */
+.list {
+  position: relative;
+  isolation: isolate;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  inline-size: 100%;
+  z-index: var(--z-base);
+}
+
+/* While a row is dragged, the others slide out of its way. */
+.reordering .row {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.reordering .dragging {
+  z-index: var(--z-sticky);
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+  transition: none;
+}
+
+.handle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--hit-min);
+  block-size: var(--hit-min);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: grab;
+  touch-action: none;
+}
+
+.handle:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.dragging .handle {
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reordering .row {
+    transition: none;
+  }
+}

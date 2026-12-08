@@ -10,7 +10,7 @@ import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/component
 import { TooltipProvider } from "@/components/Tooltip";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
-import { useCanAny, UserContext } from "@/lib/session";
+import { useCanAny, usePlaylistsOn, UserContext } from "@/lib/session";
 import { setAppearance } from "@/lib/theme";
 import { Login } from "@/routes/Login";
 import s from "./App.module.css";
@@ -25,6 +25,8 @@ const Search = lazy(() => import("./routes/Search"));
 const Libraries = lazy(() => import("./routes/Libraries"));
 const Library = lazy(() => import("./routes/Library"));
 const Item = lazy(() => import("./routes/Item"));
+const Playlists = lazy(() => import("./routes/Playlists"));
+const Playlist = lazy(() => import("./routes/Playlist"));
 const Player = lazy(() => import("./routes/Player"));
 const MySettings = lazy(() => import("./routes/settings/MySettings"));
 const ServerSettings = lazy(() => import("./routes/settings/ServerSettings"));
@@ -181,6 +183,8 @@ function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]
           <Route path="libraries" element={<Libraries />} />
           <Route path="library/:id" element={<Keyed>{(id) => <Library key={id} id={id} />}</Keyed>} />
           <Route path="item/:id" element={<Keyed>{(id) => <Item key={id} id={id} />}</Keyed>} />
+          <Route path="playlists" element={<PlaylistsArea><Playlists /></PlaylistsArea>} />
+          <Route path="playlist/:id" element={<PlaylistsArea><Keyed>{(id) => <Playlist key={id} id={id} />}</Keyed></PlaylistsArea>} />
           {/* My settings and Server (DESIGN.md §11); each picks its page from `:page`. */}
           <Route path="settings/:page?" element={<MySettings />} />
           <Route path="profile" element={<Navigate to="/settings" replace />} />
@@ -210,6 +214,11 @@ function Keyed({ children }: { children: (id: number) => ReactNode }) {
  */
 function ServerArea() {
   return useCanAny() ? <Outlet /> : <PermissionDenied />;
+}
+
+/** Playlists are there for a role that has them; a deep link from any other says so (DESIGN.md §2.4). */
+function PlaylistsArea({ children }: { children: ReactNode }) {
+  return usePlaylistsOn() ? <>{children}</> : <PermissionDenied />;
 }
 
 function PageNotFound() {

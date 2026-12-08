@@ -1,0 +1,4 @@
+/* A playlist's row: the Libraries page's link, with room below it in the virtual list. */
+.row {
+  padding-block-end: var(--space-1);
+}

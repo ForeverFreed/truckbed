@@ -6,6 +6,7 @@ import {
   House,
   Keyboard,
   Library as LibraryIcon,
+  ListVideo,
   LogOut,
   Puzzle,
   RefreshCw,
@@ -27,7 +28,7 @@ import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, joinMeta } from "@/lib/format";
 import { GO_KEYS, openOverlay } from "@/lib/globalShortcuts";
-import { useFileDetails, usePermissions } from "@/lib/session";
+import { useFileDetails, usePermissions, usePlaylistsOn } from "@/lib/session";
 import { myEntries, myPages, serverEntries, serverPages } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
@@ -96,6 +97,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const container = usePortalContainer();
   const can = usePermissions();
   const fileDetails = useFileDetails();
+  const playlists = usePlaylistsOn();
   const singleKeys = useShortcutsEnabled();
   const libraries = useLibraries().data ?? [];
   const settings = useSettings(can("manage_settings"));
@@ -129,6 +131,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     { id: "go:search", label: t("nav.search"), icon: Search, to: "/search", keys: key("/") },
     { id: "go:libraries", label: t("nav.libraries"), icon: LibraryIcon, to: "/libraries", keys: goKey("/libraries") },
     ...libraries.map((l) => ({ id: `go:library:${l.id}`, label: l.name, hint: t("nav.libraries"), icon: l.kind === "movies" ? Film : Tv, to: `/library/${l.id}` })),
+    ...(playlists ? [{ id: "go:playlists", label: t("nav.playlists"), icon: ListVideo, to: "/playlists" }] : []),
     { id: "go:settings", label: t("nav.mySettings"), icon: Settings, to: "/settings", keys: goKey("/settings") },
     ...myPages(t).map((p) => ({ id: `go:settings:${p.id}`, label: p.label, hint: t("nav.mySettings"), icon: Settings, to: `/settings/${p.id}` })),
     // The Server pages this user's role opens (none without a permission).

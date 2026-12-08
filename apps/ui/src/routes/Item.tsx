@@ -1,7 +1,7 @@
 import type { ChildItem, ItemDetail, ItemSummary, MediaFile } from "@truckbed/api-client";
 import { itemImageUrl } from "@truckbed/api-client";
 import { Check, ChevronDown, Ellipsis, Play } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { isApiError } from "@/api/client";
@@ -22,13 +22,15 @@ import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, formatCalendarDate, formatClock, formatRemaining, formatRuntime, joinMeta } from "@/lib/format";
 import { usePageBack, type Crumb } from "@/lib/pageTitle";
-import { useCan, useFileDetails } from "@/lib/session";
+import { useCan, useFileDetails, usePlaylistsOn } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { bestVersion, versionLabels } from "@/lib/versions";
 import s from "./Item.module.css";
+
+const AddToPlaylist = lazy(() => import("@/components/AddToPlaylist"));
 
 /** Details page (DESIGN.md §7.4): movie, series or episode. Seasons redirect to their series. */
 export default function Item({ id }: { id: number }) {
@@ -266,22 +268,34 @@ function Synopsis({ text }: { text: string | null | undefined }) {
 function MoreMenu({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
   const refreshes = useCan("manage_libraries");
+  const playlists = usePlaylistsOn();
   const refresh = useRefreshItem();
-  if (!refreshes) return null;
+  const [adding, setAdding] = useState(false);
+  if (!refreshes && !playlists) return null;
   return (
-    <Menu trigger={<IconButton icon={Ellipsis} label={t("common.moreActions")} variant="secondary" size="lg" />}>
-      <MenuItem
-        onSelect={() =>
-          settle(
-            refresh.mutateAsync(item.id),
-            () => toast({ title: t("item.refreshQueued") }),
-            (e) => toast({ title: errorText(e), tone: "error" }),
-          )
-        }
-      >
-        {t("item.refreshMetadata")}
-      </MenuItem>
-    </Menu>
+    <>
+      <Menu trigger={<IconButton icon={Ellipsis} label={t("common.moreActions")} variant="secondary" size="lg" />}>
+        {playlists && <MenuItem onSelect={() => setAdding(true)}>{t("playlists.add")}</MenuItem>}
+        {refreshes && (
+          <MenuItem
+            onSelect={() =>
+              settle(
+                refresh.mutateAsync(item.id),
+                () => toast({ title: t("item.refreshQueued") }),
+                (e) => toast({ title: errorText(e), tone: "error" }),
+              )
+            }
+          >
+            {t("item.refreshMetadata")}
+          </MenuItem>
+        )}
+      </Menu>
+      {adding && (
+        <Suspense fallback={null}>
+          <AddToPlaylist itemIds={[item.id]} title={item.title} onClose={() => setAdding(false)} />
+        </Suspense>
+      )}
+    </>
   );
 }
 

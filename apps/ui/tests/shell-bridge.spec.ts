@@ -183,7 +183,7 @@ function recordPlayback(page: Page): PlaybackBody[] {
 /** In through the details page, so leaving the player has somewhere in the app to go back to. */
 async function openPlayer(page: Page, id: number) {
   await page.goto(`/item/${id}`);
-  await page.getByRole("link", { name: /^(Play|Resume)/ }).first().click();
+  await page.getByRole("main").getByRole("link", { name: /^(Play|Resume)/ }).first().click();
   await expect(page).toHaveURL(/\/play\/\d+/);
   await expect.poll(async () => (await shellLog(page)).loads.length).toBe(1);
 }

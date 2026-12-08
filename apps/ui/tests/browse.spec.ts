@@ -200,7 +200,7 @@ test("details page: play, technical details remembered", async ({ page }) => {
   await page.goto(`/library/${id}`);
   await open(page);
   await expect(page).toHaveURL(/\/item\/\d+/);
-  await expect(page.getByRole("link", { name: /^(Play|Resume from)/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: /^(Play|Resume from)/ })).toBeVisible();
   const details = page.getByRole("button", { name: "Technical details" });
   await details.click();
   await expect(page.getByText("Container")).toBeVisible();
