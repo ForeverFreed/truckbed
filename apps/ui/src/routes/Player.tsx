@@ -559,7 +559,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     [],
   );
 
-
   /** Restart the stream at the current position with new choices. */
   const restart = (patch: Partial<Choice>) => {
     resume();
@@ -980,13 +979,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
         {subheading && <span className={s.subtitle}>{subheading}</span>}
       </div>
       {castAvailable && (
-        <IconButton
-          icon={Cast}
-          label={t("player.cast")}
-          onClick={() => player?.cast?.prompt()}
-          variant="overlay"
-          size="lg"
-        />
+        <IconButton icon={Cast} label={t("player.cast")} onClick={() => player?.cast?.prompt()} variant="overlay" size="lg" />
       )}
       <IconButton icon={Info} label={t("player.playbackInfo")} pressed={showPlaybackInfo} onClick={() => setShowPlaybackInfo((v) => !v)} variant="overlay" size="lg" aria-keyshortcuts="I" />
     </div>
@@ -1215,10 +1208,10 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
                   : failure.kind === "remoteLimit"
                     ? t("player.remoteLimit")
                     : failure.kind === "stopped"
-                    ? t("player.stoppedByAdmin")
-                    : failure.kind === "pausedTimeout"
-                      ? t("player.pausedTooLong")
-                      : t("player.interrupted")}
+                      ? t("player.stoppedByAdmin")
+                      : failure.kind === "pausedTimeout"
+                        ? t("player.pausedTooLong")
+                        : t("player.interrupted")}
             </h2>
             {failure.message && (
               <div className={s.failureMessage}>
@@ -1234,11 +1227,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
             )}
             <div className={s.failureActions}>
               {failure.kind !== "unsupported" ? (
-                <Button
-                  variant="primary"
-                  onClick={startAgain}
-                  autoFocus
-                >
+                <Button variant="primary" onClick={startAgain} autoFocus>
                   {t("common.retry")}
                 </Button>
               ) : choice.quality !== "480" ? (
