@@ -608,6 +608,12 @@ pub enum FilterRule {
     MissingMetadata(bool),
 }
 
+/// The time `days` days ago in epoch ms; negative counts as zero, and a huge count stops at the
+/// smallest time instead of overflowing.
+fn days_ago_ms(days: i64) -> i64 {
+    now_ms().saturating_sub(days.max(0).saturating_mul(86_400_000))
+}
+
 /// Watched (`true`) or not, on the summary columns: a series is watched when every episode is.
 fn played_condition(played: bool) -> &'static str {
     if played {
@@ -687,7 +693,9 @@ impl FilterRule {
             }
             FilterRule::Year(cmp, y) => number(qb, "q.year", *cmp, *y),
             FilterRule::Rating(cmp, r) => number(qb, "q.community_rating", *cmp, *r),
-            FilterRule::RuntimeMinutes(cmp, m) => number(qb, "q.runtime_ms", *cmp, m * 60_000),
+            FilterRule::RuntimeMinutes(cmp, m) => {
+                number(qb, "q.runtime_ms", *cmp, m.saturating_mul(60_000))
+            }
             FilterRule::Resolution(r, not) => {
                 // Items without video have no class: they never match "is", always "is not".
                 qb.push(format!(
@@ -711,7 +719,7 @@ impl FilterRule {
                 });
             }
             FilterRule::AddedDays(cmp, days) => {
-                let since = now_ms() - days.max(&0) * 86_400_000;
+                let since = days_ago_ms(*days);
                 // Less than N days ago = added after the cut-off.
                 let cmp = match cmp {
                     Cmp::Lt => Cmp::Gt,
@@ -760,7 +768,7 @@ impl ListQuery {
         }
         if let Some(days) = self.added_within_days {
             qb.push(" AND q.created_at >= ")
-                .push_bind(now_ms() - days.max(0) * 86_400_000);
+                .push_bind(days_ago_ms(days));
         }
         if let Some(min) = self.min_size {
             qb.push(" AND q.total_size >= ").push_bind(min);
@@ -2142,6 +2150,28 @@ mod tests {
             "nothing was added more than a day ago"
         );
         assert_eq!(ids(expr(FilterExpr::Any(vec![]))).await.len(), 3);
+        // Huge client values saturate instead of overflowing.
+        assert_eq!(
+            ids(expr(rule(R::AddedDays(Cmp::Lt, i64::MAX)))).await.len(),
+            3,
+            "everything was added less than i64::MAX days ago"
+        );
+        assert_eq!(
+            ids(expr(rule(R::RuntimeMinutes(Cmp::Lt, i64::MAX))))
+                .await
+                .len(),
+            3,
+            "every runtime is shorter than i64::MAX minutes"
+        );
+        assert_eq!(
+            ids(ListQuery {
+                added_within_days: Some(i64::MAX),
+                ..Default::default()
+            })
+            .await
+            .len(),
+            3
+        );
         // Ids of every match, in the view's order (select all).
         let all = list_top_level_ids(
             &db,
