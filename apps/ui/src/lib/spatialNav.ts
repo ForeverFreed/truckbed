@@ -137,17 +137,18 @@ export function moveFocus(dir: Dir, from: HTMLElement | null, scope: HTMLElement
   const all = candidates(scope);
   if (!from || from === document.body || !scope.contains(from) || !all.includes(from)) {
     const area = scope === document.body ? (document.getElementById("main") ?? scope) : scope;
-    const onScreen = all.filter((el) => {
-      const r = el.getBoundingClientRect();
-      return area.contains(el) && r.bottom > 0 && r.top < window.innerHeight;
-    });
+    // Each element is measured once.
+    const onScreen = all
+      .filter((el) => area.contains(el))
+      .map((el) => ({ el, r: el.getBoundingClientRect() }))
+      .filter(({ r }) => r.bottom > 0 && r.top < window.innerHeight);
     // Start at the page's main thing: its first card, or an element marked as the way in
     // (the details page's Play), before headers and toolbars.
-    const preferred = onScreen.filter((el) => el.closest("[data-nav-group], [data-nav-entry]"));
+    const preferred = onScreen.filter(({ el }) => el.closest("[data-nav-group], [data-nav-entry]"));
     const pool = preferred.length ? preferred : onScreen;
-    pool.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    pool.sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left);
     // An empty page (still loading) has no way in yet; never jump out to the sidebar.
-    const first = pool[0] ?? (area === scope ? all[0] : undefined);
+    const first = pool[0]?.el ?? (area === scope ? all[0] : undefined);
     if (!first) return false;
     focusInto(first);
     return true;
