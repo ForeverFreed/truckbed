@@ -585,28 +585,7 @@ const AVATAR_PX: u32 = 256;
 /// turns it upright, crops it to the centre square and re-encodes it as a small JPEG. The
 /// original never reaches the disk, so its metadata (location, camera) doesn't either.
 fn avatar_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
-    use image::ImageDecoder;
-    let unreadable = |e: image::ImageError| format!("not a picture this server can read ({e})");
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?;
-    if !matches!(
-        reader.format(),
-        Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
-    ) {
-        return Err("use a PNG, JPEG or WebP picture".into());
-    }
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(12_000);
-    limits.max_image_height = Some(12_000);
-    limits.max_alloc = Some(256 << 20);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(unreadable)?;
-    let orientation = decoder
-        .orientation()
-        .unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = image::DynamicImage::from_decoder(decoder).map_err(unreadable)?;
-    img.apply_orientation(orientation);
+    let img = crate::images::decode_upload(data)?;
     let side = img.width().min(img.height());
     let square = img.crop_imm(
         (img.width() - side) / 2,

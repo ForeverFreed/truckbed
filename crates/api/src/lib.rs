@@ -24,6 +24,7 @@ pub mod branding;
 pub mod dto;
 pub mod emails;
 pub mod error;
+mod images;
 pub mod playbacks;
 pub mod routes;
 pub mod state;

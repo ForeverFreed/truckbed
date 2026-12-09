@@ -480,14 +480,15 @@ pub async fn image(
     Ok(response)
 }
 
-/// Writes a scaled-down copy (never upscales; small sources are copied as-is).
+/// Writes a scaled-down copy (never upscales; small sources are copied as-is), turned
+/// upright.
 fn resize(src: &FsPath, dst: &FsPath, width: u32, keep_png: bool) -> Result<(), String> {
-    let img = image::ImageReader::open(src)
-        .map_err(|e| e.to_string())?
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?;
+    let img = crate::images::decode(
+        image::ImageReader::open(src)
+            .map_err(|e| e.to_string())?
+            .with_guessed_format()
+            .map_err(|e| e.to_string())?,
+    )?;
     let img = if img.width() > width {
         let height = (u64::from(img.height()) * u64::from(width) / u64::from(img.width().max(1)))
             .max(1) as u32;
@@ -833,5 +834,15 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(left, ["poster-320-1.jpg"], "no temp file stays behind");
+    }
+
+    #[test]
+    fn artwork_past_the_size_limit_is_not_decoded() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("poster.png");
+        image::GrayImage::new(12_001, 1).save(&src).unwrap();
+        let dst = dir.path().join("poster-320-1.jpg");
+        assert!(resize(&src, &dst, 320, false).is_err());
+        assert!(!dst.exists());
     }
 }

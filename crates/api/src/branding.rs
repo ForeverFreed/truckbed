@@ -115,28 +115,7 @@ impl Branding {
 /// turned upright, made no larger than 1024 × 256 px (keeping its aspect ratio) and written
 /// out again as a PNG, so transparency stays and the original's metadata doesn't.
 pub fn logo_png(data: &[u8]) -> Result<Vec<u8>, String> {
-    use image::ImageDecoder;
-    let unreadable = |e: image::ImageError| format!("not a picture this server can read ({e})");
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?;
-    if !matches!(
-        reader.format(),
-        Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
-    ) {
-        return Err("use a PNG, JPEG or WebP picture".into());
-    }
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(12_000);
-    limits.max_image_height = Some(12_000);
-    limits.max_alloc = Some(256 << 20);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(unreadable)?;
-    let orientation = decoder
-        .orientation()
-        .unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = image::DynamicImage::from_decoder(decoder).map_err(unreadable)?;
-    img.apply_orientation(orientation);
+    let mut img = crate::images::decode_upload(data)?;
     if img.width() == 0 || img.height() == 0 {
         return Err("the picture is empty".into());
     }
