@@ -173,6 +173,9 @@ test("you can change your display name and profile picture", async ({ page }, in
   await nameField.fill("   ");
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByText("Enter a name.")).toBeVisible();
+  // The field takes no more than the server accepts (64 characters).
+  await nameField.fill("x".repeat(80));
+  await expect(nameField).toHaveValue("x".repeat(64));
   await nameField.fill(`Viewer ${info.project.name}`);
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();

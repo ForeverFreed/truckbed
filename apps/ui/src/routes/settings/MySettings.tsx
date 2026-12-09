@@ -307,7 +307,7 @@ function NameEditor({ current, username }: { current: string; username: string }
             <TextInput
               {...props}
               value={value}
-              maxLength={128}
+              maxLength={64}
               autoComplete="nickname"
               onChange={(e) => {
                 setValue(e.target.value);
