@@ -259,15 +259,11 @@ fn strings(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// How far every job's media timestamps run ahead of the playlist time they cover. The muxer
-/// shifts a stream that would start below zero (the video encoder's frame-reordering delay, the
-/// audio encoder's priming) by that stream's own delay, which differs between a stream copy and
-/// each encoder. Renditions of one ladder then disagreed by a frame or two at t=0; hls.js keeps
-/// the first rendition's offset for all, so a rendition whose first keyframe sat earlier landed
-/// below zero, and WebKit's Media Source drops a GOP whose keyframe is before the append window
-/// (all of segment 0 under a remux). Offsetting every job by more than any such delay keeps the
-/// muxer from shifting anything: every rendition, and every restarted job, has the source's
-/// timestamps plus this. Players map the first segment's time to its playlist time.
+/// How far every job's media timestamps run ahead of the playlist time they cover: every
+/// rendition, and every restarted job, carries the source's timestamps plus this. It is larger
+/// than any encoder's start delay (frame reordering, audio priming), so the muxer never shifts a
+/// stream that would start below zero, and all renditions of a ladder agree on every timestamp.
+/// Players tolerate the constant offset: they map the first segment's time to its playlist time.
 pub const MEDIA_TIME_OFFSET_MS: i64 = 10_000;
 
 fn secs(ms: i64) -> String {
