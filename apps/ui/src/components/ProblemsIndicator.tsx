@@ -1,7 +1,7 @@
 import type { Problem } from "@truckbed/api-client";
 import type { TFunction } from "i18next";
 import { CircleAlert, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useProblems } from "@/api/queries";
@@ -11,6 +11,7 @@ import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import { Popover } from "./Popover";
 import s from "./ProblemsIndicator.module.css";
+import { Tooltip } from "./Tooltip";
 // The plugin and notification problems' strings live with the Server area's (like this indicator, not for everyone).
 import "@/i18n/admin";
 
@@ -125,10 +126,10 @@ export function ProblemsIndicator() {
       onOpenChange={setOpen}
       label={t("problems.title")}
       trigger={
-        <button type="button" className={cx(s.trigger, severe ? s.error : s.warning)} aria-label={label} title={label}>
+        <Trigger className={cx(s.trigger, severe ? s.error : s.warning)} label={label}>
           <Icon icon={severe ? CircleAlert : TriangleAlert} size="sm" />
           <span aria-hidden="true">{problems.length}</span>
-        </button>
+        </Trigger>
       }
     >
       <div className={s.panel}>
@@ -140,6 +141,15 @@ export function ProblemsIndicator() {
         </ul>
       </div>
     </Popover>
+  );
+}
+
+/** The indicator's button, named by `label` with it as the tooltip; the popover's props pass through to it. */
+function Trigger({ label, ...props }: ComponentProps<"button"> & { label: string }) {
+  return (
+    <Tooltip content={label}>
+      <button type="button" aria-label={label} {...props} />
+    </Tooltip>
   );
 }
 

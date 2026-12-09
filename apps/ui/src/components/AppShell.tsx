@@ -308,11 +308,13 @@ function SessionsIndicator() {
   if (sessions.length === 0) return null;
   const label = t("nav.watchingNow", { count: sessions.length });
   return (
-    <Link to="/admin/activity" className={s.sessions} title={label}>
-      <span className={s.liveDot} aria-hidden="true" />
-      <span aria-hidden="true">{sessions.length}</span>
-      <span className="visually-hidden">{label}</span>
-    </Link>
+    <Tooltip content={label}>
+      <Link to="/admin/activity" className={s.sessions}>
+        <span className={s.liveDot} aria-hidden="true" />
+        <span aria-hidden="true">{sessions.length}</span>
+        <span className="visually-hidden">{label}</span>
+      </Link>
+    </Tooltip>
   );
 }
 
