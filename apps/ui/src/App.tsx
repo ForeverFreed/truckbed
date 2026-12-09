@@ -9,7 +9,6 @@ import { signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
-import { TooltipProvider } from "@/components/Tooltip";
 import { useBrandSync } from "@/lib/branding";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
@@ -56,16 +55,14 @@ const queryClient = new QueryClient({
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <BrowserRouter>
-          <TopProgress />
-          <HistoryTrail />
-          <Boot />
-        </BrowserRouter>
-        <Suspense fallback={null}>
-          <Toaster />
-        </Suspense>
-      </TooltipProvider>
+      <BrowserRouter>
+        <TopProgress />
+        <HistoryTrail />
+        <Boot />
+      </BrowserRouter>
+      <Suspense fallback={null}>
+        <Toaster />
+      </Suspense>
     </QueryClientProvider>
   );
 }

@@ -32,13 +32,11 @@
   color: var(--text-1);
 }
 
-.tab[data-state="active"],
-.tab[aria-current="page"] {
+.tab[data-state="active"] {
   color: var(--text-1);
 }
 
-.tab[data-state="active"]::after,
-.tab[aria-current="page"]::after {
+.tab[data-state="active"]::after {
   content: "";
   position: absolute;
   left: var(--space-3);

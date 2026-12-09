@@ -36,10 +36,9 @@ export function Chip({
 }: {
   children: ReactNode;
   pressed?: boolean;
-  onPressedChange?: (pressed: boolean) => void;
+  onPressedChange: (pressed: boolean) => void;
   count?: number;
 }) {
-  if (!onPressedChange) return <span className={s.chip}>{children}</span>;
   return (
     <button type="button" className={cx(s.chip, s.toggle)} aria-pressed={pressed} onClick={() => onPressedChange(!pressed)}>
       {children}
