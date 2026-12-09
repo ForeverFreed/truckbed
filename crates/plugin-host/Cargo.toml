@@ -23,6 +23,7 @@ wasmtime-wasi.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+utoipa.workspace = true
 wiremock.workspace = true
 
 [lints]
