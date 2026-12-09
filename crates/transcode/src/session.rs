@@ -1136,22 +1136,25 @@ pub struct TranscodeManager(Arc<Inner>);
 
 impl TranscodeManager {
     /// Clears leftovers from a previous run and starts the idle-session reaper.
-    pub fn start(config: TranscodeConfig, encoder: Arc<dyn VideoEncoder>) -> std::io::Result<Self> {
-        Self::start_with_fallback(config, encoder, None)
+    pub async fn start(
+        config: TranscodeConfig,
+        encoder: Arc<dyn VideoEncoder>,
+    ) -> std::io::Result<Self> {
+        Self::start_with_fallback(config, encoder, None).await
     }
 
     /// Like [`Self::start`]; sessions whose encoder fails before producing anything switch
     /// to `fallback` (e.g. a GPU encoder falling back to software).
-    pub fn start_with_fallback(
+    pub async fn start_with_fallback(
         config: TranscodeConfig,
         encoder: Arc<dyn VideoEncoder>,
         fallback: Option<Arc<dyn VideoEncoder>>,
     ) -> std::io::Result<Self> {
-        std::fs::create_dir_all(&config.work_dir)?;
-        for entry in std::fs::read_dir(&config.work_dir)? {
-            let entry = entry?;
+        tokio::fs::create_dir_all(&config.work_dir).await?;
+        let mut entries = tokio::fs::read_dir(&config.work_dir).await?;
+        while let Some(entry) = entries.next_entry().await? {
             if entry.file_name().to_string_lossy().starts_with("session-") {
-                let _ = std::fs::remove_dir_all(entry.path());
+                let _ = tokio::fs::remove_dir_all(entry.path()).await;
             }
         }
         let manager = Self(Arc::new(Inner {

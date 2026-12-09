@@ -197,6 +197,7 @@ impl HarnessBuilder {
                     preset: "ultrafast".into(),
                 }),
             )
+            .await
             .unwrap(),
             max_transcode_height: None,
             hardware: Default::default(),

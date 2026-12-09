@@ -14,7 +14,7 @@ use truckbed_transcode::{
     Vaapi, VideoEncoder,
 };
 
-fn manager(work_dir: PathBuf, config: TranscodeConfig) -> TranscodeManager {
+async fn manager(work_dir: PathBuf, config: TranscodeConfig) -> TranscodeManager {
     manager_with(
         work_dir,
         config,
@@ -22,9 +22,10 @@ fn manager(work_dir: PathBuf, config: TranscodeConfig) -> TranscodeManager {
             preset: "ultrafast".into(),
         }),
     )
+    .await
 }
 
-fn manager_with(
+async fn manager_with(
     work_dir: PathBuf,
     config: TranscodeConfig,
     encoder: Arc<dyn VideoEncoder>,
@@ -38,6 +39,7 @@ fn manager_with(
         },
         encoder,
     )
+    .await
     .unwrap()
 }
 
@@ -106,7 +108,8 @@ async fn a_session_no_player_asks_for_is_ended() {
             max_cpu_transcodes: 1,
             ..Default::default()
         },
-    );
+    )
+    .await;
     let session = m.create(spec()).await.unwrap();
     let folder = session.dir().parent().unwrap().to_path_buf();
     assert!(folder.is_dir());
@@ -146,7 +149,8 @@ async fn a_rendition_no_player_fetches_loses_its_encoder() {
             segment_wait: Duration::from_secs(1),
             ..Default::default()
         },
-    );
+    )
+    .await;
     let session = m.create(spec()).await.unwrap();
     let top = session.top().clone();
     let lowest = session.renditions().last().unwrap().clone();
@@ -206,7 +210,8 @@ async fn a_graphics_card_transcode_takes_a_graphics_card_slot() {
             cpu_decode: false,
             decode_off: Vec::new(),
         }),
-    );
+    )
+    .await;
     let first = m.create(spec()).await.unwrap();
     assert!(
         matches!(
@@ -217,4 +222,21 @@ async fn a_graphics_card_transcode_takes_a_graphics_card_slot() {
     );
     m.stop(&first.id).await;
     m.create(spec()).await.unwrap();
+}
+
+#[tokio::test]
+async fn starting_clears_only_the_session_folders_a_previous_run_left() {
+    let work = tempfile::tempdir().unwrap();
+    let old = work.path().join("session-old");
+    std::fs::create_dir_all(old.join("720p")).unwrap();
+    std::fs::write(old.join("720p").join("seg-0.ts"), b"x").unwrap();
+    std::fs::write(work.path().join("keep.txt"), b"x").unwrap();
+    let nested = work.path().join("missing").join("work");
+
+    let _m = manager(work.path().to_path_buf(), TranscodeConfig::default()).await;
+    assert!(!old.exists(), "a previous run's session folder is removed");
+    assert!(work.path().join("keep.txt").exists(), "other files stay");
+
+    let _m = manager(nested.clone(), TranscodeConfig::default()).await;
+    assert!(nested.is_dir(), "a missing work folder is created");
 }

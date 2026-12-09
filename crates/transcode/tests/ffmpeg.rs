@@ -65,11 +65,11 @@ fn software() -> Arc<dyn VideoEncoder> {
     })
 }
 
-fn manager(dir: &Path) -> TranscodeManager {
-    manager_with(dir, software(), None)
+async fn manager(dir: &Path) -> TranscodeManager {
+    manager_with(dir, software(), None).await
 }
 
-fn manager_with(
+async fn manager_with(
     dir: &Path,
     encoder: Arc<dyn VideoEncoder>,
     fallback: Option<Arc<dyn VideoEncoder>>,
@@ -83,6 +83,7 @@ fn manager_with(
         encoder,
         fallback,
     )
+    .await
     .unwrap()
 }
 
@@ -180,7 +181,7 @@ async fn transcode_seek_and_restart() {
     assert_eq!(d.mode, PlayMode::Transcode);
 
     let work = tempfile::tempdir().unwrap();
-    let m = manager(work.path());
+    let m = manager(work.path()).await;
     let s = m.create(spec(&file, &streams, keyframes, d)).await.unwrap();
 
     let master = s.master_playlist().await.unwrap();
@@ -234,7 +235,7 @@ async fn remux_files_segments_by_keyframe() {
     assert_eq!(d.mode, PlayMode::Remux);
 
     let work = tempfile::tempdir().unwrap();
-    let m = manager(work.path());
+    let m = manager(work.path()).await;
     let s = m
         .create(spec(&file, &streams, keyframes.clone(), d))
         .await
@@ -273,7 +274,7 @@ async fn abr_renditions_align_with_the_remux() {
     let d = decision::decide(&file, &streams, &ClientCapabilities::default(), &req).unwrap();
     assert_eq!(d.mode, PlayMode::Remux);
     let work = tempfile::tempdir().unwrap();
-    let m = manager(work.path());
+    let m = manager(work.path()).await;
     let s = m
         .create(spec(&file, &streams, keyframes.clone(), d))
         .await
@@ -377,7 +378,7 @@ async fn abr_switching_every_segment_stays_on_the_timeline() {
             };
             let d = decision::decide(&file, &streams, &caps, &req).unwrap();
             let work = tempfile::tempdir().unwrap();
-            let m = manager_with(work.path(), encoder.clone(), None);
+            let m = manager_with(work.path(), encoder.clone(), None).await;
             let s = m
                 .create(spec(&file, &streams, keyframes.clone(), d))
                 .await
@@ -473,7 +474,7 @@ async fn burn_in_image_and_text_subtitles() {
     let external = path.with_file_name("Subtitle Test (2022).fr.ass");
     let (file, streams, keyframes) = probe(&path).await;
     let work = tempfile::tempdir().unwrap();
-    let m = manager(work.path());
+    let m = manager(work.path()).await;
 
     let cases = [
         ("none", None),
@@ -523,7 +524,7 @@ async fn burn_in_subtitle_offset_delays_image_and_text_captions() {
     let path = sample("movies/Subtitle Test (2022)/Subtitle Test (2022).mkv");
     let (file, streams, keyframes) = probe(&path).await;
     let work = tempfile::tempdir().unwrap();
-    let m = manager(work.path());
+    let m = manager(work.path()).await;
 
     // Without an offset captions start at t=1.0 s (bright at 1.5 s); a +3000 ms offset moves the
     // first caption to t=4.0 s, leaving 1.5 s dark and 4.5 s bright.
@@ -642,7 +643,7 @@ async fn failing_gpu_falls_back_to_software() {
         decode_off: Vec::new(),
     });
     let work = tempfile::tempdir().unwrap();
-    let m = manager_with(work.path(), broken, Some(software()));
+    let m = manager_with(work.path(), broken, Some(software())).await;
     let req = Request {
         force_transcode: true,
         ..Default::default()
@@ -734,7 +735,7 @@ async fn nvenc_transcodes_on_the_gpu() {
 async fn gpu_transcodes(gpu: Arc<dyn VideoEncoder>) {
     let movies = sample("movies");
     let work = tempfile::tempdir().unwrap();
-    let m = manager_with(work.path(), gpu.clone(), None);
+    let m = manager_with(work.path(), gpu.clone(), None).await;
 
     let cases = [
         (
@@ -906,6 +907,7 @@ async fn transcode_slots_are_counted_and_taken_atomically() {
         },
         software(),
     )
+    .await
     .unwrap();
     fn busy<T>(r: &Result<T, truckbed_transcode::SessionError>) -> bool {
         matches!(

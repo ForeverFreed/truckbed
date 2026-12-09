@@ -190,6 +190,7 @@ pub async fn start(
         encoder,
         fallback,
     )
+    .await
     .context("cannot prepare the transcode folder")?;
     match tokio::process::Command::new(&transcoding.ffmpeg_path)
         .arg("-version")
