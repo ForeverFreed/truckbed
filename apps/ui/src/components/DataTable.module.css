@@ -11,7 +11,7 @@
   position: sticky;
   z-index: var(--z-sticky);
   top: var(--sticky-top);
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline) solid var(--border);
   background: var(--bg);
 }
 
@@ -142,7 +142,7 @@
   top: 0;
   left: 0;
   right: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline) solid var(--border);
   cursor: pointer;
 }
 
@@ -184,7 +184,7 @@
   top: 0;
   left: 0;
   right: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline) solid var(--border);
 }
 
 .groupCell {
