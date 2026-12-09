@@ -321,7 +321,7 @@ pub struct PasskeyRegisterFinish {
     /// What to call it, e.g. "Phone".
     pub name: Option<String>,
     /// The browser's `PublicKeyCredential`, binary fields as base64url.
-    #[schema(value_type = Object)]
+    #[schema(value_type = HashMap<String, Value>)]
     pub credential: Value,
 }
 

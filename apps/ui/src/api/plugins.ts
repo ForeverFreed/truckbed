@@ -1,5 +1,6 @@
 import type { components } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { binaryBody } from "./binaryBody";
 import { api, call, callStatus, isApiError } from "./client";
 import { keys } from "./keys";
 
@@ -48,15 +49,7 @@ export function usePluginMutations() {
   return {
     /** Upload a `.wasm` file: 201 with the plugin (new ones start off; updates keep their state). */
     install: useMutation({
-      mutationFn: (file: Blob) =>
-        call(
-          api.POST("/api/v1/plugins", {
-            // `format: binary` (the generated type says string); the browser sends the file as it is.
-            body: file as unknown as string,
-            bodySerializer: (b) => b as unknown as BodyInit,
-            headers: { "Content-Type": "application/wasm" },
-          }),
-        ),
+      mutationFn: (file: Blob) => call(api.POST("/api/v1/plugins", binaryBody(file, "application/wasm"))),
       onSuccess: (plugin) => changed(qc, plugin),
     }),
     rescan: useMutation({

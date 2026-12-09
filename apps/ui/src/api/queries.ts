@@ -16,6 +16,7 @@ import type {
 } from "@truckbed/api-client";
 import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
+import { binaryBody } from "./binaryBody";
 import { api, ApiError, call, callStatus } from "./client";
 import { keys } from "./keys";
 import { isLive, setStreamsPaused, waitForRestart } from "./live";
@@ -158,14 +159,7 @@ export function useSetAvatar() {
   return useMutation({
     mutationFn: (picture: Blob | null) =>
       picture
-        ? call(
-            api.PUT("/api/v1/me/avatar", {
-              // Sent as raw bytes (`format: binary`; the generated type says string).
-              body: picture as unknown as string,
-              bodySerializer: (b) => b as unknown as Blob,
-              headers: { "Content-Type": picture.type || "application/octet-stream" },
-            }),
-          )
+        ? call(api.PUT("/api/v1/me/avatar", binaryBody(picture)))
         : call(api.DELETE("/api/v1/me/avatar")),
     onSuccess: (user) => {
       qc.setQueryData(keys.me, user);

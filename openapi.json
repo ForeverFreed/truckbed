@@ -3,6 +3,9 @@
   "info": {
     "title": "TruckBed API",
     "description": "HTTP API of the TruckBed media server. Generated from the server code.",
+    "contact": {
+      "name": "The TruckBed contributors"
+    },
     "license": {
       "name": "GPL-3.0-or-later",
       "identifier": "GPL-3.0-or-later"
@@ -8279,7 +8282,6 @@
         }
       },
       "BinaryBody": {
-        "type": "string",
         "format": "binary",
         "description": "A request body that is a file sent as it is (`format: binary`), e.g. an image or a plugin."
       },
@@ -11937,7 +11939,11 @@
           },
           "credential": {
             "type": "object",
-            "description": "The `PublicKeyCredential` from the browser, binary fields as base64url."
+            "description": "The `PublicKeyCredential` from the browser, binary fields as base64url.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "deviceName": {
             "type": [
@@ -11959,7 +11965,11 @@
           },
           "credential": {
             "type": "object",
-            "description": "The browser's `PublicKeyCredential`, binary fields as base64url."
+            "description": "The browser's `PublicKeyCredential`, binary fields as base64url.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "name": {
             "type": [
