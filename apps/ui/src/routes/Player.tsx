@@ -1,11 +1,11 @@
-import { itemImageUrl, type ImageKind, type ItemDetail, type MediaStream, type PlaybackInfo, type PlaybackRequest, type SessionInfo, type SubtitleTrack } from "@truckbed/api-client";
+import type { ItemDetail, PlaybackInfo, PlaybackRequest, SessionInfo } from "@truckbed/api-client";
 import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { hasCode } from "@/api/client";
 import { serverAnswers } from "@/api/connection";
-import { reportProgress, sessionInfo, startPlayback, stopPlayback, type PlaybackState, type PlayerMessage, type SessionFate } from "@/api/playback";
+import { reportProgress, sessionInfo, startPlayback, stopPlayback, type PlayerMessage, type SessionFate } from "@/api/playback";
 import { usePlayerEvents } from "@/api/playerEvents";
 import { usePlaylist } from "@/api/playlists";
 import { useItem, usePreferences } from "@/api/queries";
@@ -20,10 +20,9 @@ import { PlayerNotices } from "@/components/PlayerNotices";
 import { handlePlayerKey, PlayerControls, togglePlay, type PlayerKeyActions } from "@/components/PlayerControls";
 import { PortalContainer } from "@/components/portal";
 import { ErrorState } from "@/components/States";
-import { i18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { errorDetail } from "@/lib/errors";
-import { channelsLabel, codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta, languageName } from "@/lib/format";
+import { codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
 import { queueMessages } from "@/lib/playerMessages";
 import { useUser } from "@/lib/session";
@@ -32,7 +31,10 @@ import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
 import { platform } from "@/platform";
 import { detectCapabilities, screenHeight } from "@/platform/capabilities";
-import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel, type PlayerMetadata, type PlayerStats, type PlayerSubtitle } from "@/player";
+import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel, type PlayerStats } from "@/player";
+import { bestLevelAtMost, canKeepPlaying, levelCap, offersCap, playbackState, QUALITIES, reportIsNews, type QualityId, type SentReport } from "@/player/decisions";
+import { audioLabel, modeText, subtitleLabel } from "@/player/labels";
+import { burnsIn, engineSubtitles, mediaMetadata, withToken } from "@/player/source";
 import { StallWatch } from "@/player/stalls";
 import s from "./Player.module.css";
 
@@ -44,12 +46,6 @@ const REPORT_EVERY_MS = 10_000;
 
 /** The engine events the player screen acts on. */
 const ENGINE_EVENTS = ["ready", "pause", "play", "seeked", "seeking", "ended", "error"] as const satisfies readonly PlayerEvent[];
-
-/** What the engine is doing, as progress reports say it. A finished title counts as paused. */
-function playbackState(p: Engine): PlaybackState {
-  if (p.paused || p.ended) return "paused";
-  return p.loading ? "buffering" : "playing";
-}
 
 /**
  * A lost connection (DESIGN.md §8). Nothing is said while the buffer plays; once it's empty the
@@ -64,35 +60,10 @@ const QUIET_RETRY_MS = 3000;
 /** A wait for picture this long makes the player ask the server whether it's still there. */
 const STALL_PROBE_MS = 8000;
 
-/** The engine can go on without the server for now: it has buffer ahead, or has finished. */
-function canKeepPlaying(p: Engine): boolean {
-  if (p.ended) return true;
-  if (p.loading) return false;
-  return p.bufferedEnd > p.currentTime + 1 || (p.duration > 0 && p.bufferedEnd >= p.duration - 0.5);
-}
-
 /** Burned-in subtitle timing restarts the stream this long after the last step. */
 const OFFSET_SETTLE_MS = 800;
 
-/** Quality caps offered in the menu. `auto`: the best this browser plays. */
-const QUALITIES = [
-  { id: "auto", maxHeight: null, maxBitrate: null },
-  { id: "1080", maxHeight: 1080, maxBitrate: 8_000_000 },
-  { id: "720", maxHeight: 720, maxBitrate: 4_000_000 },
-  { id: "480", maxHeight: 480, maxBitrate: 2_000_000 },
-  { id: "360", maxHeight: 360, maxBitrate: 1_000_000 },
-] as const;
-type QualityId = (typeof QUALITIES)[number]["id"];
 const NO_LEVELS: readonly PlayerLevel[] = [];
-
-/**
- * Whether to offer a resolution for a source this tall: only clearly below it (the server's
- * ABR ladder uses the same 90% rule), since Auto already plays the source's own size. Unknown
- * heights offer everything.
- */
-function offersCap(height: number, sourceHeight: number | null | undefined): boolean {
-  return !sourceHeight || height <= sourceHeight * 0.9;
-}
 
 /** What the viewer picked. Audio, quality and burned-in subtitles shape the stream: changing them starts a new session. */
 type Choice = {
@@ -112,40 +83,6 @@ type Failure = {
   /** The message someone stopped the session with. */
   message?: PlayerMessage | null;
 };
-
-/** A URL with the playback's stream token (`ShellBridge.streamToken`), or as is without one. */
-function withToken(url: string, token: string | null | undefined): string {
-  if (!token) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}st=${encodeURIComponent(token)}`;
-}
-
-/**
- * Whether the server draws a track into the picture: an image track the engine can't draw
- * itself (no `nativeUrl`), or a text track the viewer asked to burn in (original styling).
- */
-function burnsIn(track: SubtitleTrack, burn: boolean): boolean {
-  return track.format === "image" ? !track.nativeUrl : burn;
-}
-
-/** The subtitles the engine can draw: WebVTT for text tracks, the original file where it draws that format (`nativeUrl`). */
-function engineSubtitles(tracks: SubtitleTrack[], token: string | null | undefined): PlayerSubtitle[] {
-  return tracks.flatMap((x): PlayerSubtitle[] => {
-    const base = { key: x.key, language: x.language ?? undefined, label: subtitleLabel(x) };
-    if (x.nativeUrl) return [{ ...base, url: withToken(x.nativeUrl, token), format: /\.sup$/i.test(x.nativeUrl) ? "pgs" : "ass" }];
-    return x.format === "text" && x.url ? [{ ...base, url: withToken(x.url, token) }] : [];
-  });
-}
-
-/** What's playing, for a shell's lock screen and media notification. */
-function mediaMetadata(item: ItemDetail): PlayerMetadata {
-  const series = item.parents.find((p) => p.kind === "series");
-  const season = item.parents.find((p) => p.kind === "season");
-  const subtitle =
-    item.kind === "episode" ? joinMeta([series?.title, episodeLabel(season?.indexNumber, item.indexNumber, item.indexNumberEnd)]) : item.year ? String(item.year) : "";
-  const kinds: ImageKind[] = item.kind === "episode" ? ["thumb", "poster", "backdrop"] : ["poster", "thumb", "backdrop"];
-  const artworkUrl = kinds.map((k) => itemImageUrl(item, k, 512, window.location.origin)).find(Boolean) ?? undefined;
-  return { title: item.title, ...(subtitle ? { subtitle } : {}), ...(artworkUrl ? { artworkUrl } : {}) };
-}
 
 /**
  * Whether the player can send the current source to another screen (the browser's Remote
@@ -211,42 +148,6 @@ function PlayerSetup({ item, onBack }: { item: ItemDetail; onBack: () => void })
 /** How often the player asks the server which renditions it can't encode in time. */
 const SPEED_CHECK_MS = 3000;
 
-/** A track title that only repeats a tag we print anyway ("Commentary") adds nothing. */
-function sameText(a: string | null | undefined, b: string): boolean {
-  return Boolean(a) && a!.trim().toLowerCase() === b.trim().toLowerCase();
-}
-
-function subtitleLabel(track: SubtitleTrack): string {
-  const name = languageName(track.language);
-  const commentary = i18n.t("tech.commentary");
-  const base = track.title && !sameText(track.title, name) && !(track.isCommentary && sameText(track.title, commentary)) ? `${name} – ${track.title}` : name;
-  const tags = joinMeta([
-    track.isForced && i18n.t("player.forced"),
-    track.isHearingImpaired && i18n.t("tech.sdh"),
-    track.isCommentary && i18n.t("tech.commentary"),
-    track.format === "image" && i18n.t("player.imageSubtitle"),
-  ]);
-  return tags ? `${base} (${tags})` : base;
-}
-
-function audioLabel(stream: MediaStream): string {
-  const channels = channelsLabel(stream);
-  // Files often name the track "Stereo" or "5.1": don't print that twice.
-  const commentary = i18n.t("tech.commentary");
-  const title =
-    stream.title && !sameText(stream.title, channels ?? "") && !sameText(stream.title, languageName(stream.language)) && !(stream.isCommentary && sameText(stream.title, commentary))
-      ? stream.title
-      : null;
-  return joinMeta([languageName(stream.language), codecName(stream.codec), channels, title, stream.isCommentary && commentary]);
-}
-
-/** Plain-language "how this is playing", for the quality menu and the playback-info overlay. */
-function modeText(info: PlaybackInfo): string {
-  if (info.mode === "direct") return i18n.t("player.modeDirect");
-  if (info.mode === "remux") return i18n.t("player.modeRemux");
-  return info.encoder && info.encoder !== "software" ? i18n.t("player.modeTranscodeGpu") : i18n.t("player.modeTranscodeCpu");
-}
-
 function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; onBack: () => void; initialPreferences: SeriesTrackPreferences | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -275,7 +176,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   /** The height cap the current session was started with (a quality pick), if any. */
   const sessionCap = useRef<{ id: string | null; maxHeight: number | null }>({ id: null, maxHeight: null });
   /** The last report sent (`state: null`: none yet, the position is where the stream started), so events that change nothing don't send it again. */
-  const lastSent = useRef<{ positionMs: number; state: PlaybackState | null }>({ positionMs: -1, state: null });
+  const lastSent = useRef<SentReport>({ positionMs: -1, state: null });
   /** The engine has the current stream's start position: before that its position says nothing. */
   const streamReady = useRef(false);
   /** A playback request is out: the session id is about to change. */
@@ -483,13 +384,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       void sessionInfo(id).then((s) => {
         if (!s || sessionRef.current !== id) return;
         setSession(s);
-        const slow = new Set(s.renditions.filter((r) => r.slow).map((r) => r.height));
-        // Levels are ordered by bitrate, lowest first: cap at the best one that keeps up.
-        let cap = -1;
-        player.levels.forEach((l, i) => {
-          if (!slow.has(l.height)) cap = i;
-        });
-        player.setLevelCap(slow.size === 0 || cap === player.levels.length - 1 ? -1 : Math.max(0, cap));
+        player.setLevelCap(levelCap(player.levels, s.renditions));
       });
     };
     // At once: speeds measured in earlier sessions already rule renditions out, so the
@@ -509,11 +404,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     const cap = sessionCap.current.id === id ? sessionCap.current.maxHeight : null;
     if (!player || !id || !cap || levels.length === 0 || pinnedSession.current === id) return;
     pinnedSession.current = id;
-    // Lowest bitrate first: the last one under the cap is the best.
-    let best = -1;
-    levels.forEach((l, i) => {
-      if (l.height <= cap) best = i;
-    });
+    const best = bestLevelAtMost(levels, cap);
     if (best !== -1 && player.level === -1) player.setLevel(best);
   }, [player, levels, info?.sessionId]);
 
@@ -727,7 +618,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     const positionMs = atEnd && duration ? duration : Math.round(p.currentTime * 1000);
     if (positionMs <= 0) return;
     const state = playbackState(p);
-    if (!always && (lastSent.current.state === null || state === lastSent.current.state) && Math.abs(positionMs - lastSent.current.positionMs) < 1000) return;
+    if (!always && !reportIsNews(lastSent.current, positionMs, state)) return;
     lastSent.current = { positionMs, state };
     const sessionId = sessionRef.current;
     void reportProgress(item.id, { positionMs, durationMs: duration, sessionId, state }, keepalive).then((answer) => {
