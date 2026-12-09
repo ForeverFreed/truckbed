@@ -329,14 +329,16 @@ The next piece of work. Nothing here is built; today every tool runs through `de
 - **Pinned tools.** `cargo-deny` and `cargo-about` are checksum-pinned binaries in the image; on a host they need a documented install at the same versions.
 - **Scripts.** `dev/scripts/*.sh` assume the container's `/src` and `/state` paths and its environment (`CARGO_TARGET_DIR`, the pnpm store). They need paths relative to the repo.
 - **System packages.** ffmpeg and ffprobe, the libraries headless Chromium needs, and the MinGW compiler for the Windows lint come from the developer's distribution; the README lists them.
-- **To decide: the browser tests.** Pixel baselines depend on the machine's fonts and Chromium build, and the real-tool tests on its ffmpeg. Either they keep running in a container, or the baselines and those tests are made independent of the host.
-- **To decide: CI.** Keep running the checks in the dev image, or install the same pinned toolchain on the runner.
-- **To decide: `dev/android`.** Whether the Android SDK and emulator stay in their container.
+- **The browser tests and the real-tool tests stay in the dev image** ([decision](decisions.md#host-toolchain)): `dev/truckbed ui-e2e` and the `#[ignore]`d ffmpeg, ffprobe and plugin tests. The quick check runs on the host; the full check is the quick check plus that container part.
+- **Two build folders.** The host builds into `target/`, the dev image into `dev/state/target`: a binary built on the host can't be assumed to run in the image.
+- **One Rust pin.** The dev image's `FROM rust:<version>` and CI's Windows job state the version too. The check fails when they differ from `rust-toolchain.toml`.
+- **CI.** A job with the pinned toolchain installed on the runner runs the quick check (x86_64 and aarch64); a job in the dev image runs the browser tests and the real-tool tests (x86_64).
+- **`dev/android` stays in its containers.** `dev/android server` builds the server it starts in the dev image itself, instead of expecting a build made beforehand.
 - **Docs.** The sandboxed-toolchain rule in `AGENTS.md`, the README's developing section, `CONTRIBUTING.md` and the decision entry change with it.
 
 ## Open questions
 
-- **Next: develop with a host toolchain.** Move day-to-day work from the `dev/truckbed` container to rustup, Node and pnpm on the developer's machine, as is usual for Rust projects. Not started; the steps are under [Host toolchain](#host-toolchain-planned).
+- **Next: develop with a host toolchain.** Move day-to-day work from the `dev/truckbed` container to rustup, Node and pnpm on the developer's machine, as is usual for Rust projects. Not started; what runs where is [decided](decisions.md#host-toolchain), and the steps are under [Host toolchain](#host-toolchain-planned).
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
 - **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.

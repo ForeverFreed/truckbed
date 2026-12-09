@@ -561,6 +561,18 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Why:** the browser suite is most of the full check's time whatever changed, and commits are pushed in batches, so running it per commit bought little.
 - **Consequences:** a regression only the browser tests see can sit in local commits until the push. Find it then and fix it in a new commit.
 
+### Host toolchain
+
+*2026-12-09* *(planned: until it is built, every tool runs through `dev/truckbed`; the steps are in the [roadmap](roadmap.md#host-toolchain-planned))*
+
+- **Decision:** day-to-day work and the quick check use rustup, Node and pnpm on the developer's machine, pinned by `rust-toolchain.toml`, a Node version file and `packageManager`.
+- **The dev image stays for what depends on the machine:** the browser tests (pixel baselines, the Chromium 85 smoke) and the tests that run the real ffmpeg and ffprobe. The full check is the quick check on the host plus those in the image.
+- **CI** runs the quick check with the pinned toolchain installed on the runner, on x86_64 and aarch64, and the browser and real-tool tests in the dev image on x86_64.
+- **Android:** `dev/android` keeps the SDK, Gradle and the emulator in their containers. Its throwaway server is built in the dev image, by `dev/android server` itself.
+- **Why:** a host toolchain is what Rust contributors expect, and editors and incremental builds work without a container in between. Text rendering follows the machine's FreeType, fontconfig and fonts, so pixel baselines taken on one machine fail on another; the real-tool tests should run the ffmpeg the release image ships ([Debian 13](#debian-13-base)). CI has to run what contributors run, or the host path breaks unnoticed. The Android SDK has no single pin file, and its container keeps its adb server apart from the developer's own.
+- **Rejected:** making the baselines and real-tool tests independent of the host (a fight with every distribution's font stack and ffmpeg version); keeping all of CI in the dev image (the host path would go untested); the Android SDK on the host.
+- **Consequences:** the full check and the browser specs still need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml`, the dev image and CI's Windows job, and the check compares them.
+
 ### Dependency licences and advisories
 
 *2026-12-03*
