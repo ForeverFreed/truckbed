@@ -6,9 +6,6 @@ import { idle, settled } from "./wait";
  * press feedback, long-press menus as bottom sheets, and 44×44 touch targets on the main screens.
  */
 
-// eslint-disable-next-line no-empty-pattern
-test.beforeEach(({}, info) => test.skip(info.project.name !== "xs", "touch: phone tier"));
-
 async function signIn(page: Page) {
   const res = await page.request.post("/api/v1/auth/login", {
     data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },

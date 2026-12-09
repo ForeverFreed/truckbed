@@ -1,86 +1,21 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, request, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
-import { WCAG_TAGS } from "./axe";
+import { expect, test, type Page } from "@playwright/test";
+import { Admin, expectNoViolations, signIn } from "./themes";
 import { settled } from "./wait";
 
 /**
  * Themes (DESIGN.md §4.2, §11): a user's own theme on My settings → Display, a role that
- * fixes the theme or narrows the list, the server's theme on signed-out pages, the theme
- * configurator, and contrast in a light and an animated theme. Every spec shares one server
- * and runs beside the others, pixel baselines included, so nothing here changes the server's
- * theme: a test uses a user and a role of its own, or answers `GET /appearance` itself. The
- * test that works through the admin pages runs on one tier.
+ * fixes the theme or narrows the list, the server's theme on signed-out pages, and contrast in
+ * a light and an animated theme. Every spec shares one server and runs beside the others, pixel
+ * baselines included, so nothing here changes the server's theme: a test uses a user and a role
+ * of its own, or answers `GET /appearance` itself. A custom theme is offered to every user, so
+ * the configurator test is in themes.alone.spec.ts.
  */
 
-const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8431";
-const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const DEFAULT = { matchDevice: false, theme: "dark", darkTheme: "dark", lightTheme: "light" };
 
 type Choice = typeof DEFAULT;
-type Theme = { id: string; name: string; builtin: boolean; scheme: string };
 
-const lgOnly = (info: TestInfo) => test.skip(info.project.name !== "lg", "the tiers share one server: one tier works through the admin forms");
-const unique = (info: TestInfo, base: string) => `${base}-${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
 const worn = (page: Page) => page.evaluate(() => document.documentElement.dataset.theme);
-
-/** The admin's side of a test: an API session, and what was made through it, removed at the end. */
-class Admin {
-  private users: number[] = [];
-  private roles: number[] = [];
-  private themes: string[] = [];
-  private constructor(readonly api: APIRequestContext) {}
-
-  static async open(): Promise<Admin> {
-    const api = await request.newContext({ baseURL: BASE });
-    const res = await api.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: PASSWORD, client: "playwright" } });
-    expect(res.status(), "admin sign-in").toBe(200);
-    return new Admin(api);
-  }
-
-  /** A user in a role of its own with the given theme rule. */
-  async viewer(info: TestInfo, rule: { chooseTheme: boolean; allThemes?: boolean; themeIds?: string[] }): Promise<string> {
-    const name = unique(info, "theme");
-    const role = await this.api.post("/api/v1/roles", { data: { name, ...rule } });
-    expect(role.status(), `create role ${name}`).toBe(201);
-    const roleId = ((await role.json()) as { id: number }).id;
-    this.roles.push(roleId);
-    const user = await this.api.post("/api/v1/users", { data: { username: name, password: PASSWORD, roleId } });
-    expect(user.status(), `create user ${name}`).toBe(201);
-    this.users.push(((await user.json()) as { id: number }).id);
-    return name;
-  }
-
-  async themes_(): Promise<Theme[]> {
-    const res = await this.api.get("/api/v1/themes");
-    expect(res.status(), "themes").toBe(200);
-    return ((await res.json()) as { themes: Theme[] }).themes;
-  }
-
-  /** Remember a theme made through the UI, to remove it with the rest. */
-  track(id: string) {
-    this.themes.push(id);
-  }
-
-  async close() {
-    for (const id of this.users) expect([204, 404], `delete user ${id}`).toContain((await this.api.delete(`/api/v1/users/${id}`)).status());
-    for (const id of this.roles) expect([204, 404], `delete role ${id}`).toContain((await this.api.delete(`/api/v1/roles/${id}`)).status());
-    for (const id of this.themes) expect([204, 404], `delete theme ${id}`).toContain((await this.api.delete(`/api/v1/themes/${id}`)).status());
-    await this.api.dispose();
-  }
-}
-
-async function signIn(page: Page, username = process.env.E2E_USER) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), `sign in as ${username}`).toBe(200);
-}
-
-async function expectNoViolations(page: Page, what: string) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(
-    results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
-    what,
-  ).toEqual([]);
-}
 
 test("a user picks a theme of their own, and it is worn at once and after a reload", async ({ page }, info) => {
   const admin = await Admin.open();
@@ -207,61 +142,4 @@ test("signed-out pages wear the server's theme, and a pair follows the device", 
   } finally {
     await context.close();
   }
-});
-
-test.describe("custom themes", () => {
-  test("a custom theme is made in the configurator, previewed, offered and deleted", async ({ page }, info) => {
-    lgOnly(info);
-    const admin = await Admin.open();
-    await signIn(page);
-    const name = unique(info, "Sand");
-    try {
-      await page.goto("/admin/appearance");
-      await settled(page);
-      await page.getByRole("link", { name: "New theme" }).click();
-      await expect(page).toHaveURL(/\/admin\/appearance\/new$/);
-      await settled(page);
-
-      const preview = page.locator("[data-theme-preview]");
-      const issues = page.locator("[data-contrast-issues]");
-      await expect(issues).toHaveAttribute("data-contrast-issues", "0");
-
-      // A light background under the light text of the theme it started from: unreadable.
-      await page.getByLabel("Name", { exact: true }).fill(name);
-      await page.locator('[data-color="bg"]').fill("#f0e6d2");
-      await expect(preview).toHaveCSS("background-color", "rgb(240, 230, 210)");
-      await expect(issues).not.toHaveAttribute("data-contrast-issues", "0");
-      await page.getByRole("button", { name: "Create theme" }).click();
-      await expect(page.getByRole("alert").filter({ hasText: "The main text can't be read" })).toBeVisible();
-      await expect(page).toHaveURL(/\/admin\/appearance\/new$/);
-
-      for (const [color, value] of [
-        ["surface1", "#faf3e4"],
-        ["surface2", "#e6dbc4"],
-        ["surface3", "#d9ccb0"],
-        ["text1", "#2a2418"],
-      ] as const)
-        await page.locator(`[data-color="${color}"]`).fill(value);
-      await page.getByRole("button", { name: "Create theme" }).click();
-      await expect(page).toHaveURL(/\/admin\/appearance$/);
-      const row = page.locator(`[data-custom-theme="${name}"]`);
-      await expect(row).toBeVisible();
-      await expect(row).toContainText("Light");
-
-      const made = (await admin.themes_()).find((theme) => theme.name === name);
-      expect(made, "the theme the configurator made").toBeTruthy();
-      admin.track(made!.id);
-      expect(made!.scheme).toBe("light");
-      // It is offered like a built-in one.
-      await expect(page.getByRole("region", { name: "Server theme" }).locator(`[data-theme-card="${made!.id}"]`)).toBeVisible();
-      await expectNoViolations(page, "Appearance with a custom theme");
-
-      await row.getByRole("button", { name: `Delete ${name}` }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(row).toHaveCount(0);
-      expect((await admin.themes_()).some((theme) => theme.name === name)).toBe(false);
-    } finally {
-      await admin.close();
-    }
-  });
 });

@@ -8,9 +8,10 @@ import { settled } from "./wait";
  * (`playwright test --update-snapshots`, then review the PNGs).
  *
  * Deterministic: a fresh account per tier (no history, default preferences, not an admin, so
- * nothing from other tests' activity shows), no plugin extensions (tests/plugins.spec.ts turns
- * the probe plugin on for a while, and its pages would add sidebar entries), explicit sort
- * orders, animations off, fonts loaded, and dates, clocks and the video picture masked.
+ * nothing from other tests' activity shows), no plugin extensions (an installed plugin's pages
+ * would add sidebar entries; tests/plugins.alone.spec.ts installs the probe after the tiers),
+ * explicit sort orders, animations off, fonts loaded, and dates, clocks and the video picture
+ * masked.
  */
 
 async function signInFresh(page: Page, tier: string) {

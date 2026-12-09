@@ -7,7 +7,7 @@ import { idle, settled } from "./wait";
  * Plugin pages and scripts in the app (docs/plugins.md, Pages and Scripts; DESIGN.md §5.1),
  * with the server's answers replaced: `GET /ui/extensions` names a fake plugin, and its routes
  * answer from here. The tiers share one server, so nothing here installs or changes anything.
- * The real probe plugin's page and script are covered by tests/plugins.spec.ts.
+ * The real probe plugin's page and script are covered by tests/plugins.alone.spec.ts.
  */
 
 const ID = "fakepages";

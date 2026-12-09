@@ -1,48 +1,21 @@
 import { createHmac } from "node:crypto";
-import { createServer, type Server } from "node:net";
-import { expect, request, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { ACCOUNT_SHOTS, adminApi, BASE, createUser, expectSignedIn, freshPage, PASSWORD } from "./accounts";
 
 /**
  * Account flows end to end (docs/architecture.md, "Accounts and sign-in"): invite → sign-up,
- * password reset through a real (fake) SMTP conversation, authenticator setup and two-step sign-in
- * (with a recovery code too), quick connect between two browsers, and passkeys with Chromium's
- * virtual authenticator. Each flow uses an account of its own, made through the admin API. They run
- * on one tier: the tiers share one server, and the reset flow changes server settings (put back at
- * the end).
+ * authenticator setup and two-step sign-in (with a recovery code too), quick connect between two
+ * browsers, and passkeys with Chromium's virtual authenticator. Each flow uses an account of its
+ * own, made through the admin API. They run on one tier: the tiers share one server. Password
+ * reset changes server settings, so it is in accounts.alone.spec.ts.
  */
-
-const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8431";
-const PASSWORD = "account-e2e-password";
-const ACCOUNT_SHOTS = "/state/screens/account";
 
 /** The tiers share one server: one tier runs the account flows. */
 const lgOnly = (project: string) => test.skip(project !== "lg", "the tiers share one server: one tier runs the account flows");
 
-/** An API session as the e2e admin. */
-async function adminApi(): Promise<APIRequestContext> {
-  const api = await request.newContext({ baseURL: BASE });
-  const res = await api.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD } });
-  expect(res.ok()).toBeTruthy();
-  return api;
-}
-
-/** A user of this test's own (409: made by an earlier attempt, fine). */
-async function createUser(api: APIRequestContext, username: string, email?: string) {
-  const res = await api.post("/api/v1/users", { data: { username, password: PASSWORD, allLibraries: true, email: email ?? null } });
-  expect([201, 409]).toContain(res.status());
-}
-
 async function signInWithApi(page: Page, username: string) {
   const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
   expect(res.status()).toBe(200);
-}
-
-/** Signed in: the app shell's account menu is there. */
-const expectSignedIn = (page: Page) => expect(page.getByRole("button", { name: /^Account/ })).toBeVisible({ timeout: 15_000 });
-
-async function freshPage(browser: Browser, baseURL = BASE) {
-  const context = await browser.newContext({ baseURL, locale: "en-US", colorScheme: "dark", reducedMotion: "reduce", viewport: { width: 1440, height: 900 } });
-  return { context, page: await context.newPage() };
 }
 
 // ---- RFC 6238 ---------------------------------------------------------------------------
@@ -72,61 +45,6 @@ function totp(secret: string, step = Math.floor(Date.now() / 30_000)): string {
   const n = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
   return String(n).padStart(6, "0");
 }
-
-// ---- a fake SMTP server -----------------------------------------------------------------
-
-/** Accepts every message and keeps its text (headers and body). */
-async function fakeSmtp(): Promise<{ port: number; mails: string[]; server: Server }> {
-  const mails: string[] = [];
-  const server = createServer((socket) => {
-    socket.write("220 fake.test ESMTP\r\n");
-    let buffer = "";
-    let inData = false;
-    let mail = "";
-    socket.on("data", (chunk) => {
-      buffer += chunk.toString("utf8");
-      let end: number;
-      while ((end = buffer.indexOf("\r\n")) >= 0) {
-        const line = buffer.slice(0, end);
-        buffer = buffer.slice(end + 2);
-        if (inData) {
-          if (line === ".") {
-            inData = false;
-            mails.push(mail);
-            mail = "";
-            socket.write("250 2.0.0 queued\r\n");
-          } else mail += `${line.startsWith("..") ? line.slice(1) : line}\n`;
-          continue;
-        }
-        const verb = line.slice(0, 4).toUpperCase();
-        if (verb === "DATA") {
-          inData = true;
-          socket.write("354 go ahead\r\n");
-        } else if (verb === "QUIT") {
-          socket.end("221 bye\r\n");
-        } else socket.write("250 ok\r\n");
-      }
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("no port");
-  return { port: address.port, mails, server };
-}
-
-/** A mail's body text, decoded from quoted-printable or base64 when it says so. */
-function mailText(raw: string): string {
-  const split = raw.indexOf("\n\n");
-  const headers = raw.slice(0, split);
-  const body = raw.slice(split + 2);
-  if (/content-transfer-encoding:\s*base64/i.test(headers)) return Buffer.from(body.replace(/\s+/g, ""), "base64").toString("utf8");
-  if (/content-transfer-encoding:\s*quoted-printable/i.test(headers))
-    return body.replace(/=\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-  return body;
-}
-
-const putSettings = (api: APIRequestContext, section: string, values: Record<string, unknown>) =>
-  api.put(`/api/v1/settings/${section}`, { data: values, headers: { "If-Match": "*" } });
 
 // ---- the flows --------------------------------------------------------------------------
 
@@ -163,72 +81,6 @@ test("an invite link: sign up signed out, land signed in", async ({ browser, pag
   const invites = (await (await api.get("/api/v1/invites")).json()) as { note: string; uses: number; usable: boolean }[];
   expect(invites.find((i) => i.note === "for the e2e test")).toMatchObject({ uses: 1, usable: false });
   await api.dispose();
-});
-
-test("forgot password: the emailed link sets a new one", async ({ browser }, info) => {
-  lgOnly(info.project.name);
-  const api = await adminApi();
-  const smtp = await fakeSmtp();
-  try {
-    await createUser(api, "reset-e2e", "reset-e2e@example.test");
-    expect((await putSettings(api, "email", { smtp_host: "127.0.0.1", smtp_port: smtp.port, smtp_security: "none", from_address: "TruckBed <truckbed@example.test>" })).ok()).toBeTruthy();
-    expect((await putSettings(api, "server", { public_url: BASE })).ok()).toBeTruthy();
-    expect((await putSettings(api, "auth", { password_reset: true })).ok()).toBeTruthy();
-
-    const { context, page } = await freshPage(browser);
-    await page.goto("/");
-    await page.getByRole("link", { name: "Forgot password?" }).click();
-    // The page, not just the URL: the sign-in form stays up while the page's chunk loads.
-    await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
-    await page.getByLabel("Username or email").fill("reset-e2e@example.test");
-    await page.getByRole("button", { name: "Send link" }).click();
-    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-    await page.screenshot({ path: `${ACCOUNT_SHOTS}/forgot-sent-lg.png` });
-
-    await expect.poll(() => smtp.mails.length, { timeout: 15_000 }).toBeGreaterThan(0);
-    const text = mailText(smtp.mails[0]!);
-    const link = /https?:\/\/\S+\/reset-password\?token=[\w-]+/.exec(text)?.[0];
-    expect(link, text).toBeTruthy();
-    await page.goto(link!);
-    await page.getByLabel("New password").fill("a-brand-new-password");
-    await page.getByLabel("Confirm password").fill("a-brand-new-password");
-    await page.getByRole("button", { name: "Set password" }).click();
-    await expect(page.getByRole("heading", { name: "Password changed" })).toBeVisible();
-    // The link works once.
-    await page.reload();
-    await page.getByLabel("New password").fill("another-new-password");
-    await page.getByLabel("Confirm password").fill("another-new-password");
-    await page.getByRole("button", { name: "Set password" }).click();
-    await expect(page.getByRole("heading", { name: "This link doesn't work any more" })).toBeVisible();
-
-    await page.goto("/");
-    await page.getByLabel("Username or email").fill("reset-e2e");
-    await page.getByLabel("Password").fill("a-brand-new-password");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expectSignedIn(page);
-    await context.close();
-
-    // The admin's "Send test email" goes through the same mail server.
-    const admin = await freshPage(browser);
-    const signedIn = await admin.page.request.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD } });
-    expect(signedIn.ok()).toBeTruthy();
-    await admin.page.goto("/admin/users");
-    await admin.page.getByRole("button", { name: "Send test email" }).click();
-    const dialog = admin.page.getByRole("dialog");
-    await dialog.getByLabel("Send to").fill("someone@example.test");
-    const before = smtp.mails.length;
-    await dialog.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(dialog.getByText("Sent to someone@example.test.", { exact: false })).toBeVisible();
-    await admin.page.screenshot({ path: `${ACCOUNT_SHOTS}/test-email-sent-lg.png` });
-    expect(smtp.mails.length).toBeGreaterThan(before);
-    await admin.context.close();
-  } finally {
-    await putSettings(api, "auth", { password_reset: null });
-    await putSettings(api, "server", { public_url: null });
-    await putSettings(api, "email", { smtp_host: null, smtp_port: null, smtp_security: null, from_address: null });
-    smtp.server.close();
-    await api.dispose();
-  }
 });
 
 test("authenticator app: set up, then sign in with a code and with a recovery code", async ({ browser, page }, info) => {

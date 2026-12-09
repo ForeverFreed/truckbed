@@ -2,10 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-// The locale files as text (their modules need a document): no page, so one tier is enough.
-// Playwright requires a destructuring pattern for the (unused) fixtures argument.
-// eslint-disable-next-line no-empty-pattern
-test.beforeEach(({}, info) => test.skip(info.project.name !== "lg", "reads source files, tier-independent"));
+// The locale files as text (their modules need a document): no page, so it runs once, in the
+// `logic` project (playwright.config.ts).
 
 // eslint-disable-next-line no-empty-pattern
 test("every string is a whole phrase, not a fragment to glue onto other text", async ({}, info) => {

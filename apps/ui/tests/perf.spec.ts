@@ -11,9 +11,6 @@ import { idle, settled } from "./wait";
  * `[data-nav-group=grid]`, a card is the element holding the card link.
  */
 
-// eslint-disable-next-line no-empty-pattern
-test.beforeEach(({}, info) => test.skip(info.project.name !== "tv", "TV-mode profiling: tv tier"));
-
 async function signIn(page: Page) {
   const res = await page.request.post("/api/v1/auth/login", {
     data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
