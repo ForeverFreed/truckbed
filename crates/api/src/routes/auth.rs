@@ -352,7 +352,9 @@ pub async fn login(
 #[utoipa::path(post, path = "/auth/logout", tag = "auth",
     responses((status = 204, description = "Signed out")))]
 pub async fn logout(State(state): State<AppState>, current: CurrentUser) -> ApiResult<Response> {
-    sessions::delete(&state.db, current.session_id).await?;
+    if let Some(session) = current.session_id {
+        sessions::delete(&state.db, session).await?;
+    }
     let mut response = StatusCode::NO_CONTENT.into_response();
     response
         .headers_mut()
@@ -393,7 +395,7 @@ pub async fn change_password(
         },
     )
     .await?;
-    sessions::delete_for_user(&state.db, current.user.id, Some(current.session_id)).await?;
+    sessions::delete_for_user(&state.db, current.user.id, current.session_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

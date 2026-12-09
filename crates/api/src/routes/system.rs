@@ -227,7 +227,10 @@ const RECHECK: Duration = Duration::from_secs(5);
 /// Whether the sign-in a stream was opened with still stands and still shows the same
 /// things: the session wasn't signed out and hasn't expired, the account wasn't deleted,
 /// disabled or given another role or other libraries, and its role still allows the same.
-async fn still_entitled(state: &AppState, user: &User, session_id: i64) -> bool {
+async fn still_entitled(state: &AppState, user: &User, session_id: Option<i64>) -> bool {
+    let Some(session_id) = session_id else {
+        return false;
+    };
     if !matches!(sessions::is_valid(&state.db, session_id).await, Ok(true)) {
         return false;
     }
@@ -253,7 +256,7 @@ fn same_view(a: &User, b: &User) -> bool {
 async fn pump(
     state: AppState,
     user: User,
-    session_id: i64,
+    session_id: Option<i64>,
     logs: bool,
     tx: mpsc::Sender<SseEvent>,
 ) {

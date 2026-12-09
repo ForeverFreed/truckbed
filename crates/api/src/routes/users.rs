@@ -261,7 +261,7 @@ pub async fn update_user(
         return Err(ApiError::not_found("user"));
     }
     if sign_out {
-        let keep = (id == actor.user.id).then_some(actor.session_id);
+        let keep = actor.session_id.filter(|_| id == actor.user.id);
         sessions::delete_for_user(&state.db, id, keep).await?;
     }
     state.bus.publish(Event::UserUpdated { user_id: id });
@@ -458,7 +458,7 @@ pub async fn my_devices(
     current: CurrentUser,
 ) -> ApiResult<Json<Vec<DeviceDto>>> {
     let list = sessions::list_for_user(&state.db, current.user.id).await?;
-    Ok(Json(devices(list, Some(current.session_id))))
+    Ok(Json(devices(list, current.session_id)))
 }
 
 /// Signs one of your devices out.
@@ -483,7 +483,7 @@ pub async fn sign_out_other_devices(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> ApiResult<StatusCode> {
-    sessions::delete_for_user(&state.db, current.user.id, Some(current.session_id)).await?;
+    sessions::delete_for_user(&state.db, current.user.id, current.session_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -500,7 +500,7 @@ pub async fn user_devices(
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
     let list = sessions::list_for_user(&state.db, id).await?;
-    Ok(Json(devices(list, Some(actor.session_id))))
+    Ok(Json(devices(list, actor.session_id)))
 }
 
 /// Signs a user out on every device. Your own current device stays signed in. Needs the
@@ -521,7 +521,7 @@ pub async fn sign_out_user(
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
     within_reach(&actor.user, &target)?;
-    let keep = (id == actor.user.id).then_some(actor.session_id);
+    let keep = actor.session_id.filter(|_| id == actor.user.id);
     sessions::delete_for_user(&state.db, id, keep).await?;
     Ok(StatusCode::NO_CONTENT)
 }

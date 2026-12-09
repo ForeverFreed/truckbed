@@ -127,7 +127,7 @@ async fn device_of(state: &AppState, current: &CurrentUser) -> (String, String) 
     truckbed_db::sessions::list_for_user(&state.db, current.user.id)
         .await
         .ok()
-        .and_then(|all| all.into_iter().find(|s| s.id == current.session_id))
+        .and_then(|all| all.into_iter().find(|s| Some(s.id) == current.session_id))
         .map(|s| (s.device_name, s.client))
         .unwrap_or_default()
 }

@@ -216,7 +216,9 @@ impl AppState {
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
     pub user: User,
-    pub session_id: i64,
+    /// The sign-in session the request came with; `None` for a stream token, which isn't
+    /// one.
+    pub session_id: Option<i64>,
 }
 
 /// Paths (below `/api/v1`) a user who must still set up two-step sign-in may use.
@@ -337,9 +339,7 @@ async fn stream_user(
     match truckbed_db::users::get(&state.db, grant.user_id).await? {
         Some(user) if !user.disabled && !user.awaiting_email => Ok(CurrentUser {
             user,
-            // Not a sign-in session: the token only reaches the stream routes, which don't
-            // use it.
-            session_id: 0,
+            session_id: None,
         }),
         _ => Err(ApiError::unauthorized()),
     }
@@ -401,7 +401,7 @@ where
                 }
                 Ok(CurrentUser {
                     user,
-                    session_id: session.id,
+                    session_id: Some(session.id),
                 })
             }
             None => Err(ApiError::unauthorized()),
