@@ -4,6 +4,8 @@
 
 **A self-hosted media server designed to be exceptionally good at being a media server. Expandable via plugins, and built for the future. Built in Rust.**
 
+[![CI](https://github.com/ForeverFreed/truckbed/actions/workflows/ci.yml/badge.svg)](https://github.com/ForeverFreed/truckbed/actions/workflows/ci.yml) [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](LICENSE)
+
 [Screenshots](#screenshots) · [Features](#features) · [Running it](#running-it) · [Development](#development) · [Roadmap](#roadmap) · [Docs](#documentation)
 
 </div>
