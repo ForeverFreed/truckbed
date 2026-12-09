@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.49.
+> **Status:** Living document. Version 0.50.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -778,9 +778,7 @@ Record every change to this document: date, what changed, why. Read it to unders
 
 | Date | Change | Reason |
 |---|---|---|
-| 2026-11-30 | Initial version | — |
-| 2026-11-30 | Locked v1 decisions: SvelteKit + Bits UI, dark only, amber accent, Atkinson Hyperlegible Next, Lucide, all four client types required, technical badges off by default | Owner decisions before frontend rework |
-| 2026-11-30 | Switched frontend from SvelteKit + Bits UI to React + Vite + Radix Primitives, CSS Modules | Larger contributor pool and better AI-agent familiarity; TV performance protected by the Section 16 budgets |
+| 2026-11-30 | v0.1: Initial version with the locked v1 decisions: React + Vite + Radix Primitives, CSS Modules, dark only, amber accent, Atkinson Hyperlegible Next, Lucide, all four client types required, technical badges off by default | Owner decisions before the frontend rework; a larger contributor pool; TV performance protected by the Section 16 budgets |
 | 2026-11-30 | v0.2: paths point at the real repo layout (`apps/ui/src`); added the Chromium 85 floor (locked decisions, Section 18.1, checklist); Section 16 defers to the stricter CI budget | Aligning with the [Chromium 85 decision](docs/decisions.md#chromium-85-is-the-oldest-engine) (2022 TVs are the minimum) before the UI rework |
 | 2026-11-30 | v0.3: Section 18.1 bans logical shorthands and direction-dependent offsets/radii; build-output guard and Chromium 85 layout checks added | The first real-app Chromium 85 run showed the sidebar off-screen and every gutter missing: Lightning CSS can't lower token-valued shorthands and lowers start/end offsets to selectors Chromium 85 rejects |
 | 2026-12-01 | v0.4: Section 6.2 spells out card keys (`W`, `.`/`Shift+F10`) and the card menu; Section 6.4 says how column widths, scrolling and row keys work; Section 18.1 bans `lh` units | Written down while building browse and details, so the TV, keyboard and table behaviour stays the same across screens |
@@ -829,3 +827,4 @@ Record every change to this document: date, what changed, why. Read it to unders
 | 2026-12-08 | v0.47: §11.2 the approval dialog and a plugin's What it can do list what it adds to the app (each slot and page in words, with its route) and its scripts, marked New like the other capabilities; a plugin with scripts carries a warning before it's approved, which says too when `plugins.allow_scripts` is off and leads to it | Plugin UI extensions ([decision](docs/decisions.md#plugin-ui-extensions)): adding to the app and scripts are capabilities the admin approves, and scripts run with the viewer's full access |
 | 2026-12-08 | v0.48: §6.11 plugin results in search: a section per plugin slot under the library's results, rows with a small poster rather than cards, Secondary action buttons with a spoken title, quiet error line with Try again, no section without results, the page's empty state waiting for every section, plugin text shown as text, pictures only from the plugin's routes or approved hosts; §16 allows those pictures | Plugin UI extensions ([decision](docs/decisions.md#plugin-ui-extensions)): the first slot, `search_results`, is drawn by the app's own components from untrusted JSON |
 | 2026-12-08 | v0.49: §5.1 plugin pages: an entry per page (its title, the `Puzzle` icon) last in the sidebar, in a "Plugin pages" section of the phone Libraries tab and in the palette's Go to group, the Libraries tab and its back link on a plugin's page, the page as a frame filling the content area; §12.4 the frame as one stop for the D-pad and Tab, its keys its own, Back leaving it; §18 `src/plugins/` | Plugin pages in the app ([decision](docs/decisions.md#plugin-ui-extensions)): a plugin's page needs a place in every tier's navigation, and a remote can't move focus out of a frame |
+| 2026-12-09 | v0.50: documentation cleanup: §11 keeps one canonical list of the My settings and Server pages; thumbnail preview, skip intro and skip credits, the Downloads tab, Add to collection and Delete are marked *(planned)*; the document speaks to contributors and names features instead of stage codes; §18 states the styling rule once; the first three log rows are one v0.1 row | Review findings: the lists disagreed, unbuilt features read as built, and the log's first rows carried no version and a reversed choice |
