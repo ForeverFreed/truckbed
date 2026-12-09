@@ -137,6 +137,11 @@ struct Inner {
 struct Loaded {
     manifest: Manifest,
     component: Component,
+    /// What its sandboxes may reach: the manifest's capabilities (plus the runtime's extra
+    /// hosts in this crate's tests).
+    capabilities: Capabilities,
+    /// One HTTP client for all its requests and downloads, built for `capabilities`.
+    http: reqwest::Client,
     file: PathBuf,
     size: u64,
     status: Mutex<Status>,
@@ -174,17 +179,14 @@ impl Loaded {
 
     /// What a new sandbox for this plugin may do: its manifest's capabilities (it only
     /// runs once they're approved) and its current settings.
-    fn context(&self, db: &Db, limits: &Limits) -> Result<Arc<PluginContext>, String> {
+    fn context(&self, db: &Db) -> Result<Arc<PluginContext>, String> {
         let settings = self.status.lock().expect("status lock").settings.clone()?;
-        let mut capabilities = self.manifest.capabilities.clone();
-        capabilities
-            .network
-            .extend(limits.extra_hosts.iter().cloned());
         Ok(Arc::new(PluginContext::new(
             self.manifest.id.clone(),
             db.clone(),
-            capabilities,
+            self.capabilities.clone(),
             settings,
+            Some(self.http.clone()),
         )))
     }
 }
@@ -537,7 +539,7 @@ impl PluginHost {
             return Err(format!("plugin `{id}` isn't running"));
         }
         plugin
-            .context(&self.inner.db, self.inner.runtime.limits())?
+            .context(&self.inner.db)?
             .download(url, max_bytes)
             .await
     }
@@ -632,6 +634,7 @@ impl Inner {
             self.db.clone(),
             Capabilities::default(),
             json!({}),
+            None,
         ));
         let mut sandbox = self.runtime.instantiate(&component, ctx).await?;
         let json = sandbox.manifest().await?;
@@ -655,10 +658,23 @@ impl Inner {
         let row = db::upsert(&self.db, &manifest.id, &manifest.version, &manifest_json).await?;
         let granted: Capabilities = serde_json::from_str(&row.granted).unwrap_or_default();
         let settings = self.resolve_settings(&manifest);
+        let capabilities = manifest.capabilities.clone();
+        #[cfg(feature = "test-hosts")]
+        let capabilities = Capabilities {
+            network: (capabilities.network.iter())
+                .chain(&self.runtime.limits().extra_hosts)
+                .cloned()
+                .collect(),
+            ..capabilities
+        };
+        let http = runtime::http_client(capabilities.clone())
+            .map_err(|e| PluginError::Invalid(format!("cannot set up its HTTP client: {e}")))?;
         let (tx, rx) = mpsc::channel(EVENT_QUEUE);
         let loaded = Arc::new(Loaded {
             manifest,
             component,
+            capabilities,
+            http,
             file: path.to_owned(),
             size: bytes.len() as u64,
             status: Mutex::new(Status {
@@ -727,9 +743,7 @@ async fn call_locked<R>(
     f: impl AsyncFnOnce(&mut Sandbox) -> Result<R, CallError>,
 ) -> Result<R, CallError> {
     if guard.is_none() {
-        let ctx = plugin
-            .context(db, runtime.limits())
-            .map_err(CallError::Plugin)?;
+        let ctx = plugin.context(db).map_err(CallError::Plugin)?;
         match runtime.instantiate(&plugin.component, ctx).await {
             Ok(sandbox) => *guard = Some(sandbox),
             Err(e) => {
@@ -982,110 +996,48 @@ pub async fn event_payload(db: &Db, event: &Event) -> Value {
 mod tests {
     use super::*;
 
+    /// The `type` of every `Event` variant, in declaration order, read from the schema
+    /// derived from the enum itself, so a new variant shows up here without being listed.
+    fn every_event_type() -> Vec<String> {
+        let schema = serde_json::to_value(<Event as utoipa::PartialSchema>::schema())
+            .expect("the event schema serializes");
+        let variants = schema["oneOf"]
+            .as_array()
+            .expect("the event schema is a oneOf over the variants");
+        variants
+            .iter()
+            .map(|variant| {
+                let tag = &variant["properties"]["type"]["enum"];
+                match tag.as_array().map(Vec::as_slice) {
+                    Some([Value::String(kind)]) => kind.clone(),
+                    _ => panic!("event variant without a single type tag: {variant}"),
+                }
+            })
+            .collect()
+    }
+
     #[test]
     fn every_event_kind_is_subscribable() {
-        let events = [
-            Event::UserCreated { user_id: 1 },
-            Event::UserUpdated { user_id: 1 },
-            Event::UserDeleted { user_id: 1 },
-            Event::RoleCreated { role_id: 1 },
-            Event::RoleUpdated { role_id: 1 },
-            Event::RoleDeleted { role_id: 1 },
-            Event::AppearanceChanged,
-            Event::LibraryCreated {
-                library_id: 1,
-                kind: truckbed_core::model::LibraryKind::Movies,
-            },
-            Event::LibraryUpdated { library_id: 1 },
-            Event::LibraryDeleted { library_id: 1 },
-            Event::LibraryScanStarted { library_id: 1 },
-            Event::LibraryScanFinished {
-                library_id: 1,
-                added: 0,
-                updated: 0,
-                removed: 0,
-                failed: 0,
-            },
-            Event::ItemAdded {
-                item_id: 1,
-                library_id: 1,
-                kind: truckbed_core::model::ItemKind::Movie,
-            },
-            Event::ItemUpdated { item_id: 1 },
-            Event::ItemRemoved {
-                item_id: 1,
-                library_id: 1,
-            },
-            Event::MetadataRefreshed { item_id: 1 },
-            Event::PlaybackProgress {
-                user_id: 1,
-                item_id: 1,
-                position_ms: 0,
-            },
-            Event::ItemPlayed {
-                user_id: 1,
-                item_id: 1,
-                played: true,
-            },
-            Event::PlaybackStarted {
-                session_id: "s".into(),
-                user_id: 1,
-                item_id: 1,
-                mode: truckbed_core::model::PlayMode::Direct,
-                device: String::new(),
-                client: String::new(),
-                address: None,
-            },
-            Event::PlaybackPaused {
-                session_id: "s".into(),
-                user_id: 1,
-                item_id: 1,
-                position_ms: None,
-            },
-            Event::PlaybackResumed {
-                session_id: "s".into(),
-                user_id: 1,
-                item_id: 1,
-                position_ms: None,
-            },
-            Event::PlaybackStopped {
-                session_id: "s".into(),
-                user_id: 1,
-                item_id: 1,
-                position_ms: None,
-                started_at: 0,
-            },
-            Event::WatchHistoryCleared { user_id: 1 },
-            Event::PlaybackMessage {
-                session_id: "s".into(),
-                user_id: 1,
-            },
-            Event::UserSignedUp {
-                user_id: 1,
-                invite_id: None,
-            },
-            Event::SignInLockedOut {
-                name: "bob".into(),
-                address: None,
-                user_id: None,
-            },
-            Event::LibraryScanFailed {
-                library_id: 1,
-                unavailable_folders: 1,
-                error: None,
-            },
-            Event::TranscodeFailed {
-                session_id: "s".into(),
-                user_id: 1,
-                item_id: 1,
-                error: String::new(),
-            },
-            Event::PluginStopped {
-                plugin_id: "p".into(),
-                error: String::new(),
-            },
-        ];
-        let kinds: Vec<String> = events.iter().map(event_kind).collect();
-        assert_eq!(kinds, manifest::EVENT_KINDS);
+        // The one event plugins never get: it only goes out on the live feeds.
+        let not_for_plugins = "server_stopping";
+        let mut kinds = every_event_type();
+        let before = kinds.len();
+        kinds.retain(|kind| kind != not_for_plugins);
+        assert_eq!(kinds.len(), before - 1, "no `{not_for_plugins}` event");
+        assert_eq!(
+            kinds,
+            manifest::EVENT_KINDS,
+            "manifest::EVENT_KINDS lists every event plugins get, in declaration order"
+        );
+    }
+
+    #[test]
+    fn event_kind_is_the_type_tag() {
+        assert_eq!(event_kind(&Event::AppearanceChanged), "appearance_changed");
+        let stopped = Event::PluginStopped {
+            plugin_id: "p".into(),
+            error: String::new(),
+        };
+        assert_eq!(event_kind(&stopped), "plugin_stopped");
     }
 }

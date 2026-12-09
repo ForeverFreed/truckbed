@@ -1,7 +1,7 @@
 // TruckBed plugin interface, version 1.1.
 //
-// A TruckBed plugin is a WebAssembly component (WASI 0.2) that targets the `plugin` world
-// below. The server instantiates it in a sandbox: it can only reach the outside world
+// A TruckBed plugin is a WebAssembly component (WASI 0.2) that targets the `truckbed-plugin`
+// world below. The server instantiates it in a sandbox: it can only reach the outside world
 // through the `host` interface, and only as far as the capabilities its manifest asks for
 // and an admin approved (network hosts, storage, the events it sees).
 //

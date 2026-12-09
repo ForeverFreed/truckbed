@@ -3,11 +3,12 @@
 //! `dev/scripts/plugins.sh`. `TRUCKBED_TEST_PLUGINS` points at the folder with
 //! the built `.wasm` files. The tests are ignored by default; `dev/truckbed check` runs them.
 
-use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use truckbed_db::{Db, plugins as db};
 use truckbed_events::{Event, EventBus};
 use truckbed_plugin_host::{
@@ -17,16 +18,8 @@ use truckbed_plugin_host::{
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn built(name: &str) -> Vec<u8> {
-    let dir = std::env::var_os("TRUCKBED_TEST_PLUGINS")
-        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let file = PathBuf::from(dir).join(format!("truckbed_plugin_{name}.wasm"));
-    std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
-}
-
-fn probe() -> Vec<u8> {
-    built("probe")
-}
+mod common;
+use common::{eventually, plugin};
 
 struct Fixture {
     host: PluginHost,
@@ -81,20 +74,10 @@ async fn stored(f: &Fixture, key: &str) -> Option<String> {
         .map(|v| String::from_utf8(v).unwrap())
 }
 
-async fn eventually<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
-    for _ in 0..200 {
-        if let Some(v) = check().await {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("timed out");
-}
-
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn install_approve_enable_and_remove() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let f = fixture(Limits::default()).await;
 
     let info = f.host.install(bytes).await.unwrap();
@@ -212,7 +195,7 @@ async fn install_approve_enable_and_remove() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn files_that_are_not_plugins_are_reported() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let f = fixture(Limits::default()).await;
     std::fs::write(f.host.dir().join("garbage.wasm"), b"not wasm").unwrap();
     std::fs::write(f.host.dir().join("a-probe.wasm"), &bytes).unwrap();
@@ -247,7 +230,7 @@ async fn files_that_are_not_plugins_are_reported() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn host_functions_follow_settings_and_capabilities() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/data"))
@@ -317,10 +300,71 @@ async fn host_functions_follow_settings_and_capabilities() {
     assert_eq!(info.error.as_deref(), Some("probe failed"));
 }
 
+/// An HTTP/1.1 server on 127.0.0.1 that answers every request with `ok` and keeps the
+/// connection open. Its URL, and how many connections it has accepted.
+async fn counting_server() -> (String, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let connections = Arc::new(AtomicUsize::new(0));
+    let accepted = connections.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            accepted.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let mut received = Vec::new();
+                let mut chunk = [0; 4096];
+                loop {
+                    // Requests without a body: each ends with an empty line.
+                    while let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n") {
+                        received.drain(..end + 4);
+                        let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
+                        if socket.write_all(answer).await.is_err() {
+                            return;
+                        }
+                    }
+                    match socket.read(&mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => received.extend_from_slice(&chunk[..n]),
+                    }
+                }
+            });
+        }
+    });
+    (url, connections)
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_plugins_requests_and_downloads_share_its_connections() {
+    let bytes = plugin("probe");
+    let (url, connections) = counting_server().await;
+    let f = fixture(Limits::default()).await;
+    f.host.install(bytes).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+
+    let poster = format!("{url}/poster.png");
+    assert_eq!(
+        f.host.download("probe", &poster, 1024).await.unwrap(),
+        b"ok"
+    );
+    assert_eq!(
+        f.host.download("probe", &poster, 1024).await.unwrap(),
+        b"ok"
+    );
+    f.settings
+        .lock()
+        .unwrap()
+        .insert("url".into(), Value::String(format!("{url}/data")));
+    f.host.reload_settings("probe").await;
+    f.host.run_task("probe", "fetch").await.unwrap();
+    assert_eq!(stored(&f, "fetched").await.as_deref(), Some("200 ok"));
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn events_reach_subscribed_plugins_with_their_details() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/hook"))
@@ -346,8 +390,6 @@ async fn events_reach_subscribed_plugins_with_their_details() {
         removed: 0,
         failed: 0,
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(stored(&f, "last_event").await, None);
 
     f.host.enable("probe", asked()).await.unwrap();
     // Not subscribed: ignored.
@@ -357,11 +399,17 @@ async fn events_reach_subscribed_plugins_with_their_details() {
         library_id: 1,
         kind: truckbed_core::model::ItemKind::Movie,
     });
+    // Events reach a plugin in order: once the last one arrived, the earlier ones were
+    // either delivered before it or not at all.
     let last = eventually(async || {
         let v = stored(&f, "last_event").await?;
         v.contains("item_added").then_some(v)
     })
     .await;
+    assert_eq!(
+        stored(&f, "event_kinds").await.as_deref(),
+        Some("item_added")
+    );
     let last: Value = serde_json::from_str(&last).unwrap();
     assert_eq!(last["payload"]["itemId"], 42);
     assert_eq!(last["payload"]["libraryId"], 1);
@@ -371,7 +419,7 @@ async fn events_reach_subscribed_plugins_with_their_details() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn metadata_lookups_ask_running_providers() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let f = fixture(Limits::default()).await;
     f.host.install(bytes).await.unwrap();
     let query = LookupQuery {
@@ -409,7 +457,7 @@ async fn metadata_lookups_ask_running_providers() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn misbehaving_plugins_are_stopped() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let f = fixture(Limits {
         memory_bytes: 64 << 20,
         task: Duration::from_millis(500),
@@ -438,6 +486,14 @@ async fn misbehaving_plugins_are_stopped() {
     let err = f.host.run_task("probe", "alloc").await.unwrap_err();
     assert!(
         matches!(&err, PluginError::Call(CallError::Trap(m)) if m.contains("out of memory")),
+        "{err}"
+    );
+    // A guest bug that touches memory is a crash, not a lack of memory.
+    f.host.run_task("probe", "counter").await.unwrap();
+    let err = f.host.run_task("probe", "out_of_bounds").await.unwrap_err();
+    assert!(
+        matches!(&err, PluginError::Call(CallError::Trap(m))
+            if m.contains("out of bounds") && !m.contains("out of memory")),
         "{err}"
     );
     let err = f.host.run_task("probe", "panic").await.unwrap_err();
@@ -495,7 +551,7 @@ async fn routes_answer_requests() {
         ..Limits::default()
     })
     .await;
-    let info = f.host.install(probe()).await.unwrap();
+    let info = f.host.install(plugin("probe")).await.unwrap();
     assert!(info.manifest.capabilities.routes);
     assert_eq!(info.manifest.routes.len(), 14);
     let (routes, state) = f.host.routes("probe").unwrap();
@@ -584,7 +640,7 @@ async fn a_busy_plugin_turns_route_calls_away() {
         ..Limits::default()
     })
     .await;
-    f.host.install(probe()).await.unwrap();
+    f.host.install(plugin("probe")).await.unwrap();
     f.host.enable("probe", asked()).await.unwrap();
     let host = Arc::new(f.host);
     let slow = tokio::spawn({
@@ -620,7 +676,7 @@ async fn a_busy_plugin_turns_route_calls_away() {
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn plugins_built_for_interface_1_0_keep_working() {
     let f = fixture(Limits::default()).await;
-    let info = f.host.install(built("legacy")).await.unwrap();
+    let info = f.host.install(plugin("legacy")).await.unwrap();
     assert_eq!(info.manifest.id, "legacy");
     assert!(info.manifest.routes.is_empty() && !info.manifest.capabilities.routes);
     let caps = Capabilities {
@@ -636,7 +692,7 @@ async fn plugins_built_for_interface_1_0_keep_working() {
     let err = f.host.handle_http("legacy", request("GET", "/echo")).await;
     assert_eq!(err.err(), Some(RouteError::NotFound("legacy".into())));
     // Both kinds side by side.
-    f.host.install(probe()).await.unwrap();
+    f.host.install(plugin("probe")).await.unwrap();
     f.host.enable("probe", asked()).await.unwrap();
     f.host.run_task("legacy", "store").await.unwrap();
     assert_eq!(

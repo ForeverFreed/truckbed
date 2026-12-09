@@ -221,7 +221,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sends_over_real_smtp() {
+    async fn sends_over_smtp_to_a_fake_server() {
         let (port, server) = fake_smtp().await;
         let config = SmtpConfig {
             host: "127.0.0.1".into(),

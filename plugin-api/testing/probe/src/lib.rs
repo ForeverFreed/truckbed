@@ -15,6 +15,13 @@ impl Plugin for Probe {
     fn on_event(event: Event) -> Result<(), String> {
         let record = serde_json::json!({ "kind": event.kind, "payload": event.payload });
         storage::set("last_event", record.to_string().as_bytes())?;
+        // Every kind it got, in order, so tests can tell what never arrived.
+        let mut kinds = storage::get_string("event_kinds").unwrap_or_default();
+        if !kinds.is_empty() {
+            kinds.push(' ');
+        }
+        kinds.push_str(&event.kind);
+        storage::set("event_kinds", kinds.as_bytes())?;
         if event.kind == "item_added" {
             let url = settings_json()["url"]
                 .as_str()
@@ -78,6 +85,14 @@ impl Plugin for Probe {
                         return Ok(());
                     }
                 }
+            }
+            "out_of_bounds" => {
+                // A read past the end of linear memory (which never grows anywhere near
+                // 4 GiB here) traps: a guest bug, not a lack of memory.
+                let address = (u32::MAX - 8) as usize as *const u64;
+                // SAFETY: none; reading out of bounds on purpose is the point of the task.
+                let value = unsafe { std::ptr::read_volatile(address) };
+                Err(format!("read {value} out of bounds"))
             }
             "panic" => panic!("probe panicked"),
             "fail" => Err("probe failed".into()),

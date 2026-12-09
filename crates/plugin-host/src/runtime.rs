@@ -72,8 +72,10 @@ pub struct Limits {
     /// How long an HTTP route call waits for a plugin that is busy with another call
     /// before the caller is told it's busy.
     pub route_wait: Duration,
-    /// Hosts every plugin may reach besides its own. For tests against a local mock server;
-    /// always empty on a real server.
+    /// Hosts every plugin may reach besides its own, for tests against a local mock server.
+    /// Only the `test-hosts` feature has it, which only this crate's own tests turn on, so
+    /// a server can't give plugins hosts an admin didn't approve.
+    #[cfg(feature = "test-hosts")]
     pub extra_hosts: Vec<String>,
 }
 
@@ -89,6 +91,7 @@ impl Default for Limits {
             // the fetch's error and can still answer, instead of running out of time.
             route: Duration::from_secs(45),
             route_wait: Duration::from_secs(10),
+            #[cfg(feature = "test-hosts")]
             extra_hosts: Vec::new(),
         }
     }
@@ -194,7 +197,10 @@ impl Runtime {
         let metadata_exports = metadata::GuestIndices::new(&pre).map_err(failed)?;
         // Added in 1.1: a plugin built against 1.0 doesn't have it.
         let routes_exports = routes::GuestIndices::new(&pre).ok();
-        let instance: Instance = pre.instantiate_async(&mut store).await.map_err(failed)?;
+        let instance: Instance = match pre.instantiate_async(&mut store).await {
+            Ok(instance) => instance,
+            Err(e) => return Err(trap(e, &store.data().limits)),
+        };
         let plugin = plugin_exports.load(&mut store, &instance).map_err(failed)?;
         let metadata = metadata_exports
             .load(&mut store, &instance)
@@ -222,35 +228,47 @@ pub struct PluginContext {
     pub capabilities: Capabilities,
     /// Its settings, defaults filled in (JSON object).
     pub settings: Value,
-    http: reqwest::Client,
+    /// Its HTTP client (from [`http_client`] for `capabilities`), shared by every context of
+    /// the plugin so connections are reused. `None`: it may not use the network.
+    http: Option<reqwest::Client>,
+}
+
+/// The HTTP client for a plugin that may reach the hosts in `allowed`: redirects stay
+/// within them, and every request has a time limit. Build one per plugin and reuse it.
+pub fn http_client(allowed: Capabilities) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(concat!(
+            "TruckBed/",
+            env!("CARGO_PKG_VERSION"),
+            " (https://github.com/ForeverFreed/truckbed; plugin)"
+        ))
+        .timeout(HTTP_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            // Redirects stay within the approved hosts, too.
+            if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("too many redirects")
+            } else if attempt
+                .url()
+                .host_str()
+                .is_some_and(|h| allowed.allows_host(h))
+            {
+                attempt.follow()
+            } else {
+                attempt.error("redirect to a host the plugin may not reach")
+            }
+        }))
+        .build()
 }
 
 impl PluginContext {
-    pub fn new(id: String, db: Db, capabilities: Capabilities, settings: Value) -> Self {
-        let allowed = capabilities.clone();
-        let http = reqwest::Client::builder()
-            .user_agent(concat!(
-                "TruckBed/",
-                env!("CARGO_PKG_VERSION"),
-                " (https://github.com/ForeverFreed/truckbed; plugin)"
-            ))
-            .timeout(HTTP_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                // Redirects stay within the approved hosts, too.
-                if attempt.previous().len() >= MAX_REDIRECTS {
-                    attempt.error("too many redirects")
-                } else if attempt
-                    .url()
-                    .host_str()
-                    .is_some_and(|h| allowed.allows_host(h))
-                {
-                    attempt.follow()
-                } else {
-                    attempt.error("redirect to a host the plugin may not reach")
-                }
-            }))
-            .build()
-            .expect("HTTP client builds");
+    /// `http` is the plugin's client from [`http_client`] for the same `capabilities`.
+    pub fn new(
+        id: String,
+        db: Db,
+        capabilities: Capabilities,
+        settings: Value,
+        http: Option<reqwest::Client>,
+    ) -> Self {
         Self {
             id,
             db,
@@ -258,6 +276,12 @@ impl PluginContext {
             settings,
             http,
         }
+    }
+
+    fn http(&self) -> Result<&reqwest::Client, String> {
+        self.http
+            .as_ref()
+            .ok_or_else(|| "this plugin may not use the network".to_owned())
     }
 
     /// Checks a URL against the plugin's `network` capability.
@@ -279,7 +303,12 @@ impl PluginContext {
     /// Downloads `url` within the plugin's network capability (for artwork it suggests).
     pub async fn download(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
         let url = self.check_url(url)?;
-        let response = self.http.get(url).send().await.map_err(|e| e.to_string())?;
+        let response = self
+            .http()?
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
         if !response.status().is_success() {
             return Err(format!("HTTP {}", response.status().as_u16()));
         }
@@ -294,7 +323,7 @@ impl PluginContext {
             }
             other => return Err(format!("method `{other}` isn't allowed")),
         };
-        let mut builder = self.http.request(method, url);
+        let mut builder = self.http()?.request(method, url);
         for (name, value) in &request.headers {
             builder = builder.header(name, value);
         }
@@ -349,6 +378,9 @@ pub(crate) struct State {
 struct InstanceLimiter {
     budget: usize,
     used: usize,
+    /// A growth was refused or failed: the trap that follows is the plugin running out of
+    /// memory.
+    out_of_memory: bool,
 }
 
 /// What a table element is counted as: a reference.
@@ -356,7 +388,11 @@ const TABLE_ELEMENT_BYTES: usize = size_of::<usize>();
 
 impl InstanceLimiter {
     fn new(budget: usize) -> Self {
-        Self { budget, used: 0 }
+        Self {
+            budget,
+            used: 0,
+            out_of_memory: false,
+        }
     }
 
     fn grow(&mut self, bytes: usize) -> wasmtime::Result<bool> {
@@ -365,10 +401,13 @@ impl InstanceLimiter {
                 self.used = total;
                 Ok(true)
             }
-            _ => wasmtime::bail!(
-                "out of memory: the plugin asked for more than its {} MiB",
-                self.budget >> 20
-            ),
+            _ => {
+                self.out_of_memory = true;
+                wasmtime::bail!(
+                    "the plugin asked for more than its {} MiB",
+                    self.budget >> 20
+                )
+            }
         }
     }
 }
@@ -384,7 +423,8 @@ impl ResourceLimiter for InstanceLimiter {
     }
 
     fn memory_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
-        Err(error.context("out of memory"))
+        self.out_of_memory = true;
+        Err(error)
     }
 
     fn table_growing(
@@ -401,7 +441,8 @@ impl ResourceLimiter for InstanceLimiter {
     }
 
     fn table_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
-        Err(error.context("out of memory"))
+        self.out_of_memory = true;
+        Err(error)
     }
 
     fn instances(&self) -> usize {
@@ -515,8 +556,14 @@ pub struct Sandbox {
 
 impl Sandbox {
     fn budget(&mut self, budget: Duration) {
-        self.store.data_mut().deadline = Instant::now() + budget;
+        let state = self.store.data_mut();
+        state.deadline = Instant::now() + budget;
+        state.limits.out_of_memory = false;
         self.store.set_epoch_deadline(1);
+    }
+
+    fn trap(&self, error: wasmtime::Error) -> CallError {
+        trap(error, &self.store.data().limits)
     }
 
     pub async fn manifest(&mut self) -> Result<String, CallError> {
@@ -524,7 +571,7 @@ impl Sandbox {
         self.plugin
             .call_manifest(&mut self.store)
             .await
-            .map_err(trap)
+            .map_err(|e| self.trap(e))
     }
 
     pub async fn on_event(&mut self, kind: &str, payload: &str) -> Result<(), CallError> {
@@ -532,7 +579,7 @@ impl Sandbox {
         self.plugin
             .call_on_event(&mut self.store, kind, payload)
             .await
-            .map_err(trap)?
+            .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 
@@ -541,7 +588,7 @@ impl Sandbox {
         self.plugin
             .call_run_task(&mut self.store, name)
             .await
-            .map_err(trap)?
+            .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 
@@ -550,7 +597,7 @@ impl Sandbox {
         self.metadata
             .call_lookup(&mut self.store, query)
             .await
-            .map_err(trap)?
+            .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 
@@ -570,19 +617,18 @@ impl Sandbox {
         routes
             .call_handle(&mut self.store, request)
             .await
-            .map_err(trap)?
+            .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 }
 
-fn trap(error: wasmtime::Error) -> CallError {
+/// What a failed call into the instance means, for the admin.
+fn trap(error: wasmtime::Error, limits: &InstanceLimiter) -> CallError {
     let message = match error.downcast_ref::<wasmtime::Trap>() {
+        _ if limits.out_of_memory => format!("it ran out of memory ({error:#})"),
         Some(wasmtime::Trap::Interrupt) => "it ran out of time".to_owned(),
         Some(wasmtime::Trap::UnreachableCodeReached) => {
             "it stopped with an error (a panic); see the server log".to_owned()
-        }
-        _ if format!("{error:#}").contains("memory") => {
-            format!("it ran out of memory ({error:#})")
         }
         _ => format!("{error:#}"),
     };
@@ -680,5 +726,21 @@ mod tests {
         assert!(limiter.table_growing(0, fits, None).unwrap());
         assert!(limiter.table_growing(fits, 2 * fits, None).is_err());
         assert!(limiter.table_growing(0, usize::MAX, None).is_err());
+    }
+
+    #[test]
+    fn only_a_refused_growth_is_out_of_memory() {
+        let mut limiter = InstanceLimiter::new(1 << 20);
+        let guest_bug = wasmtime::Error::from(wasmtime::Trap::MemoryOutOfBounds);
+        let CallError::Trap(message) = trap(guest_bug, &limiter) else {
+            panic!("not a trap");
+        };
+        assert!(!message.contains("out of memory"), "{message}");
+
+        let refused = limiter.memory_growing(0, 2 << 20, None).unwrap_err();
+        let CallError::Trap(message) = trap(refused, &limiter) else {
+            panic!("not a trap");
+        };
+        assert!(message.contains("out of memory"), "{message}");
     }
 }

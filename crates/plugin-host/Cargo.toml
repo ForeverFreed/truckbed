@@ -21,8 +21,15 @@ tracing.workspace = true
 wasmtime.workspace = true
 wasmtime-wasi.workspace = true
 
+[features]
+# `Limits::extra_hosts`, for tests against a local mock server. Only this crate's own tests
+# turn it on (the dev-dependency on itself below): no server build can have it.
+test-hosts = []
+
 [dev-dependencies]
 tempfile.workspace = true
+truckbed-plugin-host = { workspace = true, features = ["test-hosts"] }
+utoipa.workspace = true
 wiremock.workspace = true
 
 [lints]

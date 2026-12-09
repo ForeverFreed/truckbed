@@ -148,6 +148,9 @@ macro_rules! export_plugin {
 pub mod log {
     use super::host::{self, LogLevel};
 
+    pub fn trace(message: &str) {
+        host::log(LogLevel::Trace, message);
+    }
     pub fn debug(message: &str) {
         host::log(LogLevel::Debug, message);
     }
