@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { onlineManager } from "@tanstack/react-query";
 import { createReachability } from "../src/api/reachability";
 import { keyedDebounce } from "../src/lib/debounce";
 import type { Timers } from "../src/lib/timers";
@@ -132,5 +133,39 @@ test.describe("debouncing invalidations", () => {
     later.cancel();
     await clock.advance(10_000);
     expect(fired).toEqual(["libraries", "items"]);
+  });
+});
+
+/**
+ * Modules that talk to the server set up the page's connection watch when they load: give
+ * them a `window` whose timers never run, then load them.
+ */
+async function loadApi() {
+  if (!("window" in globalThis)) Object.assign(globalThis, { window: { addEventListener: () => {}, setTimeout: () => 0, clearTimeout: () => {} } });
+  return import("../src/api/client");
+}
+
+test.describe("requests", () => {
+  test.afterEach(() => onlineManager.setOnline(true));
+
+  test("only a network failure marks the server unreachable", async () => {
+    const { call, ApiError, hasCode } = await loadApi();
+    // A body that isn't JSON (a proxy's page with a 200): an answer came, so the app stays online.
+    const malformed = await call(Promise.reject(new SyntaxError("Unexpected token '<'"))).catch((e: unknown) => e);
+    expect(malformed).toBeInstanceOf(SyntaxError);
+    expect(onlineManager.isOnline()).toBe(true);
+    // A middleware's own error is passed on as it is.
+    const own = new RangeError("middleware");
+    expect(await call(Promise.reject(own)).catch((e: unknown) => e)).toBe(own);
+    expect(onlineManager.isOnline()).toBe(true);
+    // An abort is the caller's.
+    const abort = new DOMException("aborted", "AbortError");
+    expect(await call(Promise.reject(abort)).catch((e: unknown) => e)).toBe(abort);
+    expect(onlineManager.isOnline()).toBe(true);
+    // fetch's TypeError: no answer at all.
+    const lost = await call(Promise.reject(new TypeError("Failed to fetch"))).catch((e: unknown) => e);
+    expect(lost).toBeInstanceOf(ApiError);
+    expect(hasCode(lost, "network")).toBe(true);
+    expect(onlineManager.isOnline()).toBe(false);
   });
 });

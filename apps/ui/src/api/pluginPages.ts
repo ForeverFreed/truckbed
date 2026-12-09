@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, ApiError } from "./client";
-import { reportUnreachable } from "./connection";
+import { api, ApiError, requestFailed } from "./client";
 
 /**
  * A plugin's own routes (`/api/v1/plugins/{id}/http{path}`, `docs/plugins.md` Routes), called
@@ -69,9 +68,7 @@ export async function callPluginRoute(pluginId: string, path: string, request: P
               ? await api.PUT(ROUTE, withAny)
               : await api.PATCH(ROUTE, withAny));
   } catch (e) {
-    if (e instanceof DOMException && e.name === "AbortError") throw e;
-    reportUnreachable();
-    throw new ApiError(0, "network", e instanceof Error ? e.message : String(e));
+    requestFailed(e);
   }
   const bytes = response.ok ? data : await (errorBody ?? Promise.resolve(undefined));
   return {
