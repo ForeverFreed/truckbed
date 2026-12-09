@@ -9,6 +9,7 @@ import { Button } from "@/components/Button";
 import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { Notice } from "@/components/Notice";
 import { ServerBrand } from "@/components/ServerMark";
+import { browserName } from "@/lib/browserName";
 import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
 import { usePageTitle } from "@/lib/pageTitle";
@@ -307,34 +308,4 @@ function PasskeyButton({
       {label}
     </Button>
   );
-}
-
-/** A readable device name for the session list, e.g. "Chrome on Linux". */
-export function browserName(): string {
-  const ua = navigator.userAgent;
-  const browser = /Edg\//.test(ua)
-    ? "Edge"
-    : /Firefox\//.test(ua)
-      ? "Firefox"
-      : /Chrome\//.test(ua)
-        ? "Chrome"
-        : /Safari\//.test(ua)
-          ? "Safari"
-          : "Browser";
-  const os = /Windows/.test(ua)
-    ? "Windows"
-    : /Android/.test(ua)
-      ? "Android"
-      : /iPhone|iPad/.test(ua)
-        ? "iOS"
-        : /Mac OS/.test(ua)
-          ? "macOS"
-          : /Web0S|webOS/.test(ua)
-            ? "webOS"
-            : /Tizen/.test(ua)
-              ? "Tizen"
-              : /Linux/.test(ua)
-                ? "Linux"
-                : "";
-  return os ? `${browser} on ${os}` : browser;
 }

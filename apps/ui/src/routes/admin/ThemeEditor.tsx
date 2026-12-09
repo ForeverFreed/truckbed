@@ -1,5 +1,5 @@
 import type { Theme, ThemeColors } from "@truckbed/api-client";
-import { ChevronLeft, CircleAlert, CircleCheck, Home, Info, Search, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck, Home, Info, Search, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -11,8 +11,8 @@ import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Page } from "@/components/Page";
 import { Select } from "@/components/Select";
-import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState, NotFound } from "@/components/States";
+import { SubpageBack, SubpageSkeleton } from "@/components/Subpage";
 import { themeName } from "@/components/ThemePicker";
 import { toast } from "@/components/Toast";
 import { cx } from "@/lib/cx";
@@ -21,8 +21,6 @@ import { settle } from "@/lib/settle";
 import { COLOR_NAMES, themeProps } from "@/lib/theme";
 import { colorsOf, contrastIssues, isHex, schemeOf, unreadable, type ColorName } from "@/lib/themeColors";
 import { useLeaveGuard } from "@/lib/useBackToClose";
-import { useMediaQuery } from "@/lib/useMediaQuery";
-import st from "@/routes/settings/Settings.module.css";
 import shared from "@/styles/shared.module.css";
 import s from "./Appearance.module.css";
 import "@/i18n/admin";
@@ -71,14 +69,7 @@ const GROUPS = [
 export default function ThemeEditor({ id }: { id: string | null }) {
   const { t } = useTranslation();
   const catalog = useThemes();
-  // Phones have the same link in the top bar (the settings area sets it).
-  const phone = !useMediaQuery("(min-width: 900px)");
-  const back = phone ? null : (
-    <Link to={LIST} className={cx(st.backLink, st.subpageBack)}>
-      <Icon icon={ChevronLeft} size="sm" className={st.backIcon} />
-      {t("admin.appearance.backToList")}
-    </Link>
-  );
+  const back = <SubpageBack to={LIST} label={t("admin.appearance.backToList")} />;
   if (catalog.error && !catalog.data)
     return (
       <>
@@ -90,11 +81,7 @@ export default function ThemeEditor({ id }: { id: string | null }) {
     return (
       <>
         {back}
-        <Delayed>
-          <div className={st.subpageLoading}>
-            <SkeletonText lines={6} />
-          </div>
-        </Delayed>
+        <SubpageSkeleton />
       </>
     );
   const theme = id === null ? null : catalog.data.themes.find((x) => x.id === id && !x.builtin);

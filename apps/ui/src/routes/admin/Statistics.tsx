@@ -1,21 +1,17 @@
-import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMostPlayed, useUserTotals, type Period, type RankedTitle, type UserTotals } from "@/api/history";
 import { useUsers } from "@/api/queries";
 import { DataTable, type Column } from "@/components/DataTable";
-import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState, NotFound } from "@/components/States";
-import { cx } from "@/lib/cx";
+import { SubpageBack, SubpageSkeleton } from "@/components/Subpage";
 import { formatDate, formatNumber } from "@/lib/format";
 import { usePermissions } from "@/lib/session";
-import { useMediaQuery } from "@/lib/useMediaQuery";
 import { HistorySection, PeriodPicker, playedText, StatisticsPanel, usePeriod } from "@/routes/settings/HistoryParts";
 import h from "@/routes/settings/History.module.css";
-import st from "@/routes/settings/Settings.module.css";
 import shared from "@/styles/shared.module.css";
 import "@/i18n/account";
 import "@/i18n/admin";
@@ -157,14 +153,7 @@ function UserPage({ id }: { id: number | null }) {
   const can = usePermissions();
   const account = useUsers().data?.find((u) => u.id === id);
   const locked = account && !account.permissions.every(can) ? t("admin.users.beyondYou") : undefined;
-  // Phones have the same link in the top bar (the settings area sets it).
-  const phone = !useMediaQuery("(min-width: 900px)");
-  const back = phone ? null : (
-    <Link to={`/admin/statistics${period ? `?days=${period}` : ""}`} className={cx(st.backLink, st.subpageBack)}>
-      <Icon icon={ChevronLeft} size="sm" className={st.backIcon} />
-      {t("statistics.backToList")}
-    </Link>
-  );
+  const back = <SubpageBack to={`/admin/statistics${period ? `?days=${period}` : ""}`} label={t("statistics.backToList")} />;
   if (id === null || (totals.data && !user))
     return (
       <>
@@ -183,11 +172,7 @@ function UserPage({ id }: { id: number | null }) {
     return (
       <>
         {back}
-        <Delayed>
-          <div className={st.subpageLoading}>
-            <SkeletonText lines={6} />
-          </div>
-        </Delayed>
+        <SubpageSkeleton />
       </>
     );
   return (

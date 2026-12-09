@@ -4,13 +4,11 @@ import { useTranslation } from "react-i18next";
 import { useLogout } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { ServerBrand } from "@/components/ServerMark";
+import { SecondStepSetup } from "@/components/SignInMethods";
 import { cx } from "@/lib/cx";
 import { UserContext } from "@/lib/session";
-import { webauthnAvailable } from "@/lib/webauthn";
 import a from "@/routes/Auth.module.css";
 import { usePageTitle } from "@/lib/pageTitle";
-import { AuthenticatorSection, PasskeySection } from "./Security";
-import s from "./Security.module.css";
 import "@/i18n/account";
 
 /**
@@ -30,10 +28,7 @@ export default function ForcedSetup({ user }: { user: User }) {
           <ServerBrand />
           <h1 className={a.title}>{t("security.forcedTitle")}</h1>
           <p className={a.lead}>{t("security.forcedLead")}</p>
-          <div className={s.stack}>
-            <AuthenticatorSection forced />
-            {webauthnAvailable() && <PasskeySection />}
-          </div>
+          <SecondStepSetup />
           <div>
             <Button variant="ghost" icon={LogOut} onClick={() => logout.mutate()} loading={logout.isPending}>
               {t("profile.signOut")}

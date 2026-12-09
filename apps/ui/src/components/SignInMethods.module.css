@@ -1,4 +1,4 @@
-/* My settings → Security (DESIGN.md §11): two-step sign-in and passkeys. */
+/* The ways to add a second sign-in step (SignInMethods.tsx, DESIGN.md §11): two-step sign-in and passkeys. */
 
 .stack {
   display: flex;

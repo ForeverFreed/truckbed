@@ -57,6 +57,11 @@ export const en = {
     restartTimeout: "The server didn't come back after restarting. Check that it's running, then reload this page.",
     unexpectedAnswer: "The server's answer wasn't one this app understands. Reload the page and try again.",
   },
+  /** The name a browser gives itself in your list of signed-in devices. */
+  device: {
+    browser: "Browser",
+    browserOn: "{{browser}} on {{os}}",
+  },
   states: {
     notFoundTitle: "This item no longer exists",
     notFoundBody: "It may have been removed from the library.",
