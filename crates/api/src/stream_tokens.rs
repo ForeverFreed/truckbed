@@ -34,7 +34,7 @@ pub struct StreamGrant {
 impl StreamGrant {
     /// Whether this grant covers a GET of `path` (below `/api/v1`) with query `file_id`.
     pub fn allows(&self, path: &str, file_id_param: Option<i64>) -> bool {
-        let path = path.strip_prefix("/api/v1").unwrap_or(path);
+        let path = path.strip_prefix(truckbed_core::API_PREFIX).unwrap_or(path);
         let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
         let item = self.item_id.to_string();
         let file = self.file_id.to_string();

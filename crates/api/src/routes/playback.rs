@@ -27,20 +27,6 @@ use crate::error::{ApiError, ApiResult};
 use crate::playbacks::{NewPlayback, Playback, Playbacks, RemotePlace, finish};
 use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
 
-#[cfg(test)]
-mod subtitle_offset_tests {
-    use super::PlaybackRequest;
-
-    #[test]
-    fn accepts_and_defaults_subtitle_offset() {
-        let explicit: PlaybackRequest =
-            serde_json::from_str(r#"{"subtitleOffsetMs":-1500}"#).unwrap();
-        assert_eq!(explicit.subtitle_offset_ms, -1500);
-        let default: PlaybackRequest = serde_json::from_str("{}").unwrap();
-        assert_eq!(default.subtitle_offset_ms, 0);
-    }
-}
-
 /// HDR shown on an SDR client without GPU tone-mapping is tone-mapped on the CPU: re-encode
 /// at most this high, or the encoder can't keep up with playback (1080p x264 on one core
 /// still runs ahead of realtime).
@@ -127,7 +113,7 @@ async fn device_of(state: &AppState, current: &CurrentUser) -> (String, String) 
     truckbed_db::sessions::list_for_user(&state.db, current.user.id)
         .await
         .ok()
-        .and_then(|all| all.into_iter().find(|s| s.id == current.session_id))
+        .and_then(|all| all.into_iter().find(|s| Some(s.id) == current.session_id))
         .map(|s| (s.device_name, s.client))
         .unwrap_or_default()
 }
@@ -262,7 +248,11 @@ pub async fn start_playback(
     let mut info = PlaybackInfo {
         mode: d.mode,
         reasons: d.reasons.clone(),
-        url: format!("/api/v1/items/{id}/stream?fileId={}", file.id),
+        url: format!(
+            "{}/items/{id}/stream?fileId={}",
+            truckbed_core::API_PREFIX,
+            file.id
+        ),
         session_id: None,
         file_id: file.id,
         duration_ms: file.duration_ms,
@@ -409,7 +399,11 @@ pub async fn start_playback(
         replaces,
         place,
     );
-    info.url = format!("/api/v1/playback/{}/master.m3u8", session.id);
+    info.url = format!(
+        "{}/playback/{}/master.m3u8",
+        truckbed_core::API_PREFIX,
+        session.id
+    );
     info.session_id = Some(session.id.clone());
     if req.stream_token {
         info.stream_token = Some(state.stream_tokens.issue(
@@ -916,4 +910,18 @@ pub async fn hardware(
     _manager: ManageSettings,
 ) -> Json<truckbed_transcode::HardwareInfo> {
     Json(state.hardware.clone())
+}
+
+#[cfg(test)]
+mod subtitle_offset_tests {
+    use super::PlaybackRequest;
+
+    #[test]
+    fn accepts_and_defaults_subtitle_offset() {
+        let explicit: PlaybackRequest =
+            serde_json::from_str(r#"{"subtitleOffsetMs":-1500}"#).unwrap();
+        assert_eq!(explicit.subtitle_offset_ms, -1500);
+        let default: PlaybackRequest = serde_json::from_str("{}").unwrap();
+        assert_eq!(default.subtitle_offset_ms, 0);
+    }
 }

@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::{IntoParams, ToSchema};
 
+use truckbed_db::audit::AuditAction;
+
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageSettings, SettingsAdmin};
 
@@ -150,23 +152,81 @@ fn apply_live(state: &AppState, s: &SettingsAdmin, saved: &truckbed_settings::Se
     }
 }
 
+/// Refuses a save that sends fields environment variables set. `prefix` is the table's
+/// part of their `section.key` names, e.g. `transcoding.` or `plugin.<id>.`.
+pub(crate) fn reject_env_overrides(
+    s: &SettingsAdmin,
+    prefix: &str,
+    values: &Map<String, Value>,
+) -> ApiResult<()> {
+    let overridden: Vec<String> = s
+        .registry
+        .env_overrides()
+        .into_iter()
+        .filter(|k| {
+            k.strip_prefix(prefix)
+                .is_some_and(|field| values.contains_key(field))
+        })
+        .collect();
+    if overridden.is_empty() {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(format!(
+        "set by environment variables, change them there: {}",
+        overridden.join(", ")
+    )))
+}
+
+/// Checks the request's `If-Match` against the table's `current` version: 412
+/// `settings_changed` when someone else saved since. No header, or `*`, always matches.
+/// `table` names it in the message, e.g. `transcoding` or `plugin.<id>`.
+pub(crate) fn check_if_match(headers: &HeaderMap, current: &str, table: &str) -> ApiResult<()> {
+    let Some(expected) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) else {
+        return Ok(());
+    };
+    let expected = expected.trim().trim_matches('"');
+    if expected != "*" && expected != current {
+        return Err(ApiError::new(
+            StatusCode::PRECONDITION_FAILED,
+            "settings_changed",
+            format!("[{table}] was changed by someone else since you loaded it"),
+        ));
+    }
+    Ok(())
+}
+
+/// Records `changes` (already masked) in the settings audit log, if there are any.
+pub(crate) async fn record_changes(
+    state: &AppState,
+    user: &CurrentUser,
+    action: AuditAction,
+    changes: &[truckbed_settings::SettingChange],
+) -> ApiResult<()> {
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let json = serde_json::to_string(changes).map_err(ApiError::internal)?;
+    truckbed_db::audit::record(&state.db, user.user.id, &user.user.username, action, &json).await?;
+    for c in changes {
+        tracing::info!(user = %user.user.username, setting = %format!("{}.{}", c.section, c.key), "setting changed");
+    }
+    Ok(())
+}
+
 /// Records what changed between `before` and `after`, if anything did, and notes when
 /// existing titles need a metadata refresh to show the change.
 async fn audit(
     state: &AppState,
     s: &SettingsAdmin,
     user: &CurrentUser,
-    action: &str,
+    action: AuditAction,
     before: &truckbed_settings::Settings,
     after: &truckbed_settings::Settings,
 ) -> ApiResult<()> {
     let changes = s.registry.diff(before, after);
-    if changes.is_empty() {
-        return Ok(());
-    }
-    let json = serde_json::to_string(&changes).map_err(ApiError::internal)?;
-    truckbed_db::audit::record(&state.db, user.user.id, &user.user.username, action, &json).await?;
-    if s.registry.needs_metadata_refresh(&changes)
+    record_changes(state, user, action, &changes).await?;
+    if !changes.is_empty()
+        && s.registry.needs_metadata_refresh(&changes)
         && !truckbed_db::libraries::list(&state.db).await?.is_empty()
     {
         truckbed_db::meta::set(
@@ -175,9 +235,6 @@ async fn audit(
             "1",
         )
         .await?;
-    }
-    for c in &changes {
-        tracing::info!(user = %user.user.username, setting = %format!("{}.{}", c.section, c.key), "setting changed");
     }
     Ok(())
 }
@@ -220,36 +277,15 @@ pub async fn put_section(
     Json(values): Json<Map<String, Value>>,
 ) -> ApiResult<Json<SettingsView>> {
     let s = admin(&state)?;
-    let overridden: Vec<String> = s
-        .registry
-        .env_overrides()
-        .into_iter()
-        .filter(|k| {
-            k.split_once('.')
-                .is_some_and(|(sec, key)| sec == section && values.contains_key(key))
-        })
-        .collect();
-    if !overridden.is_empty() {
-        return Err(ApiError::bad_request(format!(
-            "set by environment variables, change them there: {}",
-            overridden.join(", ")
-        )));
-    }
+    reject_env_overrides(s, &format!("{section}."), &values)?;
     let _guard = s.write_lock.lock().await;
     let before = load_saved(s).await?;
-    if let Some(expected) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) {
-        let expected = expected.trim().trim_matches('"');
-        let current = s.registry.versions(&before);
-        let Some(current) = current.get(&section) else {
-            return Err(ApiError::not_found("settings section"));
-        };
-        if expected != "*" && expected != current {
-            return Err(ApiError::new(
-                StatusCode::PRECONDITION_FAILED,
-                "settings_changed",
-                format!("[{section}] was changed by someone else since you loaded it"),
-            ));
-        }
+    if headers.contains_key(header::IF_MATCH) {
+        let versions = s.registry.versions(&before);
+        let current = versions
+            .get(&section)
+            .ok_or_else(|| ApiError::not_found("settings section"))?;
+        check_if_match(&headers, current, &section)?;
     }
     let path = s.config_file.clone();
     let registry = s.registry.clone();
@@ -259,7 +295,15 @@ pub async fn put_section(
             .map_err(ApiError::internal)?
             .map_err(invalid)?;
     apply_live(&state, s, &saved.settings);
-    audit(&state, s, &user, "save", &before, &saved.settings).await?;
+    audit(
+        &state,
+        s,
+        &user,
+        AuditAction::Save,
+        &before,
+        &saved.settings,
+    )
+    .await?;
     Ok(Json(view(&state, s, &saved.settings).await?))
 }
 
@@ -281,7 +325,7 @@ pub async fn audit_log(
                 at: e.at,
                 user_id: e.user_id,
                 username: e.username,
-                action: e.action,
+                action: e.action.as_str().to_owned(),
                 changes: serde_json::from_str(&e.changes).unwrap_or_default(),
             })
             .collect(),
@@ -354,7 +398,15 @@ pub async fn import(
         .map_err(invalid)?;
     apply_live(&state, s, &saved.settings);
     super::plugins::reload_all_settings(&state).await;
-    audit(&state, s, &user, "import", &before, &saved.settings).await?;
+    audit(
+        &state,
+        s,
+        &user,
+        AuditAction::Import,
+        &before,
+        &saved.settings,
+    )
+    .await?;
     Ok(Json(view(&state, s, &saved.settings).await?))
 }
 
@@ -385,4 +437,28 @@ pub async fn restart(
         state.lifecycle.request_restart();
     });
     Ok(StatusCode::ACCEPTED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn if_match_compares_the_version() {
+        let with = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::IF_MATCH, value.parse().unwrap());
+            headers
+        };
+        assert!(check_if_match(&HeaderMap::new(), "v1", "server").is_ok());
+        assert!(check_if_match(&with("*"), "v1", "server").is_ok());
+        assert!(check_if_match(&with("\"v1\""), "v1", "server").is_ok());
+        let stale = check_if_match(&with("v0"), "v1", "plugin.demo").unwrap_err();
+        assert_eq!(stale.code(), "settings_changed");
+        assert!(
+            stale.message().contains("[plugin.demo]"),
+            "{}",
+            stale.message()
+        );
+    }
 }

@@ -291,15 +291,21 @@ impl PendingSteps {
 
     /// Takes a step out (it's used up or replaced).
     pub fn take(&self, token: &str) -> Option<Pending> {
-        let mut entries = self.entries.lock().expect("pending lock");
-        let (pending, expires) = entries.remove(token)?;
-        (expires > Instant::now()).then_some(pending)
+        self.take_with_expiry(token).map(|(pending, _)| pending)
     }
 
-    /// Puts a step back with its remaining time (e.g. a wrong code that may be retried).
-    pub fn put_back(&self, token: String, pending: Pending, ttl_left: Duration) {
+    /// Takes a step out along with when it expires, for a step that may be put back.
+    pub fn take_with_expiry(&self, token: &str) -> Option<(Pending, Instant)> {
         let mut entries = self.entries.lock().expect("pending lock");
-        entries.insert(token, (pending, Instant::now() + ttl_left));
+        let (pending, expires) = entries.remove(token)?;
+        (expires > Instant::now()).then_some((pending, expires))
+    }
+
+    /// Puts a taken step back with the expiry `take_with_expiry` returned (e.g. a wrong code
+    /// that may be retried), so retries never extend the step.
+    pub fn put_back(&self, token: String, pending: Pending, expires: Instant) {
+        let mut entries = self.entries.lock().expect("pending lock");
+        entries.insert(token, (pending, expires));
     }
 
     /// Runs `f` on a live step without taking it.
@@ -369,6 +375,23 @@ impl Accounts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn put_back_keeps_the_original_expiry() {
+        let steps = PendingSteps::default();
+        let mfa = |failures| Pending::Mfa {
+            user_id: 1,
+            device: "d".into(),
+            client: "c".into(),
+            failures,
+        };
+        let token = steps.insert(mfa(0), Duration::from_secs(60)).unwrap();
+        let (_, expires) = steps.take_with_expiry(&token).unwrap();
+        steps.put_back(token.clone(), mfa(1), expires);
+        let (taken, again) = steps.take_with_expiry(&token).unwrap();
+        assert!(matches!(taken, Pending::Mfa { failures: 1, .. }));
+        assert_eq!(again, expires, "a retry doesn't extend the step");
+    }
 
     #[test]
     fn networks() {

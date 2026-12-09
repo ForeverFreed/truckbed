@@ -102,6 +102,9 @@ pub enum Refusal {
         max = notifications::MAX_DESTINATIONS
     )]
     TooManyDestinations,
+    /// The invite followed for a sign-up is used up, expired or deleted.
+    #[error("this invite link doesn't work any more: ask for a new one")]
+    InviteUnusable,
 }
 
 impl DbError {

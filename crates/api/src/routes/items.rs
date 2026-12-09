@@ -480,14 +480,15 @@ pub async fn image(
     Ok(response)
 }
 
-/// Writes a scaled-down copy (never upscales; small sources are copied as-is).
+/// Writes a scaled-down copy (never upscales; small sources are copied as-is), turned
+/// upright.
 fn resize(src: &FsPath, dst: &FsPath, width: u32, keep_png: bool) -> Result<(), String> {
-    let img = image::ImageReader::open(src)
-        .map_err(|e| e.to_string())?
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?;
+    let img = crate::images::decode(
+        image::ImageReader::open(src)
+            .map_err(|e| e.to_string())?
+            .with_guessed_format()
+            .map_err(|e| e.to_string())?,
+    )?;
     let img = if img.width() > width {
         let height = (u64::from(img.height()) * u64::from(width) / u64::from(img.width().max(1)))
             .max(1) as u32;
@@ -597,15 +598,10 @@ pub async fn progress(
         ));
     }
     let duration = req.duration_ms.or(item.runtime_ms);
+    let position_ms = req.position_ms.max(0);
     let was_played = user_data::get(&state.db, current.user.id, id).await?.played;
-    let played = user_data::set_progress(
-        &state.db,
-        current.user.id,
-        id,
-        req.position_ms.max(0),
-        duration,
-    )
-    .await?;
+    let played =
+        user_data::set_progress(&state.db, current.user.id, id, position_ms, duration).await?;
     // Reports keep coming while a finished title sits paused: it became played once.
     if played && !was_played {
         state.bus.publish(Event::ItemPlayed {
@@ -617,7 +613,7 @@ pub async fn progress(
         state.bus.publish(Event::PlaybackProgress {
             user_id: current.user.id,
             item_id: id,
-            position_ms: req.position_ms,
+            position_ms,
         });
     }
     let mut session_ended = false;
@@ -625,7 +621,7 @@ pub async fn progress(
     if let Some(session) = &req.session_id {
         match state
             .playbacks
-            .report(session, current.user.id, req.state, req.position_ms.max(0))
+            .report(session, current.user.id, req.state, position_ms)
         {
             Some(Some(event)) => state.bus.publish(event),
             Some(None) => {}
@@ -669,9 +665,13 @@ async fn set_played(
         played,
     });
     let data = user_data::get(&state.db, current.user.id, id).await?;
+    // Series and seasons have no row of their own: they are watched when every episode is.
+    let watched = items::watched(&state.db, id, current.user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("item"))?;
     Ok(Json(UserDataDto {
         position_ms: data.position_ms,
-        played: data.played || played,
+        played: watched,
     }))
 }
 
@@ -717,20 +717,8 @@ pub async fn refresh(
 /// The item and everything below it, marked for a metadata refresh.
 async fn refresh_ids(state: &AppState, current: &CurrentUser, id: i64) -> ApiResult<Vec<i64>> {
     let item = visible_item(state, current, id).await?;
-    let mut ids = vec![item.id];
-    if matches!(item.kind, ItemKind::Series | ItemKind::Season) {
-        let mut frontier = vec![item.id];
-        while let Some(parent) = frontier.pop() {
-            for child in items::children(&state.db, parent, current.user.id).await? {
-                ids.push(child.summary.id);
-                frontier.push(child.summary.id);
-            }
-        }
-    }
-    for id in &ids {
-        items::clear_metadata_refreshed(&state.db, *id).await?;
-    }
-    Ok(ids)
+    let descendants = matches!(item.kind, ItemKind::Series | ItemKind::Season);
+    Ok(items::clear_metadata_refreshed(&state.db, item.id, descendants).await?)
 }
 
 const BULK_MAX: usize = 1000;
@@ -833,5 +821,15 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(left, ["poster-320-1.jpg"], "no temp file stays behind");
+    }
+
+    #[test]
+    fn artwork_past_the_size_limit_is_not_decoded() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("poster.png");
+        image::GrayImage::new(12_001, 1).save(&src).unwrap();
+        let dst = dir.path().join("poster-320-1.jpg");
+        assert!(resize(&src, &dst, 320, false).is_err());
+        assert!(!dst.exists());
     }
 }

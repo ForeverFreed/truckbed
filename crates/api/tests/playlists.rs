@@ -5,48 +5,9 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{Harness, movie, role, user};
+use common::{Harness, movie, role, series, user};
 use serde_json::{Value, json};
 use truckbed_db::sqlx;
-
-/// A shows library with one series of two seasons, two episodes each, made out of order so
-/// the order has to come from the numbers. Returns `(library, series, [seasons],
-/// [episodes in order])`.
-async fn series(h: &Harness, title: &str) -> (i64, i64, [i64; 2], [i64; 4]) {
-    let lib = truckbed_db::libraries::create(
-        &h.state.db,
-        &format!("{title} library"),
-        truckbed_core::model::LibraryKind::Shows,
-        &[],
-    )
-    .await
-    .unwrap();
-    let insert = async |parent: Option<i64>, kind: &str, name: &str, index: Option<i32>| -> i64 {
-        sqlx::query_scalar(
-            "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title,
-                 index_number, runtime_ms, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 60000, 0, 0) RETURNING id",
-        )
-        .bind(lib)
-        .bind(parent)
-        .bind(kind)
-        .bind(format!("{kind}:{title}:{name}"))
-        .bind(name)
-        .bind(name.to_lowercase())
-        .bind(index)
-        .fetch_one(h.state.db.pool())
-        .await
-        .unwrap()
-    };
-    let show = insert(None, "series", title, None).await;
-    let s2 = insert(Some(show), "season", "Season 2", Some(2)).await;
-    let s1 = insert(Some(show), "season", "Season 1", Some(1)).await;
-    let s2e2 = insert(Some(s2), "episode", "Two two", Some(2)).await;
-    let s2e1 = insert(Some(s2), "episode", "Two one", Some(1)).await;
-    let s1e2 = insert(Some(s1), "episode", "One two", Some(2)).await;
-    let s1e1 = insert(Some(s1), "episode", "One one", Some(1)).await;
-    (lib, show, [s1, s2], [s1e1, s1e2, s2e1, s2e2])
-}
 
 async fn create(h: &Harness, token: &str, name: &str) -> i64 {
     let r = h

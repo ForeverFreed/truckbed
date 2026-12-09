@@ -251,6 +251,8 @@ pub async fn update_user(
             disabled: req.disabled,
             email,
             email_verified,
+            // A confirmed address leaves nothing to wait for.
+            awaiting_email: (email_verified == Some(true)).then_some(false),
         },
         actor.user.permissions,
     )
@@ -258,11 +260,8 @@ pub async fn update_user(
     if !updated {
         return Err(ApiError::not_found("user"));
     }
-    if email_verified == Some(true) {
-        users::set_awaiting_email(&state.db, id, false).await?;
-    }
     if sign_out {
-        let keep = (id == actor.user.id).then_some(actor.session_id);
+        let keep = actor.session_id.filter(|_| id == actor.user.id);
         sessions::delete_for_user(&state.db, id, keep).await?;
     }
     state.bus.publish(Event::UserUpdated { user_id: id });
@@ -459,7 +458,7 @@ pub async fn my_devices(
     current: CurrentUser,
 ) -> ApiResult<Json<Vec<DeviceDto>>> {
     let list = sessions::list_for_user(&state.db, current.user.id).await?;
-    Ok(Json(devices(list, Some(current.session_id))))
+    Ok(Json(devices(list, current.session_id)))
 }
 
 /// Signs one of your devices out.
@@ -484,7 +483,7 @@ pub async fn sign_out_other_devices(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> ApiResult<StatusCode> {
-    sessions::delete_for_user(&state.db, current.user.id, Some(current.session_id)).await?;
+    sessions::delete_for_user(&state.db, current.user.id, current.session_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -501,7 +500,7 @@ pub async fn user_devices(
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
     let list = sessions::list_for_user(&state.db, id).await?;
-    Ok(Json(devices(list, Some(actor.session_id))))
+    Ok(Json(devices(list, actor.session_id)))
 }
 
 /// Signs a user out on every device. Your own current device stays signed in. Needs the
@@ -522,7 +521,7 @@ pub async fn sign_out_user(
         .await?
         .ok_or_else(|| ApiError::not_found("user"))?;
     within_reach(&actor.user, &target)?;
-    let keep = (id == actor.user.id).then_some(actor.session_id);
+    let keep = actor.session_id.filter(|_| id == actor.user.id);
     sessions::delete_for_user(&state.db, id, keep).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -586,28 +585,7 @@ const AVATAR_PX: u32 = 256;
 /// turns it upright, crops it to the centre square and re-encodes it as a small JPEG. The
 /// original never reaches the disk, so its metadata (location, camera) doesn't either.
 fn avatar_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
-    use image::ImageDecoder;
-    let unreadable = |e: image::ImageError| format!("not a picture this server can read ({e})");
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?;
-    if !matches!(
-        reader.format(),
-        Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
-    ) {
-        return Err("use a PNG, JPEG or WebP picture".into());
-    }
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(12_000);
-    limits.max_image_height = Some(12_000);
-    limits.max_alloc = Some(256 << 20);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(unreadable)?;
-    let orientation = decoder
-        .orientation()
-        .unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = image::DynamicImage::from_decoder(decoder).map_err(unreadable)?;
-    img.apply_orientation(orientation);
+    let img = crate::images::decode_upload(data)?;
     let side = img.width().min(img.height());
     let square = img.crop_imm(
         (img.width() - side) / 2,

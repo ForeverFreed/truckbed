@@ -26,15 +26,7 @@ pub struct PasswordConfirm {
 }
 
 async fn confirm_password(state: &AppState, user_id: i64, password: String) -> ApiResult<()> {
-    let key = format!("confirm:{user_id}");
-    if let Err(wait) = state.accounts.code_limiter.check(&key, None) {
-        return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
-    }
-    let hash = users::password_hash(&state.db, user_id)
-        .await?
-        .ok_or_else(ApiError::unauthorized)?;
-    if !truckbed_auth::verify_password(password, hash).await {
-        state.accounts.code_limiter.record_failure(&key, None);
+    if !check_own_password(state, user_id, password).await? {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "wrong_password",
@@ -42,6 +34,27 @@ async fn confirm_password(state: &AppState, user_id: i64, password: String) -> A
         ));
     }
     Ok(())
+}
+
+/// Whether `password` is the signed-in user's own password. Wrong guesses are counted per
+/// user, shared by every route that asks for it again, and too many answer 429.
+pub(crate) async fn check_own_password(
+    state: &AppState,
+    user_id: i64,
+    password: String,
+) -> ApiResult<bool> {
+    let key = format!("confirm:{user_id}");
+    if let Err(wait) = state.accounts.code_limiter.check(&key, None) {
+        return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
+    }
+    let hash = users::password_hash(&state.db, user_id)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
+    let valid = truckbed_auth::verify_password(password, hash).await;
+    if !valid {
+        state.accounts.code_limiter.record_failure(&key, None);
+    }
+    Ok(valid)
 }
 
 // ---------------------------------------------------------------------------------------

@@ -113,6 +113,9 @@ pub struct UserUpdate {
     /// `email_verified` says otherwise.
     pub email: Option<Option<String>>,
     pub email_verified: Option<bool>,
+    /// Whether the account waits for its owner to confirm their email address before it
+    /// can sign in.
+    pub awaiting_email: Option<bool>,
 }
 
 #[derive(FromRow)]
@@ -236,7 +239,7 @@ async fn replace_own_libraries(
     Ok(())
 }
 
-/// Creates an account, with nothing held back: for setup, sign-up and tests.
+/// Creates an account, with nothing held back: for sign-up and tests.
 pub async fn create(db: &Db, new: &NewUser) -> Result<i64> {
     create_as(db, new, Permissions::ALL).await
 }
@@ -244,9 +247,59 @@ pub async fn create(db: &Db, new: &NewUser) -> Result<i64> {
 /// Creates an account for someone whose role holds `cap`: a role with a permission beyond it
 /// is refused, and so is a library list for a role that always sees every library.
 pub async fn create_as(db: &Db, new: &NewUser, cap: Permissions) -> Result<i64> {
-    let now = now_ms();
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
-    let role = roles::resolve(&mut tx, new.role)
+    let id = insert(&mut tx, new, cap, false).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Creates the server's first account. `None`, with nothing written, when any account
+/// exists already.
+pub async fn create_first(db: &Db, new: &NewUser) -> Result<Option<i64>> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let any: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users)")
+        .fetch_one(&mut *tx)
+        .await?;
+    if any {
+        return Ok(None);
+    }
+    let id = insert(&mut tx, new, Permissions::ALL, false).await?;
+    tx.commit().await?;
+    Ok(Some(id))
+}
+
+/// What a sign-up adds to creating an account.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Signup {
+    /// The invite followed: one of its uses is counted with the account, or the account
+    /// isn't created ([`Refusal::InviteUnusable`]).
+    pub invite_id: Option<i64>,
+    /// The account waits for its owner to confirm their email address.
+    pub awaiting_email: bool,
+}
+
+/// Creates an account by sign-up: the invite's use and the account are written together.
+pub async fn create_signup(db: &Db, new: &NewUser, signup: Signup) -> Result<i64> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    if let Some(invite) = signup.invite_id
+        && !crate::accounts::use_invite(&mut tx, invite).await?
+    {
+        return Err(Refusal::InviteUnusable.into());
+    }
+    let id = insert(&mut tx, new, Permissions::ALL, signup.awaiting_email).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Inserts an account inside the caller's transaction, under `cap` (see [`create_as`]).
+async fn insert(
+    tx: &mut Transaction<'_, Sqlite>,
+    new: &NewUser,
+    cap: Permissions,
+    awaiting_email: bool,
+) -> Result<i64> {
+    let now = now_ms();
+    let role = roles::resolve(tx, new.role)
         .await?
         .ok_or(Refusal::RoleNotFound)?;
     if !cap.covers(role.permissions()) {
@@ -260,8 +313,8 @@ pub async fn create_as(db: &Db, new: &NewUser, cap: Permissions) -> Result<i64> 
     }
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO users (username, display_name, password_hash, role_id, library_access,
-             email, email_verified, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             email, email_verified, awaiting_email, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&new.username)
     .bind(&new.display_name)
@@ -270,9 +323,10 @@ pub async fn create_as(db: &Db, new: &NewUser, cap: Permissions) -> Result<i64> 
     .bind(new.library_access.as_str())
     .bind(&new.email)
     .bind(new.email.is_some() && new.email_verified)
+    .bind(awaiting_email)
     .bind(now)
     .bind(now)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(|e| match e {
         sqlx::Error::Database(d) if d.is_unique_violation() => {
@@ -284,8 +338,7 @@ pub async fn create_as(db: &Db, new: &NewUser, cap: Permissions) -> Result<i64> 
         }
         e => e.into(),
     })?;
-    replace_own_libraries(&mut tx, id, &new.library_ids).await?;
-    tx.commit().await?;
+    replace_own_libraries(tx, id, &new.library_ids).await?;
     Ok(id)
 }
 
@@ -312,16 +365,6 @@ pub async fn get_for_login(db: &Db, username: &str) -> Result<Option<(User, Stri
         return Ok(None);
     };
     Ok(get(db, id).await?.map(|user| (user, hash)))
-}
-
-/// Marks an account as waiting for its owner to confirm their email address (or not).
-pub async fn set_awaiting_email(db: &Db, id: i64, awaiting: bool) -> Result<()> {
-    sqlx::query("UPDATE users SET awaiting_email = ? WHERE id = ?")
-        .bind(awaiting)
-        .bind(id)
-        .execute(db.pool())
-        .await?;
-    Ok(())
 }
 
 /// The user with this (verified or not) email address, case-insensitive.
@@ -543,6 +586,7 @@ pub async fn update_as(db: &Db, id: i64, update: &UserUpdate, cap: Permissions) 
                 WHEN ? THEN COALESCE(?, 0)
                 ELSE COALESCE(?, email_verified) END,
             email         = CASE WHEN ? THEN ? ELSE email END,
+            awaiting_email = COALESCE(?, awaiting_email),
             updated_at    = ?
          WHERE id = ?",
     )
@@ -556,6 +600,7 @@ pub async fn update_as(db: &Db, id: i64, update: &UserUpdate, cap: Permissions) 
     .bind(update.email_verified)
     .bind(update.email.is_some())
     .bind(update.email.clone().flatten())
+    .bind(update.awaiting_email)
     .bind(now_ms())
     .bind(id)
     .execute(&mut *tx)
@@ -644,6 +689,69 @@ mod tests {
     use super::*;
     use crate::test_support;
     use truckbed_core::model::LibraryKind;
+
+    #[tokio::test]
+    async fn sign_up_uses_the_invite_with_the_account() {
+        let db = test_support::db().await;
+        let admin = test_support::user(&db, "admin", Role::Admin).await;
+        let invite = crate::accounts::create_invite(
+            &db,
+            &crate::accounts::NewInvite {
+                token_hash: b"tok",
+                created_by: admin,
+                email: None,
+                note: "",
+                role: BuiltinRole::Default.into(),
+                library_access: LibraryAccess::Role,
+                library_ids: &[],
+                max_uses: 1,
+                expires_at: now_ms() + 60_000,
+            },
+            Permissions::ALL,
+        )
+        .await
+        .unwrap();
+        let signup = Signup {
+            invite_id: Some(invite),
+            awaiting_email: true,
+        };
+        let uses = |db: Db| async move {
+            crate::accounts::get_invite(&db, invite)
+                .await
+                .unwrap()
+                .unwrap()
+                .uses
+        };
+
+        // A taken username creates nothing and leaves the invite's use.
+        let taken = create_signup(&db, &test_support::new_user("admin"), signup).await;
+        assert!(taken.unwrap_err().is_unique_violation());
+        assert_eq!(uses(db.clone()).await, 0);
+
+        let id = create_signup(&db, &test_support::new_user("sam"), signup)
+            .await
+            .unwrap();
+        assert!(get(&db, id).await.unwrap().unwrap().awaiting_email);
+        assert_eq!(uses(db.clone()).await, 1);
+
+        // Used up: no account.
+        let refused = create_signup(&db, &test_support::new_user("kim"), signup).await;
+        assert!(matches!(
+            refused,
+            Err(DbError::Refused(Refusal::InviteUnusable))
+        ));
+        assert_eq!(count(&db).await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn only_the_first_account_is_created_first() {
+        let db = test_support::db().await;
+        let first = create_first(&db, &test_support::new_user("one")).await;
+        assert!(first.unwrap().is_some());
+        let second = create_first(&db, &test_support::new_user("two")).await;
+        assert_eq!(second.unwrap(), None);
+        assert_eq!(count(&db).await.unwrap(), 1);
+    }
 
     #[tokio::test]
     async fn create_get_update_delete() {
@@ -773,7 +881,16 @@ mod tests {
         assert!(!user.email_verified, "removing the address unverifies");
         assert!(!user.has_mfa());
         assert!(!user.awaiting_email);
-        set_awaiting_email(&db, id, true).await.unwrap();
+        update(
+            &db,
+            id,
+            &UserUpdate {
+                awaiting_email: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
         assert!(get(&db, id).await.unwrap().unwrap().awaiting_email);
         let handle = webauthn_id(&db, id, "first").await.unwrap();
         assert_eq!(handle, "first");

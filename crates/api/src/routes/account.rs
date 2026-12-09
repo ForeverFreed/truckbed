@@ -149,11 +149,7 @@ pub async fn invite_info(
 }
 
 fn invite_invalid() -> ApiError {
-    ApiError::new(
-        StatusCode::NOT_FOUND,
-        "invite_invalid",
-        "this invite link doesn't work any more: ask for a new one",
-    )
+    truckbed_db::DbError::from(truckbed_db::Refusal::InviteUnusable).into()
 }
 
 /// Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in
@@ -236,13 +232,10 @@ pub async fn signup(
             (RoleRef::Id(default_role.id), access, vec![])
         }
     };
-    if let Some(invite) = &invite
-        && !accounts::use_invite(&state.db, invite.id).await?
-    {
-        return Err(invite_invalid());
-    }
+    // Unconfirmed addresses wait for the email when the server asks for confirmation.
+    let awaiting_email = verify && email.is_some() && !email_verified;
     let hash = truckbed_auth::hash_password(req.password).await?;
-    let created = users::create(
+    let id = users::create_signup(
         &state.db,
         &NewUser {
             username: req.username,
@@ -254,17 +247,12 @@ pub async fn signup(
             email: email.clone(),
             email_verified,
         },
+        users::Signup {
+            invite_id: invite.as_ref().map(|i| i.id),
+            awaiting_email,
+        },
     )
-    .await;
-    let id = match created {
-        Ok(id) => id,
-        Err(e) => {
-            if let Some(invite) = &invite {
-                accounts::unuse_invite(&state.db, invite.id).await?;
-            }
-            return Err(e.into());
-        }
-    };
+    .await?;
     state.bus.publish(Event::UserCreated { user_id: id });
     state.bus.publish(Event::UserSignedUp {
         user_id: id,
@@ -282,8 +270,7 @@ pub async fn signup(
     if let Some(email) = &email
         && !email_verified
     {
-        if verify {
-            users::set_awaiting_email(&state.db, id, true).await?;
+        if awaiting_email {
             crate::emails::send_verify_link(&state, id, &user.display_name, email).await?;
             return Ok((
                 StatusCode::ACCEPTED,
@@ -356,11 +343,11 @@ pub async fn verify_email(
         user.id,
         &UserUpdate {
             email_verified: Some(true),
+            awaiting_email: Some(false),
             ..Default::default()
         },
     )
     .await?;
-    users::set_awaiting_email(&state.db, user.id, false).await?;
     state.bus.publish(Event::UserUpdated { user_id: user.id });
     let user = users::get(&state.db, user.id)
         .await?
@@ -481,13 +468,11 @@ pub async fn confirm_reset(
         &UserUpdate {
             password_hash: Some(hash),
             email_verified: same_address.then_some(true),
+            awaiting_email: same_address.then_some(false),
             ..Default::default()
         },
     )
     .await?;
-    if same_address {
-        users::set_awaiting_email(&state.db, user.id, false).await?;
-    }
     sessions::delete_for_user(&state.db, user.id, None).await?;
     state.bus.publish(Event::UserUpdated { user_id: user.id });
     tracing::info!(user_id = user.id, "password reset with an email link");
@@ -518,12 +503,15 @@ pub async fn mfa_login(
     State(state): State<AppState>,
     Json(req): Json<MfaLoginRequest>,
 ) -> ApiResult<Response> {
-    let Some(Pending::Mfa {
-        user_id,
-        device,
-        client,
-        failures,
-    }) = state.accounts.pending.take(&req.mfa_token)
+    let Some((
+        Pending::Mfa {
+            user_id,
+            device,
+            client,
+            failures,
+        },
+        expires,
+    )) = state.accounts.pending.take_with_expiry(&req.mfa_token)
     else {
         return Err(mfa_expired());
     };
@@ -559,7 +547,7 @@ pub async fn mfa_login(
                     client,
                     failures: failures + 1,
                 },
-                super::auth::MFA_TTL,
+                expires,
             );
         }
         return Err(ApiError::new(
