@@ -7,7 +7,9 @@ use axum::http::{Method, StatusCode};
 use common::{Harness, Resp, direct, movie, role, user};
 use serde_json::{Value, json};
 use truckbed_api::accounts::IpNet;
+#[cfg(unix)]
 use truckbed_api::playbacks::PlaybackPolicy;
+#[cfg(unix)]
 use truckbed_db::sqlx;
 
 /// An address outside the default local networks.
