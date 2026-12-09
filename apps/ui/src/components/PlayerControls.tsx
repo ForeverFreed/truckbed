@@ -170,7 +170,7 @@ export function PlayerControls(props: {
           )
         )}
       </div>
-      <div className={props.hidden ? `${s.controls} ${s.hidden}` : s.controls}>
+      <div className={cx(s.controls, props.hidden && s.hidden)}>
         <Slider
           className={s.seek}
           size="lg"
