@@ -5,9 +5,9 @@
 #      libraries (dev/scripts/gen-media.sh), then waits for the scan;
 #   3. runs the Chromium 85 smoke test (the 2022-TV floor, DESIGN.md §18.1) and the
 #      Playwright suite (axe + screenshots at xs/md/lg/TV) in two phases against the same
-#      server: the tier projects in parallel, then the `alone` project (`*.alone.spec.ts`: tests
-#      that change the server for everyone) one test at a time. Both phases always run; the
-#      script fails if either did, and says which.
+#      server: the tier projects (and `logic`, the pure-logic specs) in parallel, then the
+#      `alone` project (`*.alone.spec.ts`: tests that change the server for everyone) one test
+#      at a time. Both phases always run; the script fails if either did, and says which.
 # Runs inside the dev container (dev/truckbed ui-e2e, and from dev/scripts/check.sh). Needs the UI
 # built first. Screenshots land in /state/screens/e2e; each phase's failures (traces, error
 # context) in /state/playwright-results and /state/playwright-results-alone, and its JSON
@@ -156,8 +156,8 @@ if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
             # The tier projects in parallel, then the tests that change the shared server, one at
             # a time. Both phases run even when the first fails, so one push shows every failure.
             failed=()
-            echo "==> Playwright phase 1: tiers (xs, md, lg, tv)"
-            phase tiers --project=xs --project=md --project=lg --project=tv || failed+=(tiers)
+            echo "==> Playwright phase 1: tiers (xs, md, lg, tv, and logic)"
+            phase tiers --project=xs --project=md --project=lg --project=tv --project=logic || failed+=(tiers)
             echo "==> Playwright phase 2: alone (*.alone.spec.ts, one test at a time)"
             phase alone --project=alone || failed+=(alone)
             if [ "${#failed[@]}" -gt 0 ]; then

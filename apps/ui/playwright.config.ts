@@ -1,7 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 // UI checks against a real server started by dev/scripts/ui-e2e.sh (E2E_BASE). One project
-// per DESIGN.md layout tier; each runs the same screens (axe, overflow, screenshots).
+// per DESIGN.md layout tier; each runs the same screens (axe, overflow, screenshots), except the
+// specs routed below to one tier or to the `logic` project.
 // Chromium 85 has its own smoke test (tests/chromium85.cjs): Playwright can't drive it.
 //
 // The run's shape comes from the script, not from where it runs. A full run (ui-e2e.sh with
@@ -11,9 +12,10 @@ import { defineConfig } from "@playwright/test";
 // iteration on a development machine.
 //
 // Two phases against the same server (E2E_PHASE, set by the script): `tiers` runs the tier
-// projects in parallel, then `alone` runs the `*.alone.spec.ts` files one test at a time. Those
-// change the shared server in a way other tests' pages can see (a server setting, an installed
-// plugin, a paused worker, a theme offered to everyone), and put it back when they finish.
+// projects and `logic` in parallel, then `alone` runs the `*.alone.spec.ts` files one test at a
+// time. Those change the shared server in a way other tests' pages can see (a server setting,
+// an installed plugin, a paused worker, a theme offered to everyone), and put it back when they
+// finish.
 
 /** An LG webOS 22 TV's browser, as it identifies itself. */
 const TV_USER_AGENT =
@@ -21,8 +23,25 @@ const TV_USER_AGENT =
 const FULL_RUN = process.env.E2E_FULL_RUN === "1";
 /** Each phase keeps its own results and report: the second would otherwise clear the first's. */
 const PHASE = process.env.E2E_PHASE ?? "all";
-const ALONE = "*.alone.spec.ts";
 const LG = { viewport: { width: 1440, height: 900 } };
+
+// Where each spec runs. A spec in none of these lists runs at every tier.
+/** Specs that run at one tier only. */
+const ONLY: Record<"xs" | "md" | "lg" | "tv", string[]> = {
+  // Touch input: a phone.
+  xs: ["touch.spec.ts"],
+  md: [],
+  // The player's engine and messages to players: the same at every tier.
+  lg: ["abr-switch.spec.ts", "messages.spec.ts", "player.spec.ts"],
+  // Remote control and TV-mode render profiling.
+  tv: ["dpad.spec.ts", "perf.spec.ts"],
+};
+/** Pure logic, no page and no server: the `logic` project runs these once, in the tier phase. */
+const LOGIC = ["player-logic.spec.ts", "plugin-slots-logic.spec.ts", "series-playback.spec.ts", "strings.spec.ts"];
+/** Tests that change the shared server for everyone: the `alone` project, after the tiers. */
+const ALONE = "*.alone.spec.ts";
+/** What a tier project leaves out: the alone and logic specs, and other tiers' own specs. */
+const notAt = (tier: keyof typeof ONLY) => [ALONE, ...LOGIC, ...Object.entries(ONLY).flatMap(([t, files]) => (t === tier ? [] : files))];
 
 export default defineConfig({
   testDir: "tests",
@@ -49,12 +68,13 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "xs", testIgnore: ALONE, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
+    { name: "xs", testIgnore: notAt("xs"), use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
     // DESIGN.md §3 tiers: xs < 600, md from 900 (tablet landscape), lg from 1200.
-    { name: "md", testIgnore: ALONE, use: { viewport: { width: 1024, height: 768 }, hasTouch: true } },
-    { name: "lg", testIgnore: ALONE, use: LG },
+    { name: "md", testIgnore: notAt("md"), use: { viewport: { width: 1024, height: 768 }, hasTouch: true } },
+    { name: "lg", testIgnore: notAt("lg"), use: LG },
     // A TV: an LG webOS user agent, so 10-foot mode switches on by itself (DESIGN.md §12.4).
-    { name: "tv", testIgnore: ALONE, use: { viewport: { width: 1920, height: 1080 }, userAgent: TV_USER_AGENT } },
+    { name: "tv", testIgnore: notAt("tv"), use: { viewport: { width: 1920, height: 1080 }, userAgent: TV_USER_AGENT } },
+    { name: "logic", testMatch: LOGIC },
     // Tests that change the shared server for everyone: at the lg size, one at a time, after the tiers.
     { name: "alone", testMatch: ALONE, use: LG, fullyParallel: false, workers: 1 },
   ],

@@ -7,10 +7,7 @@ import { shouldRetry } from "../src/lib/retry";
 import { clampOffset, formatOffset, MAX_OFFSET_MS, shiftSubtitleCues } from "../src/lib/subtitleOffset";
 import { STALL_LONG_MS, STALL_WINDOW_MS, StallWatch } from "../src/player/stalls";
 
-// Pure player logic: no page needed, so it runs once rather than per layout tier.
-// Playwright requires a destructuring pattern for the (unused) fixtures argument.
-// eslint-disable-next-line no-empty-pattern
-test.beforeEach(({}, info) => test.skip(info.project.name !== "lg", "pure logic, tier-independent"));
+// Pure player logic: no page needed, so it runs once, in the `logic` project (playwright.config.ts).
 
 const CHAPTERS = [
   { startMs: 0, endMs: 10_000, title: "Opening" },

@@ -9,10 +9,6 @@ import { settled } from "./wait";
  * itself, and everything here is driven by arrow keys, Enter and the remotes' Back keys.
  */
 
-// Playwright requires a destructuring pattern for the (unused) fixtures argument.
-// eslint-disable-next-line no-empty-pattern
-test.beforeEach(({}, info) => test.skip(info.project.name !== "tv", "remote control: tv tier"));
-
 async function signIn(page: Page) {
   const res = await page.request.post("/api/v1/auth/login", {
     data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },

@@ -8,9 +8,8 @@ import { expect, test, type Page } from "@playwright/test";
  * keyframe.
  */
 
-// The engine is the same at every tier; the layout tiers are covered by the other specs.
-// eslint-disable-next-line no-empty-pattern
-test.beforeEach(({}, info) => test.skip(info.project.name !== "lg", "engine behaviour: one tier"));
+// The engine is the same at every tier: playwright.config.ts runs this file at lg only; the layout
+// tiers are covered by the other specs.
 
 /** A viewer of its own (so watch state doesn't leak between tests), and the sample movie's id. */
 async function setUp(page: Page, username: string) {

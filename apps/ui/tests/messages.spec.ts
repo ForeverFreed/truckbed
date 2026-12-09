@@ -12,9 +12,6 @@ import { fakeLog, installDirectShell, leavePlayer, playDirect } from "./fakePlay
  * the API tests cover that route).
  */
 
-// eslint-disable-next-line no-empty-pattern
-test.beforeEach(({}, info) => test.skip(info.project.name !== "lg", "the player and its engine: one tier"));
-
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const SENDER_NAME = "Sam Supervisor";
 

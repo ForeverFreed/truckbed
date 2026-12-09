@@ -9,6 +9,8 @@ import {
   type SubtitleCandidate,
 } from "../src/lib/seriesPlayback";
 
+// Pure logic: no page needed, so it runs once, in the `logic` project (playwright.config.ts).
+
 test("audio and subtitle matching falls back cleanly across episodes", () => {
   const saved: SeriesTrackPreferences = {
     audio: { language: "jpn", title: "Original", channels: 6 },
