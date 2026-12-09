@@ -48,7 +48,6 @@ const queryClient = new QueryClient({
       staleTime: 30_000,
       gcTime: 10 * 60_000,
       retry: (failures, e) => shouldRetry(failures, isApiError(e) ? e.status : undefined),
-      refetchOnWindowFocus: true,
     },
   },
 });
@@ -136,7 +135,8 @@ function Boot() {
         <SignedOut />
       </>
     );
-  return null;
+  // Still asking who is signed in.
+  return <Delayed><Centered /></Delayed>;
 }
 
 /** Whether the script loader has run this page load: after that it also hears of an empty list. */
