@@ -26,7 +26,7 @@
 
 .skeletonCards {
   display: grid;
-  grid-auto-columns: clamp(var(--poster-min), 14vw, 200px);
+  grid-auto-columns: clamp(var(--poster-min), 14vw, var(--poster-max));
   grid-auto-flow: column;
   gap: var(--space-4);
 }
