@@ -105,6 +105,32 @@ test("W on a focused card toggles watched, with Undo", async ({ page }) => {
   await expect.poll(played).toBe(before);
 });
 
+test("a full stack of toasts keeps every Undo, and the next one waits for a place", async ({ page }) => {
+  // The marks are answered here, so the shared server's watched state doesn't change.
+  await page.route(/\/api\/v1\/items\/\d+\/played$/, (route) => route.fulfill({ status: 204 }));
+  const id = await libraryId(page, "Movies");
+  await page.goto(`/library/${id}?sort=release_date`);
+  const all = cards(page);
+  await expect(all.nth(3)).toBeVisible();
+  const toasts = page.getByRole("region", { name: /Notifications/ }).getByRole("listitem");
+  const toastOf = async (i: number) => {
+    const title = (await all.nth(i).getAttribute("title"))!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return toasts.filter({ hasText: new RegExp(`Marked .${title}. (un)?watched`) });
+  };
+  for (let i = 0; i < 4; i++) {
+    await all.nth(i).focus();
+    await page.keyboard.press("w");
+    if (i < 3) await expect(await toastOf(i)).toBeVisible();
+  }
+  // Three shown, each with its Undo; the fourth waits instead of pushing out the first.
+  await expect(toasts).toHaveCount(3);
+  await expect(await toastOf(0)).toBeVisible();
+  await expect(await toastOf(3)).toHaveCount(0);
+  await (await toastOf(1)).getByRole("button", { name: "Dismiss" }).click();
+  await expect(await toastOf(3)).toBeVisible();
+  await expect(toasts).toHaveCount(3);
+});
+
 test("a watched mark shows on the card at once, and goes back when the server says no", async ({ page }) => {
   const id = await libraryId(page, "Movies");
   // The mark's answer waits until the test releases it, then fails; the server is never asked.
