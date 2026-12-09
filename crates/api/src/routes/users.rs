@@ -251,15 +251,14 @@ pub async fn update_user(
             disabled: req.disabled,
             email,
             email_verified,
+            // A confirmed address leaves nothing to wait for.
+            awaiting_email: (email_verified == Some(true)).then_some(false),
         },
         actor.user.permissions,
     )
     .await?;
     if !updated {
         return Err(ApiError::not_found("user"));
-    }
-    if email_verified == Some(true) {
-        users::set_awaiting_email(&state.db, id, false).await?;
     }
     if sign_out {
         let keep = (id == actor.user.id).then_some(actor.session_id);

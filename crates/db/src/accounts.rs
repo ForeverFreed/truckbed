@@ -157,25 +157,18 @@ pub async fn find_invite(db: &Db, token_hash: &[u8]) -> Result<Option<Invite>> {
 }
 
 /// Counts one use of an invite, if it's still usable. `false` when it isn't (used up,
-/// expired, deleted): the caller must not create the account.
-pub async fn use_invite(db: &Db, id: i64) -> Result<bool> {
+/// expired, deleted): the caller must not create the account. Runs inside the transaction
+/// that creates the account ([`crate::users::create_signup`]), so a failed creation gives
+/// the use back.
+pub(crate) async fn use_invite(conn: &mut sqlx::SqliteConnection, id: i64) -> Result<bool> {
     let result = sqlx::query(
         "UPDATE invites SET uses = uses + 1 WHERE id = ? AND uses < max_uses AND expires_at > ?",
     )
     .bind(id)
     .bind(now_ms())
-    .execute(db.pool())
+    .execute(conn)
     .await?;
     Ok(result.rows_affected() > 0)
-}
-
-/// Gives a use back (account creation failed after [`use_invite`]).
-pub async fn unuse_invite(db: &Db, id: i64) -> Result<()> {
-    sqlx::query("UPDATE invites SET uses = MAX(uses - 1, 0) WHERE id = ?")
-        .bind(id)
-        .execute(db.pool())
-        .await?;
-    Ok(())
 }
 
 pub async fn delete_invite(db: &Db, id: i64) -> Result<bool> {
@@ -528,6 +521,12 @@ mod tests {
     use crate::users;
     use truckbed_core::model::{BuiltinRole, LibraryKind, Role};
 
+    /// Counts one use of an invite on a connection of its own, returned at once.
+    async fn use_once(db: &Db, id: i64) -> bool {
+        let mut conn = db.pool().acquire().await.unwrap();
+        use_invite(&mut conn, id).await.unwrap()
+    }
+
     #[tokio::test]
     async fn invites_are_used_up_and_expire() {
         let db = test_support::db().await;
@@ -558,11 +557,11 @@ mod tests {
         assert_eq!(invite.library_access, LibraryAccess::Own);
         assert_eq!(invite.role_id, default_role);
         assert!(invite.usable());
-        assert!(use_invite(&db, id).await.unwrap());
-        assert!(use_invite(&db, id).await.unwrap());
-        assert!(!use_invite(&db, id).await.unwrap(), "used up");
-        unuse_invite(&db, id).await.unwrap();
+        assert!(use_once(&db, id).await);
         assert!(get_invite(&db, id).await.unwrap().unwrap().usable());
+        assert!(use_once(&db, id).await);
+        assert!(!use_once(&db, id).await, "used up");
+        assert!(!get_invite(&db, id).await.unwrap().unwrap().usable());
 
         let old = create_invite(
             &db,
@@ -581,7 +580,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(!use_invite(&db, old).await.unwrap(), "expired");
+        assert!(!use_once(&db, old).await, "expired");
 
         // An invite can't name a missing role or library, reach past the cap, or give the
         // Admin role a library list.

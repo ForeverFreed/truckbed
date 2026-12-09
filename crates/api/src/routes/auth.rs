@@ -177,14 +177,13 @@ pub async fn setup(
     if !truckbed_auth::constant_time_eq(req.setup_token.trim(), &expected) {
         return Err(ApiError::forbidden("wrong setup token"));
     }
-    if users::count(&state.db).await? > 0 {
-        return Err(ApiError::conflict("server is already set up"));
-    }
     check_username(&req.username).map_err(ApiError::bad_request)?;
     check_password_policy(&req.password).map_err(ApiError::bad_request)?;
 
     let hash = truckbed_auth::hash_password(req.password).await?;
-    let id = users::create(
+    // The check for existing accounts and the insert are one transaction, so two setups at
+    // once create one admin.
+    let id = users::create_first(
         &state.db,
         &NewUser {
             display_name: crate::routes::users::display_name(req.display_name)?
@@ -198,10 +197,11 @@ pub async fn setup(
             email_verified: false,
         },
     )
-    .await?;
+    .await?
+    .ok_or_else(|| ApiError::conflict("server is already set up"))?;
     *state.setup_token.lock().expect("setup lock") = None;
     if let Some(path) = &state.setup_token_file {
-        let _ = std::fs::remove_file(path);
+        let _ = tokio::fs::remove_file(path).await;
     }
     state.bus.publish(Event::UserCreated { user_id: id });
     tracing::info!(user_id = id, "setup complete: first admin created");

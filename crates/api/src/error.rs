@@ -155,6 +155,9 @@ impl From<truckbed_db::DbError> for ApiError {
                     "destination_limit",
                     refusal.to_string(),
                 ),
+                R::InviteUnusable => {
+                    ApiError::new(StatusCode::NOT_FOUND, "invite_invalid", refusal.to_string())
+                }
             },
             e => ApiError::internal(e),
         }
