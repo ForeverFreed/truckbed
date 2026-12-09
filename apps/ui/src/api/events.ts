@@ -1,9 +1,11 @@
 import type { ActiveSession, LibraryActivity, LogLine, ServerEvent, User } from "@truckbed/api-client";
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { setLive, streamsPaused, subscribeStreams } from "./live";
+import { keyedDebounce } from "@/lib/debounce";
 import { accessKey } from "@/lib/session";
-import { keys } from "./queries";
+import { browserTimers } from "@/lib/timers";
+import { keys } from "./keys";
 
 /**
  * Live updates from `GET /api/v1/events` (Server-Sent Events). One stream for the whole app,
@@ -18,22 +20,12 @@ import { keys } from "./queries";
  */
 const URL_EVENTS = "/api/v1/events";
 
-/** Invalidate a query key at most once per `ms`, after the last request (bursts during scans). */
-function debouncer(qc: QueryClient, ms: number) {
-  const pending = new Map<string, { key: QueryKey; timer: number }>();
-  const run = (key: QueryKey) => {
-    const id = JSON.stringify(key);
-    const prev = pending.get(id);
-    if (prev) window.clearTimeout(prev.timer);
-    const timer = window.setTimeout(() => {
-      pending.delete(id);
-      void qc.invalidateQueries({ queryKey: key });
-    }, ms);
-    pending.set(id, { key, timer });
-  };
-  run.cancel = () => pending.forEach((p) => window.clearTimeout(p.timer));
-  return run;
-}
+/**
+ * Invalidates a query key once its events pause for 1.5 s, and during a burst that doesn't
+ * pause (a long scan adding titles) every 5 s, so the screen keeps up while the scan runs.
+ */
+const invalidator = (qc: QueryClient) =>
+  keyedDebounce((key: QueryKey) => void qc.invalidateQueries({ queryKey: key }), { wait: 1500, maxWait: 5000, timers: browserTimers });
 
 function parse<T>(e: MessageEvent): T | null {
   try {
@@ -66,7 +58,7 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
   useEffect(() => {
     if (paused || typeof EventSource === "undefined") return;
     const source = new EventSource(URL_EVENTS);
-    const later = debouncer(qc, 1500);
+    const later = invalidator(qc);
     let first = true;
     const resync = async () => {
       await qc.refetchQueries({ queryKey: keys.me, exact: true });
@@ -95,35 +87,35 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
         // Watch state is per user: whoever manages users gets everyone's events, but only theirs show here.
         case "item_played":
           // Watched on another device: cards, rows and details everywhere.
-          if (ev.userId === userId) later(["items"]);
+          if (ev.userId === userId) later(keys.items.all);
           break;
         case "playback_progress":
           if (ev.userId !== userId) break;
-          later(keys.resume);
-          later(keys.item(ev.itemId));
+          later(keys.items.resume);
+          later(keys.items.detail(ev.itemId));
           break;
         case "playback_stopped":
           // A playback that ended may have finished a history entry: yours, or anyone's
           // on the Statistics page.
-          if (ev.userId === userId || users) later(keys.history);
+          if (ev.userId === userId || users) later(keys.history.all);
           break;
         case "watch_history_cleared":
           // Cleared on another device or by an admin: watched marks and positions went too.
-          if (ev.userId === userId) later(["items"]);
-          if (ev.userId === userId || users) later(keys.history);
+          if (ev.userId === userId) later(keys.items.all);
+          if (ev.userId === userId || users) later(keys.history.all);
           break;
         case "item_added":
         case "item_updated":
         case "item_removed":
         case "metadata_refreshed":
-          later(["items"]);
+          later(keys.items.all);
           break;
         case "library_created":
         case "library_updated":
         case "library_deleted":
         case "library_scan_finished":
           later(keys.libraries);
-          later(["items"]);
+          later(keys.items.all);
           break;
         case "user_created":
         case "user_updated":
@@ -180,11 +172,9 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
  * (lines may have been missed: refetch).
  */
 export function useLogStream(onLine: (line: LogLine) => void, onReconnect: () => void) {
-  const handlers = useRef({ onLine, onReconnect });
+  const line = useEffectEvent(onLine);
+  const reconnected = useEffectEvent(onReconnect);
   const reopened = useRef(false);
-  useEffect(() => {
-    handlers.current = { onLine, onReconnect };
-  });
   const paused = usePaused();
   useEffect(() => {
     if (paused || typeof EventSource === "undefined") return;
@@ -193,13 +183,13 @@ export function useLogStream(onLine: (line: LogLine) => void, onReconnect: () =>
     let first = !reopened.current;
     reopened.current = true;
     source.addEventListener("ready", () => {
-      if (!first) handlers.current.onReconnect();
+      if (!first) reconnected();
       first = false;
     });
-    source.addEventListener("lagged", () => handlers.current.onReconnect());
+    source.addEventListener("lagged", () => reconnected());
     source.addEventListener("log", (e) => {
-      const line = parse<LogLine>(e as MessageEvent);
-      if (line) handlers.current.onLine(line);
+      const parsed = parse<LogLine>(e as MessageEvent);
+      if (parsed) line(parsed);
     });
     return () => source.close();
   }, [paused]);

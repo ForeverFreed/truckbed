@@ -1,5 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
+import { browserTimers } from "@/lib/timers";
+import { createReachability } from "./reachability";
 
 /**
  * Whether the server is reachable (DESIGN.md §9 "Offline"). A request failing at the network
@@ -8,31 +10,18 @@ import { useSyncExternalStore } from "react";
  * mutations while offline and refetches when the server comes back (stale data stays visible).
  */
 
-const RETRY_MS = 4000;
-let reachable = true;
-let timer = 0;
-const listeners = new Set<() => void>();
+const connection = createReachability({
+  health: () => fetch("/health", { cache: "no-store" }).then(
+    (res) => res.ok,
+    () => false,
+  ),
+  timers: browserTimers,
+  retryMs: 4000,
+  onChange: (reachable) => onlineManager.setOnline(reachable),
+});
 
-function set(value: boolean) {
-  if (reachable === value) return;
-  reachable = value;
-  onlineManager.setOnline(value);
-  for (const l of listeners) l();
-}
-
-async function probe() {
-  try {
-    const res = await fetch("/health", { cache: "no-store" });
-    if (res.ok) {
-      timer = 0;
-      set(true);
-      return;
-    }
-  } catch {
-    // still unreachable
-  }
-  timer = window.setTimeout(probe, RETRY_MS);
-}
+export const reportUnreachable = connection.reportUnreachable;
+export const reportReachable = connection.reportReachable;
 
 /**
  * Asks the server whether it's there, now. Any answer counts (an error page from a proxy is
@@ -53,25 +42,10 @@ export async function serverAnswers(timeoutMs: number): Promise<boolean> {
   }
 }
 
-export function reportUnreachable() {
-  set(false);
-  if (!timer) timer = window.setTimeout(probe, RETRY_MS);
-}
-
-export function reportReachable() {
-  set(true);
-}
-
-// The browser knowing it's offline is a strong hint too.
+// The browser knowing it's offline is a strong hint too; back online, ask at once.
 window.addEventListener("offline", reportUnreachable);
-window.addEventListener("online", () => void probe());
+window.addEventListener("online", connection.probeNow);
 
 export function useServerReachable(): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => reachable,
-  );
+  return useSyncExternalStore(connection.subscribe, connection.reachable);
 }

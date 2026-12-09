@@ -538,7 +538,6 @@ export const enAdmin = {
       decodeAllOnCpu: "While encoding on the graphics card is off, the processor decodes every codec.",
     },
     plugins: {
-      installing: "Installing…",
       chooseFile: "Choose a plugin file (.wasm)",
       rescan: "Rescan folder",
       rescanned_one: "Checked the plugins folder: {{count}} plugin.",

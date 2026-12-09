@@ -1,7 +1,7 @@
 import type { components } from "@truckbed/api-client";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
-import { keys } from "./queries";
+import { keys } from "./keys";
 
 /**
  * Watch history and statistics (docs/decisions.md, "Watch history and statistics"): your own
@@ -24,19 +24,12 @@ export type Whose = "me" | number;
 
 const PAGE = 50;
 
-const historyKeys = {
-  list: (whose: Whose) => [...keys.history, "list", whose] as const,
-  statistics: (whose: Whose, days: Period) => [...keys.history, "statistics", whose, days] as const,
-  mostPlayed: (days: Period) => [...keys.history, "most-played", days] as const,
-  users: (days: Period) => [...keys.history, "users", days] as const,
-};
-
 const days = (period: Period) => period ?? undefined;
 
 /** A watch history, newest first, a page at a time. */
 export function useHistory(whose: Whose) {
   return useInfiniteQuery({
-    queryKey: historyKeys.list(whose),
+    queryKey: keys.history.list(whose),
     initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam, signal }) => {
       const query = { limit: PAGE, before: pageParam };
@@ -50,7 +43,7 @@ export function useHistory(whose: Whose) {
 
 export function useStatistics(whose: Whose, period: Period) {
   return useQuery({
-    queryKey: historyKeys.statistics(whose, period),
+    queryKey: keys.history.statistics(whose, period),
     queryFn: ({ signal }) => {
       const query = { days: days(period) };
       return whose === "me"
@@ -63,7 +56,7 @@ export function useStatistics(whose: Whose, period: Period) {
 /** The ten movies and ten series watched most. Needs `manage_users`. */
 export function useMostPlayed(period: Period) {
   return useQuery({
-    queryKey: historyKeys.mostPlayed(period),
+    queryKey: keys.history.mostPlayed(period),
     queryFn: ({ signal }) => call(api.GET("/api/v1/statistics/most-played", { params: { query: { days: days(period) } }, signal })),
   });
 }
@@ -71,7 +64,7 @@ export function useMostPlayed(period: Period) {
 /** Every account's totals. Needs `manage_users`. */
 export function useUserTotals(period: Period) {
   return useQuery({
-    queryKey: historyKeys.users(period),
+    queryKey: keys.history.users(period),
     queryFn: ({ signal }) => call(api.GET("/api/v1/statistics/users", { params: { query: { days: days(period) } }, signal })),
   });
 }
@@ -85,7 +78,7 @@ const scope = { id: "history" };
  */
 function useChanged() {
   const qc = useQueryClient();
-  return () => Promise.all([qc.invalidateQueries({ queryKey: keys.history }), qc.invalidateQueries({ queryKey: ["items"] })]);
+  return () => Promise.all([qc.invalidateQueries({ queryKey: keys.history.all }), qc.invalidateQueries({ queryKey: keys.items.all })]);
 }
 
 /** Removes one entry, and resets that title's watched mark and resume position. */

@@ -1,18 +1,14 @@
 import type { AddToPlaylistResult, PlaylistDetail } from "@truckbed/api-client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
+import { keys } from "./keys";
 
 /**
  * Playlists (docs/decisions.md#playlists): the signed-in account's own ordered lists of movies
  * and episodes. Only asked for while the role has them (`User.playlists`); the routes answer 403
- * otherwise. The keys sit under `items`, so whatever refetches titles (watched marks, a title
- * leaving the library) refetches the playlists too.
+ * otherwise. The keys sit under `items` (`keys.playlists`), so whatever refetches titles
+ * (watched marks, a title leaving the library) refetches the playlists too.
  */
-export const playlistKeys = {
-  all: ["items", "playlists"] as const,
-  list: ["items", "playlists", "list"] as const,
-  detail: (id: number) => ["items", "playlists", "detail", id] as const,
-};
 
 /** The longest name a playlist takes (the server's limit). */
 export const MAX_PLAYLIST_NAME = 80;
@@ -20,7 +16,7 @@ export const MAX_PLAYLIST_NAME = 80;
 /** Your playlists, by name. */
 export function usePlaylists(enabled = true) {
   return useQuery({
-    queryKey: playlistKeys.list,
+    queryKey: keys.playlists.list,
     queryFn: ({ signal }) => call(api.GET("/api/v1/playlists", { signal })),
     enabled,
   });
@@ -29,9 +25,8 @@ export function usePlaylists(enabled = true) {
 /** One of your playlists with its titles, in playing order. */
 export function usePlaylist(id: number | undefined, enabled = true) {
   return useQuery({
-    queryKey: playlistKeys.detail(id ?? -1),
-    queryFn: ({ signal }) => call(api.GET("/api/v1/playlists/{id}", { params: { path: { id: id! } }, signal })),
-    enabled: enabled && id !== undefined,
+    queryKey: keys.playlists.detail(id),
+    queryFn: id === undefined || !enabled ? skipToken : ({ signal }) => call(api.GET("/api/v1/playlists/{id}", { params: { path: { id } }, signal })),
   });
 }
 
@@ -42,7 +37,7 @@ const LIST_SCOPE = { id: "playlists" };
 
 function useChanged() {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: playlistKeys.all });
+  return () => qc.invalidateQueries({ queryKey: keys.playlists.all });
 }
 
 export function useCreatePlaylist() {
@@ -69,8 +64,8 @@ export function useDeletePlaylist() {
     scope: LIST_SCOPE,
     mutationFn: (id: number) => call(api.DELETE("/api/v1/playlists/{id}", { params: { path: { id } } })),
     onSuccess: (_, id) => {
-      qc.removeQueries({ queryKey: playlistKeys.detail(id) });
-      return qc.invalidateQueries({ queryKey: playlistKeys.list });
+      qc.removeQueries({ queryKey: keys.playlists.detail(id) });
+      return qc.invalidateQueries({ queryKey: keys.playlists.list });
     },
   });
 }
@@ -91,7 +86,7 @@ export function useAddToPlaylist() {
 /** Writes that change one playlist's entries: removing and moving, in order, shown at once. */
 export function usePlaylistEntries(id: number) {
   const qc = useQueryClient();
-  const key = playlistKeys.detail(id);
+  const key = keys.playlists.detail(id);
   const mutationKey = ["playlist", id];
   const changed = useChanged();
   // Refetched once the last queued write is done: a refetch between two would show the list

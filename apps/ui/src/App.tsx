@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { isApiError, setMfaSetupRequiredHandler, setUnauthorizedHandler } from "@/api/client";
 import { useUiExtensions } from "@/api/extensions";
-import { keys, signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
+import { keys } from "@/api/keys";
+import { signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
@@ -48,7 +49,6 @@ const queryClient = new QueryClient({
       staleTime: 30_000,
       gcTime: 10 * 60_000,
       retry: (failures, e) => shouldRetry(failures, isApiError(e) ? e.status : undefined),
-      refetchOnWindowFocus: true,
     },
   },
 });
@@ -136,7 +136,8 @@ function Boot() {
         <SignedOut />
       </>
     );
-  return null;
+  // Still asking who is signed in.
+  return <Delayed><Centered /></Delayed>;
 }
 
 /** Whether the script loader has run this page load: after that it also hears of an empty list. */

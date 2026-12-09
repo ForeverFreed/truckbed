@@ -1,7 +1,8 @@
 import type { components } from "@truckbed/api-client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, callStatus } from "./client";
-import { CLIENT, keys, signedIn } from "./queries";
+import { keys } from "./keys";
+import { CLIENT, signedIn } from "./queries";
 
 /**
  * Account hooks (docs/architecture.md, "Accounts and sign-in"): sign-up and invites, email links,
@@ -18,21 +19,13 @@ export type Passkey = Schemas["PasskeyDto"];
 export type TotpSetup = Schemas["TotpSetup"];
 export type PasskeyChallenge = Schemas["PasskeyChallenge"];
 
-export const accountKeys = {
-  invite: (token: string) => ["auth", "invite", token] as const,
-  totp: ["me", "totp"] as const,
-  passkeys: ["me", "passkeys"] as const,
-  invites: keys.invites,
-};
-
 // ---- signed out ------------------------------------------------------------------------
 
 /** What an invite link offers (server name, the address it went to). */
 export function useInviteInfo(token: string | null) {
   return useQuery({
-    queryKey: accountKeys.invite(token ?? ""),
-    queryFn: ({ signal }) => call(api.GET("/api/v1/auth/invites/{token}", { params: { path: { token: token! } }, signal })),
-    enabled: Boolean(token),
+    queryKey: keys.auth.invite(token),
+    queryFn: token ? ({ signal }) => call(api.GET("/api/v1/auth/invites/{token}", { params: { path: { token } }, signal })) : skipToken,
     retry: false,
     staleTime: Infinity,
   });
@@ -123,22 +116,26 @@ export function finishPasskeySignIn(ceremony: string, credential: Record<string,
 // ---- my security -----------------------------------------------------------------------
 
 export function useTotpStatus() {
-  return useQuery({ queryKey: accountKeys.totp, queryFn: ({ signal }) => call(api.GET("/api/v1/me/totp", { signal })) });
+  return useQuery({ queryKey: keys.security.totp, queryFn: ({ signal }) => call(api.GET("/api/v1/me/totp", { signal })) });
 }
 
-/** After a change to how you sign in: the user (totpEnabled, passkeys, mfaSetupRequired) and the lists. */
-function useSecurityChanged() {
+/**
+ * Refetch everything about your sign-in security: the user (totpEnabled, passkeys,
+ * mfaSetupRequired) and the lists. After a change to how you sign in, or once new recovery
+ * codes were saved.
+ */
+export function useRefreshSecurity() {
   const qc = useQueryClient();
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: keys.me }),
-      qc.invalidateQueries({ queryKey: accountKeys.totp }),
-      qc.invalidateQueries({ queryKey: accountKeys.passkeys }),
+      qc.invalidateQueries({ queryKey: keys.security.totp }),
+      qc.invalidateQueries({ queryKey: keys.security.passkeys }),
     ]);
 }
 
 export function useTotpMutations() {
-  const changed = useSecurityChanged();
+  const changed = useRefreshSecurity();
   return {
     begin: useMutation({ mutationFn: (password: string) => call(api.POST("/api/v1/me/totp", { body: { password } })) }),
     confirm: useMutation({
@@ -157,21 +154,16 @@ export function useTotpMutations() {
   };
 }
 
-/** Refetch everything about your sign-in security (after the recovery codes were saved). */
-export function useRefreshSecurity() {
-  return useSecurityChanged();
-}
-
 export function usePasskeys(enabled = true) {
   return useQuery({
-    queryKey: accountKeys.passkeys,
+    queryKey: keys.security.passkeys,
     queryFn: ({ signal }) => call(api.GET("/api/v1/me/passkeys", { signal })),
     enabled,
   });
 }
 
 export function usePasskeyMutations() {
-  const changed = useSecurityChanged();
+  const changed = useRefreshSecurity();
   return {
     rename: useMutation({
       mutationFn: ({ id, name }: { id: number; name: string }) =>
@@ -196,12 +188,12 @@ export function finishPasskeyRegistration(ceremony: string, credential: Record<s
 // ---- admin -----------------------------------------------------------------------------
 
 export function useInvites() {
-  return useQuery({ queryKey: accountKeys.invites, queryFn: ({ signal }) => call(api.GET("/api/v1/invites", { signal })) });
+  return useQuery({ queryKey: keys.invites, queryFn: ({ signal }) => call(api.GET("/api/v1/invites", { signal })) });
 }
 
 export function useInviteMutations() {
   const qc = useQueryClient();
-  const changed = () => qc.invalidateQueries({ queryKey: accountKeys.invites });
+  const changed = () => qc.invalidateQueries({ queryKey: keys.invites });
   return {
     create: useMutation({
       mutationFn: (body: Schemas["CreateInviteRequest"]) => call(api.POST("/api/v1/invites", { body })),

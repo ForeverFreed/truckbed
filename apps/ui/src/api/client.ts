@@ -72,15 +72,25 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
 
 type Result<T> = { data?: T; error?: unknown; response: Response };
 
+/**
+ * A request's promise rejected. Only fetch's `TypeError` means no answer came (AGENTS.md
+ * "Offline state"): that marks the server unreachable and throws a `network` `ApiError`.
+ * Anything else got an answer, or never left the page (an abort, a body that isn't the JSON
+ * it should be, a middleware's own error), and is rethrown as it is.
+ */
+export function requestFailed(e: unknown): never {
+  if (!(e instanceof TypeError)) throw e;
+  reportUnreachable();
+  throw new ApiError(0, "network", e.message);
+}
+
 /** Await an openapi-fetch call and return its data, or throw an `ApiError`. */
 export async function call<T>(request: Promise<Result<T>>): Promise<T> {
   let result: Result<T>;
   try {
     result = await request;
   } catch (e) {
-    if (e instanceof DOMException && e.name === "AbortError") throw e;
-    reportUnreachable();
-    throw new ApiError(0, "network", e instanceof Error ? e.message : String(e));
+    requestFailed(e);
   }
   const { data, error, response } = result;
   if (!response.ok) {

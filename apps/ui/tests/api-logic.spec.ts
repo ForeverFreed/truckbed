@@ -1,0 +1,232 @@
+import { expect, test } from "@playwright/test";
+import { onlineManager } from "@tanstack/react-query";
+import { keys } from "../src/api/keys";
+import { createReachability } from "../src/api/reachability";
+import { keyedDebounce } from "../src/lib/debounce";
+import type { Timers } from "../src/lib/timers";
+import { resolveBridge } from "../src/platform/bridge";
+
+/**
+ * The app's request and connection logic, without a page: it runs once, in the `logic` project
+ * (playwright.config.ts). Timers are a fake clock the tests move by hand.
+ */
+
+/** A clock that only moves when told to; `advance` runs what falls due, in order. */
+function fakeClock() {
+  let now = 0;
+  let nextId = 1;
+  const due = new Map<number, { at: number; fn: () => void }>();
+  const timers: Timers = {
+    set(fn, ms) {
+      const id = nextId++;
+      due.set(id, { at: now + ms, fn });
+      return id;
+    },
+    clear: (id) => void due.delete(id),
+  };
+  return {
+    timers,
+    /** Timers waiting to run. */
+    waiting: () => due.size,
+    async advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        const [id, next] = [...due].filter(([, t]) => t.at <= end).sort(([, a], [, b]) => a.at - b.at)[0] ?? [];
+        if (id === undefined || !next) break;
+        due.delete(id);
+        now = next.at;
+        next.fn();
+        await settled();
+      }
+      now = end;
+    },
+  };
+}
+
+/** Lets promise callbacks that are already due run (a macrotask turn, not a wait for time). */
+const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+test.describe("reachability", () => {
+  test("asks again on one chain, however often the browser says it's back online", async () => {
+    const clock = fakeClock();
+    let asked = 0;
+    let up = false;
+    const reachability = createReachability({
+      health: () => {
+        asked++;
+        return Promise.resolve(up);
+      },
+      timers: clock.timers,
+      retryMs: 4000,
+    });
+    reachability.reportUnreachable();
+    expect(reachability.reachable()).toBe(false);
+    expect(clock.waiting()).toBe(1);
+    // The connection flaps: each `online` asks at once, two of them while an answer is on its way.
+    reachability.probeNow();
+    await settled();
+    reachability.probeNow();
+    reachability.probeNow();
+    await settled();
+    expect(asked).toBe(3);
+    expect(clock.waiting(), "one ask waits, whatever came before").toBe(1);
+    await clock.advance(4000);
+    expect(asked).toBe(4);
+    await clock.advance(4000);
+    expect(asked, "one ask per period").toBe(5);
+    // A request failing meanwhile doesn't start a second chain either.
+    reachability.reportUnreachable();
+    expect(clock.waiting()).toBe(1);
+    // The server is back: the next answer says so, and the asking stops.
+    up = true;
+    await clock.advance(4000);
+    expect(asked).toBe(6);
+    expect(reachability.reachable()).toBe(true);
+    expect(clock.waiting()).toBe(0);
+  });
+
+  test("tells its subscribers and onChange about changes only", async () => {
+    const clock = fakeClock();
+    const changes: boolean[] = [];
+    let told = 0;
+    const reachability = createReachability({ health: () => Promise.resolve(true), timers: clock.timers, retryMs: 4000, onChange: (v) => changes.push(v) });
+    const unsubscribe = reachability.subscribe(() => told++);
+    reachability.reportReachable();
+    reachability.reportUnreachable();
+    reachability.reportUnreachable();
+    await clock.advance(4000);
+    unsubscribe();
+    reachability.reportUnreachable();
+    expect(changes).toEqual([false, true, false]);
+    expect(told).toBe(2);
+  });
+});
+
+test.describe("debouncing invalidations", () => {
+  test("a burst that never pauses still fires every maxWait", async () => {
+    const clock = fakeClock();
+    const fired: string[] = [];
+    const later = keyedDebounce((key: string[]) => fired.push(key.join("/")), { wait: 1500, maxWait: 5000, timers: clock.timers });
+    // A long scan: an event every second for 12 s.
+    for (let s = 0; s < 12; s++) {
+      later(["items"]);
+      await clock.advance(1000);
+    }
+    expect(fired).toEqual(["items", "items"]);
+    // It ends: once quiet, the rest is picked up.
+    await clock.advance(1500);
+    expect(fired).toEqual(["items", "items", "items"]);
+    expect(clock.waiting()).toBe(0);
+  });
+
+  test("a short burst fires once, after it pauses; keys don't share a burst", async () => {
+    const clock = fakeClock();
+    const fired: string[] = [];
+    const later = keyedDebounce((key: string[]) => fired.push(key.join("/")), { wait: 1500, maxWait: 5000, timers: clock.timers });
+    later(["items"]);
+    later(["libraries"]);
+    await clock.advance(1000);
+    later(["items"]);
+    await clock.advance(1000);
+    expect(fired).toEqual(["libraries"]);
+    await clock.advance(500);
+    expect(fired).toEqual(["libraries", "items"]);
+    later(["items"]);
+    later.cancel();
+    await clock.advance(10_000);
+    expect(fired).toEqual(["libraries", "items"]);
+  });
+});
+
+/**
+ * Modules that talk to the server set up the page's connection watch when they load: give
+ * them a `window` whose timers never run, then load them.
+ */
+async function loadApi() {
+  if (!("window" in globalThis)) Object.assign(globalThis, { window: { addEventListener: () => {}, setTimeout: () => 0, clearTimeout: () => {} } });
+  const client = await import("../src/api/client");
+  const seriesPlayback = await import("../src/api/seriesPlayback");
+  return { ...client, ...seriesPlayback };
+}
+
+test.describe("requests", () => {
+  test.afterEach(() => onlineManager.setOnline(true));
+
+  test("only a network failure marks the server unreachable", async () => {
+    const { call, ApiError, hasCode } = await loadApi();
+    // A body that isn't JSON (a proxy's page with a 200): an answer came, so the app stays online.
+    const malformed = await call(Promise.reject(new SyntaxError("Unexpected token '<'"))).catch((e: unknown) => e);
+    expect(malformed).toBeInstanceOf(SyntaxError);
+    expect(onlineManager.isOnline()).toBe(true);
+    // A middleware's own error is passed on as it is.
+    const own = new RangeError("middleware");
+    expect(await call(Promise.reject(own)).catch((e: unknown) => e)).toBe(own);
+    expect(onlineManager.isOnline()).toBe(true);
+    // An abort is the caller's.
+    const abort = new DOMException("aborted", "AbortError");
+    expect(await call(Promise.reject(abort)).catch((e: unknown) => e)).toBe(abort);
+    expect(onlineManager.isOnline()).toBe(true);
+    // fetch's TypeError: no answer at all.
+    const lost = await call(Promise.reject(new TypeError("Failed to fetch"))).catch((e: unknown) => e);
+    expect(lost).toBeInstanceOf(ApiError);
+    expect(hasCode(lost, "network")).toBe(true);
+    expect(onlineManager.isOnline()).toBe(false);
+  });
+
+  test("saving a series' track choices without a series fails before any request", async () => {
+    const { saveSeriesTrackPreferences, ApiError } = await loadApi();
+    const failure = await saveSeriesTrackPreferences(undefined, { audio: null, subtitle: null }).catch((e: unknown) => e);
+    // A request would have gone to `/items/undefined/...` (and, without a server here, failed as a network error).
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(ApiError);
+    expect(String(failure)).not.toContain("/items/undefined");
+    expect(onlineManager.isOnline()).toBe(true);
+  });
+});
+
+test("a query key's prefix reaches only what is part of it", () => {
+  // How TanStack Query matches a key given to `invalidateQueries`: segment by segment.
+  const reaches = (prefix: readonly unknown[], key: readonly unknown[]) => prefix.every((p, i) => JSON.stringify(p) === JSON.stringify(key[i]));
+  expect(reaches(keys.items.search("quick"), keys.items.quickSearch("dune"))).toBe(false);
+  expect(reaches(keys.settings, keys.settingsAudit)).toBe(false);
+  expect(reaches(keys.me, keys.security.totp)).toBe(false);
+  expect(reaches(keys.items.children(undefined), keys.items.children(1))).toBe(false);
+  // What a prefix is meant to reach: every title (watched marks show everywhere), a plugin's parts.
+  expect(reaches(keys.items.all, keys.playlists.detail(3))).toBe(true);
+  expect(reaches(keys.items.all, keys.items.nextEpisode(3))).toBe(true);
+  expect(reaches(keys.plugins.all, keys.plugins.settings("x"))).toBe(true);
+  expect(reaches(keys.plugins.each, keys.plugins.one("x"))).toBe(true);
+  expect(reaches(keys.history.all, keys.history.statistics("me", 30))).toBe(true);
+});
+
+test.describe("the shell bridge", () => {
+  test("optional members of the wrong type are left out, the rest kept", () => {
+    const shell = {
+      version: 1,
+      name: "typed",
+      tv: "yes",
+      streamToken: true,
+      mediaKeys: "on",
+      pipHint: 1,
+      fullscreen: { active: () => false, toggle: () => {} },
+      tabBar: { set: () => {}, onSelect: () => () => {} },
+      changeServer() {
+        return this.name;
+      },
+      on: undefined,
+    };
+    const bridge = resolveBridge(shell);
+    expect(bridge?.name).toBe("typed");
+    expect(bridge?.tv).toBeUndefined();
+    expect(bridge?.mediaKeys).toBeUndefined();
+    expect(bridge?.pipHint).toBeUndefined();
+    // `subscribe` is missing: the browser's full screen is used instead.
+    expect(bridge?.fullscreen).toBeUndefined();
+    expect(bridge?.streamToken).toBe(true);
+    expect(bridge?.tabBar).toBe(shell.tabBar);
+    expect(bridge?.on).toBeUndefined();
+    // A member keeps the shell's `this`, however the UI calls it.
+    const changeServer = bridge?.changeServer;
+    expect(changeServer?.()).toBe("typed");
+  });
+});

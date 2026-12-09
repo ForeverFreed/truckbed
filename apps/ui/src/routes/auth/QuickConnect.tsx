@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { pollQuickConnect, startQuickConnect } from "@/api/account";
 import { hasCode } from "@/api/client";
+import { keys } from "@/api/keys";
 import { signedIn } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { FormError } from "@/components/Field";
@@ -29,7 +30,7 @@ export default function QuickConnect() {
   const [pollError, setPollError] = useState<unknown>(null);
   // A query, not an effect: StrictMode's double mount must not ask for two codes.
   const code = useQuery({
-    queryKey: ["auth", "quick-connect", attempt],
+    queryKey: keys.auth.quickConnect(attempt),
     queryFn: () => startQuickConnect(browserName()),
     staleTime: Infinity,
     gcTime: 0,

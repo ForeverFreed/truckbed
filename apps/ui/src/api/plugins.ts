@@ -1,7 +1,7 @@
 import type { components } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, callStatus, isApiError } from "./client";
-import { keys } from "./queries";
+import { keys } from "./keys";
 
 /**
  * Plugin hooks (`docs/plugins.md`), admins only. Kept out of `queries.ts` so
@@ -13,7 +13,6 @@ export type PluginsView = Schemas["PluginsView"];
 export type Plugin = Schemas["PluginDto"];
 export type BrokenPlugin = Schemas["BrokenPluginDto"];
 export type Capabilities = Schemas["CapabilitiesDto"];
-export type PluginState = Schemas["PluginStateDto"];
 export type PluginTask = Schemas["PluginTaskDto"];
 export type PluginRoute = Schemas["PluginRouteDto"];
 export type PluginUi = Schemas["PluginUiDto"];
@@ -23,20 +22,14 @@ export type PluginSettingsView = Schemas["PluginSettingsView"];
 /** The largest plugin file the server takes (`docs/plugins.md`, Limits). */
 export const MAX_PLUGIN_BYTES = 64 * 1024 * 1024;
 
-export const pluginKeys = {
-  all: keys.plugins,
-  one: (id: string) => ["plugins", "one", id] as const,
-  settings: (id: string) => ["plugins", "settings", id] as const,
-};
-
 /** Every plugin, the broken files in the folder, and whether plugins run at all. */
 export function usePlugins(enabled = true) {
-  return useQuery({ queryKey: pluginKeys.all, queryFn: ({ signal }) => call(api.GET("/api/v1/plugins", { signal })), enabled });
+  return useQuery({ queryKey: keys.plugins.all, queryFn: ({ signal }) => call(api.GET("/api/v1/plugins", { signal })), enabled });
 }
 
 export function usePlugin(id: string) {
   return useQuery({
-    queryKey: pluginKeys.one(id),
+    queryKey: keys.plugins.one(id),
     queryFn: ({ signal }) => call(api.GET("/api/v1/plugins/{id}", { params: { path: { id } }, signal })),
     retry: (count, e) => !isApiError(e, 404) && count < 2,
   });
@@ -44,8 +37,8 @@ export function usePlugin(id: string) {
 
 /** A plugin's state changed: the list, the plugin, server problems and what plugins add to the app follow. */
 function changed(qc: QueryClient, plugin?: Plugin) {
-  if (plugin) qc.setQueryData(pluginKeys.one(plugin.id), plugin);
-  void qc.invalidateQueries({ queryKey: pluginKeys.all });
+  if (plugin) qc.setQueryData(keys.plugins.one(plugin.id), plugin);
+  void qc.invalidateQueries({ queryKey: keys.plugins.all });
   void qc.invalidateQueries({ queryKey: keys.problems });
   void qc.invalidateQueries({ queryKey: keys.uiExtensions });
 }
@@ -69,8 +62,8 @@ export function usePluginMutations() {
     rescan: useMutation({
       mutationFn: () => call(api.POST("/api/v1/plugins/rescan")),
       onSuccess: (view) => {
-        qc.setQueryData(pluginKeys.all, view);
-        void qc.invalidateQueries({ queryKey: ["plugins", "one"] });
+        qc.setQueryData(keys.plugins.all, view);
+        void qc.invalidateQueries({ queryKey: keys.plugins.each });
         void qc.invalidateQueries({ queryKey: keys.problems });
         void qc.invalidateQueries({ queryKey: keys.uiExtensions });
       },
@@ -89,8 +82,8 @@ export function usePluginMutations() {
     remove: useMutation({
       mutationFn: (id: string) => call(api.DELETE("/api/v1/plugins/{id}", { params: { path: { id } } })),
       onSuccess: (_, id) => {
-        qc.removeQueries({ queryKey: pluginKeys.one(id) });
-        qc.removeQueries({ queryKey: pluginKeys.settings(id) });
+        qc.removeQueries({ queryKey: keys.plugins.one(id) });
+        qc.removeQueries({ queryKey: keys.plugins.settings(id) });
         changed(qc);
       },
     }),
@@ -100,10 +93,10 @@ export function usePluginMutations() {
         callStatus(api.POST("/api/v1/plugins/{id}/tasks/{task}", { params: { path: { id, task } } })),
       onSuccess: (_, { id }) => {
         // Pick up its last run now and, after a moment, how it went.
-        void qc.invalidateQueries({ queryKey: pluginKeys.one(id) });
+        void qc.invalidateQueries({ queryKey: keys.plugins.one(id) });
         window.setTimeout(() => {
-          void qc.invalidateQueries({ queryKey: pluginKeys.one(id) });
-          void qc.invalidateQueries({ queryKey: pluginKeys.all });
+          void qc.invalidateQueries({ queryKey: keys.plugins.one(id) });
+          void qc.invalidateQueries({ queryKey: keys.plugins.all });
         }, 2000);
       },
     }),
@@ -112,7 +105,7 @@ export function usePluginMutations() {
 
 export function usePluginSettings(id: string, enabled = true) {
   return useQuery({
-    queryKey: pluginKeys.settings(id),
+    queryKey: keys.plugins.settings(id),
     queryFn: ({ signal }) => call(api.GET("/api/v1/plugins/{id}/settings", { params: { path: { id } }, signal })),
     enabled,
   });
@@ -128,10 +121,10 @@ export function useSavePluginSettings(id: string) {
     mutationFn: ({ values, version }: { values: Record<string, unknown>; version: string }) =>
       call(api.PUT("/api/v1/plugins/{id}/settings", { params: { path: { id }, header: { "If-Match": version } }, body: values })),
     onSuccess: (view) => {
-      qc.setQueryData(pluginKeys.settings(id), view);
+      qc.setQueryData(keys.plugins.settings(id), view);
       changed(qc);
-      void qc.invalidateQueries({ queryKey: pluginKeys.one(id) });
-      void qc.invalidateQueries({ queryKey: keys.audit });
+      void qc.invalidateQueries({ queryKey: keys.plugins.one(id) });
+      void qc.invalidateQueries({ queryKey: keys.settingsAudit });
     },
   });
 }

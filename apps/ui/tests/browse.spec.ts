@@ -105,6 +105,50 @@ test("W on a focused card toggles watched, with Undo", async ({ page }) => {
   await expect.poll(played).toBe(before);
 });
 
+test("a watched mark shows on the card at once, and goes back when the server says no", async ({ page }) => {
+  const id = await libraryId(page, "Movies");
+  // The mark's answer waits until the test releases it, then fails; the server is never asked.
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  let marks = 0;
+  await page.route(/\/api\/v1\/items\/\d+\/played$/, async (route) => {
+    marks++;
+    await answered;
+    await route.fulfill({ status: 500, json: { code: "internal", message: "test" } });
+  });
+  // The refetch after the failure is held: what shows then is the rolled-back cache.
+  let holdGrid = false;
+  let gridHeld = 0;
+  let releaseGrid = () => {};
+  const gridReleased = new Promise<void>((resolve) => (releaseGrid = resolve));
+  await page.route(new RegExp(`/api/v1/libraries/${id}/items\\?`), async (route) => {
+    if (holdGrid) {
+      gridHeld++;
+      await gridReleased;
+    }
+    await route.fallback();
+  });
+  await page.goto(`/library/${id}?sort=release_date`);
+  const card = cards(page).nth(1);
+  await expect(card).toBeVisible();
+  const check = card.getByText("Watched", { exact: true });
+  const before = (await check.count()) > 0;
+  await card.focus();
+  await page.keyboard.press("w");
+  await expect.poll(() => marks).toBe(1);
+  // Still waiting for the answer: the card already shows the change.
+  await expect(check).toHaveCount(before ? 0 : 1);
+  holdGrid = true;
+  answer();
+  // The refetch starts once the failure is handled.
+  await expect.poll(() => gridHeld).toBeGreaterThan(0);
+  await expect(check).toHaveCount(before ? 1 : 0);
+  // The mark is done when its refetch is: then it says it failed.
+  releaseGrid();
+  await expect(page.getByText("The server ran into a problem. Try again, or check the server log.").first()).toBeVisible();
+  await expect(check).toHaveCount(before ? 1 : 0);
+});
+
 test("the watched toast and its Undo outlive a card the change removes from the grid", async ({ page }) => {
   const id = await libraryId(page, "Movies");
   // After the mark, hold one of the page's refetches: the save isn't finished until every

@@ -1,3 +1,5 @@
+import { ApiError } from "./client";
+
 /**
  * Small shared state for live updates (kept out of `events.ts`, which loads after first
  * paint): whether the event stream is connected, so polling hooks can back off while the
@@ -51,5 +53,5 @@ export async function waitForRestart(timeoutMs = 60_000) {
     else if (sawDown || Date.now() - started > 4000) return;
     await sleep(400);
   }
-  throw new Error("The server didn't come back after restarting.");
+  throw new ApiError(0, "restart_timeout", `no answer from /health ${timeoutMs} ms after the restart`);
 }

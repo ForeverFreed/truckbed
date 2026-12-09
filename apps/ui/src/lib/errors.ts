@@ -7,6 +7,9 @@ import { i18n } from "@/i18n";
  */
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return i18n.t("errors.generic");
+  // The app's own codes, for failures no server error body describes.
+  if (e.code === "restart_timeout") return i18n.t("errors.restartTimeout");
+  if (e.code === "unexpected_answer") return i18n.t("errors.unexpectedAnswer");
   switch (e.status) {
     case 0:
       return i18n.t("errors.network");

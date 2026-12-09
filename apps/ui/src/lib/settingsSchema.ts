@@ -42,9 +42,6 @@ export type SettingField = {
   fromEnv: boolean;
 };
 
-/** Pages of the Server area that exist whatever the schema says, in sub-nav order. */
-export const SERVER_PAGES = ["general", "libraries", "users", "transcoding", "playback", "networking", "plugins", "notifications", "activity", "statistics", "metrics", "logs", "about"] as const;
-
 /** Secrets read back as this; it means "a value is saved". */
 export const MASK = "********";
 
@@ -91,16 +88,18 @@ export function settingFields(view: SettingsView): SettingField[] {
   return out;
 }
 
-/** Categories that aren't one of the known pages (e.g. from plugins), with a title. */
-export function extraCategories(view: SettingsView | undefined): { id: string; title: string }[] {
+/**
+ * Categories that aren't one of the Server area's own pages (`isKnown`), e.g. from plugins,
+ * with a title: the section that names the category, else the field's own section.
+ */
+export function extraCategories(view: SettingsView | undefined, isKnown: (category: string) => boolean): { id: string; title: string }[] {
   if (!view) return [];
   const schema = view.schema as { properties?: Record<string, SectionSchema> };
-  const known = new Set<string>(SERVER_PAGES);
   const seen = new Map<string, string>();
   for (const f of settingFields(view)) {
-    if (known.has(f.category) || seen.has(f.category)) continue;
+    if (isKnown(f.category) || seen.has(f.category)) continue;
     const section = Object.values(schema.properties ?? {}).find((s) => s["x-category"] === f.category);
-    seen.set(f.category, section?.title ?? f.sectionTitle ?? humanize(f.category));
+    seen.set(f.category, section?.title ?? f.sectionTitle);
   }
   return [...seen].map(([id, title]) => ({ id, title }));
 }
