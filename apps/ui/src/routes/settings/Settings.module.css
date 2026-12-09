@@ -285,10 +285,6 @@
   padding-block-start: var(--space-4);
 }
 
-.empty {
-  color: var(--text-2);
-}
-
 /* Sticky save bar (DESIGN.md §6.5), above the bottom edge's insets and the phone tab bar. */
 .saveBar {
   position: sticky;

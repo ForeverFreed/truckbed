@@ -9,9 +9,3 @@
   padding-block-start: 150%;
   border-radius: var(--radius-md);
 }
-
-.libraries {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--space-3);
-}
