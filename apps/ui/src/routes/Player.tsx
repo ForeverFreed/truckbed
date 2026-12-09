@@ -180,7 +180,6 @@ export default function Player({ id }: { id: number }) {
   return <PlayerSetup key={id} item={item.data} onBack={back} />;
 }
 
-/** Loads what the viewer chose for this series before the player picks its first tracks. */
 /**
  * The remote's D-pad in the player (DESIGN.md §8, §12.4). On a control, arrows move between
  * controls (Left/Right on the scrub bar and volume seek and set them instead). With no control
@@ -200,6 +199,7 @@ function dpad(e: KeyboardEvent, root: HTMLElement | null): boolean {
   return true;
 }
 
+/** Loads what the viewer chose for this series before the player picks its first tracks. */
 function PlayerSetup({ item, onBack }: { item: ItemDetail; onBack: () => void }) {
   const series = item.parents.find((p) => p.kind === "series");
   const prefs = useSeriesTrackPreferences(series?.id);
