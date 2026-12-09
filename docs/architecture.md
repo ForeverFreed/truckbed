@@ -184,11 +184,12 @@ truckbed/
 ## Tooling and CI
 
 - **One entry point:** `dev/truckbed` runs everything in the Docker dev image (`dev/Dockerfile`), so nothing is installed on the host: `image`, `check`, `codegen`, `ui`, `ui-e2e`, `server`, `ui-dev`, `gen-media`, or any other command.
-- **`dev/truckbed check`** is what CI runs: fmt, clippy, dependency licences, tests, codegen drift, plugin builds, UI lint, build, size report and end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines).
+- **`dev/truckbed check`** is what CI runs: fmt, clippy (for Linux, and for the Windows target so `cfg(windows)` code is linted before a push), dependency licences, tests, codegen drift, plugin builds, UI lint, build, size report and end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines).
+- **The end-to-end run has a hosted runner's shape wherever it runs:** 4 Playwright workers, and the server and browsers held to 4 CPUs. The tiers run in parallel against one server; tests that change that server for everyone (`*.alone.spec.ts`) run afterwards, one at a time.
 - **`dev/truckbed check quick`** leaves out the end-to-end tests and the licence notices. It gates each commit; the full check gates a push.
 - **The release image** (`docker/Dockerfile`) compiles the dependencies as a layer of their own (cargo-chef), so a rebuild after a code or UI change only compiles the workspace's crates.
 - **CI** (`.github/workflows/ci.yml`):
-  - the Linux check (x86_64 and aarch64) on pushes and PRs to `main`, skipping docs-only changes;
+  - the Linux check on pushes and PRs to `main`, skipping docs-only changes: the full check on x86_64, the quick check on aarch64;
   - Windows build and tests weekly, on `v*` tags and on demand;
   - the multi-arch release image on `v*` tags and on demand.
 - **The Android shell** has its own entry point, `dev/android`: an image with the JDK and Android SDK on top of the dev image (`dev/scripts/android.Dockerfile`), the APK build, and a headless emulator with a throwaway server for trying it. `dev/truckbed check` covers the shell's JavaScript (types against the UI's bridge, unit tests); the APK build isn't part of it or of CI *(planned)*.

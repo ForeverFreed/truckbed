@@ -5,10 +5,13 @@ name: CI
 # - the Linux checks, the Windows job and a test build of the release image run on every other
 #   push to main and PR; the Windows job also runs weekly, so a new toolchain or runner image
 #   shows up without a push;
+# - x86_64 runs the full check, browser tests included; aarch64 runs the quick check (lints,
+#   Rust tests, the UI build), since the browser tests exercise the UI, not the architecture;
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
 #   for version tags (v*) and on demand.
-# `dev/truckbed check` runs the same Linux checks locally before every push.
+# `dev/truckbed check` runs the same Linux checks locally before every push, and lints the
+# Windows build, which the Windows job here builds and tests.
 # Actions are pinned by commit, with the version in a comment.
 on:
   push:
@@ -37,9 +40,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the run in progress. Pushes to main queue instead, so
+# every commit pushed there gets a result.
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The same checks as `dev/truckbed check`, in the same dev container, so local == CI.
@@ -52,8 +57,10 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-24.04
+            level: ""
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            level: quick
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,7 +90,7 @@ jobs:
             dev-v2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}-
             dev-v2-${{ matrix.arch }}-
       - run: dev/truckbed image
-      - run: dev/truckbed check
+      - run: dev/truckbed check ${{ matrix.level }}
         env:
           CI: "1"
       - name: Disk space left
@@ -111,6 +118,7 @@ jobs:
           name: playwright-results-${{ matrix.arch }}
           path: |
             dev/state/playwright-results/
+            dev/state/playwright-results-alone/
             dev/state/e2e-server-failed.log
           retention-days: 5
           if-no-files-found: ignore

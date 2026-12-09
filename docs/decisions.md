@@ -548,10 +548,11 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-02, amended 2026-12-03*
 
-- **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64 and aarch64, the same `dev/truckbed check` as locally), the Windows job (clippy, build, tests) and a test build of the release image for amd64, which is started once and must report healthy.
+- **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64: the same `dev/truckbed check` as locally; aarch64: `dev/truckbed check quick`, so without the browser tests, which exercise the UI and not the architecture), the Windows job (clippy, build, tests) and a test build of the release image for amd64, which is started once and must report healthy.
 - **Weekly:** the Windows job and the advisory lookup, which also runs on version tags and on demand.
 - **Publishing:** the release image (amd64 + arm64) is pushed only for `v*` tags and on demand, so nothing is published from `main`.
-- **Why:** Windows is a supported platform and the Linux check never compiles its `cfg(windows)` code; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
+- **Every commit pushed to `main` gets a result:** a newer push queues behind the run in progress. Only a pull request's newer push cancels its older run.
+- **Why:** Windows is a supported platform and the Linux check only lints its `cfg(windows)` code (clippy for `x86_64-pc-windows-gnu`), without building or running it; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
 - **Updates:** Dependabot (`.github/dependabot.yml`) opens weekly pull requests for crates, npm packages, the pinned actions and the base images.
 
 ### Quick check per commit, full check per push
