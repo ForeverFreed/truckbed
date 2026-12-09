@@ -137,8 +137,8 @@ struct Inner {
 struct Loaded {
     manifest: Manifest,
     component: Component,
-    /// What its sandboxes may reach: the manifest's capabilities, plus the runtime's extra
-    /// hosts.
+    /// What its sandboxes may reach: the manifest's capabilities (plus the runtime's extra
+    /// hosts in this crate's tests).
     capabilities: Capabilities,
     /// One HTTP client for all its requests and downloads, built for `capabilities`.
     http: reqwest::Client,
@@ -658,10 +658,15 @@ impl Inner {
         let row = db::upsert(&self.db, &manifest.id, &manifest.version, &manifest_json).await?;
         let granted: Capabilities = serde_json::from_str(&row.granted).unwrap_or_default();
         let settings = self.resolve_settings(&manifest);
-        let mut capabilities = manifest.capabilities.clone();
-        capabilities
-            .network
-            .extend(self.runtime.limits().extra_hosts.iter().cloned());
+        let capabilities = manifest.capabilities.clone();
+        #[cfg(feature = "test-hosts")]
+        let capabilities = Capabilities {
+            network: (capabilities.network.iter())
+                .chain(&self.runtime.limits().extra_hosts)
+                .cloned()
+                .collect(),
+            ..capabilities
+        };
         let http = runtime::http_client(capabilities.clone())
             .map_err(|e| PluginError::Invalid(format!("cannot set up its HTTP client: {e}")))?;
         let (tx, rx) = mpsc::channel(EVENT_QUEUE);

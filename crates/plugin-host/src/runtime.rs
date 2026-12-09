@@ -72,8 +72,10 @@ pub struct Limits {
     /// How long an HTTP route call waits for a plugin that is busy with another call
     /// before the caller is told it's busy.
     pub route_wait: Duration,
-    /// Hosts every plugin may reach besides its own. For tests against a local mock server;
-    /// always empty on a real server.
+    /// Hosts every plugin may reach besides its own, for tests against a local mock server.
+    /// Only the `test-hosts` feature has it, which only this crate's own tests turn on, so
+    /// a server can't give plugins hosts an admin didn't approve.
+    #[cfg(feature = "test-hosts")]
     pub extra_hosts: Vec<String>,
 }
 
@@ -89,6 +91,7 @@ impl Default for Limits {
             // the fetch's error and can still answer, instead of running out of time.
             route: Duration::from_secs(45),
             route_wait: Duration::from_secs(10),
+            #[cfg(feature = "test-hosts")]
             extra_hosts: Vec::new(),
         }
     }
