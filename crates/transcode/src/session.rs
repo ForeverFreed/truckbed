@@ -1203,7 +1203,7 @@ impl TranscodeManager {
                 h264: spec.source_codec.eq_ignore_ascii_case("h264"),
                 codec_switch: spec.codec_switch,
             },
-            config.abr_renditions.max(1),
+            config.abr_renditions,
         );
         let id = new_id();
         let failure = Arc::new(FailureReport {

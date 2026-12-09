@@ -1,6 +1,7 @@
 //! Building the running server from settings: database, event bus, metadata, library
 //! worker, watcher and first-run setup.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -67,11 +68,8 @@ pub async fn start(
 
     // Plugins: each one's settings are read from `[plugin.<id>]` whenever it (re)starts.
     let plugins = if plugin_settings.enabled {
-        let dir = plugin_settings
-            .directory
-            .clone()
-            .filter(|d| !d.as_os_str().is_empty())
-            .unwrap_or_else(|| dirs.data.join("plugins"));
+        let dir = crate::config::folder(&plugin_settings.directory)
+            .map_or_else(|| dirs.data.join("plugins"), Path::to_path_buf);
         let (source_registry, config_file) = (registry.clone(), dirs.config_file());
         let source: truckbed_plugin_host::SettingsSource = Arc::new(move |id| {
             source_registry
@@ -197,12 +195,7 @@ pub async fn start(
     let transcoder = truckbed_transcode::TranscodeManager::start_with_fallback(
         truckbed_transcode::TranscodeConfig {
             ffmpeg_path: transcoding.ffmpeg_path.clone(),
-            work_dir: transcoding
-                .transcode_dir
-                .clone()
-                .filter(|d| !d.trim().is_empty())
-                .map(Into::into)
-                .unwrap_or_else(|| dirs.cache.join("transcodes")),
+            work_dir: transcode_dir(&transcoding, dirs),
             segment_secs: transcoding.segment_seconds,
             throttle_ahead: Duration::from_secs(transcoding.throttle_seconds.into()),
             idle_timeout: Duration::from_secs(transcoding.idle_timeout_seconds.into()),
@@ -210,7 +203,7 @@ pub async fn start(
             max_gpu_transcodes: transcoding.max_gpu_transcodes as usize,
             max_transcodes_per_user: transcoding.max_transcodes_per_user as usize,
             segment_wait: Duration::from_secs(30),
-            abr_renditions: transcoding.abr_renditions.clamp(1, 5) as usize,
+            abr_renditions: transcoding.abr_renditions as usize,
             rendition_idle: Duration::from_secs(30),
         },
         encoder,
@@ -325,6 +318,12 @@ pub async fn start(
     });
 
     Ok(Started { state, db })
+}
+
+/// Where transcodes are written: `transcoding.transcode_dir`, or a folder in the cache.
+fn transcode_dir(transcoding: &TranscodingSettings, dirs: &Dirs) -> PathBuf {
+    crate::config::folder(&transcoding.transcode_dir)
+        .map_or_else(|| dirs.cache.join("transcodes"), Path::to_path_buf)
 }
 
 /// Finds what this machine lets the server measure (the GPU among the cards the transcoder
