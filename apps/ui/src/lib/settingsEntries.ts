@@ -100,7 +100,7 @@ export const serverPages = (t: TFunction, view: SettingsView | undefined, can: C
     about: t("server.about"),
   };
   const known = (Object.keys(SERVER_PAGES) as ServerPageId[]).filter((id) => SERVER_PAGES[id].some(can)).map((id) => ({ id: id as string, label: labels[id] }));
-  return [...known, ...(can("manage_settings") ? extraCategories(view).map((c) => ({ id: c.id, label: c.title })) : [])];
+  return [...known, ...(can("manage_settings") ? extraCategories(view, isServerPage).map((c) => ({ id: c.id, label: c.title })) : [])];
 };
 
 /** What the Server area's search finds for this user: each entry needs the permission its page part does. */
