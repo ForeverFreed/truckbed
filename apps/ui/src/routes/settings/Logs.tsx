@@ -9,6 +9,7 @@ import { useLogs } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { Page } from "@/components/Page";
 import { Select } from "@/components/Select";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
@@ -17,7 +18,6 @@ import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/format";
 import { useDraft } from "@/lib/useDraft";
 import shared from "@/styles/shared.module.css";
-import { ServerPage } from "./ServerPage";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Ops.module.css";
 
@@ -73,7 +73,7 @@ export default function Logs() {
     );
 
   return (
-    <ServerPage title={t("server.logs")}>
+    <Page title={t("server.logs")}>
       <div className={s.toolbar}>
         <div className={s.levelPicker}>
           <Select
@@ -108,7 +108,7 @@ export default function Logs() {
         onClear={() => setParams(new URLSearchParams(), { replace: true })}
       />
       <SettingsForm category="logs" page="logs" title={t("logs.settings")} />
-    </ServerPage>
+    </Page>
   );
 }
 

@@ -5,12 +5,12 @@ import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Facts } from "@/components/Facts";
+import { Page } from "@/components/Page";
 import { useCan, usePermissions } from "@/lib/session";
 import { isServerPage, serverEntries, serverPages } from "@/lib/settingsEntries";
 import { TestEmailButton } from "@/routes/admin/TestEmail";
 import shared from "@/styles/shared.module.css";
 import { RefreshMetadataNotice, RestartNotice } from "./Restart";
-import { ServerPage } from "./ServerPage";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Settings.module.css";
@@ -43,9 +43,9 @@ export default function ServerSettings() {
   const settings = useSettings(manageSettings);
   /** A page that is its settings form and nothing else. */
   const settingsPage = (id: string, title: string) => (
-    <ServerPage title={title}>
+    <Page title={title}>
       <CategorySettings category={id} />
-    </ServerPage>
+    </Page>
   );
   const known: Record<string, Pick<AreaPage, "icon" | "content" | "subpages">> = {
     general: { icon: SlidersHorizontal, content: settingsPage("general", t("server.general")) },
@@ -68,9 +68,9 @@ export default function ServerSettings() {
           <CategorySettings category="users" title={t("server.userSettings")} sectionActions={{ email: <TestEmailButton /> }} />
         </AdminUsers>
       ) : (
-        <ServerPage title={t("server.users")}>
+        <Page title={t("server.users")}>
           <CategorySettings category="users" sectionActions={{ email: <TestEmailButton /> }} />
-        </ServerPage>
+        </Page>
       ),
     },
     roles: { icon: ShieldCheck, content: <AdminRoles /> },
@@ -127,7 +127,7 @@ function TranscodingPage() {
   const { t } = useTranslation();
   const hardware = useHardware();
   return (
-    <ServerPage title={t("server.transcoding")}>
+    <Page title={t("server.transcoding")}>
       {hardware.data && <HardwarePanel info={hardware.data} />}
       <SettingsForm
         category="transcoding"
@@ -135,7 +135,7 @@ function TranscodingPage() {
         renderNodes={hardware.data?.renderNodes ?? []}
         hardware={hardware.data ?? (hardware.isPending ? "loading" : undefined)}
       />
-    </ServerPage>
+    </Page>
   );
 }
 

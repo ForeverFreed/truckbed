@@ -111,10 +111,6 @@ export default function MySettings() {
   );
 }
 
-function MyPage({ title, children }: { title: string; children: ReactNode }) {
-  return <Page title={title}>{children}</Page>;
-}
-
 /** The "Saved" confirmation for auto-saving preferences (§6.5). */
 function usePrefs() {
   const prefs = usePreferences().data;
@@ -169,7 +165,7 @@ function ProfilePage() {
   const [changing, setChanging] = useState(false);
   const logout = useLogout();
   return (
-    <MyPage title={t("me.profile")}>
+    <Page title={t("me.profile")}>
       <Section title={t("me.picture")}>
         <PictureEditor name={name} src={user.avatarUrl} />
       </Section>
@@ -201,7 +197,7 @@ function ProfilePage() {
           <ChangePasswordDialog open onOpenChange={setChanging} />
         </Suspense>
       )}
-    </MyPage>
+    </Page>
   );
 }
 
@@ -411,7 +407,7 @@ function PlaybackPage() {
   const { prefs, update, status } = usePrefs();
   const user = useUser();
   return (
-    <MyPage title={t("me.playback")}>
+    <Page title={t("me.playback")}>
       {prefs && (
         <div className={s.prefs}>
           <div id="setting-autoplay">
@@ -430,7 +426,7 @@ function PlaybackPage() {
           {status}
         </div>
       )}
-    </MyPage>
+    </Page>
   );
 }
 
@@ -438,7 +434,7 @@ function SubtitlesPage() {
   const { t } = useTranslation();
   const { prefs, update, status } = usePrefs();
   return (
-    <MyPage title={t("me.subtitles")}>
+    <Page title={t("me.subtitles")}>
       {prefs && (
         <div className={s.prefs}>
           <div id="setting-subtitle-size">
@@ -501,7 +497,7 @@ function SubtitlesPage() {
           {status}
         </div>
       )}
-    </MyPage>
+    </Page>
   );
 }
 
@@ -511,7 +507,7 @@ function DisplayPage() {
   // The badges say what the files are: nothing to show for a role without file details.
   const fileDetails = useFileDetails();
   return (
-    <MyPage title={t("me.display")}>
+    <Page title={t("me.display")}>
       {prefs && (
         <div className={s.prefs}>
           <ThemeSetting own={prefs.theme ?? null} onChange={(theme) => update((p) => ({ ...p, theme }))} />
@@ -542,7 +538,7 @@ function DisplayPage() {
           {status}
         </div>
       )}
-    </MyPage>
+    </Page>
   );
 }
 
@@ -575,7 +571,7 @@ function DevicesPage() {
   const list = devices.data ?? [];
   const others = list.filter((d) => !d.current).length;
   return (
-    <MyPage title={t("me.devices")}>
+    <Page title={t("me.devices")}>
       <ApproveDevice />
       {devices.error && !devices.data ? (
         <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />
@@ -654,7 +650,7 @@ function DevicesPage() {
           })
         }
       />
-    </MyPage>
+    </Page>
   );
 }
 

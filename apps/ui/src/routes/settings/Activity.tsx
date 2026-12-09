@@ -11,7 +11,7 @@ import { DataTable, type Column } from "@/components/DataTable";
 import { Dialog } from "@/components/Dialog";
 import d from "@/components/Dialog.module.css";
 import { Field, Form, FormError, TextArea } from "@/components/Field";
-import { Section } from "@/components/Page";
+import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { SpokenLabel } from "@/components/SpokenLabel";
 import { EmptyState, ErrorState } from "@/components/States";
@@ -24,7 +24,6 @@ import { settle } from "@/lib/settle";
 import { IndexProgress } from "@/routes/admin/IndexProgress";
 import { ScanProgress } from "@/routes/admin/ScanProgress";
 import shared from "@/styles/shared.module.css";
-import { ServerPage } from "./ServerPage";
 import s from "./Ops.module.css";
 
 /**
@@ -207,7 +206,7 @@ export default function Activity() {
   ];
 
   return (
-    <ServerPage
+    <Page
       title={t("server.activity")}
       actions={
         seesLibraryWork &&
@@ -278,7 +277,7 @@ export default function Activity() {
       )}
       {stopping && <StopDialog session={stopping} onClose={() => setStopping(null)} />}
       {messaging && <MessageDialog to={messaging} watching={sessions.data?.length ?? 0} onClose={() => setMessaging(null)} />}
-    </ServerPage>
+    </Page>
   );
 }
 
