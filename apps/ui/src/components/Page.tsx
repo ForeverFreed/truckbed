@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "@/lib/cx";
-import { usePageTitle, type Crumb } from "@/lib/pageTitle";
+import { InPage, usePageTitle, type Crumb } from "@/lib/pageTitle";
 import s from "./Page.module.css";
 
 /**
@@ -40,7 +40,7 @@ export function Page({
         </header>
       )}
       {toolbar && <div className={s.toolbar}>{toolbar}</div>}
-      {children}
+      <InPage.Provider value={true}>{children}</InPage.Provider>
     </div>
   );
 }

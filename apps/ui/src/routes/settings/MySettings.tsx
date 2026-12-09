@@ -111,9 +111,13 @@ export default function MySettings() {
   );
 }
 
-/** The "Saved" confirmation for auto-saving preferences (§6.5). */
+/**
+ * Your preferences, with the "Saved" confirmation for auto-saving them (§6.5) and what a page
+ * shows until they're there (`pending`: a skeleton, or the error with Retry, §9).
+ */
 function usePrefs() {
-  const prefs = usePreferences().data;
+  const query = usePreferences();
+  const prefs = query.data;
   const { update, isSuccess, error } = useUpdatePreferences();
   const { t } = useTranslation();
   const status = (
@@ -121,7 +125,14 @@ function usePrefs() {
       {error ? errorText(error) : isSuccess ? t("profile.saved") : ""}
     </p>
   );
-  return { prefs, update, status };
+  const pending = query.error ? (
+    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  ) : (
+    <Delayed>
+      <SkeletonText lines={4} />
+    </Delayed>
+  );
+  return { prefs, update, status, pending };
 }
 
 /** Longest side of a picture before upload: the server keeps 256 px, this leaves it room to crop. */
@@ -404,11 +415,11 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
 
 function PlaybackPage() {
   const { t } = useTranslation();
-  const { prefs, update, status } = usePrefs();
+  const { prefs, update, status, pending } = usePrefs();
   const user = useUser();
   return (
     <Page title={t("me.playback")}>
-      {prefs && (
+      {prefs ? (
         <div className={s.prefs}>
           <div id="setting-autoplay">
             <Switch
@@ -425,6 +436,8 @@ function PlaybackPage() {
           />
           {status}
         </div>
+      ) : (
+        pending
       )}
     </Page>
   );
@@ -432,10 +445,10 @@ function PlaybackPage() {
 
 function SubtitlesPage() {
   const { t } = useTranslation();
-  const { prefs, update, status } = usePrefs();
+  const { prefs, update, status, pending } = usePrefs();
   return (
     <Page title={t("me.subtitles")}>
-      {prefs && (
+      {prefs ? (
         <div className={s.prefs}>
           <div id="setting-subtitle-size">
             <RadioGroup
@@ -496,6 +509,8 @@ function SubtitlesPage() {
           </div>
           {status}
         </div>
+      ) : (
+        pending
       )}
     </Page>
   );
@@ -503,12 +518,12 @@ function SubtitlesPage() {
 
 function DisplayPage() {
   const { t } = useTranslation();
-  const { prefs, update, status } = usePrefs();
+  const { prefs, update, status, pending } = usePrefs();
   // The badges say what the files are: nothing to show for a role without file details.
   const fileDetails = useFileDetails();
   return (
     <Page title={t("me.display")}>
-      {prefs && (
+      {prefs ? (
         <div className={s.prefs}>
           <ThemeSetting own={prefs.theme ?? null} onChange={(theme) => update((p) => ({ ...p, theme }))} />
           <TvLayoutSetting />
@@ -537,6 +552,8 @@ function DisplayPage() {
           </div>
           {status}
         </div>
+      ) : (
+        pending
       )}
     </Page>
   );

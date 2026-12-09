@@ -62,6 +62,7 @@ export const en = {
     pageNotFoundTitle: "There's nothing here",
     pageNotFoundBody: "Check the address, or go back home.",
     noAccessTitle: "You don't have access to this",
+    errorTitle: "Couldn't load this page",
     goHome: "Go home",
     offline: "Can't reach the server. Retrying…",
   },

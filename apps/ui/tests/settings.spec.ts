@@ -295,6 +295,15 @@ test("metadata settings say existing titles need a refresh", async ({ page }) =>
   await expect(page.locator("#setting-library\\.scan_interval_minutes")).not.toContainText("metadata refresh");
 });
 
+test("a preferences page says when your preferences can't load, with Try again", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/v1/me/preferences", (route) =>
+    route.request().method() === "GET" ? route.fulfill({ status: 404, json: { code: "not_found", message: "test" } }) : route.fallback(),
+  );
+  await page.goto("/settings/playback");
+  await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
 test("non-admins have no Server area", async ({ page }, info) => {
   await signIn(page, `viewer-${info.project.name}`);
   await page.goto("/settings/display");

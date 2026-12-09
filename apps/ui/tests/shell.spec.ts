@@ -23,6 +23,31 @@ async function catalogPath(page: Page) {
 
 const isPhone = (page: Page) => page.viewportSize()!.width < 900;
 
+test("a missing library or page names itself in the browser tab", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/library/999999");
+  await expect(page.getByRole("heading", { name: "This library no longer exists" })).toBeVisible();
+  await expect(page).toHaveTitle(/^This library no longer exists/);
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("heading", { name: "There's nothing here" })).toBeVisible();
+  await expect(page).toHaveTitle(/^There's nothing here/);
+});
+
+test("a library is a page while your preferences load, not a blank screen", async ({ page }) => {
+  await signIn(page);
+  // The preferences answer only once the page has been looked at.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/me/preferences", async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.fallback();
+  });
+  await page.goto(await catalogPath(page));
+  await expect(page.getByRole("heading", { level: 1, name: "Catalog" })).toBeVisible();
+  release();
+  await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
+});
+
 test("Back closes a dialog before leaving the page", async ({ page }) => {
   await signIn(page);
   await page.goto("/");

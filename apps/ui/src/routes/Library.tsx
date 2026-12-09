@@ -191,7 +191,12 @@ function LibraryPage({ id }: { id: number }) {
   const [input, setInput] = useDraft(view.q, (q) => setUrl({ q }), { delay: 300, trim: true });
 
   if (libraries.error && !libraries.data) return <ErrorState error={libraries.error} onRetry={() => void libraries.refetch()} page />;
-  if (!libraries.data || (!prefs.data && !prefs.error)) return null;
+  if (!libraries.data || (!prefs.data && !prefs.error))
+    return (
+      <Page title={library?.name ?? ""}>
+        <GridSkeleton />
+      </Page>
+    );
   if (!library) return <NotFound title={t("library.notFound")} body={t("library.notFoundBody")} />;
 
   const sortLabels: Record<SortField, string> = {
@@ -566,6 +571,19 @@ function FlatItems(props: ItemsProps) {
   return <ItemsBody {...props} total={total} pages={pages} />;
 }
 
+/** The library's posters while they load, after the first 300 ms (§6.10). */
+function GridSkeleton() {
+  return (
+    <Delayed>
+      <div className={grid.posters} aria-hidden="true">
+        {Array.from({ length: 18 }, (_, i) => (
+          <Skeleton key={i} className={grid.skeletonPoster} />
+        ))}
+      </div>
+    </Delayed>
+  );
+}
+
 /** A view grouped by genre (DESIGN.md §10): a heading per genre, then each genre's titles. */
 function GroupedItems(props: ItemsProps) {
   const sections = useGenreSections(props.libraryId, props.view);
@@ -592,16 +610,7 @@ function ItemsBody({
   // A fresh selection per view: this component is keyed by the view's query.
   const [selection] = useState(createSelection);
   useSelectionKeys(selection, libraryId, view);
-  if (total === null)
-    return (
-      <Delayed>
-        <div className={grid.posters} aria-hidden="true">
-          {Array.from({ length: 18 }, (_, i) => (
-            <Skeleton key={i} className={grid.skeletonPoster} />
-          ))}
-        </div>
-      </Delayed>
-    );
+  if (total === null) return <GridSkeleton />;
   if (total === 0)
     return activeFilterCount(view.filters) > 0 || filterRuleCount(view.filter) > 0 || view.q ? (
       <EmptyState title={view.q ? t("library.noMatches", { query: view.q }) : t("library.noFilterMatches")} />
