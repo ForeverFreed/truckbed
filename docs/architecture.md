@@ -4,7 +4,7 @@ What TruckBed is built from, and why. This is for contributors; [`decisions.md`]
 
 ## Requirements
 
-From the original brief ([`IDEA.md`](../IDEA.md)):
+From the original brief ([`IDEA.md`](IDEA.md)):
 
 | # | Requirement | In practice |
 |---|---|---|

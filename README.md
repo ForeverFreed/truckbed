@@ -227,7 +227,7 @@ The detailed status, what's next and open questions are in [`docs/roadmap.md`](d
 | [`SUPPORT.md`](SUPPORT.md) | Where to ask questions and report bugs |
 | [`SECURITY.md`](SECURITY.md) | Reporting a security problem privately |
 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | How people taking part treat each other |
-| [`IDEA.md`](IDEA.md) | The original brief |
+| [`docs/IDEA.md`](docs/IDEA.md) | The original brief |
 
 ## License
 
