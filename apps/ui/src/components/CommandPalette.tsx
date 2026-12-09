@@ -167,7 +167,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
             id: "do:refresh-all",
             label: t("palette.refreshAll"),
             icon: RefreshCw,
-            action: () => void toastResult(refreshAll.mutateAsync(), t("palette.scanQueued")),
+            action: () => void toastResult(refreshAll.mutateAsync(), t("refresh.started")),
           },
         ]
       : []),
