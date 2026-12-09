@@ -598,15 +598,10 @@ pub async fn progress(
         ));
     }
     let duration = req.duration_ms.or(item.runtime_ms);
+    let position_ms = req.position_ms.max(0);
     let was_played = user_data::get(&state.db, current.user.id, id).await?.played;
-    let played = user_data::set_progress(
-        &state.db,
-        current.user.id,
-        id,
-        req.position_ms.max(0),
-        duration,
-    )
-    .await?;
+    let played =
+        user_data::set_progress(&state.db, current.user.id, id, position_ms, duration).await?;
     // Reports keep coming while a finished title sits paused: it became played once.
     if played && !was_played {
         state.bus.publish(Event::ItemPlayed {
@@ -618,7 +613,7 @@ pub async fn progress(
         state.bus.publish(Event::PlaybackProgress {
             user_id: current.user.id,
             item_id: id,
-            position_ms: req.position_ms,
+            position_ms,
         });
     }
     let mut session_ended = false;
@@ -626,7 +621,7 @@ pub async fn progress(
     if let Some(session) = &req.session_id {
         match state
             .playbacks
-            .report(session, current.user.id, req.state, req.position_ms.max(0))
+            .report(session, current.user.id, req.state, position_ms)
         {
             Some(Some(event)) => state.bus.publish(event),
             Some(None) => {}
@@ -670,9 +665,13 @@ async fn set_played(
         played,
     });
     let data = user_data::get(&state.db, current.user.id, id).await?;
+    // Series and seasons have no row of their own: they are watched when every episode is.
+    let watched = items::watched(&state.db, id, current.user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("item"))?;
     Ok(Json(UserDataDto {
         position_ms: data.position_ms,
-        played: data.played || played,
+        played: watched,
     }))
 }
 
@@ -718,20 +717,8 @@ pub async fn refresh(
 /// The item and everything below it, marked for a metadata refresh.
 async fn refresh_ids(state: &AppState, current: &CurrentUser, id: i64) -> ApiResult<Vec<i64>> {
     let item = visible_item(state, current, id).await?;
-    let mut ids = vec![item.id];
-    if matches!(item.kind, ItemKind::Series | ItemKind::Season) {
-        let mut frontier = vec![item.id];
-        while let Some(parent) = frontier.pop() {
-            for child in items::children(&state.db, parent, current.user.id).await? {
-                ids.push(child.summary.id);
-                frontier.push(child.summary.id);
-            }
-        }
-    }
-    for id in &ids {
-        items::clear_metadata_refreshed(&state.db, *id).await?;
-    }
-    Ok(ids)
+    let descendants = matches!(item.kind, ItemKind::Series | ItemKind::Season);
+    Ok(items::clear_metadata_refreshed(&state.db, item.id, descendants).await?)
 }
 
 const BULK_MAX: usize = 1000;

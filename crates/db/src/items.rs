@@ -355,13 +355,33 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
     Ok(())
 }
 
-/// Forget that metadata was fetched, so the next refresh redoes it.
-pub async fn clear_metadata_refreshed(db: &Db, id: i64) -> Result<()> {
-    sqlx::query("UPDATE items SET metadata_refreshed_at = NULL WHERE id = ?")
-        .bind(id)
-        .execute(db.pool())
-        .await?;
-    Ok(())
+/// Forgets that metadata was fetched for an item, and with `descendants` for everything
+/// below it too, so the next refresh redoes it. Returns their ids, parents before children (the item first); empty when there is no such
+/// item.
+pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Result<Vec<i64>> {
+    let mut tx = db.pool().begin().await?;
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "WITH RECURSIVE subtree(id, depth) AS (
+             SELECT id, 0 FROM items WHERE id = ?
+             UNION ALL
+             SELECT i.id, s.depth + 1 FROM items i JOIN subtree s ON i.parent_id = s.id
+             WHERE ?
+         )
+         SELECT id FROM subtree ORDER BY depth, id",
+    )
+    .bind(id)
+    .bind(descendants)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE items SET metadata_refreshed_at = NULL
+         WHERE id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(&ids).map_err(|e| crate::DbError::Corrupt(e.to_string()))?)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(ids)
 }
 
 /// Marks every item of a library for metadata refresh.
@@ -1130,6 +1150,17 @@ pub async fn children(db: &Db, parent_id: i64, user_id: i64) -> Result<Vec<Child
     qb.push_bind(parent_id);
     qb.push(" ORDER BY i.index_number IS NULL, i.index_number, i.sort_title COLLATE NOCASE, i.id");
     Ok(qb.build_query_as().fetch_all(db.pool()).await?)
+}
+
+/// Whether the user has watched the item, by the condition the lists filter on: a series or
+/// season is watched when it has episodes and every one is. `None` when there is no such
+/// item.
+pub async fn watched(db: &Db, id: i64, user_id: i64) -> Result<Option<bool>> {
+    let mut qb = QueryBuilder::<Sqlite>::new("SELECT ");
+    qb.push(played_condition(true)).push(" FROM (");
+    push_summary_select(&mut qb, user_id);
+    qb.push(" WHERE i.id = ").push_bind(id).push(") q");
+    Ok(qb.build_query_scalar().fetch_optional(db.pool()).await?)
 }
 
 pub async fn summary(db: &Db, id: i64, user_id: i64) -> Result<Option<ItemSummary>> {
@@ -1947,6 +1978,106 @@ mod tests {
         .await
         .unwrap();
         id
+    }
+
+    #[tokio::test]
+    async fn clearing_metadata_refreshed_reaches_the_whole_subtree() {
+        let db = test_support::db().await;
+        let lib = test_support::library(&db, truckbed_core::model::LibraryKind::Shows).await;
+        let insert = async |parent: Option<i64>, kind: &str, name: &str| -> i64 {
+            sqlx::query_scalar(
+                "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title,
+                     metadata_refreshed_at, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 1, 0, 0) RETURNING id",
+            )
+            .bind(lib)
+            .bind(parent)
+            .bind(kind)
+            .bind(name)
+            .bind(name)
+            .bind(name)
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+        };
+        let show = insert(None, "series", "show").await;
+        let s1 = insert(Some(show), "season", "s1").await;
+        let e1 = insert(Some(s1), "episode", "e1").await;
+        let s2 = insert(Some(show), "season", "s2").await;
+        let e2 = insert(Some(s2), "episode", "e2").await;
+        let other = insert(None, "series", "other").await;
+        let cleared = || async {
+            let ids: Vec<i64> = sqlx::query_scalar(
+                "SELECT id FROM items WHERE metadata_refreshed_at IS NULL ORDER BY id",
+            )
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+            ids
+        };
+
+        assert_eq!(
+            clear_metadata_refreshed(&db, s1, false).await.unwrap(),
+            [s1]
+        );
+        assert_eq!(cleared().await, [s1]);
+        assert_eq!(
+            clear_metadata_refreshed(&db, show, true).await.unwrap(),
+            [show, s1, s2, e1, e2],
+            "parents before children"
+        );
+        assert_eq!(cleared().await, [show, s1, e1, s2, e2]);
+        assert!(!cleared().await.contains(&other));
+        assert!(
+            clear_metadata_refreshed(&db, 9_999, true)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn watched_follows_the_list_condition() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "ann", truckbed_core::model::Role::Admin).await;
+        let lib = test_support::library(&db, truckbed_core::model::LibraryKind::Shows).await;
+        let insert = async |parent: Option<i64>, kind: &str, name: &str| -> i64 {
+            sqlx::query_scalar(
+                "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title,
+                     created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 0, 0) RETURNING id",
+            )
+            .bind(lib)
+            .bind(parent)
+            .bind(kind)
+            .bind(name)
+            .bind(name)
+            .bind(name)
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+        };
+        let show = insert(None, "series", "show").await;
+        let season = insert(Some(show), "season", "s1").await;
+        let episode = insert(Some(season), "episode", "e1").await;
+        let empty = insert(Some(show), "season", "s2").await;
+        assert_eq!(watched(&db, show, user).await.unwrap(), Some(false));
+        crate::user_data::set_played(&db, user, episode, true)
+            .await
+            .unwrap();
+        assert_eq!(watched(&db, episode, user).await.unwrap(), Some(true));
+        assert_eq!(watched(&db, season, user).await.unwrap(), Some(true));
+        assert_eq!(
+            watched(&db, empty, user).await.unwrap(),
+            Some(false),
+            "nothing to watch"
+        );
+        assert_eq!(
+            watched(&db, show, user).await.unwrap(),
+            Some(true),
+            "its only episode is watched"
+        );
+        assert_eq!(watched(&db, 9_999, user).await.unwrap(), None);
     }
 
     #[tokio::test]
