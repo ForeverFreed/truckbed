@@ -598,12 +598,12 @@ pub struct LibrarySettings {
     ///
     /// Scan a library shortly after files in it change. Network shares usually don't report
     /// changes, so the regular scan covers them.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#watch-folders-for-changes"))]
     pub watch_files: bool,
     /// Scan every
     ///
     /// Minutes between automatic scans of every library. 0 turns them off.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#watch-folders-for-changes"))]
     pub scan_interval_minutes: u64,
     /// Files analysed at once
     ///
@@ -1011,7 +1011,7 @@ pub struct TranscodingSettings {
     ///
     /// Which AMD or Intel card to use when there are several. Empty: the first one found.
     /// Of several NVIDIA cards, the first is always used.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#graphics-card-device"))]
     pub vaapi_device: Option<String>,
     /// Decode on the graphics card
     ///
@@ -1069,7 +1069,7 @@ pub struct TranscodingSettings {
     /// How many videos one account can have converting at the same time, on the processor
     /// and the graphics card together, so one person can't use up every conversion. 0: no
     /// limit per person.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"))]
     pub max_transcodes_per_user: u32,
     /// Segment length
     ///
@@ -1090,7 +1090,11 @@ pub struct TranscodingSettings {
     ///
     /// Where converted video is written while it plays. A fast SSD or a RAM disk is ideal.
     /// Empty: a folder in the cache directory.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-advanced" = true,
+        "x-docs" = "settings.md#conversion-folder"
+    ))]
     pub transcode_dir: Option<PathBuf>,
     /// Qualities per playback
     ///
@@ -1456,5 +1460,58 @@ mod tests {
         );
         assert_eq!(folder(&settings.get::<PluginsSettings>().directory), None);
         assert_eq!(folder(&settings.get::<ServerSettings>().web_dir), None);
+    }
+
+    /// Every "Learn more" link lands on a heading of its page in `docs/`.
+    #[test]
+    fn docs_links_name_existing_headings() {
+        fn links(value: &serde_json::Value, out: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    for (key, value) in map {
+                        match (key.as_str(), value) {
+                            ("x-docs", serde_json::Value::String(link)) => out.push(link.clone()),
+                            _ => links(value, out),
+                        }
+                    }
+                }
+                serde_json::Value::Array(list) => list.iter().for_each(|v| links(v, out)),
+                _ => {}
+            }
+        }
+        // GitHub's anchor for a heading: lower case, spaces to dashes, other punctuation gone.
+        let anchor = |heading: &str| -> String {
+            heading
+                .trim()
+                .to_lowercase()
+                .chars()
+                .filter_map(|c| match c {
+                    ' ' => Some('-'),
+                    c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+                    _ => None,
+                })
+                .collect()
+        };
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let mut found = Vec::new();
+        links(&registry().json_schema(), &mut found);
+        assert!(found.len() > 10, "{found:?}");
+        for link in found {
+            let Some((page, heading)) = link.rsplit('/').next().and_then(|l| l.split_once('#'))
+            else {
+                continue;
+            };
+            let text = std::fs::read_to_string(docs.join(page))
+                .unwrap_or_else(|e| panic!("{link}: cannot read docs/{page}: {e}"));
+            let headings: Vec<String> = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("## ").or_else(|| l.strip_prefix("### ")))
+                .map(anchor)
+                .collect();
+            assert!(
+                headings.iter().any(|h| h == heading),
+                "{link}: no such heading in docs/{page}"
+            );
+        }
     }
 }

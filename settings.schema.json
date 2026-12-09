@@ -234,6 +234,7 @@
           "title": "Scan every",
           "type": "integer",
           "x-category": "libraries",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#watch-folders-for-changes",
           "x-env": "TRUCKBED__LIBRARY__SCAN_INTERVAL_MINUTES",
           "x-restart": true
         },
@@ -243,6 +244,7 @@
           "title": "Watch folders for changes",
           "type": "boolean",
           "x-category": "libraries",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#watch-folders-for-changes",
           "x-env": "TRUCKBED__LIBRARY__WATCH_FILES",
           "x-restart": true
         }
@@ -759,6 +761,7 @@
           "title": "Conversions per person",
           "type": "integer",
           "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#conversions-at-once",
           "x-env": "TRUCKBED__TRANSCODING__MAX_TRANSCODES_PER_USER",
           "x-restart": true
         },
@@ -819,6 +822,7 @@
           ],
           "x-advanced": true,
           "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#conversion-folder",
           "x-env": "TRUCKBED__TRANSCODING__TRANSCODE_DIR",
           "x-restart": true
         },
@@ -831,6 +835,7 @@
             "null"
           ],
           "x-category": "transcoding",
+          "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#graphics-card-device",
           "x-env": "TRUCKBED__TRANSCODING__VAAPI_DEVICE",
           "x-restart": true
         }
