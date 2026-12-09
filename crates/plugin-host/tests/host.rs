@@ -3,7 +3,6 @@
 //! `dev/scripts/plugins.sh`. `TRUCKBED_TEST_PLUGINS` points at the folder with
 //! the built `.wasm` files. The tests are ignored by default; `dev/truckbed check` runs them.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,16 +18,8 @@ use truckbed_plugin_host::{
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn built(name: &str) -> Vec<u8> {
-    let dir = std::env::var_os("TRUCKBED_TEST_PLUGINS")
-        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let file = PathBuf::from(dir).join(format!("truckbed_plugin_{name}.wasm"));
-    std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
-}
-
-fn probe() -> Vec<u8> {
-    built("probe")
-}
+mod common;
+use common::{eventually, plugin};
 
 struct Fixture {
     host: PluginHost,
@@ -83,20 +74,10 @@ async fn stored(f: &Fixture, key: &str) -> Option<String> {
         .map(|v| String::from_utf8(v).unwrap())
 }
 
-async fn eventually<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
-    for _ in 0..200 {
-        if let Some(v) = check().await {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("timed out");
-}
-
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn install_approve_enable_and_remove() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let f = fixture(Limits::default()).await;
 
     let info = f.host.install(bytes).await.unwrap();
@@ -214,7 +195,7 @@ async fn install_approve_enable_and_remove() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn files_that_are_not_plugins_are_reported() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let f = fixture(Limits::default()).await;
     std::fs::write(f.host.dir().join("garbage.wasm"), b"not wasm").unwrap();
     std::fs::write(f.host.dir().join("a-probe.wasm"), &bytes).unwrap();
@@ -249,7 +230,7 @@ async fn files_that_are_not_plugins_are_reported() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn host_functions_follow_settings_and_capabilities() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/data"))
@@ -355,7 +336,7 @@ async fn counting_server() -> (String, Arc<AtomicUsize>) {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn a_plugins_requests_and_downloads_share_its_connections() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let (url, connections) = counting_server().await;
     let f = fixture(Limits::default()).await;
     f.host.install(bytes).await.unwrap();
@@ -383,7 +364,7 @@ async fn a_plugins_requests_and_downloads_share_its_connections() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn events_reach_subscribed_plugins_with_their_details() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/hook"))
@@ -434,7 +415,7 @@ async fn events_reach_subscribed_plugins_with_their_details() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn metadata_lookups_ask_running_providers() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let f = fixture(Limits::default()).await;
     f.host.install(bytes).await.unwrap();
     let query = LookupQuery {
@@ -472,7 +453,7 @@ async fn metadata_lookups_ask_running_providers() {
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn misbehaving_plugins_are_stopped() {
-    let bytes = probe();
+    let bytes = plugin("probe");
     let f = fixture(Limits {
         memory_bytes: 64 << 20,
         task: Duration::from_millis(500),
@@ -566,7 +547,7 @@ async fn routes_answer_requests() {
         ..Limits::default()
     })
     .await;
-    let info = f.host.install(probe()).await.unwrap();
+    let info = f.host.install(plugin("probe")).await.unwrap();
     assert!(info.manifest.capabilities.routes);
     assert_eq!(info.manifest.routes.len(), 14);
     let (routes, state) = f.host.routes("probe").unwrap();
@@ -655,7 +636,7 @@ async fn a_busy_plugin_turns_route_calls_away() {
         ..Limits::default()
     })
     .await;
-    f.host.install(probe()).await.unwrap();
+    f.host.install(plugin("probe")).await.unwrap();
     f.host.enable("probe", asked()).await.unwrap();
     let host = Arc::new(f.host);
     let slow = tokio::spawn({
@@ -691,7 +672,7 @@ async fn a_busy_plugin_turns_route_calls_away() {
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn plugins_built_for_interface_1_0_keep_working() {
     let f = fixture(Limits::default()).await;
-    let info = f.host.install(built("legacy")).await.unwrap();
+    let info = f.host.install(plugin("legacy")).await.unwrap();
     assert_eq!(info.manifest.id, "legacy");
     assert!(info.manifest.routes.is_empty() && !info.manifest.capabilities.routes);
     let caps = Capabilities {
@@ -707,7 +688,7 @@ async fn plugins_built_for_interface_1_0_keep_working() {
     let err = f.host.handle_http("legacy", request("GET", "/echo")).await;
     assert_eq!(err.err(), Some(RouteError::NotFound("legacy".into())));
     // Both kinds side by side.
-    f.host.install(probe()).await.unwrap();
+    f.host.install(plugin("probe")).await.unwrap();
     f.host.enable("probe", asked()).await.unwrap();
     f.host.run_task("legacy", "store").await.unwrap();
     assert_eq!(

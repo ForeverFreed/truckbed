@@ -16,12 +16,8 @@ use truckbed_plugin_host::{ImageKind, Limits, LookupQuery, MediaKind, PluginHost
 use wiremock::matchers::{body_json, body_partial_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn plugin(name: &str) -> Vec<u8> {
-    let dir = std::env::var_os("TRUCKBED_TEST_PLUGINS")
-        .expect("TRUCKBED_TEST_PLUGINS points at the built plugins (dev/scripts/plugins.sh)");
-    let file = PathBuf::from(dir).join(format!("truckbed_plugin_{name}.wasm"));
-    std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
-}
+mod common;
+use common::{eventually, plugin};
 
 fn fixture(name: &str) -> Value {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -88,16 +84,6 @@ fn query(kind: MediaKind, title: &str, year: Option<i32>, ids: &[(&str, &str)]) 
         episode_number: None,
         language: "en-US".into(),
     }
-}
-
-async fn until<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
-    for _ in 0..200 {
-        if let Some(v) = check().await {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("timed out");
 }
 
 #[tokio::test]
@@ -190,7 +176,7 @@ async fn webhook_posts_chosen_events_in_the_chosen_format() {
         item_id: movie,
         played: true,
     });
-    until(async || {
+    eventually(async || {
         let received = server.received_requests().await.unwrap_or_default();
         (received.len() >= 2).then_some(())
     })
