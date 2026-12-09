@@ -180,7 +180,7 @@ test("a watched mark shows on the card at once, and goes back when the server sa
   await expect(check).toHaveCount(before ? 1 : 0);
   // The mark is done when its refetch is: then it says it failed.
   releaseGrid();
-  await expect(page.getByText("The server ran into a problem. Try again, or check the server log.").first()).toBeVisible();
+  await expect(page.getByText("The server ran into a problem. Try again in a moment.", { exact: true }).first()).toBeVisible();
   await expect(check).toHaveCount(before ? 1 : 0);
 });
 

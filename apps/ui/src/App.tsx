@@ -10,6 +10,7 @@ import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
 import { useBrandSync } from "@/lib/branding";
+import { setReadsServerLog } from "@/lib/errors";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
 import { useCanAny, usePlaylistsOn, UserContext } from "@/lib/session";
@@ -182,6 +183,11 @@ function Centered({ children }: { children?: ReactNode }) {
 }
 
 function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]> }) {
+  const readsLog = user.permissions.includes("manage_settings");
+  useEffect(() => {
+    setReadsServerLog(readsLog);
+    return () => setReadsServerLog(false);
+  }, [readsLog]);
   return (
     <UserContext.Provider value={user}>
       <Routes>

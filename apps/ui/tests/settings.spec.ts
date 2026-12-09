@@ -304,6 +304,25 @@ test("a preferences page says when your preferences can't load, with Try again",
   await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+test("a server failure points at the server log only for someone who can read it", async ({ page }, info) => {
+  await page.route("**/api/v1/me", (route) =>
+    route.request().method() === "PATCH" ? route.fulfill({ status: 500, json: { code: "internal", message: "test" } }) : route.fallback(),
+  );
+  const tryName = async () => {
+    await page.goto("/settings/profile");
+    const nameField = page.getByLabel("Display name", { exact: true });
+    await expect(nameField).toHaveValue(/.+/);
+    await nameField.fill(`Failing ${info.project.name}`);
+    await page.getByRole("button", { name: "Save name" }).click();
+  };
+  await signIn(page, `viewer-${info.project.name}`);
+  await tryName();
+  await expect(page.getByText("The server ran into a problem. Try again in a moment.", { exact: true })).toBeVisible();
+  await signIn(page);
+  await tryName();
+  await expect(page.getByText("The server ran into a problem. Try again in a moment, or check the server log.", { exact: true })).toBeVisible();
+});
+
 test("non-admins have no Server area", async ({ page }, info) => {
   await signIn(page, `viewer-${info.project.name}`);
   await page.goto("/settings/display");

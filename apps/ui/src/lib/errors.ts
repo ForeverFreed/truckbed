@@ -1,9 +1,17 @@
 import { ApiError, retryAfter } from "@/api/client";
 import { i18n } from "@/i18n";
 
+/** Whether the signed-in user can read the server log (`manage_settings`): set by the app root. */
+let readsServerLog = false;
+
+export function setReadsServerLog(on: boolean) {
+  readsServerLog = on;
+}
+
 /**
  * Plain-language text for a failure (DESIGN.md §14: what happened + what to do, no jargon).
- * The server's technical message goes under "Details" via `errorDetail`.
+ * The server's technical message goes under "Details" via `errorDetail`. A server failure
+ * points at the server log only for someone who can read it.
  */
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return i18n.t("errors.generic");
@@ -26,7 +34,8 @@ export function errorText(e: unknown): string {
     case 503:
       return i18n.t("errors.unavailable");
     default:
-      return e.status >= 500 ? i18n.t("errors.server") : i18n.t("errors.generic");
+      if (e.status < 500) return i18n.t("errors.generic");
+      return readsServerLog ? i18n.t("errors.serverWithLog") : i18n.t("errors.server");
   }
 }
 
