@@ -1,5 +1,5 @@
 import { Copy, Mail, Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useInviteMutations, useInvites, type Invite, type InviteCreated } from "@/api/account";
 import { isApiError } from "@/api/client";
@@ -19,7 +19,6 @@ import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { usePermissions } from "@/lib/session";
 import { settle } from "@/lib/settle";
-import d from "@/components/Dialog.module.css";
 import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import { hasFullAccess, LibraryAccessFields, RoleField } from "./RoleFields";
@@ -148,6 +147,7 @@ const clampInt = (v: string, min: number, max: number) => {
 /** Make an invite, then show its link (only now) and whether the email went out. */
 function InviteDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
+  const formId = useId();
   const can = usePermissions();
   const libraries = useLibraries().data ?? [];
   const roles = useRoles().data;
@@ -197,7 +197,17 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
   if (created) {
     const link = created.link ?? `${location.origin}/signup?invite=${encodeURIComponent(created.token)}`;
     return (
-      <Dialog open onOpenChange={(o) => !o && onClose()} title={t("admin.invites.createdTitle")} description={t("admin.invites.createdBody")}>
+      <Dialog
+        open
+        onOpenChange={(o) => !o && onClose()}
+        title={t("admin.invites.createdTitle")}
+        description={t("admin.invites.createdBody")}
+        footer={
+          <Button variant="primary" onClick={onClose}>
+            {t("security.done")}
+          </Button>
+        }
+      >
         <div className={s.inviteResult}>
           <Field label={t("admin.invites.link")}>
             {(p) => (
@@ -217,19 +227,30 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
             ) : (
               <FormError>{t("admin.invites.emailFailed", { email: created.invite.email, reason: created.emailError ?? "" })}</FormError>
             ))}
-          <div className={d.actions}>
-            <Button variant="primary" onClick={onClose}>
-              {t("security.done")}
-            </Button>
-          </div>
         </div>
       </Dialog>
     );
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("admin.invites.create")} description={t("admin.invites.createBody")} wide>
-      <Form onSubmit={submit}>
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("admin.invites.create")}
+      description={t("admin.invites.createBody")}
+      wide
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form={formId} variant="primary" loading={create.isPending}>
+            {t("admin.invites.createButton")}
+          </Button>
+        </>
+      }
+    >
+      <Form id={formId} onSubmit={submit}>
         <FieldRow>
           <Field label={t("admin.invites.email")} optional={t("common.optional")} helper={t("admin.invites.emailHelp")} error={errors.email}>
             {(p) => (
@@ -262,14 +283,6 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
           </Field>
         </FieldRow>
         <FormError>{errors.form}</FormError>
-        <div className={d.actions}>
-          <Button variant="ghost" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button type="submit" variant="primary" loading={create.isPending}>
-            {t("admin.invites.createButton")}
-          </Button>
-        </div>
       </Form>
     </Dialog>
   );

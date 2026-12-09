@@ -1,5 +1,5 @@
 import { Mail } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useTestEmail } from "@/api/account";
 import { hasCode, isApiError } from "@/api/client";
@@ -8,7 +8,6 @@ import { Dialog } from "./Dialog";
 import { Field, Form, FormError, TextInput } from "./Field";
 import { errorText } from "@/lib/errors";
 import { useUser } from "@/lib/session";
-import d from "@/components/Dialog.module.css";
 import shared from "@/styles/shared.module.css";
 import "@/i18n/admin";
 
@@ -31,6 +30,7 @@ export function TestEmailButton() {
 
 function TestEmailDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
+  const formId = useId();
   const me = useUser();
   const send = useTestEmail();
   const [to, setTo] = useState("");
@@ -56,8 +56,23 @@ function TestEmailDialog({ onClose }: { onClose: () => void }) {
     });
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("admin.email.testTitle")} description={t("admin.email.testBody")}>
-      <Form onSubmit={submit}>
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("admin.email.testTitle")}
+      description={t("admin.email.testBody")}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("common.close")}
+          </Button>
+          <Button type="submit" form={formId} variant="primary" loading={send.isPending}>
+            {t("admin.email.send")}
+          </Button>
+        </>
+      }
+    >
+      <Form id={formId} onSubmit={submit}>
         <Field
           label={t("admin.email.sendTo")}
           optional={t("common.optional")}
@@ -71,14 +86,6 @@ function TestEmailDialog({ onClose }: { onClose: () => void }) {
         <p className={shared.mutedSmall} role="status">
           {sentTo !== null ? t("admin.email.sent", { email: sentTo }) : ""}
         </p>
-        <div className={d.actions}>
-          <Button variant="ghost" onClick={onClose}>
-            {t("common.close")}
-          </Button>
-          <Button type="submit" variant="primary" loading={send.isPending}>
-            {t("admin.email.send")}
-          </Button>
-        </div>
       </Form>
     </Dialog>
   );

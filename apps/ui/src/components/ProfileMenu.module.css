@@ -48,9 +48,3 @@
   align-items: center;
   gap: var(--space-3);
 }
-
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}

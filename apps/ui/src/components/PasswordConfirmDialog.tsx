@@ -1,11 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { hasCode } from "@/api/client";
 import { errorText, tooManyText } from "@/lib/errors";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Field, Form, FormError, TextInput } from "./Field";
-import s from "./Dialog.module.css";
 import "@/i18n/account";
 
 /**
@@ -38,6 +37,7 @@ export function PasswordConfirmDialog({
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const formId = useId();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -71,8 +71,23 @@ export function PasswordConfirmDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={close} title={title} description={description}>
-      <Form onSubmit={(e) => void submit(e)}>
+    <Dialog
+      open={open}
+      onOpenChange={close}
+      title={title}
+      description={description}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => close(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form={formId} variant={danger ? "dangerSolid" : "primary"} loading={busy}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <Form id={formId} onSubmit={(e) => void submit(e)}>
         {children}
         <Field label={t("security.currentPassword")} error={error}>
           {(p) => (
@@ -87,14 +102,6 @@ export function PasswordConfirmDialog({
           )}
         </Field>
         <FormError>{formError}</FormError>
-        <div className={s.actions}>
-          <Button variant="ghost" onClick={() => close(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button type="submit" variant={danger ? "dangerSolid" : "primary"} loading={busy}>
-            {confirmLabel}
-          </Button>
-        </div>
       </Form>
     </Dialog>
   );
