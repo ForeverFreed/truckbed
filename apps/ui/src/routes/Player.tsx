@@ -14,6 +14,7 @@ import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
 import { pickAudioTrack, pickSubtitleTrack, toAudioPreference, toSubtitlePreference, type SeriesTrackPreferences } from "@/lib/seriesPlayback";
 import { clampOffset, formatOffset, OFFSET_STEP_MS } from "@/lib/subtitleOffset";
 import { Button, IconButton } from "@/components/Button";
+import { Disclosure } from "@/components/Disclosure";
 import { Menu, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "@/components/Menu";
 import { PlayerNotices } from "@/components/PlayerNotices";
 import { handlePlayerKey, PlayerControls, togglePlay, type PlayerKeyActions } from "@/components/PlayerControls";
@@ -1220,11 +1221,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
               </div>
             )}
             {failure.kind === "remoteLimit" && <p className={s.failureHelp}>{t("player.remoteLimitHelp")}</p>}
-            {failure.kind === "unsupported" && (
-              <p className={s.failureBody}>
-                {joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), codecName(audios.find((a) => a.index === choice.audio)?.codec)])}
-              </p>
-            )}
             <div className={s.failureActions}>
               {failure.kind !== "unsupported" ? (
                 <Button variant="primary" onClick={startAgain} autoFocus>
@@ -1239,13 +1235,15 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
                 {t("common.back")}
               </Button>
             </div>
-            {failure.detail && (
-              <>
-                <button type="button" className={s.detailsToggle} aria-expanded={showDetails} onClick={() => setShowDetails((v) => !v)}>
-                  {t("player.details")}
-                </button>
-                {showDetails && <p className={s.failureDetail}>{failure.detail}</p>}
-              </>
+            {(failure.kind === "unsupported" || failure.detail) && (
+              <Disclosure summary={t("player.details")} size="sm" open={showDetails} onOpenChange={setShowDetails}>
+                {failure.kind === "unsupported" && (
+                  <p className={s.failureDetail}>
+                    {joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), codecName(audios.find((a) => a.index === choice.audio)?.codec)])}
+                  </p>
+                )}
+                {failure.detail && <p className={s.failureDetail}>{failure.detail}</p>}
+              </Disclosure>
             )}
           </div>
         )}

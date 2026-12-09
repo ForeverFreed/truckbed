@@ -169,11 +169,6 @@ html[data-tv] .top {
   font: var(--text-h2);
 }
 
-.failureBody {
-  color: var(--text-2);
-  font: var(--text-mono);
-}
-
 /* What to do about it, in words. */
 .failureHelp {
   color: var(--text-2);
@@ -202,27 +197,11 @@ html[data-tv] .top {
   gap: var(--space-2);
 }
 
+/* The technical reason, behind "Details" (DESIGN.md §8). */
 .failureDetail {
   color: var(--text-2);
   font: var(--text-mono);
   overflow-wrap: anywhere;
-}
-
-/* The technical reason stays behind a "Details" link (DESIGN.md §8). */
-.detailsToggle {
-  align-self: flex-start;
-  min-block-size: var(--hit-min);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: var(--text-small);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.detailsToggle:hover {
-  color: var(--text-1);
 }
 
 .playbackInfo {

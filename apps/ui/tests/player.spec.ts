@@ -372,7 +372,14 @@ test("a lower quality after a failure is a fixed pick among the renditions, and 
   await fail();
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
   await fail();
-  await page.getByRole("alert").getByRole("button", { name: "Try a lower quality" }).click();
+  // The container and codecs that didn't play are technical detail: behind Details, with the engine's reason.
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("This video can't play on this device.");
+  await expect(alert.getByText(/^MKV · H\.264/)).toBeHidden();
+  await alert.getByRole("button", { name: "Details" }).click();
+  await expect(alert.getByText(/^MKV · H\.264/)).toBeVisible();
+  await expect(alert).toContainText("fake engine failure");
+  await alert.getByRole("button", { name: "Try a lower quality" }).click();
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(3);
   // The capped session's best rendition under 480p is held (the fake offers 360/720/1080).
   await expect.poll(async () => (await fakeLog(page)).levels).toEqual([0]);
