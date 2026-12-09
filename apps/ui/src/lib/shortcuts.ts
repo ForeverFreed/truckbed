@@ -1,4 +1,5 @@
 import { usePreferences } from "@/api/queries";
+import { isText } from "@/platform";
 
 /**
  * Whether single-key shortcuts (`W`, ...) are on. Users of voice control or screen readers
@@ -10,6 +11,5 @@ export function useShortcutsEnabled(): boolean {
 
 /** The event came from somewhere text is typed. */
 export function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return Boolean(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)));
+  return target instanceof HTMLElement && isText(target);
 }
