@@ -48,6 +48,16 @@ test("a library is a page while your preferences load, not a blank screen", asyn
   await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
 });
 
+test("with no libraries, the Libraries page offers to add one to someone who can", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/v1/libraries", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+  await page.goto("/libraries");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "No libraries yet" })).toBeVisible();
+  await expect(main.getByText("Add a folder of movies or shows to get started.")).toBeVisible();
+  await expect(main.getByRole("link", { name: "Add library" })).toHaveAttribute("href", "/admin/libraries?add=1");
+});
+
 test("Back closes a dialog before leaving the page", async ({ page }) => {
   await signIn(page);
   await page.goto("/");

@@ -7,7 +7,8 @@ import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { savedQueryParams } from "@/lib/libraryView";
 import { Delayed, Skeleton } from "@/components/Skeleton";
-import { EmptyState, ErrorState } from "@/components/States";
+import { NoLibraries } from "@/components/NoLibraries";
+import { ErrorState } from "@/components/States";
 import { usePlaylistsOn } from "@/lib/session";
 import s from "./Libraries.module.css";
 
@@ -31,7 +32,7 @@ export default function Libraries() {
           <Skeleton className={s.skeleton} />
         </Delayed>
       ) : libraries.data.length === 0 ? (
-        <EmptyState title={t("home.noLibrariesTitle")}>{t("home.noLibrariesUser")}</EmptyState>
+        <NoLibraries />
       ) : (
         <ul className={s.list}>
           {libraries.data.map((lib) => (
