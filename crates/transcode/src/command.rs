@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use truckbed_library::probe::INPUT_PROTOCOLS;
+
 use crate::decision::{AudioPlan, Burn, Decision, VideoPlan};
 
 /// File name of a text subtitle prepared for burn-in, in the job's working directory.
@@ -339,6 +341,7 @@ impl JobSpec<'_> {
         if let Some(target) = &target {
             a.extend(self.encoder.input_args(target));
         }
+        a.extend(strings(&INPUT_PROTOCOLS));
         if self.start_ms > 0 {
             // Copy jobs seek just past the boundary keyframe so the demuxer doesn't go one
             // GOP back for a frame that's a millisecond earlier.
@@ -553,7 +556,10 @@ mod tests {
             out_dir: Path::new("/t/s/r"),
         };
         let s = joined(&spec);
-        assert!(s.contains("-ss 12.000 -i /m/a.mkv -ss 0 "), "{s}");
+        assert!(
+            s.contains("-protocol_whitelist file,pipe -ss 12.000 -i /m/a.mkv -ss 0 "),
+            "{s}"
+        );
         assert!(!s.contains("noaccurate"));
         assert!(s.contains(&format!(
             "[0:0]{SOFTWARE_TONEMAP},format=yuv420p,scale=1280:720:flags=bicubic,format=yuv420p[vout]"
@@ -595,7 +601,10 @@ mod tests {
             out_dir: Path::new("/t"),
         };
         let s = joined(&spec);
-        assert!(s.contains("-ss 20.876 -noaccurate_seek -i"), "{s}");
+        assert!(
+            s.contains("-protocol_whitelist file,pipe -ss 20.876 -noaccurate_seek -i"),
+            "{s}"
+        );
         assert!(!s.contains("-ss 0 "), "{s}");
         assert!(s.contains("-map 0:0 -c:v copy"));
         assert!(s.contains("-c:a copy"));
@@ -614,6 +623,10 @@ mod tests {
         spec.start_ms = 0;
         let s = joined(&spec);
         assert!(!s.contains("-ss "));
+        assert!(
+            s.contains("-protocol_whitelist file,pipe -i /m/a.mkv"),
+            "{s}"
+        );
         assert!(s.contains(
             "[0:0]null[base0];[0:4][base0]scale2ref[subs][base];[base][subs]overlay=eof_action=pass:repeatlast=0,format=yuv420p[vout]"
         ), "{s}");

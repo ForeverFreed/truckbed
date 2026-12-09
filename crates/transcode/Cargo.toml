@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 truckbed-core.workspace = true
 truckbed-db.workspace = true
+truckbed-library.workspace = true
 rand.workspace = true
 serde.workspace = true
 thiserror.workspace = true
@@ -22,7 +23,6 @@ utoipa.workspace = true
 nix = { workspace = true }
 
 [dev-dependencies]
-truckbed-library.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

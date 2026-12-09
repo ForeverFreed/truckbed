@@ -19,6 +19,7 @@ use serde::Serialize;
 use tokio::process::Command;
 use truckbed_core::model::StreamKind;
 use truckbed_db::items::{ExternalSubtitle, MediaStream};
+use truckbed_library::probe::INPUT_PROTOCOLS;
 use utoipa::ToSchema;
 
 use crate::decision::is_image_subtitle;
@@ -332,7 +333,7 @@ pub async fn convert(
             cmd.args(["-sub_charenc", "WINDOWS-1252"]);
         }
     }
-    cmd.arg("-i").arg(input);
+    cmd.args(INPUT_PROTOCOLS).arg("-i").arg(input);
     cmd.args([
         "-map",
         &format!("0:{}", stream.map_or("s:0".to_owned(), |i| i.to_string())),
@@ -378,6 +379,7 @@ pub async fn extract_fonts(ffmpeg: &str, input: &Path, dir: &Path) -> std::io::R
     let _ = Command::new(ffmpeg)
         .args(["-hide_banner", "-nostdin", "-loglevel", "quiet", "-y"])
         .args(["-dump_attachment:t", ""])
+        .args(INPUT_PROTOCOLS)
         .arg("-i")
         .arg(&input)
         .current_dir(dir)
