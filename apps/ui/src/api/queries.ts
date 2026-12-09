@@ -1,5 +1,5 @@
 import type { Appearance, BulkResult, components, CreateUserRequest, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, call, callStatus } from "./client";
 import { isLive, setStreamsPaused, waitForRestart } from "./live";
@@ -297,8 +297,7 @@ export function useItem(id: number) {
 export function useChildren(id: number | undefined) {
   return useQuery({
     queryKey: keys.children(id ?? -1),
-    queryFn: ({ signal }) => call(api.GET("/api/v1/items/{id}/children", { params: { path: { id: id! } }, signal })),
-    enabled: id !== undefined,
+    queryFn: id === undefined ? skipToken : ({ signal }) => call(api.GET("/api/v1/items/{id}/children", { params: { path: { id } }, signal })),
   });
 }
 

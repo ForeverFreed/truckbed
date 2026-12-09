@@ -1,5 +1,5 @@
 import type { components } from "@truckbed/api-client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, callStatus } from "./client";
 import { CLIENT, keys, signedIn } from "./queries";
 
@@ -31,8 +31,7 @@ export const accountKeys = {
 export function useInviteInfo(token: string | null) {
   return useQuery({
     queryKey: accountKeys.invite(token ?? ""),
-    queryFn: ({ signal }) => call(api.GET("/api/v1/auth/invites/{token}", { params: { path: { token: token! } }, signal })),
-    enabled: Boolean(token),
+    queryFn: token ? ({ signal }) => call(api.GET("/api/v1/auth/invites/{token}", { params: { path: { token } }, signal })) : skipToken,
     retry: false,
     staleTime: Infinity,
   });

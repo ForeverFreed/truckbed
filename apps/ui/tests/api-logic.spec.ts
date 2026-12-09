@@ -142,7 +142,9 @@ test.describe("debouncing invalidations", () => {
  */
 async function loadApi() {
   if (!("window" in globalThis)) Object.assign(globalThis, { window: { addEventListener: () => {}, setTimeout: () => 0, clearTimeout: () => {} } });
-  return import("../src/api/client");
+  const client = await import("../src/api/client");
+  const seriesPlayback = await import("../src/api/seriesPlayback");
+  return { ...client, ...seriesPlayback };
 }
 
 test.describe("requests", () => {
@@ -167,5 +169,15 @@ test.describe("requests", () => {
     expect(lost).toBeInstanceOf(ApiError);
     expect(hasCode(lost, "network")).toBe(true);
     expect(onlineManager.isOnline()).toBe(false);
+  });
+
+  test("saving a series' track choices without a series fails before any request", async () => {
+    const { saveSeriesTrackPreferences, ApiError } = await loadApi();
+    const failure = await saveSeriesTrackPreferences(undefined, { audio: null, subtitle: null }).catch((e: unknown) => e);
+    // A request would have gone to `/items/undefined/...` (and, without a server here, failed as a network error).
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(ApiError);
+    expect(String(failure)).not.toContain("/items/undefined");
+    expect(onlineManager.isOnline()).toBe(true);
   });
 });
