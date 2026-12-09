@@ -976,7 +976,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     <div className={s.top}>
       <IconButton icon={ArrowLeft} label={t("common.back")} onClick={onBack} variant="overlay" size="lg" />
       <div className={s.titles}>
-        <span className={s.title}>{heading}</span>
+        <h1 className={s.title}>{heading}</h1>
         {subheading && <span className={s.subtitle}>{subheading}</span>}
       </div>
       {castAvailable && (

@@ -44,6 +44,8 @@ test("a shell's player drives the player screen", async ({ page }) => {
   expect(first.hasVideo).toBe(true);
   expect((await fakeLog(page)).hadVideoElement).toBe(true);
   expect((await fakeLog(page)).mediaKeys).toEqual([true]);
+  // The title is the screen's heading.
+  await expect(page.getByRole("heading", { level: 1, name: "Test Pattern One" })).toBeVisible();
 
   // Controls follow the engine's state, and act through it.
   const pause = page.getByRole("button", { name: "Pause", exact: true });
