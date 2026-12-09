@@ -5,6 +5,7 @@ import { chapterAt, chapterTickPositions, neighborChapterStartSec } from "../src
 import { MAX_SHOWN, queueMessages } from "../src/lib/playerMessages";
 import { shouldRetry } from "../src/lib/retry";
 import { clampOffset, formatOffset, MAX_OFFSET_MS, shiftSubtitleCues } from "../src/lib/subtitleOffset";
+import { bestLevelAtMost, canKeepPlaying, levelCap, offersCap, playbackState, reportIsNews } from "../src/player/decisions";
 import { STALL_LONG_MS, STALL_WINDOW_MS, StallWatch } from "../src/player/stalls";
 
 // Pure player logic: no page needed, so it runs once, in the `logic` project (playwright.config.ts).
@@ -74,6 +75,54 @@ test("stalls: one long one or two close together, never startup, seeks or pauses
   expect(long.tick(1_000 + STALL_LONG_MS)).toBe(true);
 });
 
+test("renditions: Auto is capped below the ones the server can't encode in time, and a picked size holds the best under it", () => {
+  const levels = [
+    { height: 360, bitrate: 800_000 },
+    { height: 720, bitrate: 2_500_000 },
+    { height: 1080, bitrate: 6_000_000 },
+  ];
+  const rendition = (height: number, slow: boolean) => ({ height, slow });
+  // Nothing slow, or only something the levels don't have: no cap.
+  expect(levelCap(levels, [rendition(360, false), rendition(1080, false)])).toBe(-1);
+  expect(levelCap(levels, [rendition(2160, true)])).toBe(-1);
+  // 1080p can't keep up: up to 720p. Everything slow: the lowest still plays.
+  expect(levelCap(levels, [rendition(1080, true)])).toBe(1);
+  expect(levelCap(levels, [rendition(360, true), rendition(720, true), rendition(1080, true)])).toBe(0);
+  // A picked size (or "Try a lower quality"): the best rendition at or under it.
+  expect(bestLevelAtMost(levels, 720)).toBe(1);
+  expect(bestLevelAtMost(levels, 480)).toBe(0);
+  expect(bestLevelAtMost(levels, 240)).toBe(-1);
+  // Fixed steps are offered only clearly below the source, and all of them for an unknown height.
+  expect(offersCap(1080, 1080)).toBe(false);
+  expect(offersCap(720, 1080)).toBe(true);
+  expect(offersCap(1080, null)).toBe(true);
+});
+
+test("engine state: what reports say, and when the buffer can carry on without the server", () => {
+  const engine = { paused: false, ended: false, loading: false, bufferedEnd: 20, currentTime: 10, duration: 60 };
+  expect(playbackState(engine)).toBe("playing");
+  expect(playbackState({ ...engine, loading: true })).toBe("buffering");
+  expect(playbackState({ ...engine, paused: true, loading: true })).toBe("paused");
+  expect(playbackState({ ...engine, ended: true })).toBe("paused");
+  expect(canKeepPlaying(engine)).toBe(true);
+  expect(canKeepPlaying({ ...engine, bufferedEnd: 10.5 })).toBe(false);
+  expect(canKeepPlaying({ ...engine, loading: true })).toBe(false);
+  // Buffered to the end, or finished: nothing more to load.
+  expect(canKeepPlaying({ ...engine, currentTime: 59.8, bufferedEnd: 59.8 })).toBe(true);
+  expect(canKeepPlaying({ ...engine, ended: true, loading: true })).toBe(true);
+});
+
+test("progress reports: only a new state or a position a second away is news", () => {
+  // Before the first report the position is where the stream started: a move away from it is news.
+  const start = { positionMs: 12_000, state: null };
+  expect(reportIsNews(start, 12_400, "playing")).toBe(false);
+  expect(reportIsNews(start, 13_000, "playing")).toBe(true);
+  const sent = { positionMs: 12_000, state: "playing" as const };
+  expect(reportIsNews(sent, 12_999, "playing")).toBe(false);
+  expect(reportIsNews(sent, 12_000, "paused")).toBe(true);
+  expect(reportIsNews(sent, 11_000, "playing")).toBe(true);
+});
+
 test("subtitle offset text and limits", () => {
   expect(formatOffset(0)).toBe("0 s");
   expect(formatOffset(250)).toBe("+0.25 s");
@@ -125,6 +174,59 @@ test("player shortcuts: cycles, next, digits and Shift+arrows", async () => {
   expect(player.currentTime).toBe(0);
   handlePlayerKey(key("ArrowRight", true), player, null, plain);
   expect(player.currentTime).toBe(40);
+});
+
+test("player shortcuts: M and the volume keys go through the same mute and volume rules as the controls", async () => {
+  Object.assign(globalThis, { document: { documentElement: {} }, window: {} });
+  const { handlePlayerKey } = await import("../src/components/PlayerControls");
+  const actions = { cycleSubtitles: () => {}, cycleAudio: () => {}, next: () => {}, chapters: [] };
+  // Only what these shortcuts use.
+  const fake = {
+    muted: true,
+    volume: 0,
+    setMuted(m: boolean) {
+      fake.muted = m;
+    },
+    setVolume(v: number) {
+      fake.volume = v;
+    },
+  };
+  const player = fake as unknown as Player;
+  const key = (k: string) => ({ key: k, shiftKey: false, target: null }) as unknown as KeyboardEvent;
+
+  // Turned all the way down: M brings the sound back, as the mute button does.
+  expect(handlePlayerKey(key("m"), player, null, actions)).toBe(true);
+  expect(fake).toMatchObject({ muted: false, volume: 1 });
+  expect(handlePlayerKey(key("M"), player, null, actions)).toBe(true);
+  expect(fake).toMatchObject({ muted: true, volume: 1 });
+  handlePlayerKey(key("m"), player, null, actions);
+  // Down to nothing in steps: at 0 it is muted, like the slider at 0.
+  for (let i = 0; i < 10; i++) expect(handlePlayerKey(key("ArrowDown"), player, null, actions)).toBe(true);
+  expect(fake).toMatchObject({ muted: true, volume: 0 });
+  // Up unmutes.
+  expect(handlePlayerKey(key("ArrowUp"), player, null, actions)).toBe(true);
+  expect(fake).toMatchObject({ muted: false, volume: 0.1 });
+});
+
+test("capabilities are probed with the Media Source Extensions hls.js plays through, managed ones included", async () => {
+  // A browser with only `ManagedMediaSource` (an iPhone's Safari 17.1+): its video element answers nothing here.
+  const managed = { isTypeSupported: (type: string) => /avc1\.|mp4a\.40\.2/.test(type) };
+  Object.assign(globalThis, { window: { ManagedMediaSource: managed }, document: { createElement: () => ({ canPlayType: () => "" }) } });
+  const capabilities = await import("../src/platform/capabilities");
+  const caps = capabilities.detectCapabilities();
+  expect(caps.videoCodecs).toEqual(["h264"]);
+  expect(caps.audioCodecs).toEqual(["aac"]);
+  expect(caps.hls).toBe(true);
+  const { mediaSource } = capabilities;
+  expect(mediaSource()).toBe(managed);
+  // Both kinds (Safari 17+ on a Mac or an iPad): the managed one, as hls.js picks; neither: none.
+  const plain = { isTypeSupported: () => false };
+  Object.assign(globalThis, { window: { MediaSource: plain, ManagedMediaSource: managed } });
+  expect(mediaSource()).toBe(managed);
+  Object.assign(globalThis, { window: { MediaSource: plain } });
+  expect(mediaSource()).toBe(plain);
+  Object.assign(globalThis, { window: {} });
+  expect(mediaSource()).toBeNull();
 });
 
 test("query retries: capped for every kind of failure, never for 4xx or a network failure", () => {

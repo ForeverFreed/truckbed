@@ -13,8 +13,20 @@ export type HlsHandle = {
 };
 
 /**
+ * A fatal media error is recovered from at most this often (hls.js detaches the element's Media
+ * Source and attaches a new one); another one sooner is reported, so a source the browser can't
+ * play reaches the player screen's fallback (a conversion, then the message) instead of looping.
+ */
+const MEDIA_RECOVERY_EVERY_MS = 30_000;
+
+/**
  * Plays an HLS master playlist in `video` through hls.js (Media Source Extensions). Lives in
  * its own module so hls.js and this glue load only when a browser needs them (`./web.ts`).
+ *
+ * Fatal errors: a media error is recovered from once (`MEDIA_RECOVERY_EVERY_MS`) where there is
+ * a stream to go back to; everything else is reported. A network error is fatal only once
+ * hls.js has run out of its own retries; the player screen then retries itself (`retry`, the
+ * quiet retries and restarts of a lost connection, DESIGN.md §8).
  */
 export function attachHls(
   video: HTMLVideoElement,
@@ -26,8 +38,21 @@ export function attachHls(
   // listed (the best, which may be a 4K transcode the server can't encode in realtime; the
   // player's encoder feedback then keeps Auto off it).
   const hls = new Hls({ startPosition: startSec, startLevel: -1, maxBufferLength: 30, backBufferLength: 30 });
+  let recoveredAt = -Infinity;
   hls.on(Hls.Events.ERROR, (_event, data) => {
-    if (data.fatal) on.error({ kind: data.type === Hls.ErrorTypes.NETWORK_ERROR ? "network" : "unsupported", detail: data.details });
+    if (!data.fatal) return;
+    const now = performance.now();
+    // Without a playable rendition in the playlist there's nothing to attach again.
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && data.details !== Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR && now - recoveredAt >= MEDIA_RECOVERY_EVERY_MS) {
+      recoveredAt = now;
+      // hls.js has stopped loading at a fatal error, and would start again from `startPosition`:
+      // carry on from where playback is instead.
+      const at = video.currentTime;
+      hls.recoverMediaError();
+      hls.startLoad(at > 0 ? at : startSec);
+      return;
+    }
+    on.error({ kind: data.type === Hls.ErrorTypes.NETWORK_ERROR ? "network" : "unsupported", detail: data.details });
   });
   // Picking a quality (`currentLevel`) makes hls.js flush the whole buffer, the frames being
   // played included, and load the new rendition there. Media Source then resumes the picture only

@@ -44,6 +44,8 @@ test("a shell's player drives the player screen", async ({ page }) => {
   expect(first.hasVideo).toBe(true);
   expect((await fakeLog(page)).hadVideoElement).toBe(true);
   expect((await fakeLog(page)).mediaKeys).toEqual([true]);
+  // The title is the screen's heading.
+  await expect(page.getByRole("heading", { level: 1, name: "Test Pattern One" })).toBeVisible();
 
   // Controls follow the engine's state, and act through it.
   const pause = page.getByRole("button", { name: "Pause", exact: true });
@@ -327,6 +329,115 @@ test("Auto gives up on a stream it can't switch down from when it keeps stalling
   await leavePlayer(page);
 });
 
+test("leaving the player stops the browser loading the file it played directly", async ({ page }) => {
+  const movie = await setUp(page, "player-direct-release");
+  // The samples are MKV, which the browser never plays directly: the server's answer is changed
+  // to direct play of a file whose download never finishes (the session itself is real).
+  await page.route("**/api/v1/items/*/playback", async (route) => {
+    const res = await route.fetch();
+    expect(res.status()).toBe(200);
+    const info = (await res.json()) as { subtitles: { format: string; url?: string | null }[] };
+    expect(info.subtitles.some((x) => x.format === "text" && x.url), "a text subtitle in the sample (dev/scripts/gen-media.sh)").toBe(true);
+    await route.fulfill({ status: 200, json: { ...info, mode: "direct", url: "/direct-release/movie.mp4" } });
+  });
+  await page.route("**/direct-release/**", () => {});
+  await openPlayer(page, movie);
+  const video = () =>
+    page.evaluate(() => {
+      const v = (window as unknown as { __video?: HTMLVideoElement }).__video;
+      return v ? { src: v.getAttribute("src"), tracks: v.querySelectorAll("track").length, network: v.networkState } : null;
+    });
+  // The element loads the file and has the subtitles as tracks.
+  await expect.poll(() => page.evaluate(() => document.querySelector("video")?.getAttribute("src") ?? "")).toContain("/direct-release/movie.mp4");
+  await page.evaluate(() => ((window as unknown as { __video?: HTMLVideoElement }).__video = document.querySelector("video")!));
+  expect((await video())!.tracks).toBeGreaterThan(0);
+  await leavePlayer(page);
+  // The element left behind loads nothing: no source, no tracks.
+  await expect.poll(video).toEqual({ src: null, tracks: 0, network: 0 });
+});
+
+/** Makes `SourceBuffer.appendBuffer` throw: on the first Media Source's buffers (`first`), or on all of them. */
+function failAppends(which: string) {
+  const failing = new WeakSet<SourceBuffer>();
+  const first = new WeakSet<MediaSource>();
+  let seen = false;
+  const add = MediaSource.prototype.addSourceBuffer;
+  MediaSource.prototype.addSourceBuffer = function (this: MediaSource, type: string) {
+    const buffer = add.call(this, type);
+    if (!seen) first.add(this);
+    seen = true;
+    if (which === "all" || first.has(this)) failing.add(buffer);
+    return buffer;
+  };
+  const append = SourceBuffer.prototype.appendBuffer;
+  SourceBuffer.prototype.appendBuffer = function (this: SourceBuffer, data: BufferSource) {
+    if (failing.has(this)) throw new Error("injected append failure");
+    append.call(this, data);
+  };
+}
+
+/**
+ * Leaves one rendition in each master playlist: the repackaged original where there is one, else
+ * the smallest. hls.js then has no other rendition to switch to on an error (the error is fatal at
+ * once), and the shared server converts no more than it has to.
+ */
+async function oneRendition(page: Page) {
+  await page.route("**/api/v1/playback/*/master.m3u8", async (route) => {
+    const res = await route.fetch();
+    // A session that has ended meanwhile (the test left the player): its answer as it is.
+    if (res.status() !== 200) return route.fulfill({ response: res });
+    const lines = (await res.text()).split("\n");
+    const first = lines.findIndex((l) => l.startsWith("#EXT-X-STREAM-INF"));
+    expect(first, "a master playlist").toBeGreaterThan(0);
+    const variants = [];
+    for (let i = first; i + 1 < lines.length; i += 2) {
+      const bandwidth = Number(/BANDWIDTH=(\d+)/.exec(lines[i]!)?.[1]);
+      variants.push({ info: lines[i]!, uri: lines[i + 1]!, bandwidth });
+    }
+    const kept = variants.find((v) => v.uri.startsWith("copy")) ?? variants.reduce((a, b) => (b.bandwidth < a.bandwidth ? b : a));
+    await route.fulfill({ response: res, body: [...lines.slice(0, first), kept.info, kept.uri, ""].join("\n") });
+  });
+}
+
+/** Records whether each playback request asked for a forced transcode. */
+function recordForced(page: Page) {
+  const forced: boolean[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/api\/v1\/items\/\d+\/playback$/.test(r.url())) forced.push(Boolean(((r.postDataJSON() ?? {}) as { forceTranscode?: boolean }).forceTranscode));
+  });
+  return forced;
+}
+
+test("hls.js recovers from a media error once, in the same session", async ({ page }) => {
+  const movie = await setUp(page, "player-media-recover");
+  await page.addInitScript(failAppends, "first");
+  await oneRendition(page);
+  const forced = recordForced(page);
+  await openPlayer(page, movie);
+  // The first Media Source never takes a segment: anything played came after the recovery.
+  await expect.poll(() => page.evaluate(() => document.querySelector("video")?.currentTime ?? 0), { timeout: 15_000 }).toBeGreaterThan(0.5);
+  // In the same session: no second request with a forced transcode.
+  expect(forced).toEqual([false]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await leavePlayer(page);
+  // A playlist the player asked for as it left may still be on its way.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("a media error hls.js can't recover from still falls back to conversion", async ({ page }) => {
+  const movie = await setUp(page, "player-media-fail");
+  await page.addInitScript(failAppends, "all");
+  await oneRendition(page);
+  const forced = recordForced(page);
+  await openPlayer(page, movie);
+  // Reported once the recovery fails too: the player screen asks for a conversion. (A failure after
+  // that shows the message, as the fake engine's failures show: "a lower quality after a failure".)
+  await expect.poll(() => forced, { timeout: 15_000 }).toEqual([false, true]);
+  await leavePlayer(page);
+  // The converted stream's playlist may still be on its way.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 /** Records the capabilities each playback request asked for. */
 function recordCaps(page: Page) {
   const caps: { maxHeight?: number | null }[] = [];
@@ -370,7 +481,14 @@ test("a lower quality after a failure is a fixed pick among the renditions, and 
   await fail();
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
   await fail();
-  await page.getByRole("alert").getByRole("button", { name: "Try a lower quality" }).click();
+  // The container and codecs that didn't play are technical detail: behind Details, with the engine's reason.
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("This video can't play on this device.");
+  await expect(alert.getByText(/^MKV · H\.264/)).toBeHidden();
+  await alert.getByRole("button", { name: "Details" }).click();
+  await expect(alert.getByText(/^MKV · H\.264/)).toBeVisible();
+  await expect(alert).toContainText("fake engine failure");
+  await alert.getByRole("button", { name: "Try a lower quality" }).click();
   await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(3);
   // The capped session's best rendition under 480p is held (the fake offers 360/720/1080).
   await expect.poll(async () => (await fakeLog(page)).levels).toEqual([0]);

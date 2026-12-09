@@ -12,9 +12,22 @@ export function detectCapabilities(): ClientCapabilities {
   return shell?.playbackCapabilities?.(detected) ?? detected;
 }
 
+/** What the player needs of a Media Source Extensions implementation here. */
+type MediaSourceKind = { isTypeSupported(type: string): boolean };
+
+/**
+ * The Media Source Extensions HLS plays through (hls.js, `@/player`), picked the way hls.js
+ * picks them: `ManagedMediaSource` where the browser has it (Safari 17+, the only kind an
+ * iPhone has), else `MediaSource`. `null` without either: the browser's own HLS player plays.
+ */
+export function mediaSource(): MediaSourceKind | null {
+  const w = window as { MediaSource?: MediaSourceKind; ManagedMediaSource?: MediaSourceKind };
+  return w.ManagedMediaSource ?? w.MediaSource ?? null;
+}
+
 function browserCapabilities(): ClientCapabilities {
   const video = document.createElement("video");
-  const MSE = (window as { MediaSource?: typeof MediaSource }).MediaSource;
+  const MSE = mediaSource();
   const nativeHls = video.canPlayType("application/vnd.apple.mpegurl") !== "";
   const supports = (mime: string) => (MSE ? MSE.isTypeSupported(mime) : video.canPlayType(mime) !== "");
   const mp4 = (codecs: string) => supports(`video/mp4; codecs="${codecs}"`);
@@ -51,16 +64,10 @@ function browserCapabilities(): ClientCapabilities {
     maxAudioChannels: 2,
     // hls.js changes codec mid-stream with `SourceBuffer.changeType`, which WebKitGTK lacks;
     // without Media Source Extensions the browser's own HLS player handles it.
-    codecSwitch: !usesMse() || (typeof SourceBuffer !== "undefined" && "changeType" in SourceBuffer.prototype),
+    codecSwitch: !MSE || (typeof SourceBuffer !== "undefined" && "changeType" in SourceBuffer.prototype),
     // The browser draws WebVTT only; ASS and PGS are converted or burned in.
     subtitleFormats: [],
   };
-}
-
-/** Whether HLS plays through Media Source Extensions (hls.js) rather than the browser's own player. */
-function usesMse(): boolean {
-  const w = window as { MediaSource?: unknown; ManagedMediaSource?: unknown };
-  return Boolean(w.MediaSource || w.ManagedMediaSource);
 }
 
 /** Height (in device pixels) worth sending to this screen when the server converts video. */

@@ -1,4 +1,5 @@
 import { shiftSubtitleCues } from "@/lib/subtitleOffset";
+import { mediaSource } from "@/platform/capabilities";
 import type { HlsHandle } from "./hls";
 import type { Player, PlayerCast, PlayerError, PlayerEvent, PlayerSource } from "./types";
 
@@ -38,8 +39,7 @@ const PICTURE_WAIT_MS = 1500;
  * playlists reliably, and hls.js behaves the same everywhere.
  */
 function prefersNativeHls(): boolean {
-  const w = window as { MediaSource?: unknown; ManagedMediaSource?: unknown };
-  if (w.MediaSource || w.ManagedMediaSource) return false;
+  if (mediaSource()) return false;
   return document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
 }
 
@@ -135,6 +135,8 @@ export class WebPlayer implements Player {
       video.src = source.url;
       return;
     }
+    // A file the element played itself would go on downloading until hls.js takes it over.
+    this.clearSource();
     import("./hls").then(
       ({ attachHls }) => {
         if (generation !== this.generation) return;
@@ -256,6 +258,9 @@ export class WebPlayer implements Player {
     this.hls = null;
     this.detach();
     this.listeners.clear();
+    // The element may outlive the engine: it stops loading the source and its subtitles.
+    this.setTracks(null);
+    this.clearSource();
   }
 
   private emit(event: PlayerEvent) {
@@ -298,10 +303,17 @@ export class WebPlayer implements Player {
     this.emit("ready");
   }
 
-  /** One `<track>` per WebVTT subtitle of the source, at most one showing (the browser draws no other format). */
-  private setTracks(source: PlayerSource) {
+  /** Stops the element loading a source it plays itself (a file, native HLS). hls.js clears its own when destroyed. */
+  private clearSource() {
+    if (!this.video.hasAttribute("src")) return;
+    this.video.removeAttribute("src");
+    this.video.load();
+  }
+
+  /** One `<track>` per WebVTT subtitle of the source (none: `null`), at most one showing (the browser draws no other format). */
+  private setTracks(source: PlayerSource | null) {
     for (const el of this.tracks) el.remove();
-    this.tracks = source.subtitles.filter((s) => (s.format ?? "vtt") === "vtt").map((s) => {
+    this.tracks = (source?.subtitles ?? []).filter((s) => (s.format ?? "vtt") === "vtt").map((s) => {
       const el = document.createElement("track");
       el.id = s.key;
       el.kind = "subtitles";

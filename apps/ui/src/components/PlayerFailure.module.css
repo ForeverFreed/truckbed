@@ -1,0 +1,59 @@
+/* The message in the middle of the player when playback stops (DESIGN.md §8). */
+.failure {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  inline-size: calc(100% - 2 * var(--page-gutter) - var(--safe-left) - var(--safe-right));
+  max-inline-size: 560px;
+  max-block-size: calc(100% - 2 * var(--space-7));
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-float);
+}
+
+.failureTitle {
+  font: var(--text-h2);
+}
+
+/* What to do about it, in words. */
+.failureHelp {
+  color: var(--text-2);
+}
+
+/* The message the session was stopped with. */
+.failureMessage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.failureKicker {
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
+.failureText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.failureActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The technical reason, behind "Details" (DESIGN.md §8). */
+.failureDetail {
+  color: var(--text-2);
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}

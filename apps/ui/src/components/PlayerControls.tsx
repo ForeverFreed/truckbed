@@ -12,7 +12,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { formatClock } from "@/lib/format";
 import { chapterAt, neighborChapterStartSec, type ChapterMarker } from "@/lib/playerMedia";
@@ -25,11 +25,6 @@ import { Delayed } from "./Skeleton";
 import { cx } from "@/lib/cx";
 import shared from "@/styles/shared.module.css";
 import { Slider } from "./Slider";
-
-/**
- * The player's own controls (DESIGN.md §8), themed like the rest of the UI. Everything is a
- * real button or a Radix slider, so mouse, touch, keyboard and a TV remote's D-pad all work.
- */
 
 export const SKIP_SECONDS = 10;
 
@@ -97,11 +92,16 @@ export const togglePlay = (player: Player | null) => {
 /** Quick starts and short seeks don't flash a spinner (DESIGN.md loading rules). */
 const LOADING_DELAY_MS = 300;
 
+/**
+ * The player's own controls (DESIGN.md §8), themed like the rest of the UI. Everything is a
+ * real button or a Radix slider, so mouse, touch, keyboard and a TV remote's D-pad all work.
+ */
 export function PlayerControls(props: {
   /** Faded out (idle while playing); focus inside brings them back. */
   hidden?: boolean;
   player: Player | null;
-  rootRef: RefObject<HTMLDivElement | null>;
+  /** The player screen (full screen, the busy state). */
+  root: HTMLElement | null;
   durationMs: number | null;
   chapters: readonly ChapterMarker[];
   /** The subtitles menu (a `Menu` whose trigger is the subtitles button). */
@@ -137,12 +137,12 @@ export function PlayerControls(props: {
   const toggle = () => togglePlay(props.player);
 
   // Busy state for assistive tech, on the player as a whole.
+  const { root } = props;
   useEffect(() => {
-    const root = props.rootRef.current;
     if (!root) return;
     if (s0.loading) root.setAttribute("aria-busy", "true");
     else root.removeAttribute("aria-busy");
-  }, [s0.loading, props.rootRef]);
+  }, [s0.loading, root]);
 
   // While starting, the play/pause button shows the intent (playing), not `paused`.
   const showPlay = s0.paused && !s0.loading;
@@ -171,77 +171,77 @@ export function PlayerControls(props: {
           )
         )}
       </div>
-    <div className={props.hidden ? `${s.controls} ${s.hidden}` : s.controls}>
-      <Slider
-        className={s.seek}
-        size="lg"
-        label={t("player.seek")}
-        valueText={joinChapter(t("player.position", { time: formatClock(shown * 1000), total: formatClock(s0.duration * 1000) }), chapterAt(props.chapters, shown)?.title)}
-        value={Math.min(shown, s0.duration || 0)}
-        max={s0.duration || 1}
-        step={1}
-        trackOverlay={<ChapterTicks chapters={props.chapters} durationSec={s0.duration} />}
-        preview={s0.duration > 0 ? (v) => joinChapter(formatClock(v * 1000), chapterAt(props.chapters, v)?.title) : undefined}
-        buffered={s0.duration > 0 ? s0.buffered / s0.duration : 0}
-        onValueChange={setScrub}
-        onValueCommit={(v) => {
-          setSeekTarget(v);
-          seekTo(v);
-          setScrub(null);
-        }}
-      />
-      {/* One row; on phones two (the stylesheet): playing and Next, then the time and the options. */}
-      <div className={s.row}>
-        <div className={s.group}>
-          <IconButton icon={showPlay ? Play : Pause} label={showPlay ? t("player.play") : t("player.pause")} onClick={toggle} variant="overlay" size="lg" data-player-primary="" />
-          <IconButton icon={RotateCcw} label={t("player.back", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current - SKIP_SECONDS)} variant="overlay" size="lg" />
-          <IconButton icon={RotateCw} label={t("player.forward", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current + SKIP_SECONDS)} variant="overlay" size="lg" />
-        </div>
-        <span className={s.time}>
-          {formatClock(shown * 1000)} <span className={s.total}>/ {formatClock(s0.duration * 1000)}</span>
-        </span>
-        <span className={s.spacer} />
-        {props.next && (
-          <Button variant={props.next.highlight ? "primary" : "ghost"} icon={SkipForward} onClick={props.next.onPlay} title={props.next.label} className={s.next}>
-            {props.next.queue ? t("player.nextInQueue") : t("player.nextEpisode")}
-          </Button>
-        )}
-        <span className={s.break} />
-        <div className={cx(s.group, s.options)}>
-          <div className={s.volume}>
-            <div className={s.volumeSlider}>
-              <Slider
-                label={t("player.volume")}
-                valueText={`${Math.round((s0.muted ? 0 : s0.volume) * 100)}%`}
-                value={s0.muted ? 0 : s0.volume}
-                max={1}
-                step={0.05}
-                onValueChange={(v) => setVolume(props.player, v)}
+      <div className={cx(s.controls, props.hidden && s.hidden)}>
+        <Slider
+          className={s.seek}
+          size="lg"
+          label={t("player.seek")}
+          valueText={joinChapter(t("player.position", { time: formatClock(shown * 1000), total: formatClock(s0.duration * 1000) }), chapterAt(props.chapters, shown)?.title)}
+          value={Math.min(shown, s0.duration || 0)}
+          max={s0.duration || 1}
+          step={1}
+          trackOverlay={<ChapterTicks chapters={props.chapters} durationSec={s0.duration} />}
+          preview={s0.duration > 0 ? (v) => joinChapter(formatClock(v * 1000), chapterAt(props.chapters, v)?.title) : undefined}
+          buffered={s0.duration > 0 ? s0.buffered / s0.duration : 0}
+          onValueChange={setScrub}
+          onValueCommit={(v) => {
+            setSeekTarget(v);
+            seekTo(v);
+            setScrub(null);
+          }}
+        />
+        {/* One row; on phones two (the stylesheet): playing and Next, then the time and the options. */}
+        <div className={s.row}>
+          <div className={s.group}>
+            <IconButton icon={showPlay ? Play : Pause} label={showPlay ? t("player.play") : t("player.pause")} onClick={toggle} variant="overlay" size="lg" data-player-primary="" />
+            <IconButton icon={RotateCcw} label={t("player.back", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current - SKIP_SECONDS)} variant="overlay" size="lg" />
+            <IconButton icon={RotateCw} label={t("player.forward", { seconds: SKIP_SECONDS })} onClick={() => seekTo(s0.current + SKIP_SECONDS)} variant="overlay" size="lg" />
+          </div>
+          <span className={s.time}>
+            {formatClock(shown * 1000)} <span className={s.total}>/ {formatClock(s0.duration * 1000)}</span>
+          </span>
+          <span className={s.spacer} />
+          {props.next && (
+            <Button variant={props.next.highlight ? "primary" : "ghost"} icon={SkipForward} onClick={props.next.onPlay} title={props.next.label} className={s.next}>
+              {props.next.queue ? t("player.nextInQueue") : t("player.nextEpisode")}
+            </Button>
+          )}
+          <span className={s.break} />
+          <div className={cx(s.group, s.options)}>
+            <div className={s.volume}>
+              <div className={s.volumeSlider}>
+                <Slider
+                  label={t("player.volume")}
+                  valueText={`${Math.round((s0.muted ? 0 : s0.volume) * 100)}%`}
+                  value={s0.muted ? 0 : s0.volume}
+                  max={1}
+                  step={0.05}
+                  onValueChange={(v) => setVolume(props.player, v)}
+                />
+              </div>
+              <IconButton
+                icon={s0.muted ? VolumeX : Volume2}
+                label={s0.muted ? t("player.unmute") : t("player.mute")}
+                variant="overlay"
+                size="lg"
+                onClick={() => setMuted(props.player, !s0.muted)}
               />
             </div>
+            {props.subtitlesMenu(
+              <IconButton icon={Captions} label={t("player.subtitles")} variant="overlay" size="lg" pressed={props.subtitlesOn} data-subtitles="" />,
+            )}
+            {props.audioMenu(<IconButton icon={AudioLines} label={t("player.audio")} variant="overlay" size="lg" data-audio="" />)}
+            {props.qualityMenu(<IconButton icon={Gauge} label={t("player.quality")} variant="overlay" size="lg" />)}
             <IconButton
-              icon={s0.muted ? VolumeX : Volume2}
-              label={s0.muted ? t("player.unmute") : t("player.mute")}
+              icon={full ? Minimize : Maximize}
+              label={full ? t("player.exitFullscreen") : t("player.fullscreen")}
               variant="overlay"
               size="lg"
-              onClick={() => setMuted(props.player, !s0.muted)}
+              onClick={() => platform.fullscreen.toggle(props.root)}
             />
           </div>
-          {props.subtitlesMenu(
-            <IconButton icon={Captions} label={t("player.subtitles")} variant="overlay" size="lg" pressed={props.subtitlesOn} data-subtitles="" />,
-          )}
-          {props.audioMenu(<IconButton icon={AudioLines} label={t("player.audio")} variant="overlay" size="lg" data-audio="" />)}
-          {props.qualityMenu(<IconButton icon={Gauge} label={t("player.quality")} variant="overlay" size="lg" />)}
-          <IconButton
-            icon={full ? Minimize : Maximize}
-            label={full ? t("player.exitFullscreen") : t("player.fullscreen")}
-            variant="overlay"
-            size="lg"
-            onClick={() => platform.fullscreen.toggle(props.rootRef.current)}
-          />
         </div>
       </div>
-    </div>
     </>
   );
 }
@@ -259,6 +259,13 @@ export type PlayerKeyActions = {
 };
 
 const LONG_SKIP_SECONDS = 60;
+/** What `↑`/`↓` change the volume by. */
+const VOLUME_STEP = 0.1;
+
+/** The volume one step up or down, kept to whole percents so ten steps down reach 0 exactly. */
+function stepVolume(volume: number, step: number): number {
+  return Math.min(1, Math.max(0, Math.round((volume + step) * 100) / 100));
+}
 
 /** Seek position for screen readers, with the chapter title when the file has one. */
 function joinChapter(position: string, chapter: string | null | undefined): string {
@@ -319,18 +326,17 @@ export function handlePlayerKey(e: KeyboardEvent, player: Player | null, root: H
       return true;
     case "ArrowUp":
       if (onButton) return false;
-      player.setMuted(false);
-      player.setVolume(Math.min(1, player.volume + 0.1));
+      setVolume(player, stepVolume(player.volume, VOLUME_STEP));
       return true;
     case "ArrowDown":
       if (onButton) return false;
-      player.setVolume(Math.max(0, player.volume - 0.1));
+      setVolume(player, stepVolume(player.volume, -VOLUME_STEP));
       return true;
     case "f":
       platform.fullscreen.toggle(root);
       return true;
     case "m":
-      player.setMuted(!player.muted);
+      setMuted(player, !(player.muted || player.volume === 0));
       return true;
     case "c":
       actions.cycleSubtitles();
