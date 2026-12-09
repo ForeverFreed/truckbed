@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { onlineManager } from "@tanstack/react-query";
+import { keys } from "../src/api/keys";
 import { createReachability } from "../src/api/reachability";
 import { keyedDebounce } from "../src/lib/debounce";
 import type { Timers } from "../src/lib/timers";
@@ -181,6 +182,21 @@ test.describe("requests", () => {
     expect(String(failure)).not.toContain("/items/undefined");
     expect(onlineManager.isOnline()).toBe(true);
   });
+});
+
+test("a query key's prefix reaches only what is part of it", () => {
+  // How TanStack Query matches a key given to `invalidateQueries`: segment by segment.
+  const reaches = (prefix: readonly unknown[], key: readonly unknown[]) => prefix.every((p, i) => JSON.stringify(p) === JSON.stringify(key[i]));
+  expect(reaches(keys.items.search("quick"), keys.items.quickSearch("dune"))).toBe(false);
+  expect(reaches(keys.settings, keys.settingsAudit)).toBe(false);
+  expect(reaches(keys.me, keys.security.totp)).toBe(false);
+  expect(reaches(keys.items.children(undefined), keys.items.children(1))).toBe(false);
+  // What a prefix is meant to reach: every title (watched marks show everywhere), a plugin's parts.
+  expect(reaches(keys.items.all, keys.playlists.detail(3))).toBe(true);
+  expect(reaches(keys.items.all, keys.items.nextEpisode(3))).toBe(true);
+  expect(reaches(keys.plugins.all, keys.plugins.settings("x"))).toBe(true);
+  expect(reaches(keys.plugins.each, keys.plugins.one("x"))).toBe(true);
+  expect(reaches(keys.history.all, keys.history.statistics("me", 30))).toBe(true);
 });
 
 test.describe("the shell bridge", () => {

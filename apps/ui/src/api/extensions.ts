@@ -1,7 +1,7 @@
 import type { components } from "@truckbed/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { api, call } from "./client";
-import { keys } from "./queries";
+import { keys } from "./keys";
 
 /**
  * What the signed-in account's running plugins add to the app (`GET /ui/extensions`,

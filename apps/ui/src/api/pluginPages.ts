@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError, requestFailed } from "./client";
+import { keys } from "./keys";
 
 /**
  * A plugin's own routes (`/api/v1/plugins/{id}/http{path}`, `docs/plugins.md` Routes), called
@@ -125,7 +126,7 @@ export async function pluginText(pluginId: string, route: string, accept: (mime:
  */
 export function usePluginDocument(pluginId: string, route: string) {
   return useQuery({
-    queryKey: ["pluginPage", pluginId, route],
+    queryKey: keys.pluginPage(pluginId, route),
     queryFn: ({ signal }) => pluginText(pluginId, route, (mime) => mime === "text/html", signal),
     staleTime: Infinity,
     gcTime: 0,

@@ -1,7 +1,7 @@
 import type { Appearance, Theme, ThemeCatalog, ThemeChoice, ThemeColors } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
-import { keys } from "./queries";
+import { keys } from "./keys";
 
 /**
  * Theme hooks (docs/decisions.md, "Themes") for the pages that pick or make themes. Kept out

@@ -3,7 +3,6 @@ import { Check, Copy, Download, KeyRound, Pencil, ShieldCheck, Smartphone, Trash
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  accountKeys,
   finishPasskeyRegistration,
   startPasskeyRegistration,
   usePasskeyMutations,
@@ -15,6 +14,7 @@ import {
   type TotpSetup,
 } from "@/api/account";
 import { hasCode, isApiError } from "@/api/client";
+import { keys } from "@/api/keys";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { CopyValue } from "@/components/CopyValue";
@@ -313,7 +313,7 @@ export function PasskeySection() {
     }
     const saved = await finishPasskeyRegistration(ceremony, credential, name.trim() || browserName());
     toast({ title: t("security.passkeyAdded", { name: saved.name }) });
-    await qc.invalidateQueries({ queryKey: accountKeys.passkeys });
+    await qc.invalidateQueries({ queryKey: keys.security.passkeys });
     void refresh();
   };
 

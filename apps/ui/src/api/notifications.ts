@@ -1,7 +1,7 @@
 import type { components } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
-import { keys } from "./queries";
+import { keys } from "./keys";
 
 /**
  * Notification destinations (docs/decisions.md, "Notifications are built in"), for Server →

@@ -1,16 +1,12 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "@/api/client";
+import { keys } from "@/api/keys";
 import type { SeriesTrackPreferences } from "@/lib/seriesPlayback";
-
-export const seriesPlaybackKeys = {
-  nextEpisode: (id: number) => ["items", "next-episode", id] as const,
-  trackPreferences: (id: number) => ["items", "track-preferences", id] as const,
-};
 
 /** Next episode for a series (first unwatched) or after a given episode, across seasons. */
 export function useNextEpisode(id: number | undefined, enabled = true) {
   return useQuery({
-    queryKey: seriesPlaybackKeys.nextEpisode(id ?? -1),
+    queryKey: keys.items.nextEpisode(id),
     queryFn:
       id === undefined || !enabled
         ? skipToken
@@ -21,7 +17,7 @@ export function useNextEpisode(id: number | undefined, enabled = true) {
 /** Remembered per-series audio and subtitle choices for the current user. */
 export function useSeriesTrackPreferences(id: number | undefined, enabled = true) {
   return useQuery({
-    queryKey: seriesPlaybackKeys.trackPreferences(id ?? -1),
+    queryKey: keys.items.trackPreferences(id),
     queryFn:
       id === undefined || !enabled
         ? skipToken
@@ -38,7 +34,7 @@ export function useSaveSeriesTrackPreferences(id: number | undefined) {
   return useMutation({
     mutationFn: (body: SeriesTrackPreferences) => saveSeriesTrackPreferences(id, body),
     onSuccess: (res) => {
-      if (id !== undefined) qc.setQueryData(seriesPlaybackKeys.trackPreferences(id), res);
+      if (id !== undefined) qc.setQueryData(keys.items.trackPreferences(id), res);
     },
   });
 }

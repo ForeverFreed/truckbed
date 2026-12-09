@@ -1,6 +1,7 @@
 import type { components } from "@truckbed/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, call } from "./client";
+import { keys } from "./keys";
 
 /**
  * System metrics (docs/decisions.md, "System metrics"): the server's CPU, memory, graphics
@@ -19,7 +20,7 @@ export const RANGES: MetricsRange[] = ["hour", "day", "week", "month"];
 /** The report for `range`, fetched again each time the server takes a sample while the page is open. */
 export function useMetrics(range: MetricsRange) {
   return useQuery({
-    queryKey: ["system", "metrics", range] as const,
+    queryKey: keys.metrics(range),
     queryFn: ({ signal }) => call(api.GET("/api/v1/system/metrics", { params: { query: { range } }, signal })),
     // The graphs keep their place while another range loads.
     placeholderData: keepPreviousData,

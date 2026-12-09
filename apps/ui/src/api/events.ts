@@ -5,7 +5,7 @@ import { setLive, streamsPaused, subscribeStreams } from "./live";
 import { keyedDebounce } from "@/lib/debounce";
 import { accessKey } from "@/lib/session";
 import { browserTimers } from "@/lib/timers";
-import { keys } from "./queries";
+import { keys } from "./keys";
 
 /**
  * Live updates from `GET /api/v1/events` (Server-Sent Events). One stream for the whole app,
@@ -87,35 +87,35 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
         // Watch state is per user: whoever manages users gets everyone's events, but only theirs show here.
         case "item_played":
           // Watched on another device: cards, rows and details everywhere.
-          if (ev.userId === userId) later(["items"]);
+          if (ev.userId === userId) later(keys.items.all);
           break;
         case "playback_progress":
           if (ev.userId !== userId) break;
-          later(keys.resume);
-          later(keys.item(ev.itemId));
+          later(keys.items.resume);
+          later(keys.items.detail(ev.itemId));
           break;
         case "playback_stopped":
           // A playback that ended may have finished a history entry: yours, or anyone's
           // on the Statistics page.
-          if (ev.userId === userId || users) later(keys.history);
+          if (ev.userId === userId || users) later(keys.history.all);
           break;
         case "watch_history_cleared":
           // Cleared on another device or by an admin: watched marks and positions went too.
-          if (ev.userId === userId) later(["items"]);
-          if (ev.userId === userId || users) later(keys.history);
+          if (ev.userId === userId) later(keys.items.all);
+          if (ev.userId === userId || users) later(keys.history.all);
           break;
         case "item_added":
         case "item_updated":
         case "item_removed":
         case "metadata_refreshed":
-          later(["items"]);
+          later(keys.items.all);
           break;
         case "library_created":
         case "library_updated":
         case "library_deleted":
         case "library_scan_finished":
           later(keys.libraries);
-          later(["items"]);
+          later(keys.items.all);
           break;
         case "user_created":
         case "user_updated":

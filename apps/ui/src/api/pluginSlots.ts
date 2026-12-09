@@ -12,6 +12,7 @@ import {
   type SlotItem,
 } from "@/lib/pluginSlot";
 import { api, ApiError, call } from "./client";
+import { keys } from "./keys";
 
 /**
  * Plugin slots (`docs/plugins.md`, Slots): a plugin's route answers JSON that the app's own
@@ -42,10 +43,6 @@ export class SlotError extends Error {
   }
 }
 
-export const slotKeys = {
-  all: ["pluginSlots"] as const,
-  results: (pluginId: string, route: string, q: string) => ["pluginSlots", pluginId, route, q] as const,
-};
 /** Actions of one slot run one after another. */
 const slotScope = (pluginId: string, route: string) => `plugin-slot:${pluginId}:${route}`;
 
@@ -132,7 +129,7 @@ export function useSlotResults(sources: SlotSource[], q: string) {
   const enabled = asksPlugins(q);
   return useQueries({
     queries: sources.map((source) => ({
-      queryKey: slotKeys.results(source.plugin.id, source.slot.route, q),
+      queryKey: keys.pluginSlot(source.plugin.id, source.slot.route, q),
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchResults(source, q, signal),
       enabled,
       staleTime: 60_000,
@@ -175,7 +172,7 @@ export function useSlotAction({ plugin, slot }: SlotSource) {
     },
     onSuccess: ({ message, item }, { item: id, q }) => {
       if (item && item.id === id) {
-        qc.setQueryData<SlotItem[]>(slotKeys.results(plugin.id, slot.route, q), (items) => items?.map((i) => (i.id === id ? item : i)));
+        qc.setQueryData<SlotItem[]>(keys.pluginSlot(plugin.id, slot.route, q), (items) => items?.map((i) => (i.id === id ? item : i)));
       }
       // The plugin's own words, else a plain one unless the changed item shows what happened.
       if (message) toast({ title: message });

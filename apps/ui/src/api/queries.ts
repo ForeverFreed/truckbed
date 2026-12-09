@@ -2,6 +2,7 @@ import type { Appearance, BulkResult, components, CreateUserRequest, Library, Li
 import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, ApiError, call, callStatus } from "./client";
+import { keys } from "./keys";
 import { isLive, setStreamsPaused, waitForRestart } from "./live";
 
 /**
@@ -9,47 +10,6 @@ import { isLive, setStreamsPaused, waitForRestart } from "./live";
  * call `api` directly: these give them caching, stale-while-revalidate and retries (§9).
  */
 
-export const keys = {
-  setup: ["setup"] as const,
-  me: ["me"] as const,
-  authOptions: ["auth", "options"] as const,
-  libraries: ["libraries"] as const,
-  activity: ["libraries", "activity"] as const,
-  resume: ["items", "resume"] as const,
-  latest: (libraryId: number) => ["items", "latest", libraryId] as const,
-  libraryPage: (libraryId: number, view: string, page: number) => ["items", "library", libraryId, view, page] as const,
-  filterOptions: (libraryId: number) => ["items", "filters", libraryId] as const,
-  genreSections: (libraryId: number, view: string) => ["items", "genres", libraryId, view] as const,
-  similar: (id: number) => ["items", "similar", id] as const,
-  preferences: ["preferences"] as const,
-  item: (id: number) => ["items", "detail", id] as const,
-  children: (id: number) => ["items", "children", id] as const,
-  search: (q: string) => ["items", "search", q] as const,
-  quickSearch: (q: string) => ["items", "search", "quick", q] as const,
-  users: ["users"] as const,
-  roles: ["roles"] as const,
-  invites: ["invites"] as const,
-  settings: ["settings"] as const,
-  hardware: ["system", "transcoding"] as const,
-  sessions: ["playback", "sessions"] as const,
-  problems: ["system", "problems"] as const,
-  info: ["system", "info"] as const,
-  logs: (level: string, q: string) => ["system", "logs", level, q] as const,
-  audit: ["settings", "audit"] as const,
-  devices: ["devices"] as const,
-  directories: (path: string) => ["system", "directories", path] as const,
-  views: ["views"] as const,
-  appearance: ["appearance"] as const,
-  themes: ["themes"] as const,
-  notifications: ["notifications", "destinations"] as const,
-  notificationOptions: ["notifications", "options"] as const,
-  /** Watch history and statistics (`api/history.ts`). */
-  history: ["history"] as const,
-  /** Installed plugins (`api/plugins.ts`). */
-  plugins: ["plugins"] as const,
-  /** What the signed-in account's plugins add to the app (`api/extensions.ts`). */
-  uiExtensions: ["ui", "extensions"] as const,
-};
 
 // ---- session ---------------------------------------------------------------------------
 
@@ -81,7 +41,7 @@ export function useAppearance() {
 /** What the sign-in page can offer (create account, forgot password, sign in with a code). */
 export function useAuthOptions() {
   return useQuery({
-    queryKey: keys.authOptions,
+    queryKey: keys.auth.options,
     queryFn: ({ signal }) => call(api.GET("/api/v1/auth/options", { signal })),
     staleTime: 60_000,
   });
@@ -140,7 +100,7 @@ export function useSetup() {
  * asked for again: who is signed in decides whose theme it is.
  */
 export function clearUserData(qc: QueryClient) {
-  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "setup" && q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.appearance[0] });
+  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.setup[0] && q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.appearance[0] });
   void qc.invalidateQueries({ queryKey: keys.appearance });
 }
 
@@ -217,7 +177,7 @@ export function useLibraries() {
 
 export function useResume() {
   return useQuery({
-    queryKey: keys.resume,
+    queryKey: keys.items.resume,
     // How many, and how far back, is the server's setting (playback.continue_watching_*).
     queryFn: ({ signal }) => call(api.GET("/api/v1/items/resume", { signal })),
   });
@@ -225,7 +185,7 @@ export function useResume() {
 
 export function useLatest(libraryId: number) {
   return useQuery({
-    queryKey: keys.latest(libraryId),
+    queryKey: keys.items.latest(libraryId),
     queryFn: ({ signal }) =>
       call(api.GET("/api/v1/items/latest", { params: { query: { libraryId, limit: 24 } }, signal })),
   });
@@ -239,7 +199,7 @@ export const LIBRARY_PAGE_SIZE = 100;
  */
 export function libraryPageQuery(libraryId: number, view: LibraryViewState, page: number, section?: GenreKey) {
   return {
-    queryKey: keys.libraryPage(libraryId, viewKey(view, section), page),
+    queryKey: keys.items.libraryPage(libraryId, viewKey(view, section), page),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       call(
         api.GET("/api/v1/libraries/{id}/items", {
@@ -263,7 +223,7 @@ export function libraryIds(libraryId: number, view: LibraryViewState): Promise<n
 /** A view grouped by genre: its sections (genre and count), alphabetical, "No genre" last. */
 export function useGenreSections(libraryId: number, view: LibraryViewState) {
   return useQuery({
-    queryKey: keys.genreSections(libraryId, viewKey(view)),
+    queryKey: keys.items.genreSections(libraryId, viewKey(view)),
     queryFn: ({ signal }) =>
       call(api.GET("/api/v1/libraries/{id}/items/genres", { params: { path: { id: libraryId }, query: libraryQueryParams(view) }, signal })),
   });
@@ -272,7 +232,7 @@ export function useGenreSections(libraryId: number, view: LibraryViewState) {
 /** Values the library's filter chips can offer. */
 export function useFilterOptions(libraryId: number) {
   return useQuery({
-    queryKey: keys.filterOptions(libraryId),
+    queryKey: keys.items.filterOptions(libraryId),
     queryFn: ({ signal }) => call(api.GET("/api/v1/libraries/{id}/filters", { params: { path: { id: libraryId } }, signal })),
     staleTime: 60_000,
   });
@@ -281,7 +241,7 @@ export function useFilterOptions(libraryId: number) {
 /** "More like this" on a details page. */
 export function useSimilar(id: number) {
   return useQuery({
-    queryKey: keys.similar(id),
+    queryKey: keys.items.similar(id),
     queryFn: ({ signal }) =>
       call(api.GET("/api/v1/items/{id}/similar", { params: { path: { id }, query: { limit: 20 } }, signal })),
   });
@@ -289,21 +249,21 @@ export function useSimilar(id: number) {
 
 export function useItem(id: number) {
   return useQuery({
-    queryKey: keys.item(id),
+    queryKey: keys.items.detail(id),
     queryFn: ({ signal }) => call(api.GET("/api/v1/items/{id}", { params: { path: { id } }, signal })),
   });
 }
 
 export function useChildren(id: number | undefined) {
   return useQuery({
-    queryKey: keys.children(id ?? -1),
+    queryKey: keys.items.children(id),
     queryFn: id === undefined ? skipToken : ({ signal }) => call(api.GET("/api/v1/items/{id}/children", { params: { path: { id } }, signal })),
   });
 }
 
 export function useSearch(q: string) {
   return useQuery({
-    queryKey: keys.search(q),
+    queryKey: keys.items.search(q),
     enabled: q.trim().length > 0,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => call(api.GET("/api/v1/search", { params: { query: { q, limit: 60 } }, signal })),
@@ -313,7 +273,7 @@ export function useSearch(q: string) {
 /** The command palette's few title matches (DESIGN.md §10). */
 export function useQuickSearch(q: string) {
   return useQuery({
-    queryKey: keys.quickSearch(q),
+    queryKey: keys.items.quickSearch(q),
     enabled: q.trim().length > 0,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => call(api.GET("/api/v1/search", { params: { query: { q, limit: 6 } }, signal })),
@@ -329,12 +289,12 @@ export function useSetPlayed() {
       return played ? call(api.POST("/api/v1/items/{id}/played", path)) : call(api.DELETE("/api/v1/items/{id}/played", path));
     },
     onMutate: async ({ id, played }) => {
-      await qc.cancelQueries({ queryKey: keys.item(id) });
-      qc.setQueryData(keys.item(id), (old: { userData: { played: boolean } } | undefined) =>
+      await qc.cancelQueries({ queryKey: keys.items.detail(id) });
+      qc.setQueryData(keys.items.detail(id), (old: { userData: { played: boolean } } | undefined) =>
         old ? { ...old, userData: { ...old.userData, played } } : old,
       );
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: ["items"] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.items.all }),
   });
 }
 
@@ -342,7 +302,7 @@ export function useRefreshItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => call(api.POST("/api/v1/items/{id}/refresh", { params: { path: { id } } })),
-    onSettled: (_d, _e, id) => qc.invalidateQueries({ queryKey: keys.item(id) }),
+    onSettled: (_d, _e, id) => qc.invalidateQueries({ queryKey: keys.items.detail(id) }),
   });
 }
 
@@ -367,7 +327,7 @@ async function inChunks(ids: number[], run: (chunk: number[]) => Promise<BulkRes
 /** Bulk actions for a selection: mark watched/unwatched, refresh metadata (`manage_libraries`). */
 export function useBulkActions() {
   const qc = useQueryClient();
-  const done = () => qc.invalidateQueries({ queryKey: ["items"] });
+  const done = () => qc.invalidateQueries({ queryKey: keys.items.all });
   return {
     played: useMutation({
       mutationFn: ({ ids, played, onProgress }: { ids: number[]; played: boolean; onProgress?: (done: number) => void }) =>
@@ -502,7 +462,7 @@ export function useLibraryMutations() {
   const changed = () => {
     void qc.invalidateQueries({ queryKey: keys.libraries });
     void qc.invalidateQueries({ queryKey: keys.activity });
-    void qc.invalidateQueries({ queryKey: ["items"] });
+    void qc.invalidateQueries({ queryKey: keys.items.all });
   };
   return {
     create: useMutation({
@@ -540,7 +500,7 @@ export function useLibraryMutations() {
 /** Every account, or (`inactiveMonths`: 3, 6 or 12) only those inactive that long. */
 export function useUsers(inactiveMonths?: number) {
   return useQuery({
-    queryKey: inactiveMonths ? [...keys.users, "inactive", inactiveMonths] : keys.users,
+    queryKey: inactiveMonths ? keys.inactiveUsers(inactiveMonths) : keys.users,
     queryFn: ({ signal }) => call(api.GET("/api/v1/users", { params: { query: { inactiveMonths } }, signal })),
   });
 }
@@ -588,10 +548,10 @@ export function useSaveSettings() {
     onSuccess: (view) => {
       qc.setQueryData(keys.settings, view);
       void qc.invalidateQueries({ queryKey: keys.hardware });
-      void qc.invalidateQueries({ queryKey: keys.audit });
+      void qc.invalidateQueries({ queryKey: keys.settingsAudit });
       void qc.invalidateQueries({ queryKey: keys.problems });
       // `plugins.allow_scripts` applies when saved: the plugins list says so, and the scripts follow.
-      void qc.invalidateQueries({ queryKey: keys.plugins });
+      void qc.invalidateQueries({ queryKey: keys.plugins.all });
       void qc.invalidateQueries({ queryKey: keys.uiExtensions });
     },
   });
@@ -604,9 +564,9 @@ export function useImportSettings() {
     mutationFn: (toml: string) => call(api.POST("/api/v1/settings/import", { body: { toml } })),
     onSuccess: (view) => {
       qc.setQueryData(keys.settings, view);
-      void qc.invalidateQueries({ queryKey: keys.audit });
+      void qc.invalidateQueries({ queryKey: keys.settingsAudit });
       void qc.invalidateQueries({ queryKey: keys.problems });
-      void qc.invalidateQueries({ queryKey: keys.plugins });
+      void qc.invalidateQueries({ queryKey: keys.plugins.all });
       void qc.invalidateQueries({ queryKey: keys.uiExtensions });
     },
   });
@@ -615,7 +575,7 @@ export function useImportSettings() {
 /** Who changed which settings, newest first; pages back by entry id. */
 export function useSettingsAudit() {
   return useInfiniteQuery({
-    queryKey: keys.audit,
+    queryKey: keys.settingsAudit,
     initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam, signal }) =>
       call(api.GET("/api/v1/settings/audit", { params: { query: { limit: AUDIT_PAGE, before: pageParam } }, signal })),
