@@ -1,6 +1,6 @@
 import type { ItemDetail, PlaybackInfo, PlaybackRequest, SessionInfo } from "@truckbed/api-client";
 import { ArrowLeft, Cast, Info } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { hasCode } from "@/api/client";
@@ -12,17 +12,17 @@ import { useItem, usePreferences } from "@/api/queries";
 import { useNextEpisode, useSeriesTrackPreferences, useSaveSeriesTrackPreferences } from "@/api/seriesPlayback";
 import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
 import { pickAudioTrack, pickSubtitleTrack, toAudioPreference, toSubtitlePreference, type SeriesTrackPreferences } from "@/lib/seriesPlayback";
-import { clampOffset, formatOffset, OFFSET_STEP_MS } from "@/lib/subtitleOffset";
-import { Button, IconButton } from "@/components/Button";
-import { Disclosure } from "@/components/Disclosure";
-import { Menu, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from "@/components/Menu";
+import { IconButton } from "@/components/Button";
+import { PlaybackInfoOverlay } from "@/components/PlaybackInfoOverlay";
+import { PlayerFailure, type PlaybackFailure } from "@/components/PlayerFailure";
+import { AudioMenu, QualityMenu, SubtitlesMenu } from "@/components/PlayerMenus";
 import { PlayerNotices } from "@/components/PlayerNotices";
 import { handlePlayerKey, PlayerControls, togglePlay, type PlayerKeyActions } from "@/components/PlayerControls";
 import { PortalContainer } from "@/components/portal";
 import { ErrorState } from "@/components/States";
 import { cx } from "@/lib/cx";
 import { errorDetail } from "@/lib/errors";
-import { codecName, containerName, episodeLabel, formatBitrate, formatBytes, joinMeta } from "@/lib/format";
+import { codecName, containerName, episodeLabel, joinMeta } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
 import { queueMessages } from "@/lib/playerMessages";
 import { useUser } from "@/lib/session";
@@ -31,9 +31,8 @@ import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
 import { platform } from "@/platform";
 import { detectCapabilities, screenHeight } from "@/platform/capabilities";
-import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel, type PlayerStats } from "@/player";
-import { bestLevelAtMost, canKeepPlaying, levelCap, offersCap, playbackState, QUALITIES, reportIsNews, type QualityId, type SentReport } from "@/player/decisions";
-import { audioLabel, modeText, subtitleLabel } from "@/player/labels";
+import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel } from "@/player";
+import { bestLevelAtMost, canKeepPlaying, levelCap, playbackState, QUALITIES, reportIsNews, type QualityId, type SentReport } from "@/player/decisions";
 import { burnsIn, engineSubtitles, mediaMetadata, withToken } from "@/player/source";
 import { StallWatch } from "@/player/stalls";
 import s from "./Player.module.css";
@@ -75,13 +74,6 @@ type Choice = {
   forceTranscode: boolean;
   /** Ask for a stream with qualities to switch between: set when Auto gives up on one without (see `StallWatch`). */
   adaptive: boolean;
-};
-
-type Failure = {
-  kind: "unsupported" | "network" | "server" | "remoteLimit" | "stopped" | "pausedTimeout";
-  detail?: string;
-  /** The message someone stopped the session with. */
-  message?: PlayerMessage | null;
 };
 
 /**
@@ -171,7 +163,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   /** How fast the server converts the rendition that's playing, once it has measured it. */
   const encoderSpeed = session?.renditions.find((r) => r.height === levelHeight)?.speed;
   const [showPlaybackInfo, setShowPlaybackInfo] = useState(false);
-  const [stats, setStats] = useState<PlayerStats & { buffered: number }>({ buffered: 0, dropped: 0, decoded: 0 });
   const sessionRef = useRef<string | null>(null);
   /** The height cap the current session was started with (a quality pick), if any. */
   const sessionCap = useRef<{ id: string | null; maxHeight: number | null }>({ id: null, maxHeight: null });
@@ -215,7 +206,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   /** Subtitle timing (positive = later). WebVTT shifts at once; burn-in waits for the user to stop stepping. */
   const [subtitleOffsetMs, setSubtitleOffsetMs] = useState(0);
   const [burnOffsetMs, setBurnOffsetMs] = useState(0);
-  const [showDetails, setShowDetails] = useState(false);
 
   // `?file=` picks a version (details page "Play ▾"); otherwise the best for this device.
   const wantedFile = Number(params.get("file"));
@@ -237,7 +227,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   });
   const [startAt, setStartAt] = useState(initialMs);
   const [info, setInfo] = useState<PlaybackInfo | null>(null);
-  const [failure, setFailure] = useState<Failure | null>(null);
+  const [failure, setFailure] = useState<PlaybackFailure | null>(null);
   const [ended, setEnded] = useState(false);
   const [idle, setIdle] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -408,15 +398,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     if (best !== -1 && player.level === -1) player.setLevel(best);
   }, [player, levels, info?.sessionId]);
 
-  // Playback information overlay (`I`): measurements from the engine.
-  useEffect(() => {
-    if (!showPlaybackInfo || !player) return;
-    const update = () => setStats({ buffered: Math.max(0, player.bufferedEnd - player.currentTime), ...player.stats() });
-    update();
-    const timer = window.setInterval(update, 1000);
-    return () => window.clearInterval(timer);
-  }, [showPlaybackInfo, player]);
-
   // A native picture under a transparent page: everything behind the player screen goes
   // transparent too while it's open (`Player.surface`).
   const underPage = player?.surface === "under-page";
@@ -462,7 +443,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     const p = playerRef.current;
     if (p && p.currentTime > 0) setStartAt(p.currentTime * 1000);
     setFailure(null);
-    setShowDetails(false);
   };
 
   /** Start the stream again where playback is, as it was chosen. */
@@ -878,112 +858,34 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   );
 
   const subtitlesMenu = (trigger: ReactNode) => (
-    <Menu trigger={trigger as ReactElement} side="top" label={t("player.subtitles")} onOpenChange={setMenuOpen}>
-      <MenuLabel>{t("player.subtitles")}</MenuLabel>
-      <MenuRadioGroup
-        value={choice.subtitle ? `${choice.subtitle}|${choice.burn ? "burn" : ""}` : "off"}
-        onValueChange={(v) => {
-          const [key, how] = v === "off" ? [null, ""] : (v.split("|") as [string, string]);
-          selectSubtitle(key, how === "burn");
-        }}
-      >
-        <MenuRadioItem value="off">{t("player.off")}</MenuRadioItem>
-        {info?.subtitles.map((x) => (
-          <MenuRadioItem key={x.key} value={`${x.key}|`}>
-            {subtitleLabel(x)}
-          </MenuRadioItem>
-        ))}
-        {info?.subtitles
-          .filter((x) => x.styled)
-          .map((x) => (
-            <MenuRadioItem key={`${x.key}-burn`} value={`${x.key}|burn`}>
-              {t("player.originalStyling", { track: subtitleLabel(x) })}
-            </MenuRadioItem>
-          ))}
-      </MenuRadioGroup>
-      {canTime && (
-        <>
-          <MenuSeparator />
-          <MenuLabel>{t("player.advanced")}</MenuLabel>
-          <p className={s.mode} aria-live="polite">
-            {t("player.subtitleTiming", { offset: formatOffset(subtitleOffsetMs) })}
-          </p>
-          <MenuItem keepOpen disabled={!choice.subtitle} onSelect={() => setSubtitleOffsetMs((o) => clampOffset(o - OFFSET_STEP_MS))}>
-            {t("player.subtitlesEarlier", { step: formatOffset(OFFSET_STEP_MS, false) })}
-          </MenuItem>
-          <MenuItem keepOpen disabled={!choice.subtitle} onSelect={() => setSubtitleOffsetMs((o) => clampOffset(o + OFFSET_STEP_MS))}>
-            {t("player.subtitlesLater", { step: formatOffset(OFFSET_STEP_MS, false) })}
-          </MenuItem>
-          <MenuItem keepOpen disabled={subtitleOffsetMs === 0} onSelect={() => setSubtitleOffsetMs(0)}>
-            {t("player.subtitleTimingReset")}
-          </MenuItem>
-        </>
-      )}
-    </Menu>
+    <SubtitlesMenu
+      trigger={trigger}
+      onOpenChange={setMenuOpen}
+      tracks={info?.subtitles ?? []}
+      subtitle={choice.subtitle}
+      burn={choice.burn}
+      onSelect={selectSubtitle}
+      canTime={canTime}
+      offsetMs={subtitleOffsetMs}
+      onOffsetChange={setSubtitleOffsetMs}
+    />
   );
-
   const audioMenu = (trigger: ReactNode) => (
-    <Menu trigger={trigger as ReactElement} side="top" label={t("player.audio")} onOpenChange={setMenuOpen}>
-      <MenuLabel>{t("player.audio")}</MenuLabel>
-      <MenuRadioGroup value={String(choice.audio ?? "")} onValueChange={(v) => selectAudio(Number(v))}>
-        {audios.map((a) => (
-          <MenuRadioItem key={a.index} value={String(a.index)}>
-            {audioLabel(a)}
-          </MenuRadioItem>
-        ))}
-      </MenuRadioGroup>
-    </Menu>
+    <AudioMenu trigger={trigger} onOpenChange={setMenuOpen} audios={audios} value={choice.audio} onSelect={selectAudio} />
   );
-
   const qualityMenu = (trigger: ReactNode) => (
-    <Menu trigger={trigger as ReactElement} side="top" label={t("player.quality")} onOpenChange={setMenuOpen}>
-      <MenuLabel>{t("player.quality")}</MenuLabel>
-      <MenuRadioGroup
-        value={ladder.length ? (stream.level === -1 ? "auto" : String(stream.level)) : choice.quality}
-        onValueChange={(v) => {
-          if (v === "auto" && choice.quality !== "auto") {
-            // Under a resolution picked before there were renditions (or "Try a lower
-            // quality"), the session itself is capped: Auto starts an uncapped one.
-            restart({ quality: "auto" });
-          } else if (player && ladder.length) {
-            // Renditions share one timeline: switch without restarting the session.
-            player.setLevel(v === "auto" ? -1 : Number(v));
-          } else restart({ quality: v as QualityId });
-        }}
-      >
-        <MenuRadioItem value="auto">
-          {levelHeight
-            ? t("player.qualityAutoAt", { height: levelHeight })
-            : info && info.mode !== "transcode" && ladder.length === 0
-              ? t("player.qualitySource")
-              : t("player.qualityAuto")}
-        </MenuRadioItem>
-        {ladder.length
-          ? [...ladder].reverse().map((q) => {
-              const index = ladder.indexOf(q);
-              return (
-                <MenuRadioItem key={index} value={String(index)}>
-                  {t("player.qualityHeight", { height: q.height })}
-                </MenuRadioItem>
-              );
-            })
-          : QUALITIES.flatMap(({ id, maxHeight }) =>
-              maxHeight !== null && (id === choice.quality || offersCap(maxHeight, videoStream?.height))
-                ? [
-                    <MenuRadioItem key={id} value={id}>
-                      {t("player.qualityHeight", { height: maxHeight })}
-                    </MenuRadioItem>,
-                  ]
-                : [],
-            )}
-      </MenuRadioGroup>
-      {info && (
-        <>
-          <MenuSeparator />
-          <p className={s.mode}>{modeText(info)}</p>
-        </>
-      )}
-    </Menu>
+    <QualityMenu
+      trigger={trigger}
+      onOpenChange={setMenuOpen}
+      ladder={ladder}
+      level={stream.level}
+      quality={choice.quality}
+      levelHeight={levelHeight}
+      info={info}
+      sourceHeight={videoStream?.height}
+      onLevel={(index) => player?.setLevel(index)}
+      onRestart={(quality) => restart({ quality })}
+    />
   );
 
   if (!file)
@@ -1045,98 +947,27 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
             next={next ? { label: nextLabel, onPlay: goNext, highlight: ended, queue: inQueue } : null}
           />
         )}
-        {showPlaybackInfo && info && (
-          <aside className={s.playbackInfo} aria-label={t("player.playbackInfo")}>
-            <h2>{t("player.playbackInfo")}</h2>
-            <dl>
-              <dt>{t("player.infoMode")}</dt>
-              <dd>{modeText(info)}</dd>
-              {info.reasons.length > 0 && (
-                <>
-                  <dt>{t("player.infoWhy")}</dt>
-                  <dd>
-                    {info.reasons.map((r) => (
-                      <div key={r}>{t(`player.reason.${r}`)}</div>
-                    ))}
-                  </dd>
-                </>
-              )}
-              <dt>{t("player.infoSource")}</dt>
-              <dd>{joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), videoStream && `${videoStream.width}×${videoStream.height}`, file.size ? formatBytes(file.size) : null])}</dd>
-              <dt>{t("player.infoPlayer")}</dt>
-              <dd>{joinMeta([stream.engine, platform.name !== "browser" && platform.name])}</dd>
-              {stats.videoDecoder && (
-                <>
-                  <dt>{t("player.infoDecoder")}</dt>
-                  <dd>
-                    {stats.videoDecoder.hardware === undefined
-                      ? stats.videoDecoder.name
-                      : t(stats.videoDecoder.hardware ? "player.infoDecoderHardware" : "player.infoDecoderSoftware", { name: stats.videoDecoder.name })}
-                  </dd>
-                </>
-              )}
-              <dt>{t("player.infoPlaying")}</dt>
-              <dd>{joinMeta([levelHeight ? t("player.qualityHeight", { height: levelHeight }) : null, levels.find((l) => l.height === levelHeight) && formatBitrate(levels.find((l) => l.height === levelHeight)!.bitrate), info.encoder])}</dd>
-              <dt>{t("player.infoBuffer")}</dt>
-              <dd>{t("player.infoSeconds", { count: Math.round(stats.buffered) })}</dd>
-              <dt>{t("player.infoFrames")}</dt>
-              <dd>{t("player.infoDropped", { dropped: stats.dropped, decoded: stats.decoded })}</dd>
-              {info.mode === "transcode" && typeof encoderSpeed === "number" && (
-                <>
-                  <dt>{t("player.infoEncoderSpeed")}</dt>
-                  <dd>{t("activity.speed", { speed: encoderSpeed.toFixed(2) })}</dd>
-                </>
-              )}
-            </dl>
-          </aside>
+        {showPlaybackInfo && info && player && (
+          <PlaybackInfoOverlay
+            player={player}
+            info={info}
+            file={file}
+            videoStream={videoStream}
+            engine={stream.engine}
+            levels={levels}
+            levelHeight={levelHeight}
+            encoderSpeed={encoderSpeed}
+          />
         )}
         {failure && (
-          <div className={s.failure} role="alert">
-            <h2 className={s.failureTitle}>
-              {failure.kind === "unsupported"
-                ? t("player.cantPlay")
-                : failure.kind === "server"
-                  ? t("player.cantStart")
-                  : failure.kind === "remoteLimit"
-                    ? t("player.remoteLimit")
-                    : failure.kind === "stopped"
-                      ? t("player.stoppedByAdmin")
-                      : failure.kind === "pausedTimeout"
-                        ? t("player.pausedTooLong")
-                        : t("player.interrupted")}
-            </h2>
-            {failure.message && (
-              <div className={s.failureMessage}>
-                <p className={s.failureKicker}>{t("player.messageFrom", { name: failure.message.senderName })}</p>
-                <p className={s.failureText}>{failure.message.text}</p>
-              </div>
-            )}
-            {failure.kind === "remoteLimit" && <p className={s.failureHelp}>{t("player.remoteLimitHelp")}</p>}
-            <div className={s.failureActions}>
-              {failure.kind !== "unsupported" ? (
-                <Button variant="primary" onClick={startAgain} autoFocus>
-                  {t("common.retry")}
-                </Button>
-              ) : choice.quality !== "480" ? (
-                <Button variant="primary" onClick={() => restart({ quality: "480", forceTranscode: true })} autoFocus>
-                  {t("player.tryLowerQuality")}
-                </Button>
-              ) : null}
-              <Button variant="secondary" onClick={onBack}>
-                {t("common.back")}
-              </Button>
-            </div>
-            {(failure.kind === "unsupported" || failure.detail) && (
-              <Disclosure summary={t("player.details")} size="sm" open={showDetails} onOpenChange={setShowDetails}>
-                {failure.kind === "unsupported" && (
-                  <p className={s.failureDetail}>
-                    {joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), codecName(audios.find((a) => a.index === choice.audio)?.codec)])}
-                  </p>
-                )}
-                {failure.detail && <p className={s.failureDetail}>{failure.detail}</p>}
-              </Disclosure>
-            )}
-          </div>
+          <PlayerFailure
+            failure={failure}
+            media={joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), codecName(audios.find((a) => a.index === choice.audio)?.codec)])}
+            canTryLower={choice.quality !== "480"}
+            onRetry={startAgain}
+            onTryLower={() => restart({ quality: "480", forceTranscode: true })}
+            onBack={onBack}
+          />
         )}
         {ended && next && !promptCancelled && (
           <NextEpisodePrompt

@@ -1,0 +1,7 @@
+/* A line of text in a player menu: the subtitle timing, how the stream plays. */
+.mode {
+  max-inline-size: 320px;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-2);
+  font: var(--text-small);
+}
