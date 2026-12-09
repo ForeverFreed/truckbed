@@ -126,74 +126,6 @@ pub fn playback_policy(
     }
 }
 
-#[cfg(test)]
-mod playback_tests {
-    use super::*;
-
-    #[test]
-    fn the_shutdown_message_is_trimmed_and_bounded() {
-        let with = |text: &str| PlaybackSettings {
-            shutdown_message: Some(text.into()),
-            ..Default::default()
-        };
-        let long = "é".repeat(500);
-        assert!(with(&format!(" {long} ")).validate().is_ok());
-        assert!(with(&format!("{long}é")).validate().is_err());
-
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("truckbed.toml");
-        let load = |toml: &str| {
-            std::fs::write(&file, toml).unwrap();
-            playback_policy(&registry().load(Some(&file)).unwrap().settings)
-        };
-        let policy =
-            load("[playback]\npaused_timeout_minutes = 15\nshutdown_message = \"  Back soon  \"\n");
-        assert_eq!(policy.paused_timeout_minutes, 15);
-        assert_eq!(policy.shutdown_message.as_deref(), Some("Back soon"));
-        let policy = load("[playback]\nshutdown_message = \"   \"\n");
-        assert_eq!(policy.shutdown_message, None);
-    }
-
-    #[test]
-    fn continue_watching_is_bounded_and_unlimited_by_default() {
-        let defaults = PlaybackSettings::default();
-        assert_eq!(
-            (
-                defaults.continue_watching_count,
-                defaults.continue_watching_weeks
-            ),
-            (20, 0),
-            "the 20 most recent, however old"
-        );
-        let with = |count, weeks| PlaybackSettings {
-            continue_watching_count: count,
-            continue_watching_weeks: weeks,
-            ..Default::default()
-        };
-        assert!(with(1, 0).validate().is_ok());
-        assert!(with(100, 520).validate().is_ok());
-        assert!(with(0, 0).validate().is_err());
-        assert!(with(101, 0).validate().is_err());
-        assert!(with(20, 521).validate().is_err());
-
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("truckbed.toml");
-        std::fs::write(
-            &file,
-            "[playback]\ncontinue_watching_count = 5\ncontinue_watching_weeks = 4\n",
-        )
-        .unwrap();
-        let policy = playback_policy(&registry().load(Some(&file)).unwrap().settings);
-        assert_eq!(
-            (
-                policy.continue_watching_count,
-                policy.continue_watching_weeks
-            ),
-            (5, 4)
-        );
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MetricsSettings {
@@ -255,42 +187,6 @@ impl MetricsSettings {
     }
 }
 
-#[cfg(test)]
-mod metrics_tests {
-    use super::*;
-
-    #[test]
-    fn metrics_settings_are_bounded() {
-        assert!(MetricsSettings::default().validate().is_ok());
-        let config = MetricsSettings::default().config();
-        assert_eq!(config, truckbed_metrics::MetricsConfig::default());
-        for (sample_seconds, retention_days) in [(4, 30), (301, 30), (10, 0), (10, 366)] {
-            let bad = MetricsSettings {
-                sample_seconds,
-                retention_days,
-                ..Default::default()
-            };
-            assert!(bad.validate().is_err(), "{bad:?}");
-        }
-
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("truckbed.toml");
-        let save = |values: serde_json::Value| {
-            registry().save_section(&file, "metrics", values.as_object().unwrap())
-        };
-        let loaded = save(serde_json::json!({
-            "enabled": false, "sample_seconds": 30, "retention_days": 7,
-        }))
-        .unwrap();
-        let config = loaded.settings.get::<MetricsSettings>().config();
-        assert!(!config.enabled);
-        assert_eq!(config.sample_seconds(), 30);
-        assert_eq!(config.retention_days, 7);
-        let e = save(serde_json::json!({ "sample_seconds": 1 })).unwrap_err();
-        assert!(e.to_string().contains("sample_seconds"), "{e}");
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PluginsSettings {
@@ -326,25 +222,6 @@ impl Default for PluginsSettings {
 /// `plugins.allow_scripts` from saved settings: the API applies it without a restart.
 pub fn allow_plugin_scripts(settings: &truckbed_settings::Settings) -> bool {
     settings.get::<PluginsSettings>().allow_scripts
-}
-
-#[cfg(test)]
-mod plugin_tests {
-    use super::*;
-
-    #[test]
-    fn plugin_scripts_are_off_unless_turned_on() {
-        assert!(!PluginsSettings::default().allow_scripts);
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("truckbed.toml");
-        let load = |toml: &str| {
-            std::fs::write(&file, toml).unwrap();
-            allow_plugin_scripts(&registry().load(Some(&file)).unwrap().settings)
-        };
-        assert!(!load(""));
-        assert!(!load("[plugins]\nenabled = true\n"));
-        assert!(load("[plugins]\nallow_scripts = true\n"));
-    }
 }
 
 impl SettingsSection for PluginsSettings {
@@ -1513,5 +1390,128 @@ mod tests {
                 "{link}: no such heading in docs/{page}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod playback_tests {
+    use super::*;
+
+    #[test]
+    fn the_shutdown_message_is_trimmed_and_bounded() {
+        let with = |text: &str| PlaybackSettings {
+            shutdown_message: Some(text.into()),
+            ..Default::default()
+        };
+        let long = "é".repeat(500);
+        assert!(with(&format!(" {long} ")).validate().is_ok());
+        assert!(with(&format!("{long}é")).validate().is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let load = |toml: &str| {
+            std::fs::write(&file, toml).unwrap();
+            playback_policy(&registry().load(Some(&file)).unwrap().settings)
+        };
+        let policy =
+            load("[playback]\npaused_timeout_minutes = 15\nshutdown_message = \"  Back soon  \"\n");
+        assert_eq!(policy.paused_timeout_minutes, 15);
+        assert_eq!(policy.shutdown_message.as_deref(), Some("Back soon"));
+        let policy = load("[playback]\nshutdown_message = \"   \"\n");
+        assert_eq!(policy.shutdown_message, None);
+    }
+
+    #[test]
+    fn continue_watching_is_bounded_and_unlimited_by_default() {
+        let defaults = PlaybackSettings::default();
+        assert_eq!(
+            (
+                defaults.continue_watching_count,
+                defaults.continue_watching_weeks
+            ),
+            (20, 0),
+            "the 20 most recent, however old"
+        );
+        let with = |count, weeks| PlaybackSettings {
+            continue_watching_count: count,
+            continue_watching_weeks: weeks,
+            ..Default::default()
+        };
+        assert!(with(1, 0).validate().is_ok());
+        assert!(with(100, 520).validate().is_ok());
+        assert!(with(0, 0).validate().is_err());
+        assert!(with(101, 0).validate().is_err());
+        assert!(with(20, 521).validate().is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        std::fs::write(
+            &file,
+            "[playback]\ncontinue_watching_count = 5\ncontinue_watching_weeks = 4\n",
+        )
+        .unwrap();
+        let policy = playback_policy(&registry().load(Some(&file)).unwrap().settings);
+        assert_eq!(
+            (
+                policy.continue_watching_count,
+                policy.continue_watching_weeks
+            ),
+            (5, 4)
+        );
+    }
+}
+
+#[cfg(test)]
+mod metrics_tests {
+    use super::*;
+
+    #[test]
+    fn metrics_settings_are_bounded() {
+        assert!(MetricsSettings::default().validate().is_ok());
+        let config = MetricsSettings::default().config();
+        assert_eq!(config, truckbed_metrics::MetricsConfig::default());
+        for (sample_seconds, retention_days) in [(4, 30), (301, 30), (10, 0), (10, 366)] {
+            let bad = MetricsSettings {
+                sample_seconds,
+                retention_days,
+                ..Default::default()
+            };
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let save = |values: serde_json::Value| {
+            registry().save_section(&file, "metrics", values.as_object().unwrap())
+        };
+        let loaded = save(serde_json::json!({
+            "enabled": false, "sample_seconds": 30, "retention_days": 7,
+        }))
+        .unwrap();
+        let config = loaded.settings.get::<MetricsSettings>().config();
+        assert!(!config.enabled);
+        assert_eq!(config.sample_seconds(), 30);
+        assert_eq!(config.retention_days, 7);
+        let e = save(serde_json::json!({ "sample_seconds": 1 })).unwrap_err();
+        assert!(e.to_string().contains("sample_seconds"), "{e}");
+    }
+}
+
+#[cfg(test)]
+mod plugin_tests {
+    use super::*;
+
+    #[test]
+    fn plugin_scripts_are_off_unless_turned_on() {
+        assert!(!PluginsSettings::default().allow_scripts);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let load = |toml: &str| {
+            std::fs::write(&file, toml).unwrap();
+            allow_plugin_scripts(&registry().load(Some(&file)).unwrap().settings)
+        };
+        assert!(!load(""));
+        assert!(!load("[plugins]\nenabled = true\n"));
+        assert!(load("[plugins]\nallow_scripts = true\n"));
     }
 }
