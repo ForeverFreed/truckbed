@@ -38,41 +38,49 @@ enum Command {
 }
 
 fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+    let Cli {
+        config_dir,
+        data_dir,
+        cache_dir,
+        command,
+    } = Cli::parse();
     let registry = config::registry();
+    // The settings as the file and the environment set them; the commands that only print
+    // the contract don't read them.
+    let load = || -> anyhow::Result<(Dirs, truckbed_settings::Loaded)> {
+        let dirs = Dirs::resolve(config_dir, data_dir, cache_dir)?;
+        let loaded = registry
+            .load(Some(&dirs.config_file()))
+            .context("cannot load settings")?;
+        Ok((dirs, loaded))
+    };
 
-    let command = match cli.command.unwrap_or(Command::Serve) {
+    match command.unwrap_or(Command::Serve) {
         Command::Openapi => {
             println!("{}", truckbed_api::openapi().to_pretty_json()?);
-            return Ok(());
+            Ok(())
         }
         Command::SettingsSchema => {
             println!("{}", serde_json::to_string_pretty(&registry.json_schema())?);
-            return Ok(());
+            Ok(())
         }
-        command => command,
-    };
-
-    let dirs = Dirs::resolve(cli.config_dir, cli.data_dir, cli.cache_dir)?;
-    let loaded = registry
-        .load(Some(&dirs.config_file()))
-        .context("cannot load settings")?;
-    let runtime = tokio::runtime::Runtime::new()?;
-
-    match command {
         Command::Settings => {
+            let (_, loaded) = load()?;
             let effective = registry.redact(loaded.settings.to_json());
             println!("{}", serde_json::to_string_pretty(&effective)?);
             Ok(())
         }
         Command::Healthcheck => {
+            let (_, loaded) = load()?;
             let server: ServerSettings = loaded.settings.get();
             let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
-            runtime.block_on(truckbed_server::healthcheck(truckbed_server::probe_addr(
-                bind,
-            )))
+            tokio::runtime::Runtime::new()?.block_on(truckbed_server::healthcheck(
+                truckbed_server::probe_addr(bind),
+            ))
         }
-        Command::Serve | Command::Openapi | Command::SettingsSchema => {
+        Command::Serve => {
+            let (dirs, loaded) = load()?;
+            let runtime = tokio::runtime::Runtime::new()?;
             let logs = truckbed_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
             for warning in &loaded.warnings {
                 tracing::warn!("{warning}");
