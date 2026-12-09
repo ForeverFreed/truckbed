@@ -41,6 +41,8 @@ export function NameDialog({
   const [busy, setBusy] = useState(false);
 
   const submit = () => {
+    // Enter in the field submits too, and the button's busy state doesn't stop that.
+    if (busy) return;
     const trimmed = name.trim();
     if (!trimmed) return setError(requiredText);
     setError(null);

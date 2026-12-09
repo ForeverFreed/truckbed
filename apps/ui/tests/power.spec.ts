@@ -187,9 +187,25 @@ test("more filters narrow the library and save as a smart view in the sidebar", 
 
   await page.getByRole("button", { name: "Save view" }).click();
   const dialog = page.getByRole("dialog", { name: "Save this view" });
-  await dialog.getByRole("textbox", { name: "Name" }).fill("Patterns");
-  await dialog.getByRole("button", { name: "Save view" }).click();
+  // Enter pressed again while the save is under way doesn't save a second view.
+  let creates = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/me/views", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    creates += 1;
+    await held;
+    await route.fallback();
+  });
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await name.fill("Patterns");
+  await name.press("Enter");
+  await expect.poll(() => creates).toBe(1);
+  await name.press("Enter");
+  release();
   await expect(page.getByRole("heading", { level: 1, name: "Patterns" })).toBeVisible();
+  expect(creates).toBe(1);
+  await page.unroute("**/api/v1/me/views");
   const link = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Patterns" });
   await expect(link).toHaveAttribute("aria-current", "page");
 
@@ -225,6 +241,8 @@ test("the shortcut sheet lists the selection keys, and only keys that work while
   await page.goto("/");
   await ready(page);
   await page.keyboard.press("Shift+?");
+  // A dialog without a description isn't described by its title a second time.
+  await expect(sheet).toHaveAccessibleDescription("");
   await expect(selection.locator("kbd")).toHaveText(["X", "Ctrl+A", "Esc"]);
   await expect(menuKeys).toHaveText([".", "Shift", "F10"]);
   await page.keyboard.press("Escape");
