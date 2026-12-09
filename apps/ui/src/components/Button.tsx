@@ -57,7 +57,7 @@ export function Button({
       {children !== undefined && <span className={s.label}>{children}</span>}
       {loading && (
         <span className={cx(s.spinner, shared.spin)} role="status">
-          <span className={s.srOnly}>{t("common.working")}</span>
+          <span className="visually-hidden">{t("common.working")}</span>
         </span>
       )}
     </button>

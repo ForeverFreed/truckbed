@@ -69,7 +69,7 @@ export function Dialog({
           {description ? (
             <D.Description className={s.description}>{description}</D.Description>
           ) : (
-            <D.Description className={s.srOnly}>{title}</D.Description>
+            <D.Description className="visually-hidden">{title}</D.Description>
           )}
           <InDialog.Provider value={true}>
             {children && <div className={s.body}>{children}</div>}

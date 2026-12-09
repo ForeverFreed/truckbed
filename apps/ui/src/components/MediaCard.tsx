@@ -56,7 +56,7 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
       return (
         <span className={s.count}>
           <span aria-hidden="true">{item.unplayedCount}</span>
-          <span className={s.srOnly}>{t("media.unwatched", { count: item.unplayedCount })}</span>
+          <span className="visually-hidden">{t("media.unwatched", { count: item.unplayedCount })}</span>
         </span>
       );
     if (item.childCount === 0) return null;
@@ -64,7 +64,7 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
   return (
     <span className={s.check}>
       <Icon icon={Check} size="sm" />
-      <span className={s.srOnly}>{t("media.watched")}</span>
+      <span className="visually-hidden">{t("media.watched")}</span>
     </span>
   );
 }
@@ -241,7 +241,7 @@ export function MediaCard({
             ref={linkRef}
             aria-keyshortcuts={shortcuts ? (list ? "W X . Shift+F10" : "W . Shift+F10") : "Shift+F10"}
           >
-            <span className={s.srOnly}>{label}</span>
+            <span className="visually-hidden">{label}</span>
             <span className={s.art} aria-hidden="true">
               <Artwork item={item} kind={imageKind} shape={shape} width={width} />
             </span>

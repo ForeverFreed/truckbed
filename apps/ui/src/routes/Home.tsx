@@ -52,7 +52,7 @@ export function Home() {
 
   return (
     <Page title={t("nav.home")} hideTitle wide>
-      <h1 className={s.srOnly}>{t("nav.home")}</h1>
+      <h1 className="visually-hidden">{t("nav.home")}</h1>
       <PullToRefresh />
       <div className={s.rows}>
         {/* Rows with nothing in them are hidden, never shown empty (DESIGN.md §6.3). */}
