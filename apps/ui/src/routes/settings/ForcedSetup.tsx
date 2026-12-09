@@ -35,7 +35,7 @@ export default function ForcedSetup({ user }: { user: User }) {
             {webauthnAvailable() && <PasskeySection />}
           </div>
           <div>
-            <Button variant="danger" icon={LogOut} onClick={() => logout.mutate()} loading={logout.isPending}>
+            <Button variant="ghost" icon={LogOut} onClick={() => logout.mutate()} loading={logout.isPending}>
               {t("profile.signOut")}
             </Button>
           </div>
