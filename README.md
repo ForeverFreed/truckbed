@@ -4,6 +4,8 @@
 
 **A self-hosted media server designed to be exceptionally good at being a media server. Expandable via plugins, and built for the future. Built in Rust.**
 
+[![CI](https://github.com/ForeverFreed/truckbed/actions/workflows/ci.yml/badge.svg)](https://github.com/ForeverFreed/truckbed/actions/workflows/ci.yml) [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](LICENSE)
+
 [Screenshots](#screenshots) · [Features](#features) · [Running it](#running-it) · [Development](#development) · [Roadmap](#roadmap) · [Docs](#documentation)
 
 </div>
@@ -83,13 +85,15 @@ There are no releases yet, so build the image yourself. Docker is all the host n
 
 ```sh
 git clone https://github.com/ForeverFreed/truckbed.git && cd truckbed
-docker build --network host -f docker/Dockerfile -t ghcr.io/foreverfreed/truckbed:dev .
+docker build -f docker/Dockerfile -t ghcr.io/foreverfreed/truckbed:dev .
 docker run -d --name truckbed -p 8420:8420 \
     -v ./config:/config \
     -v /path/to/media:/media:ro \
     --tmpfs /cache \
     ghcr.io/foreverfreed/truckbed:dev
 ```
+
+If the build stalls while downloading packages, add `--network host` to `docker build`; it only helps when downloads stall on Docker's build network.
 
 **First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec truckbed cat /config/setup-token`). Create your admin account, then add libraries using the paths *inside the container* (e.g. `/media/movies`).
 
@@ -223,7 +227,7 @@ The detailed status, what's next and open questions are in [`docs/roadmap.md`](d
 | [`SUPPORT.md`](SUPPORT.md) | Where to ask questions and report bugs |
 | [`SECURITY.md`](SECURITY.md) | Reporting a security problem privately |
 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | How people taking part treat each other |
-| [`IDEA.md`](IDEA.md) | The original brief |
+| [`docs/IDEA.md`](docs/IDEA.md) | The original brief |
 
 ## License
 

@@ -35,6 +35,7 @@ A plugin that crashes (a panic, running out of time or memory) is restarted on i
 | On | Running. |
 | Needs approval | On, but this version asks for capabilities that weren't approved. |
 | Needs settings | On, but its settings are invalid; the error says which one. |
+| Stopped after crashing | Turned off after three crashes in a row; the error shows the last one. Turn it on again to retry. |
 
 ## Settings
 

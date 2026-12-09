@@ -2,6 +2,8 @@
 
 Everything needed to write a TruckBed plugin. Licensed **MIT OR Apache-2.0** (`LICENSE-MIT`, `LICENSE-APACHE`), so plugins can use any licence. The server itself is GPL-3.0-or-later, and plugins talk to it only through the interface defined here.
 
+Contributions to `plugin-api/` are licensed the same way, under MIT OR Apache-2.0 ([`CONTRIBUTING.md`](../CONTRIBUTING.md#licence)).
+
 - `wit/plugin.wit`: the interface, `truckbed:plugin@1.1.0`. A plugin is a WebAssembly component (WASI 0.2) that targets the `truckbed-plugin` world. 1.1 added the `routes` export (answering HTTP requests); plugins built against 1.0 keep loading.
 - `sdk/`: the Rust SDK (`truckbed-plugin-sdk`): a `Plugin` trait with defaults, the `export_plugin!` macro, and helpers for the log, settings, HTTP requests out (`http`), HTTP routes in (`routes`) and storage.
 - `examples/`: example plugins: `webhook` (events to a webhook, Discord or Slack), `wikidata` (metadata from Wikidata) and `tvdb` (show and episode metadata from TheTVDB, with your own key). [`docs/plugins.md`](../docs/plugins.md#example-plugins) describes them.
