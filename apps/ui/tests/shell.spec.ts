@@ -286,7 +286,7 @@ const setSafeArea = (page: Page, top: number, bottom: number) =>
 test("a list's header sticks right below the top bar, whatever the bar keeps clear of", async ({ page }, info) => {
   await signIn(page);
   await page.goto(`${await catalogPath(page)}?view=list&sort=title&order=asc`);
-  const head = page.getByRole("table").getByRole("rowgroup").first();
+  const head = page.getByRole("grid").getByRole("rowgroup").first();
   await expect(head).toBeVisible();
   // TVs have an overscan margin above the bar instead of a safe-area inset.
   if (info.project.name !== "tv") await setSafeArea(page, 24, 0);
@@ -303,7 +303,7 @@ test("a list's header sticks right below the top bar, whatever the bar keeps cle
 test("offline: the banner sticks under the top bar, with the list's header under it", async ({ page }, info) => {
   await signIn(page);
   await page.goto(`${await catalogPath(page)}?view=list&sort=title&order=asc`);
-  const head = page.getByRole("table").getByRole("rowgroup").first();
+  const head = page.getByRole("grid").getByRole("rowgroup").first();
   await expect(head).toBeVisible();
   if (info.project.name !== "tv") await setSafeArea(page, 24, 0);
   // The server stops answering: the health probe would otherwise bring the page back online.

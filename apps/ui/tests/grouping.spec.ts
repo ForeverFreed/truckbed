@@ -63,7 +63,7 @@ test("grouped by genre: a heading per genre with its count, the sort inside each
   // table renders only the rows near the screen).
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 2400 });
   await page.goto(`${path}?group=genre&view=list&q=amber&sort=title&order=desc`);
-  const table = page.getByRole("table", { name: "Titles" });
+  const table = page.getByRole("grid", { name: "Titles" });
   await expect(table.locator("h2")).toHaveText(AMBER_SECTIONS);
   await expect(page.getByText("10 items", { exact: true })).toBeVisible();
   // A title is under each of its genres, in the chosen order (title, descending) there.

@@ -36,6 +36,8 @@ export type Column<T> = {
 };
 
 const ROW_HEIGHT = 48;
+/** The widest a column can be dragged or keyed to, in px. */
+const MAX_WIDTH = 1200;
 
 /** Column widths are per device (screens differ), so they live in localStorage. */
 function loadWidths(key: string): Record<string, number> {
@@ -56,7 +58,7 @@ function loadWidths(key: string): Record<string, number> {
  *
  * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads; `X` or the box
  * selects a row, and while anything is selected a click, Enter or Space selects instead of
- * opening (Shift: a range).
+ * opening (Shift: a range). It is then an ARIA grid, whose rows can say they're selected.
  *
  * With `headingAt` some rows head a group (a library grouped by genre): drawn across the
  * table, never focused; Up and Down step over them.
@@ -147,6 +149,8 @@ export function DataTable<T>({
       return next;
     });
 
+  const cell = selection ? "gridcell" : "cell";
+
   const toggle = (id: string, on: boolean) => {
     if (on) {
       // Keep the declared column order.
@@ -156,7 +160,13 @@ export function DataTable<T>({
   };
 
   return (
-    <div className={s.table} role="table" aria-label={label} aria-rowcount={count + 1}>
+    <div
+      className={s.table}
+      role={selection ? "grid" : "table"}
+      aria-multiselectable={selection ? true : undefined}
+      aria-label={label}
+      aria-rowcount={count + 1}
+    >
       {/* The header sits outside the horizontal scroller so it can stick to the page;
           it follows the body's horizontal scroll. */}
       <div className={s.header} role="rowgroup">
@@ -209,7 +219,7 @@ export function DataTable<T>({
             if (heading !== undefined)
               return (
                 <div key={`h${v.index}`} className={cx(s.row, s.groupRow)} style={style} role="row" aria-rowindex={v.index + 2}>
-                  <div role="cell" className={s.groupCell}>
+                  <div role={cell} className={s.groupCell}>
                     {heading}
                   </div>
                 </div>
@@ -250,7 +260,7 @@ export function DataTable<T>({
                 }}
               >
                 {selection && (
-                  <div role="cell" className={s.cell}>
+                  <div role={cell} className={s.cell}>
                     {/* The row itself is the control (X, Enter, click); this box only shows the state. */}
                     <span
                       className={cx(s.selectBox, selected && s.selectBoxOn)}
@@ -265,12 +275,12 @@ export function DataTable<T>({
                   </div>
                 )}
                 {shown.map((c) => (
-                  <div key={c.id} role="cell" className={cx(s.cell, c.align === "end" && s.end, c.mono && s.mono)}>
+                  <div key={c.id} role={cell} className={cx(s.cell, c.align === "end" && s.end, c.mono && s.mono)}>
                     {c.render(row)}
                   </div>
                 ))}
                 {/* Under the header's columns menu. */}
-                <div role="cell" />
+                <div role={cell} />
               </div>
             );
           })}
@@ -308,6 +318,8 @@ function HeaderCell<T>({
   const ariaSort = active ? (sort.order === "asc" ? "ascending" : "descending") : column.sortField ? "none" : undefined;
   const start = useRef<{ x: number; w: number } | null>(null);
   const rtl = () => document.documentElement.dir === "rtl";
+  const min = column.minWidth ?? 60;
+  const resize = (w: number) => onResize(Math.min(MAX_WIDTH, Math.max(min, w)));
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -317,7 +329,7 @@ function HeaderCell<T>({
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!start.current) return;
     const dx = (e.clientX - start.current.x) * (rtl() ? -1 : 1);
-    onResize(Math.max(column.minWidth ?? 60, start.current.w + dx));
+    resize(start.current.w + dx);
   };
   const onPointerUp = () => {
     start.current = null;
@@ -339,8 +351,8 @@ function HeaderCell<T>({
         role="slider"
         aria-orientation="horizontal"
         aria-label={t("table.resize", { column: column.label })}
-        aria-valuemin={column.minWidth ?? 60}
-        aria-valuemax={1200}
+        aria-valuemin={min}
+        aria-valuemax={MAX_WIDTH}
         aria-valuenow={width}
         tabIndex={0}
         onPointerDown={onPointerDown}
@@ -350,8 +362,8 @@ function HeaderCell<T>({
         onKeyDown={(e) => {
           const step = e.shiftKey ? 40 : 10;
           const dir = rtl() ? -1 : 1;
-          if (e.key === "ArrowRight") onResize(width + step * dir);
-          else if (e.key === "ArrowLeft") onResize(Math.max(column.minWidth ?? 60, width - step * dir));
+          if (e.key === "ArrowRight") resize(width + step * dir);
+          else if (e.key === "ArrowLeft") resize(width - step * dir);
           else return;
           e.preventDefault();
         }}
