@@ -178,6 +178,26 @@
   --safe-left: var(--shell-safe-left, env(safe-area-inset-left, 0px));
   --dialog-w: 480px;
   --dialog-w-wide: 720px;
+  /* Floating layers' widths: a menu's least, a popover panel, a toast, the command palette. */
+  --menu-min-w: 200px;
+  --popover-w: 360px;
+  --toast-w: 400px;
+  --palette-w: 640px;
+  /* The details page's artwork (DESIGN.md §7.4): a poster, a landscape still, an episode's still. */
+  --detail-poster-w: 240px;
+  --detail-thumb-w: 360px;
+  --episode-thumb-w: 220px;
+  /* The narrowest column of a layout that wraps into columns (the shortcut sheet's groups). */
+  --column-min: 260px;
+  /* Form controls of a set width: a select in a row of them, a narrower one, a value field's
+     widest, a key combination's column, a one-time code field. */
+  --select-w: 168px;
+  --select-w-sm: 160px;
+  --value-max-w: 320px;
+  --keys-min-w: 112px;
+  --code-field-w: 200px;
+  /* A QR code's picture (two-step setup). */
+  --qr-size: 200px;
   /* A theme's card in a theme picker, and the picture of the theme on it (DESIGN.md §4.2). */
   --theme-card-min: 168px;
   --theme-swatch-h: 96px;
@@ -203,6 +223,13 @@ html[data-offline] {
 @media (max-width: 899px) {
   :root {
     --edge-bottom: calc(var(--tabbar-h) + var(--safe-bottom));
+    --detail-poster-w: 160px;
+  }
+}
+
+@media (max-width: 599px) {
+  :root {
+    --episode-thumb-w: 128px;
   }
 }
 
@@ -249,6 +276,21 @@ html[data-tv] {
   --overscan-y: 5vh;
   --dialog-w: 720px;
   --dialog-w-wide: 1080px;
+  --measure-wide: 1140px;
+  --menu-min-w: 300px;
+  --popover-w: 540px;
+  --toast-w: 600px;
+  --palette-w: 960px;
+  --detail-poster-w: 360px;
+  --detail-thumb-w: 540px;
+  --episode-thumb-w: 330px;
+  --column-min: 390px;
+  --select-w: 252px;
+  --select-w-sm: 240px;
+  --value-max-w: 480px;
+  --keys-min-w: 168px;
+  --code-field-w: 300px;
+  --qr-size: 300px;
   --theme-card-min: 252px;
   --theme-swatch-h: 144px;
 }

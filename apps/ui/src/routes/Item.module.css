@@ -32,12 +32,12 @@
 
 .poster {
   flex: none;
-  inline-size: 240px;
+  inline-size: var(--detail-poster-w);
 }
 
 .thumb {
   flex: none;
-  inline-size: 360px;
+  inline-size: var(--detail-thumb-w);
 }
 
 .info {
@@ -57,12 +57,8 @@
     padding-block-start: var(--space-5);
   }
 
-  .poster {
-    inline-size: 160px;
-  }
-
   .thumb {
-    inline-size: min(360px, 100%);
+    inline-size: min(var(--detail-thumb-w), 100%);
   }
 }
 
@@ -177,14 +173,13 @@
 
 .episode {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) auto;
+  grid-template-columns: var(--episode-thumb-w) minmax(0, 1fr) auto;
   align-items: start;
   gap: var(--space-4);
 }
 
 @media (max-width: 599px) {
   .episode {
-    grid-template-columns: 128px minmax(0, 1fr) auto;
     gap: var(--space-3);
   }
 }
