@@ -2,7 +2,7 @@
   display: block;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
-  animation: pulse 1.6s var(--ease-out) infinite;
+  animation: pulse var(--loop-pulse) var(--ease-out) infinite;
 }
 
 @keyframes pulse {

@@ -17,15 +17,29 @@
 }
 
 /* A row a link can point at (a setting from search, a plugin just installed): it scrolls clear
-   of the top bar, and `data-highlight` marks it for a few seconds. */
+   of the top bar, and `data-highlight` marks it for a few seconds. The mark is a layer behind
+   the row's content that fades in and out (only opacity animates, DESIGN.md §4.7). */
 .highlight {
+  position: relative;
+  isolation: isolate;
   scroll-margin-block-start: calc(var(--sticky-top) + var(--space-4));
-  transition: background-color var(--dur-base) var(--ease-out);
 }
 
-.highlight[data-highlight] {
+.highlight::before {
+  content: "";
+  position: absolute;
+  z-index: var(--z-behind);
+  inset: 0;
+  border-radius: inherit;
   background: var(--surface-2);
   box-shadow: inset 0 0 0 var(--focus-ring) var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.highlight[data-highlight]::before {
+  opacity: 1;
 }
 
 /* A live region that stays mounted (screen readers announce changes to a region they already
@@ -36,7 +50,7 @@
 
 /* A full turn, over and over (spinners). `--spin-period` on the element changes the pace. */
 .spin {
-  animation: spin var(--spin-period, 0.8s) linear infinite;
+  animation: spin var(--spin-period, var(--loop-spin)) linear infinite;
 }
 
 @keyframes spin {

@@ -110,6 +110,11 @@
   --dur-slow: 320ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* Loops: what repeats while something loads, at a steady pace. */
+  --loop-spin: 0.8s;
+  --loop-spin-slow: 0.9s;
+  --loop-pulse: 1.6s;
+  --loop-sweep: 2s;
 
   /* §4.8 Z-index */
   /* Behind its parent's content, inside an `isolation: isolate` box (hero backdrops). */

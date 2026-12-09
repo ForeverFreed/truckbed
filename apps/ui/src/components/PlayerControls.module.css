@@ -119,7 +119,7 @@ html[data-tv] .controls {
   border-top-color: var(--accent);
   border-radius: var(--radius-full);
 
-  --spin-period: 0.9s;
+  --spin-period: var(--loop-spin-slow);
 }
 
 /* The connection is lost: the ring turns to the plain text colour and the text says so. */

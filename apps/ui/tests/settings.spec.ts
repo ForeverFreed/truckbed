@@ -73,6 +73,11 @@ test("search finds a setting and focuses it", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/transcoding\?field=transcoding\.segment_seconds/);
   // An advanced setting: the Advanced section opened for it.
   await expect(page.getByLabel("Segment length")).toBeFocused();
+  // The setting is marked by a layer behind it that fades in: only its opacity changes (DESIGN.md §4.7).
+  const setting = page.locator("#setting-transcoding\\.segment_seconds");
+  await expect(setting).toHaveAttribute("data-highlight", "");
+  const layer = () => setting.evaluate((el) => `${getComputedStyle(el, "::before").content} ${getComputedStyle(el, "::before").opacity}`);
+  await expect.poll(layer).toBe('"" 1');
   await page.goto("/admin/general?q=zzzz-nothing");
   await expect(page.getByText("No settings match “zzzz-nothing”")).toBeVisible();
 });
