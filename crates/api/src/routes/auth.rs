@@ -47,20 +47,26 @@ pub struct MfaChallenge {
 }
 
 pub(crate) fn session_cookie(state: &AppState, token: &str) -> HeaderValue {
-    let secure = if state.auth.secure_cookies {
-        "; Secure"
-    } else {
-        ""
-    };
-    let value = format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{secure}",
-        state.auth.session_ttl.as_secs()
-    );
-    HeaderValue::from_str(&value).expect("cookie is ASCII")
+    cookie_header(
+        token,
+        state.auth.session_ttl.as_secs(),
+        state.auth.secure_cookies,
+    )
 }
 
-fn clear_cookie() -> HeaderValue {
-    HeaderValue::from_static("truckbed_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+/// Tells the browser to forget the session cookie.
+fn clear_cookie(state: &AppState) -> HeaderValue {
+    cookie_header("", 0, state.auth.secure_cookies)
+}
+
+/// The session cookie's `Set-Cookie` value: every attribute but the value and its lifetime
+/// is the same whether it is set or cleared.
+fn cookie_header(value: &str, max_age_secs: u64, secure: bool) -> HeaderValue {
+    let secure = if secure { "; Secure" } else { "" };
+    let header = format!(
+        "{SESSION_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure}"
+    );
+    HeaderValue::from_str(&header).expect("cookie is ASCII")
 }
 
 fn with_cookie(body: LoginResponse, cookie: HeaderValue, status: StatusCode) -> Response {
@@ -350,7 +356,7 @@ pub async fn logout(State(state): State<AppState>, current: CurrentUser) -> ApiR
     let mut response = StatusCode::NO_CONTENT.into_response();
     response
         .headers_mut()
-        .insert(header::SET_COOKIE, clear_cookie());
+        .insert(header::SET_COOKIE, clear_cookie(&state));
     Ok(response)
 }
 
@@ -389,4 +395,25 @@ pub async fn change_password(
     .await?;
     sessions::delete_for_user(&state.db, current.user.id, Some(current.session_id)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_and_cleared_cookies_share_their_attributes() {
+        assert_eq!(
+            cookie_header("abc", 60, true),
+            "truckbed_session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=60; Secure"
+        );
+        assert_eq!(
+            cookie_header("", 0, true),
+            "truckbed_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure"
+        );
+        assert_eq!(
+            cookie_header("", 0, false),
+            "truckbed_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+        );
+    }
 }
