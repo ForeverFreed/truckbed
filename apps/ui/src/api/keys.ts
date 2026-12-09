@@ -42,12 +42,19 @@ export const keys = {
     quickSearch: (q: string) => ["items", "quick-search", q] as const,
     nextEpisode: (id: number | undefined) => ["items", "next-episode", id] as const,
     trackPreferences: (id: number | undefined) => ["items", "track-preferences", id] as const,
+    /** Every cache of a list of titles (`ItemSummary[]`), by the prefix of its keys. */
+    titleLists: [["items", "resume"], ["items", "latest"], ["items", "children"], ["items", "similar"], ["items", "search"], ["items", "quick-search"]] as const,
+    /** Every page of every library view (`ItemPage`). */
+    libraryPages: ["items", "library"] as const,
+    /** Every next-episode answer. */
+    nextEpisodes: ["items", "next-episode"] as const,
   },
   /** Your playlists: under `items`, so whatever refetches titles refetches them too. */
   playlists: {
     all: ["items", "playlists"] as const,
     list: ["items", "playlists", "list"] as const,
     detail: (id: number | undefined) => ["items", "playlists", "detail", id] as const,
+    details: ["items", "playlists", "detail"] as const,
   },
   preferences: ["preferences"] as const,
   /** Every account; `inactive` lists sit under it. */

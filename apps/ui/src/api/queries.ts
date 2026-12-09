@@ -1,4 +1,19 @@
-import type { Appearance, BulkResult, components, CreateUserRequest, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
+import type {
+  Appearance,
+  BulkResult,
+  components,
+  CreateUserRequest,
+  ItemDetail,
+  ItemSummary,
+  Library,
+  LibraryActivity,
+  LogLevel,
+  PlaylistDetail,
+  SavedQuery,
+  UpdateUserRequest,
+  User,
+  UserPreferences,
+} from "@truckbed/api-client";
 import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
 import { api, ApiError, call, callStatus } from "./client";
@@ -280,19 +295,42 @@ export function useQuickSearch(q: string) {
   });
 }
 
-/** Mark watched/unwatched. Optimistic (DESIGN.md §1.2); the caller offers Undo (§6.7). */
+type ItemPage = components["schemas"]["ItemPage"];
+type NextEpisode = components["schemas"]["NextEpisodeResponse"];
+
+/**
+ * Mark watched/unwatched. Optimistic (DESIGN.md §1.2): the title's details, cards, rows, grid
+ * pages, playlists and next-episode answers show the change at once, and go back if the server
+ * says no; everything about titles is refetched after. A series or season marked unwatched waits
+ * for the refetch: how many episodes that leaves unwatched is the server's to say. Marks run one
+ * at a time, so a rollback never undoes a later mark (Undo). The caller offers Undo (§6.7).
+ */
 export function useSetPlayed() {
   const qc = useQueryClient();
   return useMutation({
+    scope: { id: "set-played" },
     mutationFn: ({ id, played }: { id: number; played: boolean }) => {
       const path = { params: { path: { id } } };
       return played ? call(api.POST("/api/v1/items/{id}/played", path)) : call(api.DELETE("/api/v1/items/{id}/played", path));
     },
     onMutate: async ({ id, played }) => {
-      await qc.cancelQueries({ queryKey: keys.items.detail(id) });
-      qc.setQueryData(keys.items.detail(id), (old: { userData: { played: boolean } } | undefined) =>
-        old ? { ...old, userData: { ...old.userData, played } } : old,
-      );
+      await qc.cancelQueries({ queryKey: keys.items.all });
+      const before = qc.getQueriesData({ queryKey: keys.items.all });
+      const mark = <T extends ItemSummary>(item: T): T => {
+        if (item.id !== id) return item;
+        const series = item.kind === "series" || item.kind === "season";
+        if (series && !played) return item;
+        return { ...item, userData: { ...item.userData, played }, unplayedCount: series ? 0 : item.unplayedCount };
+      };
+      qc.setQueryData<ItemDetail>(keys.items.detail(id), (d) => d && mark(d));
+      for (const prefix of keys.items.titleLists) qc.setQueriesData<ItemSummary[]>({ queryKey: prefix }, (list) => list?.map(mark));
+      qc.setQueriesData<ItemPage>({ queryKey: keys.items.libraryPages }, (page) => page && { ...page, items: page.items.map(mark) });
+      qc.setQueriesData<PlaylistDetail>({ queryKey: keys.playlists.details }, (p) => p && { ...p, entries: p.entries.map((e) => ({ ...e, item: mark(e.item) })) });
+      qc.setQueriesData<NextEpisode>({ queryKey: keys.items.nextEpisodes }, (n) => n && { ...n, episode: n.episode && mark(n.episode) });
+      return { before };
+    },
+    onError: (_e, _vars, context) => {
+      for (const [key, data] of context?.before ?? []) qc.setQueryData(key, data);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.items.all }),
   });
