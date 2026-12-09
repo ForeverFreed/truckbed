@@ -8,10 +8,17 @@
 # Runs inside the dev container (dev/truckbed ui-e2e, and from dev/scripts/check.sh). Needs the UI
 # built first. Screenshots land in /state/screens/e2e.
 #
+# With no arguments this is a full run, shaped like a hosted CI runner (4 cores) wherever it
+# runs, so ordering and load match CI: Playwright uses 4 workers and a 15 s expect timeout
+# (E2E_FULL_RUN=1, read by apps/ui/playwright.config.ts), and on a machine with more than 4 CPUs
+# the server (with its ffmpeg children) and Playwright run on CPUs 0-3 only.
+#
 # Arguments go to Playwright and narrow the run to what a change touches:
 #   dev/truckbed ui-e2e tests/player.spec.ts
 #   dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots    (then review the PNGs)
-# A narrowed run skips the Chromium 85 smoke.
+# E2E_PW_ARGS does the same, for callers inside the container. A narrowed run skips the
+# Chromium 85 smoke and keeps the development machine's shape: 8 workers, a 5 s expect timeout,
+# every CPU.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -20,6 +27,15 @@ BASE="http://127.0.0.1:$PORT"
 MEDIA="${TRUCKBED_SAMPLE_MEDIA:-/state/media}"
 TMP="$(mktemp -d /state/e2e.XXXXXX)"
 export E2E_BASE="$BASE" E2E_USER=admin E2E_PASSWORD="e2e-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+
+if [ "$#" -eq 0 ] && [ -z "${E2E_PW_ARGS:-}" ]; then
+    export E2E_FULL_RUN=1
+    CONFINE=()
+    if [ "$(nproc)" -gt 4 ]; then CONFINE=(taskset -c 0-3); fi
+else
+    export E2E_FULL_RUN=0
+    CONFINE=()
+fi
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @truckbed/ui build)" >&2; exit 1; }
 [ -f "$MEDIA/many/Amber Archive (1980)/movie.nfo" ] || dev/scripts/gen-media.sh "$MEDIA"
@@ -34,7 +50,7 @@ cargo build -q -p truckbed-server --locked
 # default minute (tests/history.spec.ts). Nothing else reads the history.
 TRUCKBED__SERVER__BIND="127.0.0.1:$PORT" TRUCKBED__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
 TRUCKBED__METADATA__TMDB_ENABLED=false TRUCKBED__PLAYBACK__HISTORY_MIN_SECONDS=0 \
-    "${CARGO_TARGET_DIR:-target}/debug/truckbed-server" \
+    "${CONFINE[@]}" "${CARGO_TARGET_DIR:-target}/debug/truckbed-server" \
     --config-dir "$TMP/config" --data-dir "$TMP/data" --cache-dir "$TMP/cache" >"$TMP/server.log" 2>&1 &
 SERVER=$!
 cleanup() {
@@ -87,8 +103,8 @@ mkdir -p /state/screens/e2e
 echo "==> Chromium 85 smoke"
 if [ -n "${E2E_SKIP_C85:-}" ]; then
     echo "skipped: E2E_SKIP_C85 is set"
-elif [ "$#" -gt 0 ]; then
-    echo "skipped: the run is narrowed to: $*"
+elif [ "$E2E_FULL_RUN" != 1 ]; then
+    echo "skipped: the run is narrowed to: ${E2E_PW_ARGS:-} $*"
 elif [ "$(uname -m)" = x86_64 ]; then
     # Chromium only published x86_64 Linux snapshots of M85.
     CHROME85="$(dev/scripts/chromium85.sh)" node apps/ui/tests/chromium85.cjs
@@ -96,10 +112,13 @@ else
     echo "skipped: no Chromium 85 build for $(uname -m)"
 fi
 if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
-    echo "==> Playwright (axe + screenshots)"
+    if [ "$E2E_FULL_RUN" = 1 ]; then
+        echo "==> Playwright (axe + screenshots), runner-shaped: 4 workers${CONFINE[*]:+, on CPUs 0-3}"
+    else
+        echo "==> Playwright (axe + screenshots), narrowed"
+    fi
     # Playwright's own Chromium, cached in the container's HOME (/state/home).
     pnpm --filter @truckbed/ui exec playwright install chromium >/dev/null
-    # E2E_PW_ARGS does the same as the arguments, for callers inside the container.
     # shellcheck disable=SC2086
-    pnpm --filter @truckbed/ui exec playwright test ${E2E_PW_ARGS:-} "$@"
+    "${CONFINE[@]}" pnpm --filter @truckbed/ui exec playwright test ${E2E_PW_ARGS:-} "$@"
 fi

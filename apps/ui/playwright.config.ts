@@ -3,10 +3,18 @@ import { defineConfig } from "@playwright/test";
 // UI checks against a real server started by dev/scripts/ui-e2e.sh (E2E_BASE). One project
 // per DESIGN.md layout tier; each runs the same screens (axe, overflow, screenshots).
 // Chromium 85 has its own smoke test (tests/chromium85.cjs): Playwright can't drive it.
+//
+// The run's shape comes from the script, not from where it runs. A full run (ui-e2e.sh with
+// no arguments, locally or in CI) sets E2E_FULL_RUN=1 and is shaped like a hosted CI runner:
+// 4 workers, a 15 s expect timeout, and the script confines the server and Playwright to 4 CPUs.
+// A narrowed run (arguments or E2E_PW_ARGS) uses 8 workers and the 5 s default, for quick
+// iteration on a development machine.
 
 /** An LG webOS 22 TV's browser, as it identifies itself. */
 const TV_USER_AGENT =
   "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager";
+const FULL_RUN = process.env.E2E_FULL_RUN === "1";
+
 export default defineConfig({
   testDir: "tests",
   testMatch: "*.spec.ts",
@@ -15,11 +23,14 @@ export default defineConfig({
   // test, so it can't go unnoticed: commit the PNG. Update on purpose with --update-snapshots
   // and review the PNGs.
   snapshotPathTemplate: "{testDir}/__screenshots__/{arg}-{projectName}{ext}",
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.002 } },
+  // A runner-shaped run waits longer: a busy 4-CPU machine is slower to first paint or segment.
+  expect: { timeout: FULL_RUN ? 15_000 : 5_000, toHaveScreenshot: { maxDiffPixelRatio: 0.002 } },
   fullyParallel: true,
-  // Hosted CI runners have four cores; a development machine has more to give.
-  workers: process.env.CI ? 4 : 8,
-  reporter: [["list"]],
+  // Hosted CI runners have four cores; a full run matches them, a narrowed one uses more.
+  workers: FULL_RUN ? 4 : 8,
+  // The JSON report records every test's outcome per project (ran, skipped, failed), so two
+  // runs can be compared.
+  reporter: [["list"], ["json", { outputFile: "/state/playwright-report.json" }]],
   use: {
     baseURL: process.env.E2E_BASE ?? "http://127.0.0.1:8431",
     locale: "en-US",
