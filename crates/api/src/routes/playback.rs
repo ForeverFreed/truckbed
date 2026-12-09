@@ -27,20 +27,6 @@ use crate::error::{ApiError, ApiResult};
 use crate::playbacks::{NewPlayback, Playback, Playbacks, RemotePlace, finish};
 use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
 
-#[cfg(test)]
-mod subtitle_offset_tests {
-    use super::PlaybackRequest;
-
-    #[test]
-    fn accepts_and_defaults_subtitle_offset() {
-        let explicit: PlaybackRequest =
-            serde_json::from_str(r#"{"subtitleOffsetMs":-1500}"#).unwrap();
-        assert_eq!(explicit.subtitle_offset_ms, -1500);
-        let default: PlaybackRequest = serde_json::from_str("{}").unwrap();
-        assert_eq!(default.subtitle_offset_ms, 0);
-    }
-}
-
 /// HDR shown on an SDR client without GPU tone-mapping is tone-mapped on the CPU: re-encode
 /// at most this high, or the encoder can't keep up with playback (1080p x264 on one core
 /// still runs ahead of realtime).
@@ -924,4 +910,18 @@ pub async fn hardware(
     _manager: ManageSettings,
 ) -> Json<truckbed_transcode::HardwareInfo> {
     Json(state.hardware.clone())
+}
+
+#[cfg(test)]
+mod subtitle_offset_tests {
+    use super::PlaybackRequest;
+
+    #[test]
+    fn accepts_and_defaults_subtitle_offset() {
+        let explicit: PlaybackRequest =
+            serde_json::from_str(r#"{"subtitleOffsetMs":-1500}"#).unwrap();
+        assert_eq!(explicit.subtitle_offset_ms, -1500);
+        let default: PlaybackRequest = serde_json::from_str("{}").unwrap();
+        assert_eq!(default.subtitle_offset_ms, 0);
+    }
 }
