@@ -8,14 +8,13 @@ import { signedIn, useAuthOptions, useLogin, useMfaLogin, type MfaChallenge } fr
 import { Button } from "@/components/Button";
 import { Field, Form, FormError, TextInput } from "@/components/Field";
 import { Notice } from "@/components/Notice";
-import { ServerBrand } from "@/components/ServerMark";
 import { browserName } from "@/lib/browserName";
 import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
-import { usePageTitle } from "@/lib/pageTitle";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import shared from "@/styles/shared.module.css";
 import s from "./Auth.module.css";
+import { AuthPage } from "./auth/AuthPage";
 
 /**
  * Sign in (DESIGN.md §11.1): username or email and password, then a second
@@ -31,7 +30,6 @@ export function Login() {
   const [message, setMessage] = useState<string | null>(null);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const tv = useTvLayout();
-  usePageTitle(t("auth.signInTitle"));
 
   const quickConnect = options?.quickConnect && (
     <Button asChild variant="secondary" size="lg">
@@ -40,46 +38,42 @@ export function Login() {
   );
 
   return (
-    <main className={s.page}>
-      <div className={s.card}>
-        <ServerBrand />
-        <h1 className={s.title}>{challenge ? t("auth.secondStepTitle") : t("auth.signInTitle")}</h1>
-        {tv && !challenge && quickConnect && (
-          // 10-foot: typing a password with a remote is slow, so the code comes first (§12.4).
-          <div className={s.alternatives}>
-            <p className={s.lead}>{t("auth.withCodeLead")}</p>
-            {quickConnect}
-            <p className={s.divider}>{t("auth.or")}</p>
-          </div>
-        )}
-        {challenge ? (
-          <SecondStep
-            challenge={challenge}
-            onRestart={(why) => {
-              setChallenge(null);
-              setMessage(why);
-            }}
-          />
-        ) : (
-          <PasswordStep message={message} onChallenge={setChallenge} />
-        )}
-        {!challenge && (
-          <div className={s.alternatives}>
-            {webauthnAvailable() && <PasskeyButton mfaToken={null} label={t("auth.withPasskey")} onMessage={setPasskeyError} />}
-            <FormError>{passkeyError}</FormError>
-            {!tv && quickConnect}
-            {options?.openSignup && (
-              <p className={shared.muted}>
-                {t("auth.newHere")}{" "}
-                <Link to="/signup" className={cx(s.link, s.inlineLink)}>
-                  {t("auth.createAccount")}
-                </Link>
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-    </main>
+    <AuthPage title={challenge ? t("auth.secondStepTitle") : t("auth.signInTitle")}>
+      {tv && !challenge && quickConnect && (
+        // 10-foot: typing a password with a remote is slow, so the code comes first (§12.4).
+        <div className={s.alternatives}>
+          <p className={s.lead}>{t("auth.withCodeLead")}</p>
+          {quickConnect}
+          <p className={s.divider}>{t("auth.or")}</p>
+        </div>
+      )}
+      {challenge ? (
+        <SecondStep
+          challenge={challenge}
+          onRestart={(why) => {
+            setChallenge(null);
+            setMessage(why);
+          }}
+        />
+      ) : (
+        <PasswordStep message={message} onChallenge={setChallenge} />
+      )}
+      {!challenge && (
+        <div className={s.alternatives}>
+          {webauthnAvailable() && <PasskeyButton mfaToken={null} label={t("auth.withPasskey")} onMessage={setPasskeyError} />}
+          <FormError>{passkeyError}</FormError>
+          {!tv && quickConnect}
+          {options?.openSignup && (
+            <p className={shared.muted}>
+              {t("auth.newHere")}{" "}
+              <Link to="/signup" className={cx(s.link, s.inlineLink)}>
+                {t("auth.createAccount")}
+              </Link>
+            </p>
+          )}
+        </div>
+      )}
+    </AuthPage>
   );
 }
 
