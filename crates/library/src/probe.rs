@@ -451,8 +451,8 @@ mod tests {
         assert!(parse_probe(b"not json").is_err());
     }
 
-    /// A library file that is really a playlist naming a URL: ffprobe must refuse to fetch
-    /// it rather than connect anywhere.
+    /// A library file that is really a playlist naming a URL: ffprobe refuses to fetch it,
+    /// by the whitelist TruckBed passes (ffmpeg's own default for local files is wider).
     #[tokio::test]
     #[ignore = "needs ffprobe (dev/truckbed check runs it)"]
     async fn real_ffprobe_opens_no_url_a_file_names() {
@@ -467,7 +467,10 @@ mod tests {
         let Err(ProbeError::Failed(message)) = &result else {
             panic!("ffprobe read the playlist: {result:?}");
         };
-        assert!(message.contains("not on whitelist"), "{message}");
+        assert!(
+            message.contains("Protocol 'http' not on whitelist 'file,pipe'"),
+            "{message}"
+        );
     }
 
     /// Runs real ffmpeg and ffprobe on a file it generates. Ignored by default, like the other
