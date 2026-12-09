@@ -159,6 +159,27 @@ test("player shortcuts: M and the volume keys go through the same mute and volum
   expect(fake).toMatchObject({ muted: false, volume: 0.1 });
 });
 
+test("capabilities are probed with the Media Source Extensions hls.js plays through, managed ones included", async () => {
+  // A browser with only `ManagedMediaSource` (an iPhone's Safari 17.1+): its video element answers nothing here.
+  const managed = { isTypeSupported: (type: string) => /avc1\.|mp4a\.40\.2/.test(type) };
+  Object.assign(globalThis, { window: { ManagedMediaSource: managed }, document: { createElement: () => ({ canPlayType: () => "" }) } });
+  const capabilities = await import("../src/platform/capabilities");
+  const caps = capabilities.detectCapabilities();
+  expect(caps.videoCodecs).toEqual(["h264"]);
+  expect(caps.audioCodecs).toEqual(["aac"]);
+  expect(caps.hls).toBe(true);
+  const { mediaSource } = capabilities;
+  expect(mediaSource()).toBe(managed);
+  // Both kinds (Safari 17+ on a Mac or an iPad): the managed one, as hls.js picks; neither: none.
+  const plain = { isTypeSupported: () => false };
+  Object.assign(globalThis, { window: { MediaSource: plain, ManagedMediaSource: managed } });
+  expect(mediaSource()).toBe(managed);
+  Object.assign(globalThis, { window: { MediaSource: plain } });
+  expect(mediaSource()).toBe(plain);
+  Object.assign(globalThis, { window: {} });
+  expect(mediaSource()).toBeNull();
+});
+
 test("query retries: capped for every kind of failure, never for 4xx or a network failure", () => {
   // Not an API error (a bug in a query function): retried, but not forever.
   expect([0, 1, 2, 3].map((failures) => shouldRetry(failures, undefined))).toEqual([true, true, false, false]);

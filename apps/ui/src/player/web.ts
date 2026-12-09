@@ -1,4 +1,5 @@
 import { shiftSubtitleCues } from "@/lib/subtitleOffset";
+import { mediaSource } from "@/platform/capabilities";
 import type { HlsHandle } from "./hls";
 import type { Player, PlayerCast, PlayerError, PlayerEvent, PlayerSource } from "./types";
 
@@ -38,8 +39,7 @@ const PICTURE_WAIT_MS = 1500;
  * playlists reliably, and hls.js behaves the same everywhere.
  */
 function prefersNativeHls(): boolean {
-  const w = window as { MediaSource?: unknown; ManagedMediaSource?: unknown };
-  if (w.MediaSource || w.ManagedMediaSource) return false;
+  if (mediaSource()) return false;
   return document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
 }
 
