@@ -493,7 +493,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-02*
 
 - **Decision:** the player screen talks to its engine only through `Player` (`apps/ui/src/player/`), and device-specific behaviour goes through `Platform` (`apps/ui/src/platform/`). hls.js is the first `Player`; native engines (Media3, AVPlayer, AVPlay, webOS video, possibly mpv) plug in through the shell.
-- **Bridge:** a shell injects `window.truckbedShell` before the UI loads. `version` is the bridge's major; the UI accepts one major behind the current and ignores an older bridge with a console warning rather than half-using it.
+- **Bridge:** a shell injects `window.truckbedShell` before the UI loads. `version` is the bridge's major; the UI ignores a bridge older than `MIN_BRIDGE_VERSION` with a console warning rather than half-using it, and accepts the current major and newer ones (what a newer major should get is still open). An optional member is used only when it has the documented type; one that doesn't is left out with a warning, and the browser's behavior is used instead.
 - **Optional members:** every other member is optional and detected one by one (a missing one falls back to the browser), so additions keep the major version. `apps/ui/src/platform/bridge.ts` documents them.
 - **Shape:** `Player` is media-element-shaped with methods for every action (no setters), so bridges forward calls naturally and React Compiler can treat state objects as immutable.
 

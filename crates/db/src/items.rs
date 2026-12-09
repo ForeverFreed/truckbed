@@ -356,10 +356,10 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
 }
 
 /// Forgets that metadata was fetched for an item, and with `descendants` for everything
-/// below it too, so the next refresh redoes it. Returns their ids, parents before children (the item first); empty when there is no such
-/// item.
+/// below it too, so the next refresh redoes it. Returns their ids, parents before children
+/// (the item first); empty when there is no such item.
 pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Result<Vec<i64>> {
-    let mut tx = db.pool().begin().await?;
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let ids: Vec<i64> = sqlx::query_scalar(
         "WITH RECURSIVE subtree(id, depth) AS (
              SELECT id, 0 FROM items WHERE id = ?

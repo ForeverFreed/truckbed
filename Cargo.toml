@@ -8,7 +8,6 @@ edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/ForeverFreed/truckbed"
-homepage = "https://github.com/ForeverFreed/truckbed"
 readme = "README.md"
 authors = ["The TruckBed contributors"]
 publish = false

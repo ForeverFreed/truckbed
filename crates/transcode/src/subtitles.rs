@@ -120,7 +120,10 @@ pub fn tracks(
     externals: &[ExternalSubtitle],
     native: &[String],
 ) -> Vec<SubtitleTrack> {
-    let base = format!("/api/v1/items/{item_id}/files/{file_id}/subtitles");
+    let base = format!(
+        "{}/items/{item_id}/files/{file_id}/subtitles",
+        truckbed_core::API_PREFIX
+    );
     let url = |key: SubtitleKey| format!("{base}/{key}.vtt");
     let native_url = |key: SubtitleKey, codec: &str| {
         native_format(codec)
