@@ -2,7 +2,9 @@ import type { ActiveSession, LibraryActivity, LogLine, ServerEvent, User } from 
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { setLive, streamsPaused, subscribeStreams } from "./live";
+import { keyedDebounce } from "@/lib/debounce";
 import { accessKey } from "@/lib/session";
+import { browserTimers } from "@/lib/timers";
 import { keys } from "./queries";
 
 /**
@@ -18,22 +20,12 @@ import { keys } from "./queries";
  */
 const URL_EVENTS = "/api/v1/events";
 
-/** Invalidate a query key at most once per `ms`, after the last request (bursts during scans). */
-function debouncer(qc: QueryClient, ms: number) {
-  const pending = new Map<string, { key: QueryKey; timer: number }>();
-  const run = (key: QueryKey) => {
-    const id = JSON.stringify(key);
-    const prev = pending.get(id);
-    if (prev) window.clearTimeout(prev.timer);
-    const timer = window.setTimeout(() => {
-      pending.delete(id);
-      void qc.invalidateQueries({ queryKey: key });
-    }, ms);
-    pending.set(id, { key, timer });
-  };
-  run.cancel = () => pending.forEach((p) => window.clearTimeout(p.timer));
-  return run;
-}
+/**
+ * Invalidates a query key once its events pause for 1.5 s, and during a burst that doesn't
+ * pause (a long scan adding titles) every 5 s, so the screen keeps up while the scan runs.
+ */
+const invalidator = (qc: QueryClient) =>
+  keyedDebounce((key: QueryKey) => void qc.invalidateQueries({ queryKey: key }), { wait: 1500, maxWait: 5000, timers: browserTimers });
 
 function parse<T>(e: MessageEvent): T | null {
   try {
@@ -66,7 +58,7 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
   useEffect(() => {
     if (paused || typeof EventSource === "undefined") return;
     const source = new EventSource(URL_EVENTS);
-    const later = debouncer(qc, 1500);
+    const later = invalidator(qc);
     let first = true;
     const resync = async () => {
       await qc.refetchQueries({ queryKey: keys.me, exact: true });

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createReachability } from "../src/api/reachability";
+import { keyedDebounce } from "../src/lib/debounce";
 import type { Timers } from "../src/lib/timers";
 
 /**
@@ -95,5 +96,41 @@ test.describe("reachability", () => {
     reachability.reportUnreachable();
     expect(changes).toEqual([false, true, false]);
     expect(told).toBe(2);
+  });
+});
+
+test.describe("debouncing invalidations", () => {
+  test("a burst that never pauses still fires every maxWait", async () => {
+    const clock = fakeClock();
+    const fired: string[] = [];
+    const later = keyedDebounce((key: string[]) => fired.push(key.join("/")), { wait: 1500, maxWait: 5000, timers: clock.timers });
+    // A long scan: an event every second for 12 s.
+    for (let s = 0; s < 12; s++) {
+      later(["items"]);
+      await clock.advance(1000);
+    }
+    expect(fired).toEqual(["items", "items"]);
+    // It ends: once quiet, the rest is picked up.
+    await clock.advance(1500);
+    expect(fired).toEqual(["items", "items", "items"]);
+    expect(clock.waiting()).toBe(0);
+  });
+
+  test("a short burst fires once, after it pauses; keys don't share a burst", async () => {
+    const clock = fakeClock();
+    const fired: string[] = [];
+    const later = keyedDebounce((key: string[]) => fired.push(key.join("/")), { wait: 1500, maxWait: 5000, timers: clock.timers });
+    later(["items"]);
+    later(["libraries"]);
+    await clock.advance(1000);
+    later(["items"]);
+    await clock.advance(1000);
+    expect(fired).toEqual(["libraries"]);
+    await clock.advance(500);
+    expect(fired).toEqual(["libraries", "items"]);
+    later(["items"]);
+    later.cancel();
+    await clock.advance(10_000);
+    expect(fired).toEqual(["libraries", "items"]);
   });
 });
