@@ -1,7 +1,7 @@
 import type { Appearance, BulkResult, components, CreateUserRequest, Library, LibraryActivity, LogLevel, SavedQuery, UpdateUserRequest, User, UserPreferences } from "@truckbed/api-client";
 import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
-import { api, call, callStatus } from "./client";
+import { api, ApiError, call, callStatus } from "./client";
 import { isLive, setStreamsPaused, waitForRestart } from "./live";
 
 /**
@@ -104,7 +104,7 @@ export function useLogin() {
       const { data, status } = await callStatus(api.POST("/api/v1/auth/login", { body: { ...body, client: CLIENT } }));
       if (status === 202 && "mfaToken" in data) return { kind: "mfa", challenge: data };
       if ("user" in data) return { kind: "signedIn", user: data.user };
-      throw new Error("unexpected sign-in answer");
+      throw new ApiError(status, "unexpected_answer", "the sign-in answer has neither a user nor a second step");
     },
     onSuccess: (res) => {
       if (res.kind === "signedIn") signedIn(qc, res.user);

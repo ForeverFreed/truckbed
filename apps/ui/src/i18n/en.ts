@@ -53,6 +53,8 @@ export const en = {
     rateLimited: "Too many attempts. Wait a moment and try again.",
     unavailable: "The server is busy. Try again in a moment.",
     server: "The server ran into a problem. Try again, or check the server log.",
+    restartTimeout: "The server didn't come back after restarting. Check that it's running, then reload this page.",
+    unexpectedAnswer: "The server's answer wasn't one this app understands. Reload the page and try again.",
   },
   states: {
     notFoundTitle: "This item no longer exists",
