@@ -1191,7 +1191,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
                 </>
               )}
               <dt>{t("player.infoPlaying")}</dt>
-              <dd>{joinMeta([levelHeight ? `${levelHeight}p` : null, levels.find((l) => l.height === levelHeight) && formatBitrate(levels.find((l) => l.height === levelHeight)!.bitrate), info.encoder])}</dd>
+              <dd>{joinMeta([levelHeight ? t("player.qualityHeight", { height: levelHeight }) : null, levels.find((l) => l.height === levelHeight) && formatBitrate(levels.find((l) => l.height === levelHeight)!.bitrate), info.encoder])}</dd>
               <dt>{t("player.infoBuffer")}</dt>
               <dd>{t("player.infoSeconds", { count: Math.round(stats.buffered) })}</dd>
               <dt>{t("player.infoFrames")}</dt>
