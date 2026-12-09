@@ -85,13 +85,15 @@ There are no releases yet, so build the image yourself. Docker is all the host n
 
 ```sh
 git clone https://github.com/ForeverFreed/truckbed.git && cd truckbed
-docker build --network host -f docker/Dockerfile -t ghcr.io/foreverfreed/truckbed:dev .
+docker build -f docker/Dockerfile -t ghcr.io/foreverfreed/truckbed:dev .
 docker run -d --name truckbed -p 8420:8420 \
     -v ./config:/config \
     -v /path/to/media:/media:ro \
     --tmpfs /cache \
     ghcr.io/foreverfreed/truckbed:dev
 ```
+
+If the build stalls while downloading packages, add `--network host` to `docker build`; it only helps when downloads stall on Docker's build network.
 
 **First run:** open `http://<host>:8420`. You'll be asked for a one-time setup token, which proves you're the server owner. It's printed in the server log and saved in the config folder (`docker exec truckbed cat /config/setup-token`). Create your admin account, then add libraries using the paths *inside the container* (e.g. `/media/movies`).
 
