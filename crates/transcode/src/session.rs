@@ -1221,7 +1221,10 @@ impl TranscodeManager {
         for (i, decision) in decisions.into_iter().enumerate() {
             let rid = rendition_id(&decision);
             let dir = root.join(&rid);
-            tokio::fs::create_dir_all(&dir).await?;
+            if let Err(e) = tokio::fs::create_dir_all(&dir).await {
+                let _ = tokio::fs::remove_dir_all(&root).await;
+                return Err(e.into());
+            }
             let prepared = if i == 0 {
                 prepare_burn(&config.ffmpeg_path, &spec.input, &decision, &dir).await
             } else if decision.burn.is_some() && !matches!(decision.burn, Some(Burn::Image { .. }))
@@ -1292,15 +1295,18 @@ impl TranscodeManager {
             frame_rate: spec.frame_rate,
             slot,
         });
-        {
-            // Start what the master playlist waits for (and what players start on).
+        // Start what the master playlist waits for (and what players start on).
+        let started = {
             let first = session.probe_rendition();
             let mut st = first.state.lock().await;
             let at = st.requested;
-            if let Err(e) = first.start_job(&mut st, at) {
-                failure.report(&e.to_string());
-                return Err(e);
-            }
+            first.start_job(&mut st, at)
+        };
+        if let Err(e) = started {
+            failure.report(&e.to_string());
+            // The session never ran, so nothing else removes its folder.
+            let _ = tokio::fs::remove_dir_all(&session.root).await;
+            return Err(e);
         }
         self.0
             .sessions

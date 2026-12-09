@@ -119,6 +119,12 @@ async fn an_encoder_that_cant_start_is_reported() {
         failures[0].error.contains("/nonexistent/ffmpeg"),
         "{failures:?}"
     );
+    // Nothing is left of the session that never started.
+    let left: Vec<_> = std::fs::read_dir(work.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[tokio::test]
