@@ -27,6 +27,7 @@
 //               woff2 is already compressed.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 // docs/decisions.md, "Size budgets are report-only": set for the DESIGN.md stack, with admin and
@@ -55,7 +56,7 @@ const ACCOUNT_ROOTS = [
   "src/lib/webauthn.ts",
   "src/api/account.ts",
 ];
-const dist = new URL("../dist/", import.meta.url).pathname;
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const manifestPath = join(dist, ".vite/manifest.json");
 
 const gz = (path) => gzipSync(readFileSync(path), { level: 9 }).length;
