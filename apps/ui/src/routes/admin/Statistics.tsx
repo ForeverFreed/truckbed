@@ -9,6 +9,7 @@ import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState, NotFound } from "@/components/States";
+import { cx } from "@/lib/cx";
 import { formatDate, formatNumber } from "@/lib/format";
 import { usePermissions } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -159,7 +160,7 @@ function UserPage({ id }: { id: number | null }) {
   // Phones have the same link in the top bar (the settings area sets it).
   const phone = !useMediaQuery("(min-width: 900px)");
   const back = phone ? null : (
-    <Link to={`/admin/statistics${period ? `?days=${period}` : ""}`} className={`${st.backLink} ${st.subpageBack}`}>
+    <Link to={`/admin/statistics${period ? `?days=${period}` : ""}`} className={cx(st.backLink, st.subpageBack)}>
       <Icon icon={ChevronLeft} size="sm" className={st.backIcon} />
       {t("statistics.backToList")}
     </Link>

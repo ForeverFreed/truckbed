@@ -9,6 +9,7 @@ import { Icon } from "@/components/Icon";
 import { Page } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, NotFound, PermissionDenied } from "@/components/States";
+import { cx } from "@/lib/cx";
 import type { SearchEntry } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
 import { usePageBack, usePageTitle, type Crumb } from "@/lib/pageTitle";
@@ -144,7 +145,7 @@ function SearchBox({ label }: { label: string }) {
       <Icon icon={SearchIcon} size="sm" className={s.searchIcon} />
       <TextInput
         type="search"
-        className={text ? `${s.searchInput} ${s.searchInputClear}` : s.searchInput}
+        className={cx(s.searchInput, text && s.searchInputClear)}
         aria-label={label}
         placeholder={t("settings.searchPlaceholder")}
         data-page-search

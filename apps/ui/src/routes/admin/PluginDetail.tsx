@@ -12,6 +12,7 @@ import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState, NotFound } from "@/components/States";
 import { toast } from "@/components/Toast";
+import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { formatBytes, formatDate } from "@/lib/format";
 import { humanize, isNullable, isNumeric, typesOf, choicesOf, type FieldSchema, type SettingField } from "@/lib/settingsSchema";
@@ -35,7 +36,7 @@ export default function PluginDetail({ id }: { id: string }) {
   // Phones have the same link in the top bar (the settings area sets it).
   const phone = !useMediaQuery("(min-width: 900px)");
   const back = phone ? null : (
-    <Link to="/admin/plugins" className={`${st.backLink} ${st.subpageBack}`}>
+    <Link to="/admin/plugins" className={cx(st.backLink, st.subpageBack)}>
       <Icon icon={ChevronLeft} size="sm" className={st.backIcon} />
       {t("admin.plugins.backToList")}
     </Link>

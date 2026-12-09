@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useLogout } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { ServerBrand } from "@/components/ServerMark";
+import { cx } from "@/lib/cx";
 import { UserContext } from "@/lib/session";
 import { webauthnAvailable } from "@/lib/webauthn";
 import a from "@/routes/Auth.module.css";
@@ -25,7 +26,7 @@ export default function ForcedSetup({ user }: { user: User }) {
   return (
     <UserContext.Provider value={user}>
       <main className={a.page}>
-        <div className={`${a.card} ${a.wide}`}>
+        <div className={cx(a.card, a.wide)}>
           <ServerBrand />
           <h1 className={a.title}>{t("security.forcedTitle")}</h1>
           <p className={a.lead}>{t("security.forcedLead")}</p>

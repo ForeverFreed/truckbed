@@ -4,6 +4,7 @@ import { isApiError } from "@/api/client";
 import { useSetup } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
+import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { usePageTitle } from "@/lib/pageTitle";
 import s from "./Auth.module.css";
@@ -47,7 +48,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
 
   return (
     <main className={s.page}>
-      <div className={`${s.card} ${s.wide}`}>
+      <div className={cx(s.card, s.wide)}>
         <img src="/favicon.svg" alt="" className={s.logo} />
         <h1 className={s.title}>{t("setup.title")}</h1>
         <p className={s.lead}>{t("setup.lead")}</p>
