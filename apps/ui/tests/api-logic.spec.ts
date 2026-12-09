@@ -3,6 +3,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { createReachability } from "../src/api/reachability";
 import { keyedDebounce } from "../src/lib/debounce";
 import type { Timers } from "../src/lib/timers";
+import { resolveBridge } from "../src/platform/bridge";
 
 /**
  * The app's request and connection logic, without a page: it runs once, in the `logic` project
@@ -179,5 +180,37 @@ test.describe("requests", () => {
     expect(failure).not.toBeInstanceOf(ApiError);
     expect(String(failure)).not.toContain("/items/undefined");
     expect(onlineManager.isOnline()).toBe(true);
+  });
+});
+
+test.describe("the shell bridge", () => {
+  test("optional members of the wrong type are left out, the rest kept", () => {
+    const shell = {
+      version: 1,
+      name: "typed",
+      tv: "yes",
+      streamToken: true,
+      mediaKeys: "on",
+      pipHint: 1,
+      fullscreen: { active: () => false, toggle: () => {} },
+      tabBar: { set: () => {}, onSelect: () => () => {} },
+      changeServer() {
+        return this.name;
+      },
+      on: undefined,
+    };
+    const bridge = resolveBridge(shell);
+    expect(bridge?.name).toBe("typed");
+    expect(bridge?.tv).toBeUndefined();
+    expect(bridge?.mediaKeys).toBeUndefined();
+    expect(bridge?.pipHint).toBeUndefined();
+    // `subscribe` is missing: the browser's full screen is used instead.
+    expect(bridge?.fullscreen).toBeUndefined();
+    expect(bridge?.streamToken).toBe(true);
+    expect(bridge?.tabBar).toBe(shell.tabBar);
+    expect(bridge?.on).toBeUndefined();
+    // A member keeps the shell's `this`, however the UI calls it.
+    const changeServer = bridge?.changeServer;
+    expect(changeServer?.()).toBe("typed");
   });
 });

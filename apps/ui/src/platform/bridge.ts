@@ -9,10 +9,15 @@ import type { Player } from "@/player/types";
  * working.
  *
  * Versioning: `version` is the bridge's major version. A major bump means a member changed
- * meaning; adding members doesn't need one. The UI accepts bridges from
- * `MIN_BRIDGE_VERSION` up, which stays one major behind `BRIDGE_VERSION`, because shell
- * updates lag behind server updates. A newer major than the UI knows is accepted too (an
- * older server); its members are still feature-detected one by one.
+ * meaning; adding members doesn't need one. The UI accepts bridges from `MIN_BRIDGE_VERSION`
+ * up; there has been one major so far, so both constants are 1. A newer major than the UI
+ * knows (a newer shell on an older server) is accepted as well, and treated like the current
+ * one: what such a bridge should get is still an open question.
+ *
+ * Members are feature-detected one by one: `resolveBridge` keeps an optional member only when
+ * it has the type this file gives it (a function, a boolean, an object with the right
+ * functions), and leaves out one that doesn't, with a warning, so the UI falls back to the
+ * browser for it instead of failing when it calls it.
  *
  * Plain data and functions only: no pure logic in here depends on `window`, so tests can
  * import it without a page.
@@ -124,17 +129,57 @@ export type PlatformFullscreen = {
 
 /** The bridge version this UI is written against. */
 export const BRIDGE_VERSION = 1;
-/** The oldest bridge this UI still drives. Stays one major behind `BRIDGE_VERSION`. */
+/** The oldest bridge this UI still drives. */
 export const MIN_BRIDGE_VERSION = 1;
 
-/** A usable bridge from whatever is at `window.truckbedShell`, or `null` (none, malformed, or too old). */
+type OptionalMember = Exclude<keyof ShellBridge, "version" | "name">;
+
+const isFunction = (v: unknown) => typeof v === "function";
+const isBoolean = (v: unknown) => typeof v === "boolean";
+/** An object whose `members` are all functions. */
+const hasFunctions =
+  (...members: string[]) =>
+  (v: unknown) =>
+    typeof v === "object" && v !== null && members.every((m) => typeof (v as Record<string, unknown>)[m] === "function");
+
+/** What each optional member must be for the UI to use it. */
+const MEMBER_TYPES: Record<OptionalMember, (v: unknown) => boolean> = {
+  tv: isBoolean,
+  createPlayer: isFunction,
+  playbackCapabilities: isFunction,
+  streamToken: isBoolean,
+  safeArea: isFunction,
+  changeServer: isFunction,
+  pipHint: isFunction,
+  isBackKey: isFunction,
+  tabBar: hasFunctions("set", "onSelect"),
+  fullscreen: hasFunctions("active", "toggle", "subscribe"),
+  mediaKeys: isFunction,
+  on: isFunction,
+};
+
+/**
+ * A usable bridge from whatever is at `window.truckbedShell`, or `null` (none, malformed, or
+ * too old). Optional members of the wrong type are left out (see the versioning note above);
+ * functions are bound to the shell's object, so they keep their `this`.
+ */
 export function resolveBridge(value: unknown): ShellBridge | null {
   if (!value || typeof value !== "object") return null;
-  const b = value as Partial<ShellBridge>;
+  const b = value as Record<string, unknown>;
   if (typeof b.version !== "number" || typeof b.name !== "string") return null;
   if (b.version < MIN_BRIDGE_VERSION) {
     console.warn(`truckbed: shell bridge v${b.version} is older than v${MIN_BRIDGE_VERSION}; using the browser instead`);
     return null;
   }
-  return b as ShellBridge;
+  const bridge: Record<string, unknown> = { version: b.version, name: b.name };
+  for (const [member, fits] of Object.entries(MEMBER_TYPES)) {
+    const v = b[member];
+    if (v === undefined) continue;
+    if (!fits(v)) {
+      console.warn(`truckbed: the shell bridge's \`${member}\` isn't what the UI expects (${typeof v}); using the browser's behaviour instead`);
+      continue;
+    }
+    bridge[member] = typeof v === "function" ? v.bind(value) : v;
+  }
+  return bridge as ShellBridge;
 }
