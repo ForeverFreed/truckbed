@@ -258,6 +258,13 @@ export type PlayerKeyActions = {
 };
 
 const LONG_SKIP_SECONDS = 60;
+/** What `↑`/`↓` change the volume by. */
+const VOLUME_STEP = 0.1;
+
+/** The volume one step up or down, kept to whole percents so ten steps down reach 0 exactly. */
+function stepVolume(volume: number, step: number): number {
+  return Math.min(1, Math.max(0, Math.round((volume + step) * 100) / 100));
+}
 
 /** Seek position for screen readers, with the chapter title when the file has one. */
 function joinChapter(position: string, chapter: string | null | undefined): string {
@@ -318,18 +325,17 @@ export function handlePlayerKey(e: KeyboardEvent, player: Player | null, root: H
       return true;
     case "ArrowUp":
       if (onButton) return false;
-      player.setMuted(false);
-      player.setVolume(Math.min(1, player.volume + 0.1));
+      setVolume(player, stepVolume(player.volume, VOLUME_STEP));
       return true;
     case "ArrowDown":
       if (onButton) return false;
-      player.setVolume(Math.max(0, player.volume - 0.1));
+      setVolume(player, stepVolume(player.volume, -VOLUME_STEP));
       return true;
     case "f":
       platform.fullscreen.toggle(root);
       return true;
     case "m":
-      player.setMuted(!player.muted);
+      setMuted(player, !(player.muted || player.volume === 0));
       return true;
     case "c":
       actions.cycleSubtitles();

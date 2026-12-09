@@ -127,6 +127,38 @@ test("player shortcuts: cycles, next, digits and Shift+arrows", async () => {
   expect(player.currentTime).toBe(40);
 });
 
+test("player shortcuts: M and the volume keys go through the same mute and volume rules as the controls", async () => {
+  Object.assign(globalThis, { document: { documentElement: {} }, window: {} });
+  const { handlePlayerKey } = await import("../src/components/PlayerControls");
+  const actions = { cycleSubtitles: () => {}, cycleAudio: () => {}, next: () => {}, chapters: [] };
+  // Only what these shortcuts use.
+  const fake = {
+    muted: true,
+    volume: 0,
+    setMuted(m: boolean) {
+      fake.muted = m;
+    },
+    setVolume(v: number) {
+      fake.volume = v;
+    },
+  };
+  const player = fake as unknown as Player;
+  const key = (k: string) => ({ key: k, shiftKey: false, target: null }) as unknown as KeyboardEvent;
+
+  // Turned all the way down: M brings the sound back, as the mute button does.
+  expect(handlePlayerKey(key("m"), player, null, actions)).toBe(true);
+  expect(fake).toMatchObject({ muted: false, volume: 1 });
+  expect(handlePlayerKey(key("M"), player, null, actions)).toBe(true);
+  expect(fake).toMatchObject({ muted: true, volume: 1 });
+  handlePlayerKey(key("m"), player, null, actions);
+  // Down to nothing in steps: at 0 it is muted, like the slider at 0.
+  for (let i = 0; i < 10; i++) expect(handlePlayerKey(key("ArrowDown"), player, null, actions)).toBe(true);
+  expect(fake).toMatchObject({ muted: true, volume: 0 });
+  // Up unmutes.
+  expect(handlePlayerKey(key("ArrowUp"), player, null, actions)).toBe(true);
+  expect(fake).toMatchObject({ muted: false, volume: 0.1 });
+});
+
 test("query retries: capped for every kind of failure, never for 4xx or a network failure", () => {
   // Not an API error (a bug in a query function): retried, but not forever.
   expect([0, 1, 2, 3].map((failures) => shouldRetry(failures, undefined))).toEqual([true, true, false, false]);
