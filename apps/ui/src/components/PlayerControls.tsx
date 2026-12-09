@@ -26,11 +26,6 @@ import { cx } from "@/lib/cx";
 import shared from "@/styles/shared.module.css";
 import { Slider } from "./Slider";
 
-/**
- * The player's own controls (DESIGN.md §8), themed like the rest of the UI. Everything is a
- * real button or a Radix slider, so mouse, touch, keyboard and a TV remote's D-pad all work.
- */
-
 export const SKIP_SECONDS = 10;
 
 type PlayerSnapshot = {
@@ -97,6 +92,10 @@ export const togglePlay = (player: Player | null) => {
 /** Quick starts and short seeks don't flash a spinner (DESIGN.md loading rules). */
 const LOADING_DELAY_MS = 300;
 
+/**
+ * The player's own controls (DESIGN.md §8), themed like the rest of the UI. Everything is a
+ * real button or a Radix slider, so mouse, touch, keyboard and a TV remote's D-pad all work.
+ */
 export function PlayerControls(props: {
   /** Faded out (idle while playing); focus inside brings them back. */
   hidden?: boolean;
