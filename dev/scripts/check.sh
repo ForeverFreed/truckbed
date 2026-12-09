@@ -20,6 +20,11 @@ cargo fmt --all --check
 step "clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 
+# Lints the cfg(windows) code the Linux build never compiles (and flags what only cfg(unix) code
+# uses). CI's Windows job (MSVC) is still the one that builds the workspace and runs its tests.
+step "clippy (Windows target, x86_64-pc-windows-gnu)"
+cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+
 step "dependency licences and sources (deny.toml)"
 cargo deny check licenses bans sources
 cargo deny --manifest-path plugin-api/Cargo.toml check licenses bans sources
