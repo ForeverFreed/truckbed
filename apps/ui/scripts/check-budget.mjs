@@ -143,8 +143,9 @@ for (const [kind, bytes] of Object.entries(totals)) {
     `${ok ? "ok  " : enforce ? "FAIL" : "over"} ${labels[kind]}: ${kb.toFixed(1)} KB${kind === "fonts" ? "" : " gzip"} (budget ${BUDGET_KB[kind]} KB)`,
   );
 }
-// Chromium 85 (DESIGN.md §18.1) guards on the built CSS. Lightning CSS lowers direction-dependent properties (inset-inline-start, logical radii)
-// to `:not(:lang(ar),…)` selectors, which Chromium 85 can't parse: those rules silently do
+// Chromium 85 (DESIGN.md §18.1) guards on the built CSS. Lightning CSS lowers
+// direction-dependent properties (inset-inline-start, logical radii) to
+// `:not(:lang(ar),…)` selectors, which Chromium 85 can't parse: those rules silently do
 // nothing on 2022 TVs. stylelint bans the sources; this catches anything that slips through.
 for (const name of readdirSync(assets)) {
   if (!name.endsWith(".css")) continue;
