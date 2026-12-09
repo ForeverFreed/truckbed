@@ -181,7 +181,7 @@ export const en = {
     passwordTooShort: "Use at least 8 characters.",
     passwordsDiffer: "The passwords don't match.",
     usernameOrEmail: "Username or email",
-    emailNotVerified: "Confirm your email address first. We sent a new link.",
+    emailNotVerified: "Confirm your email address first. A new link is on its way.",
     forgotPassword: "Forgot password?",
     newHere: "New here?",
     createAccount: "Create account",
@@ -805,7 +805,7 @@ export const en = {
     saveEmail: "Save email",
     emailRemoved: "Email address removed",
     notConfirmed: "Not confirmed",
-    notConfirmedHelp: "We sent a confirmation link to this address. Reset links go here once you open it.",
+    notConfirmedHelp: "A confirmation link was sent to this address. Reset links go here once you open it.",
     notConfirmedNoEmail: "This server can't send email, so an admin needs to confirm this address. Until then, reset links don't go here.",
   },
   security: {
