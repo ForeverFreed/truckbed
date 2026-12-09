@@ -427,6 +427,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many wrong current passwords",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           }
         }
       }

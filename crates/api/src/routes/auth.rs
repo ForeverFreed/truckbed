@@ -363,16 +363,17 @@ pub async fn me(State(state): State<AppState>, current: CurrentUser) -> ApiResul
 
 /// Changes your own password. Other sessions are signed out.
 #[utoipa::path(put, path = "/auth/password", tag = "auth", request_body = ChangePasswordRequest,
-    responses((status = 204, description = "Password changed"), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Password changed"),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many wrong current passwords", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn change_password(
     State(state): State<AppState>,
     current: CurrentUser,
     Json(req): Json<ChangePasswordRequest>,
 ) -> ApiResult<StatusCode> {
-    let hash = users::password_hash(&state.db, current.user.id)
-        .await?
-        .ok_or_else(ApiError::unauthorized)?;
-    if !truckbed_auth::verify_password(req.current_password, hash).await {
+    if !super::security::check_own_password(&state, current.user.id, req.current_password).await? {
         return Err(ApiError::forbidden("current password is wrong"));
     }
     check_password_policy(&req.new_password).map_err(ApiError::bad_request)?;
