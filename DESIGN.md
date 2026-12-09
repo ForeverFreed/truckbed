@@ -704,7 +704,7 @@ When building or reviewing a view, walk this list.
 ## 18. Implementation conventions
 
 - **Stack:** React 19 + Vite, TypeScript strict mode, function components and hooks only (no class components). Static SPA build (`vite build`) served by the Rust server; no Node at runtime.
-- **Styling:** one `Component.module.css` next to each component, using tokens only. **MUST NOT:** Tailwind or other utility-CSS, CSS-in-JS (styled-components, Emotion), or inline `style={{}}` except for truly dynamic values (e.g. progress width, artwork aspect).
+- **Styling:** one `Component.module.css` next to each component, using tokens only; lint rules: stylelint (no raw hex/rgb, px font sizes, or magic z-index outside `tokens.css`), ESLint with `jsx-a11y` and `react-hooks`. **MUST NOT:** Tailwind or other utility-CSS, CSS-in-JS (styled-components, Emotion), or inline `style={{}}` except for truly dynamic values (e.g. progress width, artwork aspect).
 - **Data:** all server calls go through TanStack Query hooks in `apps/ui/src/api/`, which wrap the generated client `@truckbed/api-client`. No `fetch` inside components. This gives the cached, stale-while-revalidate behavior Section 9 requires.
 - **Routing:** React Router. Filters, sort, tabs and open panels live in the URL (search params), per Section 5.2.
 - **Structure:**
@@ -719,7 +719,6 @@ When building or reviewing a view, walk this list.
   - `apps/ui/src/i18n/` — locale files (Section 15)
   - `apps/ui/src/routes/` — pages only; no one-off styled components here
 - **State:** server state in TanStack Query, URL state in the router, small UI state in component state or context. No global state library unless this document is updated first.
-- Styling via tokens only. Lint rules: stylelint (no raw hex/rgb, px font sizes, or magic z-index outside `tokens.css`), ESLint with `jsx-a11y` and `react-hooks`.
 - One component per concern; variants via props, not copy-paste.
 - Visual regression screenshots (Playwright) for each shared component in every state at `xs`, `md`, `lg`, and TV mode. Today: pixel baselines of the main screens (home, library grid and list, details, search, a settings page, the paused player) at all four tiers, `tests/pixels.spec.ts`, kept in `tests/__screenshots__`.
 - Storybook (React) page per component showing all variants and states. This is the living gallery contributors compare against. **Not built yet** ([roadmap](docs/roadmap.md#web-ui-tv-mode-and-touch)); until it is, compare against the page-level pixel baselines above.
