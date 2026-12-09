@@ -1,26 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveBar, signIn } from "./settings";
 
 /**
  * Settings areas and admin operations (DESIGN.md §11, §6.5): the explicit
  * save flow with its sticky bar, the unsaved-changes guard, settings search, the live log and
- * activity pages, and that non-admins never see the Server area. Runs at every tier; the one
- * test that saves a server setting runs on one tier only (the tiers share a server).
+ * activity pages, and that non-admins never see the Server area. Runs at every tier. Nothing
+ * here saves a server setting: the tiers share the server, so the tests that do (and the one
+ * that pauses the library index) are in settings.alone.spec.ts.
  */
 
-async function signIn(page: Page, username = process.env.E2E_USER) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
-
 const isPhone = (page: Page) => page.viewportSize()!.width < 900;
-const saveBar = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
-
-async function scanInterval(page: Page): Promise<number> {
-  const view = (await (await page.request.get("/api/v1/settings")).json()) as { values: { library: { scan_interval_minutes: number } } };
-  return view.values.library.scan_interval_minutes;
-}
 
 test("an edit shows the save bar; Discard puts the value back", async ({ page }) => {
   await signIn(page);
@@ -49,74 +38,6 @@ test("numbers are checked on blur and on save", async ({ page }) => {
   await expect(conversions).toHaveValue("0");
   await expect(saveBar(page)).toBeVisible();
   await saveBar(page).getByRole("button", { name: "Discard" }).click();
-});
-
-test("save round trip on a harmless setting, then back to the default", async ({ page }, info) => {
-  test.skip(info.project.name !== "lg", "the tiers share one server: one tier saves");
-  await signIn(page);
-  await page.goto("/admin/libraries");
-  const field = page.getByLabel("Scan every");
-  await expect(field).toHaveValue(String(await scanInterval(page)));
-  await field.fill("361");
-  await saveBar(page).getByRole("button", { name: "Save changes" }).click();
-  await expect(saveBar(page)).toHaveCount(0);
-  await expect.poll(() => scanInterval(page)).toBe(361);
-  // Restart needed: the notice offers it (not clicked here).
-  await expect(page.getByRole("button", { name: "Restart now" })).toBeVisible();
-  await page.locator("#setting-library\\.scan_interval_minutes").getByRole("button", { name: /Reset to default/ }).click();
-  await expect(field).toHaveValue("360");
-  await saveBar(page).getByRole("button", { name: "Save changes" }).click();
-  await expect(saveBar(page)).toHaveCount(0);
-  await expect.poll(() => scanInterval(page)).toBe(360);
-  // The change is in the settings history.
-  await page.goto("/admin/about");
-  await expect(page.getByRole("table", { name: "Settings history" }).getByText("Libraries · Scan every").first()).toBeVisible();
-});
-
-test("a save that conflicts with someone else's offers their changes or mine", async ({ page }, info) => {
-  test.skip(info.project.name !== "lg", "the tiers share one server: one tier saves");
-  await signIn(page);
-  const throttle = async () =>
-    ((await (await page.request.get("/api/v1/settings")).json()) as { values: { transcoding: { throttle_seconds: number } } }).values.transcoding
-      .throttle_seconds;
-  // Another admin saving the same section, without looking first.
-  const elsewhere = async (value: number | null) => {
-    const res = await page.request.put("/api/v1/settings/transcoding", { data: { throttle_seconds: value }, headers: { "If-Match": "*" } });
-    expect(res.ok()).toBeTruthy();
-  };
-  const conflict = page.getByRole("dialog", { name: "Someone else changed these settings" });
-  const save = () => saveBar(page).getByRole("button", { name: "Save changes" }).click();
-
-  await page.goto("/admin/transcoding?field=transcoding.throttle_seconds");
-  const field = page.getByLabel("Convert ahead by");
-  await expect(field).toBeFocused();
-
-  // Load theirs: the edit is dropped and the form shows what they saved.
-  await field.fill("120");
-  await elsewhere(100);
-  await save();
-  await expect(conflict).toBeVisible();
-  await expect(conflict).toContainText("Transcoding changed since you opened this page.");
-  await conflict.getByRole("button", { name: "Load their changes" }).click();
-  await expect(conflict).toBeHidden();
-  await expect(saveBar(page)).toHaveCount(0);
-  await expect(field).toHaveValue("100");
-  expect(await throttle()).toBe(100);
-
-  // Save mine: the edit goes over theirs.
-  await field.fill("120");
-  await elsewhere(110);
-  await save();
-  await expect(conflict).toBeVisible();
-  await conflict.getByRole("button", { name: "Save mine anyway" }).click();
-  await expect(conflict).toBeHidden();
-  await expect(saveBar(page)).toHaveCount(0);
-  await expect.poll(throttle).toBe(120);
-  await expect(field).toHaveValue("120");
-
-  // Back to the default for the other tests.
-  await elsewhere(null);
-  await expect.poll(throttle).toBe(90);
 });
 
 test("leaving with unsaved changes asks first", async ({ page }) => {
@@ -219,28 +140,6 @@ test("activity page renders scans and playback", async ({ page }) => {
   await page.goto("/admin/activity");
   await expect(page.getByRole("heading", { name: "Library scans" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Playing now" })).toBeVisible();
-});
-
-test("the full library index shows its progress and can be paused and resumed", async ({ page }, info) => {
-  test.skip(info.project.name !== "lg", "the tiers share one server: one tier pauses");
-  await signIn(page);
-  await page.goto("/admin/activity");
-  const index = page.getByRole("region", { name: "Full library index" });
-  // The button's spinner is a status too while a request is out.
-  const state = index.locator("p[role=status]");
-  // The harness waited for the index, so every sample file is counted on both bars.
-  await expect(state).toHaveText("Every file is indexed.");
-  for (const name of ["Files analysed", "Indexed for fast seeking"]) {
-    await expect(index.getByRole("progressbar", { name })).toHaveAttribute("aria-valuenow", "100");
-  }
-  await index.getByRole("button", { name: "Pause" }).click();
-  await expect(state).toHaveText("Paused. It stays paused until you resume it.");
-  // The server holds the pause, not the page.
-  await page.reload();
-  await expect(state).toHaveText("Paused. It stays paused until you resume it.");
-  await index.getByRole("button", { name: "Resume" }).click();
-  await expect(state).toHaveText("Every file is indexed.");
-  await expect(index.getByRole("button", { name: "Pause" })).toBeVisible();
 });
 
 test("About credits TMDB and links to licence files that exist", async ({ page }) => {

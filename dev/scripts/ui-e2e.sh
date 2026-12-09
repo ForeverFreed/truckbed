@@ -4,9 +4,14 @@
 #   2. creates the admin through the first-run setup API and adds the synthetic sample
 #      libraries (dev/scripts/gen-media.sh), then waits for the scan;
 #   3. runs the Chromium 85 smoke test (the 2022-TV floor, DESIGN.md §18.1) and the
-#      Playwright suite (axe + screenshots at xs/md/lg/TV).
+#      Playwright suite (axe + screenshots at xs/md/lg/TV) in two phases against the same
+#      server: the tier projects in parallel, then the `alone` project (`*.alone.spec.ts`: tests
+#      that change the server for everyone) one test at a time. Both phases always run; the
+#      script fails if either did, and says which.
 # Runs inside the dev container (dev/truckbed ui-e2e, and from dev/scripts/check.sh). Needs the UI
-# built first. Screenshots land in /state/screens/e2e.
+# built first. Screenshots land in /state/screens/e2e; each phase's failures (traces, error
+# context) in /state/playwright-results and /state/playwright-results-alone, and its JSON
+# report in /state/playwright-report-<phase>.json.
 #
 # With no arguments this is a full run, shaped like a hosted CI runner (4 cores) wherever it
 # runs, so ordering and load match CI: Playwright uses 4 workers and a 15 s expect timeout
@@ -18,7 +23,9 @@
 #   dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots    (then review the PNGs)
 # E2E_PW_ARGS does the same, for callers inside the container. A narrowed run skips the
 # Chromium 85 smoke and keeps the development machine's shape: 8 workers, a 5 s expect timeout,
-# every CPU.
+# every CPU. The arguments narrow both phases; one phase may match nothing, but a run that
+# matches no test at all fails (a mistyped path doesn't pass). With --project, the run is one
+# Playwright invocation with the projects given.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -39,7 +46,7 @@ fi
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @truckbed/ui build)" >&2; exit 1; }
 [ -f "$MEDIA/many/Amber Archive (1980)/movie.nfo" ] || dev/scripts/gen-media.sh "$MEDIA"
-# The test plugin the plugins pages install (tests/plugins.spec.ts), built by dev/scripts/plugins.sh.
+# The test plugin the plugins pages install (tests/plugins.alone.spec.ts), built by dev/scripts/plugins.sh.
 export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-/state/plugin-target/wasm32-wasip2/release/truckbed_plugin_probe.wasm}"
 [ -f "$E2E_PROBE_PLUGIN" ] || dev/scripts/plugins.sh >/dev/null
 
@@ -119,6 +126,48 @@ if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
     fi
     # Playwright's own Chromium, cached in the container's HOME (/state/home).
     pnpm --filter @truckbed/ui exec playwright install chromium >/dev/null
-    # shellcheck disable=SC2086
-    "${CONFINE[@]}" pnpm --filter @truckbed/ui exec playwright test ${E2E_PW_ARGS:-} "$@"
+    # shellcheck disable=SC2206
+    ARGS=(${E2E_PW_ARGS:-} "$@")
+    # A narrowed run may match nothing in one phase; it must match something in one of them.
+    EMPTY_OK=()
+    [ "$E2E_FULL_RUN" = 1 ] || EMPTY_OK=(--pass-with-no-tests)
+    # One phase: its projects, the run's arguments, its own results and JSON report
+    # (apps/ui/playwright.config.ts reads E2E_PHASE).
+    phase() {
+        local name="$1"
+        shift
+        rm -f "/state/playwright-report-$name.json"
+        E2E_PHASE="$name" "${CONFINE[@]}" pnpm --filter @truckbed/ui exec playwright test "$@" "${EMPTY_OK[@]}" "${ARGS[@]}" || return
+        [ "$(matched "$name")" -gt 0 ] || echo "no test in this phase matches: ${ARGS[*]}"
+    }
+    # How many tests a phase matched, from its JSON report (none without one).
+    matched() {
+        local report="/state/playwright-report-$1.json"
+        [ -f "$report" ] || { echo 0; return; }
+        node -e 'const s = require(process.argv[1]).stats; console.log(s.expected + s.unexpected + s.flaky + s.skipped)' "$report"
+    }
+    case " ${ARGS[*]} " in
+        *" --project"*)
+            # The caller picked the projects: one run, as asked.
+            echo "==> Playwright: the projects given"
+            phase all
+            ;;
+        *)
+            # The tier projects in parallel, then the tests that change the shared server, one at
+            # a time. Both phases run even when the first fails, so one push shows every failure.
+            failed=()
+            echo "==> Playwright phase 1: tiers (xs, md, lg, tv)"
+            phase tiers --project=xs --project=md --project=lg --project=tv || failed+=(tiers)
+            echo "==> Playwright phase 2: alone (*.alone.spec.ts, one test at a time)"
+            phase alone --project=alone || failed+=(alone)
+            if [ "${#failed[@]}" -gt 0 ]; then
+                echo "Playwright failed in phase(s): ${failed[*]}" >&2
+                exit 1
+            fi
+            if [ "$E2E_FULL_RUN" != 1 ] && [ "$(($(matched tiers) + $(matched alone)))" -eq 0 ]; then
+                echo "no test matches: ${ARGS[*]}" >&2
+                exit 1
+            fi
+            ;;
+    esac
 fi
