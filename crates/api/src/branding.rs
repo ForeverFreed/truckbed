@@ -34,7 +34,11 @@ impl Logo {
 
     /// Where clients fetch it. The version makes it cacheable for good.
     pub fn url(&self) -> String {
-        format!("/api/v1/system/logo?v={}", self.version)
+        format!(
+            "{}/system/logo?v={}",
+            truckbed_core::API_PREFIX,
+            self.version
+        )
     }
 }
 

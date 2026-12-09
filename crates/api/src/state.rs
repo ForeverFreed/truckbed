@@ -221,7 +221,7 @@ pub struct CurrentUser {
 
 /// Paths (below `/api/v1`) a user who must still set up two-step sign-in may use.
 fn allowed_before_mfa_setup(path: &str) -> bool {
-    let path = path.strip_prefix("/api/v1").unwrap_or(path);
+    let path = path.strip_prefix(truckbed_core::API_PREFIX).unwrap_or(path);
     path.starts_with("/auth/")
         || path.starts_with("/me/totp")
         || path.starts_with("/me/passkeys")

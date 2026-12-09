@@ -300,7 +300,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         );
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
-        .nest("/api/v1", v1)
+        .nest(truckbed_core::API_PREFIX, v1)
 }
 
 /// The API router, without UI serving or middleware. Unknown `/api/...` paths get a JSON

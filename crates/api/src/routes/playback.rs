@@ -262,7 +262,11 @@ pub async fn start_playback(
     let mut info = PlaybackInfo {
         mode: d.mode,
         reasons: d.reasons.clone(),
-        url: format!("/api/v1/items/{id}/stream?fileId={}", file.id),
+        url: format!(
+            "{}/items/{id}/stream?fileId={}",
+            truckbed_core::API_PREFIX,
+            file.id
+        ),
         session_id: None,
         file_id: file.id,
         duration_ms: file.duration_ms,
@@ -409,7 +413,11 @@ pub async fn start_playback(
         replaces,
         place,
     );
-    info.url = format!("/api/v1/playback/{}/master.m3u8", session.id);
+    info.url = format!(
+        "{}/playback/{}/master.m3u8",
+        truckbed_core::API_PREFIX,
+        session.id
+    );
     info.session_id = Some(session.id.clone());
     if req.stream_token {
         info.stream_token = Some(state.stream_tokens.issue(

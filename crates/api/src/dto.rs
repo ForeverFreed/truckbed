@@ -103,7 +103,7 @@ impl From<User> for UserDto {
             last_active_at: u.last_active_at,
             avatar_url: u
                 .avatar_at
-                .map(|at| format!("/api/v1/users/{}/avatar?v={at}", u.id)),
+                .map(|at| format!("{}/users/{}/avatar?v={at}", truckbed_core::API_PREFIX, u.id)),
             email: u.email,
             email_verified: u.email_verified,
             awaiting_email: u.awaiting_email,

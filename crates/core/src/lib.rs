@@ -19,6 +19,9 @@ pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `/api/v{API_VERSION}`.
 pub const API_VERSION: u32 = 1;
 
+/// Where the versioned routes live: `/api/v{API_VERSION}`.
+pub const API_PREFIX: &str = "/api/v1";
+
 /// Public, unauthenticated information about a server. Clients use it to show which
 /// server they are connecting to before login (e.g. on a TV pairing screen).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -72,4 +75,14 @@ pub struct ApiErrorBody {
     pub code: String,
     /// Human-readable message. Not stable; don't match on it.
     pub message: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_prefix_names_the_version() {
+        assert_eq!(API_PREFIX, format!("/api/v{API_VERSION}"));
+    }
 }
