@@ -216,7 +216,7 @@ export const en = {
   },
   setup: {
     title: "Set up TruckBed",
-    lead: "Create the administrator account to finish setting up this server.",
+    lead: "Create the admin account to finish setting up this server.",
     token: "Setup token",
     tokenRequired: "Enter the setup token.",
     tokenWrong: "That setup token isn't right. Copy it again from the server log or the setup-token file.",
@@ -489,7 +489,7 @@ export const en = {
     emptyBody: "Nothing has been found yet. If a scan is running, items appear as it finds them.",
   },
   item: {
-    loading: "Loading",
+    loading: "Loading…",
     play: "Play",
     resume: "Resume",
     resumeFrom: "Resume from {{time}}",
@@ -576,7 +576,7 @@ export const en = {
     infoSeconds_other: "{{count}} seconds",
     infoFrames: "Frames",
     infoDropped: "{{dropped}} dropped of {{decoded}} decoded",
-    infoEncoderSpeed: "Encoder speed",
+    infoEncoderSpeed: "Converter speed",
     qualityHeight: "{{height}}p",
     reason: {
       container_not_supported: "The container isn't supported",
@@ -806,7 +806,7 @@ export const en = {
     emailRemoved: "Email address removed",
     notConfirmed: "Not confirmed",
     notConfirmedHelp: "A confirmation link was sent to this address. Reset links go here once you open it.",
-    notConfirmedNoEmail: "This server can't send email, so an admin needs to confirm this address. Until then, reset links don't go here.",
+    notConfirmedNoEmail: "This server can't send email, so your server admin needs to confirm this address. Until then, reset links don't go here.",
   },
   security: {
     twoStep: "Two-step sign-in",
