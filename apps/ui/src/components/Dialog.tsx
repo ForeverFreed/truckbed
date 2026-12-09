@@ -4,8 +4,7 @@ import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useBackToClose } from "@/lib/useBackToClose";
 import { cx } from "@/lib/cx";
-import { Button } from "./Button";
-import { IconButton } from "./Button";
+import { Button, IconButton } from "./Button";
 import { InDialog, usePortalContainer } from "./portal";
 import s from "./Dialog.module.css";
 

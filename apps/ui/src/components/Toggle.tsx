@@ -1,7 +1,6 @@
 import { Check } from "lucide-react";
 import { Checkbox as Cb, RadioGroup as RG, Switch as Sw } from "radix-ui";
-import type { ReactNode } from "react";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import s from "./Toggle.module.css";
 

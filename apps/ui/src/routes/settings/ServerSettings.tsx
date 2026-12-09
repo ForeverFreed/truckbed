@@ -30,11 +30,11 @@ const NotificationsPage = lazy(() => import("@/routes/admin/Notifications"));
 
 /**
  * The Server area (DESIGN.md §11): one page per settings category, plus the pages that manage
- * things (themes, libraries, users, roles, plugins, notification destinations) and the operations pages (activity, statistics,
- * metrics, logs, about).
- * It shows the pages the user's permissions open (`serverPages`), each with the parts they
- * cover; a known page the role doesn't open says so. Categories the UI doesn't know yet get a
- * page of their own from the schema.
+ * things (themes, libraries, users, roles, plugins, notification destinations) and the
+ * operations pages (activity, statistics, metrics, logs, about). It shows the pages the user's
+ * permissions open (`serverPages`), each with the parts they cover; a known page the role
+ * doesn't open says so. Categories the UI doesn't know yet get a page of their own from the
+ * schema.
  */
 export default function ServerSettings() {
   const { t } = useTranslation();
@@ -78,7 +78,9 @@ export default function ServerSettings() {
     playback: { icon: MonitorPlay, content: settingsPage("playback", t("server.playback")) },
     networking: { icon: Network, content: settingsPage("networking", t("server.networking")) },
     // The plugins and their settings; `/admin/plugins/:id` is a plugin's own page.
-    plugins: can("manage_plugins") ? { icon: Puzzle, content: <PluginsPage />, subpages: true } : { icon: Puzzle, content: settingsPage("plugins", t("server.plugins")) },
+    plugins: can("manage_plugins")
+      ? { icon: Puzzle, content: <PluginsPage />, subpages: true }
+      : { icon: Puzzle, content: settingsPage("plugins", t("server.plugins")) },
     // Where the server tells its owner what happens: destinations and their events.
     notifications: { icon: Bell, content: <NotificationsPage /> },
     activity: { icon: Activity, content: <ActivityPage /> },

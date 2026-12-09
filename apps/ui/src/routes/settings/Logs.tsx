@@ -21,12 +21,6 @@ import { ServerPage } from "./ServerPage";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Ops.module.css";
 
-/**
- * Server → Logs (DESIGN.md §10): a live tail of the server log. Mono, virtualized, level
- * filter and text search in the URL (`?level=`, `?text=`), Pause (keeps collecting), Download,
- * click a line to copy it. Follows new lines only while you're at the bottom.
- */
-
 const LEVELS: LogLevel[] = ["trace", "debug", "info", "warn", "error"];
 const RANK: Record<LogLevel, number> = { trace: 0, debug: 1, info: 2, warn: 3, error: 4 };
 /** Lines kept on screen (the server keeps about as many). */
@@ -40,6 +34,11 @@ function clock(ms: number) {
 }
 const lineText = (l: LogLine) => `${new Date(l.at).toISOString()} ${l.level.toUpperCase().padEnd(5)} ${l.target}: ${l.message}`;
 
+/**
+ * Server → Logs (DESIGN.md §10): a live tail of the server log. Mono, virtualized, level
+ * filter and text search in the URL (`?level=`, `?text=`), Pause (keeps collecting), Download,
+ * click a line to copy it. Follows new lines only while you're at the bottom.
+ */
 export default function Logs() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();

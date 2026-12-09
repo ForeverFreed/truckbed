@@ -11,10 +11,8 @@ import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import s from "./States.module.css";
 
-/**
- * The states every view handles (DESIGN.md §9). Loading is a layout-shaped skeleton
- * (`Skeleton`, `Delayed`); these cover empty, error, not found, no access and offline.
- */
+// The states every view handles (DESIGN.md §9). Loading is a layout-shaped skeleton
+// (`Skeleton`, `Delayed`); these cover empty, error, not found, no access and offline.
 
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (

@@ -39,13 +39,6 @@ import { Icon } from "./Icon";
 import { usePortalContainer } from "./portal";
 import { toast } from "./Toast";
 
-/**
- * The command palette (DESIGN.md §10, `Ctrl/⌘+K`): titles, pages, settings and actions in one
- * list, with each one's shortcut beside it and recent choices first. Arrow keys move, Enter
- * chooses, Esc or browser Back closes (§5.2). A lazy chunk: nobody pays for it until they
- * open it.
- */
-
 type Group = "recent" | "titles" | "goTo" | "actions" | "settings";
 
 type Command = {
@@ -92,6 +85,12 @@ function remember(c: Command, kind?: ItemSummary["kind"]) {
 
 const titleIcon = (kind?: ItemSummary["kind"]) => (kind === "movie" ? Film : Tv);
 
+/**
+ * The command palette (DESIGN.md §10, `Ctrl/⌘+K`): titles, pages, settings and actions in one
+ * list, with each one's shortcut beside it and recent choices first. Arrow keys move, Enter
+ * chooses, Esc or browser Back closes (§5.2). A lazy chunk: nobody pays for it until they
+ * open it.
+ */
 export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();

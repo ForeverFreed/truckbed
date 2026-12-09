@@ -16,6 +16,10 @@ import { useDraft } from "@/lib/useDraft";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import s from "./Settings.module.css";
 
+/** `subpages`: the page also answers `base/id/:sub` (a plugin's page). */
+export type AreaPage = { id: string; label: string; icon: LucideIcon; content: ReactNode; subpages?: boolean };
+export type { SearchEntry };
+
 /**
  * A settings area (DESIGN.md §11): "My settings" or "Server". Left sub-nav with one page per
  * category and a search field on top; on phones the area's index is that list, and the top
@@ -23,11 +27,6 @@ import s from "./Settings.module.css";
  * lives in the URL (`?q=`) and covers every page of the area; picking a result opens its page
  * with `?field=` and focuses that field.
  */
-
-/** `subpages`: the page also answers `base/id/:sub` (a plugin's page). */
-export type AreaPage = { id: string; label: string; icon: LucideIcon; content: ReactNode; subpages?: boolean };
-export type { SearchEntry };
-
 export function SettingsArea({
   title,
   backLabel,

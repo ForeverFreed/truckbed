@@ -11,21 +11,6 @@ import { Skeleton } from "./Skeleton";
 import s from "./DataTable.module.css";
 import { isTv } from "@/lib/tv";
 
-/**
- * The shared list/table (DESIGN.md §6.4): sticky header, sortable columns (click a header;
- * an arrow shows the direction), resizable columns (drag or arrow keys on the edge handle),
- * toggleable columns (menu, remembered by the caller), right-aligned tabular numbers, mono
- * technical values. Rows are virtualized against the window, so it scales to any count;
- * `rowAt` may return `undefined` for rows still loading (drawn as skeletons).
- *
- * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads; `X` or the box
- * selects a row, and while anything is selected a click, Enter or Space selects instead of
- * opening (Shift: a range).
- *
- * With `headingAt` some rows head a group (a library grouped by genre): drawn across the
- * table, never focused; Up and Down step over them.
- */
-
 export type TableSelection<T> = {
   /** Anything selected: clicks select rather than open. */
   selecting: boolean;
@@ -62,6 +47,20 @@ function loadWidths(key: string): Record<string, number> {
   }
 }
 
+/**
+ * The shared list/table (DESIGN.md §6.4): sticky header, sortable columns (click a header;
+ * an arrow shows the direction), resizable columns (drag or arrow keys on the edge handle),
+ * toggleable columns (menu, remembered by the caller), right-aligned tabular numbers, mono
+ * technical values. Rows are virtualized against the window, so it scales to any count;
+ * `rowAt` may return `undefined` for rows still loading (drawn as skeletons).
+ *
+ * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads; `X` or the box
+ * selects a row, and while anything is selected a click, Enter or Space selects instead of
+ * opening (Shift: a range).
+ *
+ * With `headingAt` some rows head a group (a library grouped by genre): drawn across the
+ * table, never focused; Up and Down step over them.
+ */
 export function DataTable<T>({
   label,
   columns,
