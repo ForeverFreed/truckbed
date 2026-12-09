@@ -126,8 +126,12 @@ export function useTotpStatus() {
   return useQuery({ queryKey: accountKeys.totp, queryFn: ({ signal }) => call(api.GET("/api/v1/me/totp", { signal })) });
 }
 
-/** After a change to how you sign in: the user (totpEnabled, passkeys, mfaSetupRequired) and the lists. */
-function useSecurityChanged() {
+/**
+ * Refetch everything about your sign-in security: the user (totpEnabled, passkeys,
+ * mfaSetupRequired) and the lists. After a change to how you sign in, or once new recovery
+ * codes were saved.
+ */
+export function useRefreshSecurity() {
   const qc = useQueryClient();
   return () =>
     Promise.all([
@@ -138,7 +142,7 @@ function useSecurityChanged() {
 }
 
 export function useTotpMutations() {
-  const changed = useSecurityChanged();
+  const changed = useRefreshSecurity();
   return {
     begin: useMutation({ mutationFn: (password: string) => call(api.POST("/api/v1/me/totp", { body: { password } })) }),
     confirm: useMutation({
@@ -157,11 +161,6 @@ export function useTotpMutations() {
   };
 }
 
-/** Refetch everything about your sign-in security (after the recovery codes were saved). */
-export function useRefreshSecurity() {
-  return useSecurityChanged();
-}
-
 export function usePasskeys(enabled = true) {
   return useQuery({
     queryKey: accountKeys.passkeys,
@@ -171,7 +170,7 @@ export function usePasskeys(enabled = true) {
 }
 
 export function usePasskeyMutations() {
-  const changed = useSecurityChanged();
+  const changed = useRefreshSecurity();
   return {
     rename: useMutation({
       mutationFn: ({ id, name }: { id: number; name: string }) =>
