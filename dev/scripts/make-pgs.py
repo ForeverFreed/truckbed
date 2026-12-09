@@ -43,7 +43,7 @@ def display_set(pts, width, height, number, obj=None):
     count = 1 if obj else 0
     pcs = struct.pack(">HHBHBBBB", width, height, 0x10, number, 0x80 if obj else 0x00, 0, 0, count)
     if obj:
-        x, y, w, h, _ = obj
+        x, y = obj[:2]
         pcs += struct.pack(">HBBHH", 0, 0, 0, x, y)
     out = segment(pts, 0x16, pcs)
     if obj:
