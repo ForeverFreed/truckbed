@@ -3,12 +3,14 @@ import { Check, EyeOff, ListPlus, RefreshCw, X } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { libraryIds, useBulkActions } from "@/api/queries";
+import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/format";
 import type { LibraryViewState } from "@/lib/libraryView";
 import { useSelectedCount, type Selection } from "@/lib/selection";
 import { useCan, usePlaylistsOn } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import shared from "@/styles/shared.module.css";
 import s from "./BulkBar.module.css";
 import { Button, IconButton } from "./Button";
 import { Dialog } from "./Dialog";
@@ -112,18 +114,20 @@ export default function BulkBar({
           ? t("select.working", { done: formatNumber(progress.done), total: formatNumber(progress.total) })
           : t("select.count", { count, formatted: formatNumber(count) })}
       </p>
-      {failed && !progress && (
-        <p className={s.failed} role="status">
-          {t("select.partial", {
-            done: formatNumber(failed.result.succeeded.length),
-            total: formatNumber(failed.total),
-            failed: formatNumber(failed.result.failed.length),
-          })}{" "}
-          <button type="button" className={s.link} onClick={() => setDetails(true)}>
-            {t("select.details")}
-          </button>
-        </p>
-      )}
+      <p className={cx(s.failed, shared.live)} role="status">
+        {failed && !progress && (
+          <>
+            {t("select.partial", {
+              done: formatNumber(failed.result.succeeded.length),
+              total: formatNumber(failed.total),
+              failed: formatNumber(failed.result.failed.length),
+            })}{" "}
+            <button type="button" className={s.link} onClick={() => setDetails(true)}>
+              {t("select.details")}
+            </button>
+          </>
+        )}
+      </p>
       {count < total && (
         <Button variant="ghost" size="sm" onClick={selectAll} loading={selectingAll} disabled={busy && !selectingAll}>
           {t("select.selectAll", { formatted: formatNumber(total) })}

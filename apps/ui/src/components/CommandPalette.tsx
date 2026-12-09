@@ -34,6 +34,7 @@ import { myEntries, myPages, serverEntries, serverPages } from "@/lib/settingsEn
 import { matches } from "@/lib/settingsSchema";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
 import { useBackToClose } from "@/lib/useBackToClose";
+import shared from "@/styles/shared.module.css";
 import s from "./CommandPalette.module.css";
 import { Icon } from "./Icon";
 import { usePortalContainer } from "./portal";
@@ -338,11 +339,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
               ))}
             </ul>
             {searchingTitles && <p className={s.status}>{t("palette.searching")}</p>}
-            {q && flat.length === 0 && !searchingTitles && (
-              <p className={s.status} role="status">
-                {t("palette.noResults", { query: q })}
-              </p>
-            )}
+            <p className={cx(s.status, shared.live)} role="status">
+              {q && flat.length === 0 && !searchingTitles ? t("palette.noResults", { query: q }) : ""}
+            </p>
           </div>
           <p className={s.footer} aria-hidden="true">
             {t("palette.hint")}

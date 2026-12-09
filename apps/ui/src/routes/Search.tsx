@@ -14,7 +14,9 @@ import { PluginSlotSection } from "@/components/PluginSlotSection";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
+import { cx } from "@/lib/cx";
 import { useDraft } from "@/lib/useDraft";
+import shared from "@/styles/shared.module.css";
 import grid from "./Grid.module.css";
 import s from "./Search.module.css";
 
@@ -73,6 +75,15 @@ export default function Search() {
       }
     >
       {q && <PullToRefresh />}
+      <p className={cx(s.count, shared.live)} aria-live="polite">
+        {!q || !results.data
+          ? ""
+          : results.data.length > 0
+            ? t("search.count", { count: results.data.length })
+            : pluginResults
+              ? t("search.noLibraryResults", { query: q })
+              : ""}
+      </p>
       {!q ? null : results.error && !results.data ? (
         <ErrorState error={results.error} onRetry={() => void results.refetch()} />
       ) : !results.data ? (
@@ -84,18 +95,9 @@ export default function Search() {
           </div>
         </Delayed>
       ) : results.data.length === 0 ? (
-        pluginResults ? (
-          <p className={s.count} aria-live="polite">
-            {t("search.noLibraryResults", { query: q })}
-          </p>
-        ) : (
-          <EmptyState title={t("search.noResults", { query: q })} />
-        )
+        !pluginResults && <EmptyState title={t("search.noResults", { query: q })} />
       ) : (
         <>
-          <p className={s.count} aria-live="polite">
-            {t("search.count", { count: results.data.length })}
-          </p>
           <ul className={grid.posters} data-nav-group="grid">
             {results.data.map((item) => (
               <li key={item.id}>

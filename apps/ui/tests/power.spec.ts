@@ -76,6 +76,14 @@ test("the palette reaches settings and actions, with their shortcuts shown", asy
   const axe = await new AxeBuilder({ page }).include("[role=dialog]").exclude("[role=dialog] kbd").withTags(WCAG_TAGS).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
+  // "Nothing matches" is said in a status region that is there before it has anything to say.
+  const status = palette.locator("p[role=status]");
+  await expect(status).toHaveCount(1);
+  await expect(status).toBeEmpty();
+  await palette.getByRole("combobox").pressSequentially("zzqxw", { delay: 30 });
+  await expect(status).toHaveText("Nothing matches \u201czzqxw\u201d");
+  await palette.getByRole("combobox").fill("");
+
   await palette.getByRole("combobox").pressSequentially("letter edges", { delay: 30 });
   await palette.getByRole("option", { name: /Letter edges/ }).click();
   await expect(page).toHaveURL(/\/settings\/subtitles\?field=subtitle-edge$/);
@@ -167,6 +175,31 @@ test("multi-select: X, Shift+click, bulk mark watched, Esc", async ({ page }, in
   await cards.first().focus();
   await page.keyboard.press("x");
   await expect(bar).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeHidden();
+});
+
+test("a bulk action that partly fails says so in the selection bar's status region", async ({ page }, info) => {
+  await signInAs(page, `partial-${info.project.name}`);
+  await page.goto(await libraryPath(page, "Catalog"));
+  const cards = page.locator("main a[href^='/item/'][aria-keyshortcuts]");
+  await expect(cards.first()).toBeVisible();
+  const ids = await Promise.all([0, 1].map(async (i) => Number((await cards.nth(i).getAttribute("href"))!.split("/").pop())));
+  // The server's answer is made up here: one title done, one failed.
+  await page.route("**/api/v1/items/bulk/played", (route) =>
+    route.fulfill({ json: { succeeded: [ids[0]], failed: [{ id: ids[1], code: "not_found", message: "gone" }] } }),
+  );
+  await cards.first().focus();
+  await page.keyboard.press("x");
+  const bar = page.getByRole("region", { name: "Selection" });
+  await cards.nth(1).click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText("2 selected");
+  const status = bar.locator("p[role=status]");
+  await expect(status).toHaveCount(1);
+  await expect(status).toBeEmpty();
+  await bar.getByRole("button", { name: "Mark watched" }).click();
+  await expect(status).toContainText("Done for 1 of 2. 1 failed and stay selected.");
+  await expect(bar).toContainText("1 selected");
   await page.keyboard.press("Escape");
   await expect(bar).toBeHidden();
 });

@@ -189,9 +189,14 @@ test("search query lives in the URL", async ({ page }) => {
   await signIn(page);
   await page.goto("/search");
   const box = page.getByRole("searchbox", { name: "Search titles" });
+  // The results count is a live region that is there before the first query, so it's announced.
+  const count = page.locator("main p[aria-live=polite]");
+  await expect(count).toHaveCount(1);
+  await expect(count).toBeEmpty();
   await box.fill("winter");
   await expect(page).toHaveURL(/q=winter/);
   await expect(page.getByRole("link", { name: /Winter Atlas/ })).toBeVisible();
+  await expect(count).toHaveText(/^\d+ results?$/);
   await page.reload();
   await expect(box).toHaveValue("winter");
   await expect(page.getByRole("link", { name: /Winter Atlas/ })).toBeVisible();
