@@ -3,8 +3,6 @@ import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { hasCode } from "@/api/client";
-import { serverAnswers } from "@/api/connection";
 import { reportProgress, sessionInfo, startPlayback, stopPlayback, type PlayerMessage, type SessionFate } from "@/api/playback";
 import { usePlayerEvents } from "@/api/playerEvents";
 import { usePlaylist } from "@/api/playlists";
@@ -14,14 +12,13 @@ import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
 import { pickAudioTrack, pickSubtitleTrack, toAudioPreference, toSubtitlePreference, type SeriesTrackPreferences } from "@/lib/seriesPlayback";
 import { IconButton } from "@/components/Button";
 import { PlaybackInfoOverlay } from "@/components/PlaybackInfoOverlay";
-import { PlayerFailure, type PlaybackFailure } from "@/components/PlayerFailure";
+import { PlayerFailure } from "@/components/PlayerFailure";
 import { AudioMenu, QualityMenu, SubtitlesMenu } from "@/components/PlayerMenus";
 import { PlayerNotices } from "@/components/PlayerNotices";
 import { handlePlayerKey, PlayerControls, togglePlay, type PlayerKeyActions } from "@/components/PlayerControls";
 import { PortalContainer } from "@/components/portal";
 import { ErrorState } from "@/components/States";
 import { cx } from "@/lib/cx";
-import { errorDetail } from "@/lib/errors";
 import { codecName, containerName, episodeLabel, joinMeta } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
 import { queueMessages } from "@/lib/playerMessages";
@@ -32,9 +29,10 @@ import { bestVersion } from "@/lib/versions";
 import { platform } from "@/platform";
 import { detectCapabilities, screenHeight } from "@/platform/capabilities";
 import type { PlayerEvent, PlayerLevel } from "@/player";
-import { bestLevelAtMost, canKeepPlaying, levelCap, playbackState, QUALITIES, reportIsNews, type QualityId, type SentReport } from "@/player/decisions";
+import { bestLevelAtMost, levelCap, playbackState, QUALITIES, reportIsNews, type PlaybackFailure, type QualityId, type SentReport } from "@/player/decisions";
 import { burnsIn, engineSubtitles, mediaMetadata, withToken } from "@/player/source";
 import { StallWatch } from "@/player/stalls";
+import { RECONNECT_ATTEMPTS, useReconnect } from "@/player/useReconnect";
 import { useCastAvailable, usePlayerEngine } from "@/player/useEngine";
 import s from "./Player.module.css";
 
@@ -46,19 +44,6 @@ const REPORT_EVERY_MS = 10_000;
 
 /** The engine events the player screen acts on. */
 const ENGINE_EVENTS = ["ready", "pause", "play", "seeked", "seeking", "ended", "error"] as const satisfies readonly PlayerEvent[];
-
-/**
- * A lost connection (DESIGN.md §8). Nothing is said while the buffer plays; once it's empty the
- * stream is started again up to `RECONNECT_ATTEMPTS` times, `RECONNECT_DELAY_MS` apart, each
- * given `RECONNECT_TIMEOUT_MS` to come back, before the failure message.
- */
-const RECONNECT_ATTEMPTS = 3;
-const RECONNECT_DELAY_MS = 2000;
-const RECONNECT_TIMEOUT_MS = 15_000;
-/** While the buffer still plays, the engine is asked this often to carry on loading. */
-const QUIET_RETRY_MS = 3000;
-/** A wait for picture this long makes the player ask the server whether it's still there. */
-const STALL_PROBE_MS = 8000;
 
 /** Burned-in subtitle timing restarts the stream this long after the last step. */
 const OFFSET_SETTLE_MS = 800;
@@ -207,10 +192,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const [ended, setEnded] = useState(false);
   const [idle, setIdle] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  // The connection: `null` is fine, 0 is lost while the buffer still plays (nothing shown),
-  // 1 and up is the retry being shown.
-  const [reconnect, setReconnect] = useState<number | null>(null);
-  const lostDetail = useRef<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
   /** Messages for the viewer, oldest first, until dismissed. */
   const [messages, setMessages] = useState<readonly PlayerMessage[]>([]);
@@ -227,29 +208,26 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const burnKey = subtitleTrack && burnsIn(subtitleTrack, choice.burn) ? subtitleTrack.key : null;
   const castAvailable = useCastAvailable(player, info?.url ?? null);
 
-  /** The connection failed, or failed again: quiet while there's buffer, else the next retry, and the message after the last. */
-  const connectionLost = (detail?: string) => {
-    if (detail) lostDetail.current = detail;
-    if (!reconnect) {
-      // An engine that can't carry on loading has stopped at the error: its buffer is no use.
-      setReconnect(player?.retry && canKeepPlaying(player) ? 0 : 1);
-    } else if (reconnect < RECONNECT_ATTEMPTS) {
-      setReconnect(reconnect + 1);
-    } else {
-      setReconnect(null);
-      setFailure({ kind: "network", detail: lostDetail.current });
-    }
+  /** Restart the stream at the current position with new choices. */
+  const restart = (patch: Partial<Choice>) => {
+    resume();
+    setChoice((c) => ({ ...c, ...patch }));
   };
-  const lostAgain = useEffectEvent(connectionLost);
-  /** Starting the stream failed: one more failed retry if the connection is the trouble, else the server said no. */
-  const startFailed = useEffectEvent((e: unknown) => {
-    if (reconnect !== null && hasCode(e, "network")) {
-      connectionLost(errorDetail(e));
-      return;
-    }
-    setReconnect(null);
-    setFailure({ kind: hasCode(e, "remote_stream_limit") ? "remoteLimit" : "server", detail: errorDetail(e) });
-  });
+
+  /** Before a restart: pick up where playback is now, and drop the last failure. */
+  const resume = () => {
+    if (player && player.currentTime > 0) setStartAt(player.currentTime * 1000);
+    setFailure(null);
+  };
+
+  /** Start the stream again where playback is, as it was chosen. */
+  const startAgain = () => {
+    resume();
+    setAttempt((a) => a + 1);
+  };
+
+  const connection = useReconnect({ player, failure: failure !== null, onFailure: setFailure, startAgain });
+  const startFailed = useEffectEvent((e: unknown) => connection.startFailed(e));
 
   // Start (or restart) a playback session whenever something that shapes the stream changes.
   useEffect(() => {
@@ -391,92 +369,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     [],
   );
 
-  /** Restart the stream at the current position with new choices. */
-  const restart = (patch: Partial<Choice>) => {
-    resume();
-    setChoice((c) => ({ ...c, ...patch }));
-  };
-
-  /** Before a restart: pick up where playback is now, and drop the last failure. */
-  const resume = () => {
-    if (player && player.currentTime > 0) setStartAt(player.currentTime * 1000);
-    setFailure(null);
-  };
-
-  /** Start the stream again where playback is, as it was chosen. */
-  const startAgain = () => {
-    resume();
-    setAttempt((a) => a + 1);
-  };
-
-  // Lost, but the buffer still plays: say nothing, keep asking the engine to carry on, and
-  // watch for the buffer growing again (back) or running out (time to show the retries).
-  useEffect(() => {
-    if (reconnect !== 0 || !player) return;
-    const mark = player.bufferedEnd;
-    const check = () => {
-      if (!canKeepPlaying(player)) setReconnect(1);
-      else if (!player.error && player.bufferedEnd > mark + 0.5) setReconnect(null);
-    };
-    const off = player.on("state", check);
-    const timer = window.setInterval(() => {
-      check();
-      player.retry?.();
-    }, QUIET_RETRY_MS);
-    return () => {
-      off();
-      window.clearInterval(timer);
-    };
-  }, [reconnect, player]);
-
-  // A retry on show: start the stream again where it stopped. It worked when the new source is
-  // ready (or the engine got going by itself); another failure or no answer is the next retry.
-  const retryStart = useEffectEvent(() => startAgain());
-  useEffect(() => {
-    if (!reconnect || !player) return;
-    const back = () => setReconnect(null);
-    const offs = [
-      player.on("ready", back),
-      player.on("state", () => {
-        if (!player.error && canKeepPlaying(player)) back();
-      }),
-    ];
-    const start = window.setTimeout(retryStart, RECONNECT_DELAY_MS);
-    const giveUp = window.setTimeout(lostAgain, RECONNECT_DELAY_MS + RECONNECT_TIMEOUT_MS);
-    return () => {
-      offs.forEach((off) => off());
-      window.clearTimeout(start);
-      window.clearTimeout(giveUp);
-    };
-  }, [reconnect, player]);
-
-  // Browsers playing a file don't report a lost connection, they wait. A wait this long makes
-  // the player ask the server itself; no answer is a lost connection with an empty buffer.
-  useEffect(() => {
-    if (!player || reconnect !== null || failure) return;
-    let since: number | null = null;
-    let asking = false;
-    let gone = false;
-    const timer = window.setInterval(() => {
-      if (!player.loading || player.error) {
-        since = null;
-        return;
-      }
-      since ??= Date.now();
-      if (asking || Date.now() - since < STALL_PROBE_MS) return;
-      asking = true;
-      void serverAnswers(STALL_PROBE_MS).then((answers) => {
-        asking = false;
-        since = null;
-        if (!answers && !gone && player.loading) lostAgain();
-      });
-    }, 1000);
-    return () => {
-      gone = true;
-      window.clearInterval(timer);
-    };
-  }, [player, reconnect, failure]);
-
   // Auto on a stream with nothing to switch down to (the original file, or a copy with no
   // renditions under it): if it keeps running out of buffer, move to a stream with lower
   // renditions at the same position, once per playback. From there Auto adapts as usual.
@@ -521,12 +413,12 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     goneSession.current = id;
     if (fate === "stopped" || fate === "paused_timeout") {
       player?.pause();
-      setReconnect(null);
+      connection.clear();
       setFailure(fate === "stopped" ? { kind: "stopped", message } : { kind: "pausedTimeout" });
       return;
     }
     // Retry and the reconnect attempts start a session themselves.
-    if (failure || reconnect !== null) return;
+    if (failure || connection.reconnect !== null) return;
     if (!player) return;
     if (player.paused || player.ended) carryOnAtPlay.current = id;
     else startAgain();
@@ -660,7 +552,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       case "error": {
         const e = player?.error;
         if (!e) return;
-        if (e.kind === "network") connectionLost(e.detail);
+        if (e.kind === "network") connection.connectionLost(e.detail);
         else unsupported(e.code === "no-picture" ? t("player.noPicture") : e.detail);
       }
     }
@@ -892,7 +784,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
             durationMs={durationMs}
             chapters={info?.chapters ?? file.chapters ?? []}
             subtitlesOn={Boolean(choice.subtitle)}
-            reconnecting={reconnect && !failure ? { attempt: reconnect, total: RECONNECT_ATTEMPTS } : null}
+            reconnecting={connection.reconnect && !failure ? { attempt: connection.reconnect, total: RECONNECT_ATTEMPTS } : null}
             subtitlesMenu={subtitlesMenu}
             audioMenu={audioMenu}
             qualityMenu={qualityMenu}

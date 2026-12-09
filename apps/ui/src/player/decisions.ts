@@ -1,7 +1,7 @@
 // Pure decisions the player screen makes about a stream: which qualities to offer, which
 // renditions to hold or cap, whether the engine can carry on without the server, and whether a
 // progress report says anything new. No React and no page: the logic specs test them directly.
-import type { PlaybackState } from "@/api/playback";
+import type { PlaybackState, PlayerMessage } from "@/api/playback";
 import type { Player, PlayerLevel } from "./types";
 
 /** Quality caps offered in the menu. `auto`: the best this browser plays. */
@@ -65,3 +65,11 @@ export type SentReport = { positionMs: number; state: PlaybackState | null };
 export function reportIsNews(last: SentReport, positionMs: number, state: PlaybackState): boolean {
   return !((last.state === null || state === last.state) && Math.abs(positionMs - last.positionMs) < 1000);
 }
+
+/** Why playback stopped, as the player screen tells it (`PlayerFailure`). */
+export type PlaybackFailure = {
+  kind: "unsupported" | "network" | "server" | "remoteLimit" | "stopped" | "pausedTimeout";
+  detail?: string;
+  /** The message someone stopped the session with. */
+  message?: PlayerMessage | null;
+};

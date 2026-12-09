@@ -1,16 +1,8 @@
-import type { PlayerMessage } from "@/api/playback";
 import { useTranslation } from "react-i18next";
+import type { PlaybackFailure } from "@/player/decisions";
 import { Button } from "./Button";
 import { Disclosure } from "./Disclosure";
 import s from "./PlayerFailure.module.css";
-
-/** Why playback stopped, as the player screen tells it. */
-export type PlaybackFailure = {
-  kind: "unsupported" | "network" | "server" | "remoteLimit" | "stopped" | "pausedTimeout";
-  detail?: string;
-  /** The message someone stopped the session with. */
-  message?: PlayerMessage | null;
-};
 
 /**
  * The message in the middle of the player when playback stops (DESIGN.md §8): what happened in
