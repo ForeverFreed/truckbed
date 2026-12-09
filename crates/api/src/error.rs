@@ -129,10 +129,14 @@ impl From<truckbed_transcode::decision::DecisionError> for ApiError {
 impl From<truckbed_db::DbError> for ApiError {
     fn from(e: truckbed_db::DbError) -> Self {
         use truckbed_db::Refusal as R;
-        if e.is_unique_violation() {
-            return ApiError::conflict(e.to_string());
-        }
         match e {
+            // The database layer names what is taken.
+            truckbed_db::DbError::Conflict(_) => ApiError::conflict(e.to_string()),
+            // A raw constraint message names tables and columns: log it, answer plainly.
+            e if e.is_unique_violation() => {
+                tracing::info!("unique constraint violated: {e}");
+                ApiError::conflict("already exists")
+            }
             truckbed_db::DbError::Refused(refusal) => match refusal {
                 R::RoleNotFound | R::UnknownLibrary(_) | R::FullAccessRole | R::UnknownTheme(_) => {
                     ApiError::bad_request(refusal.to_string())
@@ -170,5 +174,34 @@ impl From<truckbed_auth::AuthError> for ApiError {
             truckbed_auth::AuthError::Db(e) => e.into(),
             other => ApiError::internal(other),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use truckbed_db::{Db, DbError, sqlx};
+
+    #[tokio::test]
+    async fn unique_violations_keep_table_names_out_of_the_answer() {
+        let db = Db::in_memory().await.unwrap();
+        sqlx::query("CREATE TEMP TABLE secret_table (secret_column TEXT UNIQUE)")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let insert = || {
+            sqlx::query("INSERT INTO secret_table (secret_column) VALUES ('x')").execute(db.pool())
+        };
+        insert().await.unwrap();
+        let raw = DbError::from(insert().await.unwrap_err());
+        assert!(raw.is_unique_violation(), "{raw}");
+        let error = ApiError::from(raw);
+        assert_eq!(error.status, StatusCode::CONFLICT);
+        assert_eq!(error.code(), "conflict");
+        assert_eq!(error.message(), "already exists");
+
+        let named = ApiError::from(DbError::Conflict("username `sam`".into()));
+        assert_eq!(named.status, StatusCode::CONFLICT);
+        assert_eq!(named.message(), "already exists: username `sam`");
     }
 }
