@@ -281,6 +281,8 @@ pub async fn start(
     state
         .playbacks
         .set_policy(crate::config::playback_policy(settings));
+    // Only lists the libraries: the watches are set up in the background while the server
+    // starts listening and answering.
     state.sync_watcher().await;
 
     // Expired sessions pile up otherwise.
