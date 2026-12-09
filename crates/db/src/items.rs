@@ -1,7 +1,7 @@
 //! `items` and everything hanging off them: external ids, images, media files, streams and
 //! external subtitles.
 
-use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite};
+use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite, SqliteConnection, Transaction};
 use truckbed_core::model::{ImageKind, ItemKind, StreamKind};
 
 use crate::{Db, Result, json_list, now_ms, parse_enum, to_json_list};
@@ -225,6 +225,14 @@ pub async fn upgrade_sort_titles(db: &Db) -> Result<u64> {
 /// Inserts an item, or updates its file-system facts if `identity` already exists.
 /// Returns `(id, created)`. Titles from metadata are never overwritten by a rescan.
 pub async fn upsert_scanned(db: &Db, item: &ScannedItem<'_>) -> Result<(i64, bool)> {
+    upsert_scanned_on(&mut *db.pool().acquire().await?, item).await
+}
+
+/// [`upsert_scanned`] on the caller's connection (a [`ScanBatch`]'s transaction).
+async fn upsert_scanned_on(
+    conn: &mut SqliteConnection,
+    item: &ScannedItem<'_>,
+) -> Result<(i64, bool)> {
     let now = now_ms();
     // Insert first and fall back to updating, so concurrent scans can't both insert.
     let inserted: Option<i64> = sqlx::query_scalar(
@@ -246,7 +254,7 @@ pub async fn upsert_scanned(db: &Db, item: &ScannedItem<'_>) -> Result<(i64, boo
     .bind(item.path)
     .bind(now)
     .bind(now)
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *conn)
     .await?;
     if let Some(id) = inserted {
         return Ok((id, true));
@@ -271,7 +279,7 @@ pub async fn upsert_scanned(db: &Db, item: &ScannedItem<'_>) -> Result<(i64, boo
     .bind(now)
     .bind(item.library_id)
     .bind(item.identity)
-    .fetch_one(db.pool())
+    .fetch_one(&mut *conn)
     .await?;
     Ok((id, false))
 }
@@ -1246,6 +1254,16 @@ fn like_escape(s: &str) -> String {
 // ---- external ids -------------------------------------------------------------------------
 
 pub async fn set_external_id(db: &Db, item_id: i64, provider: &str, value: &str) -> Result<()> {
+    set_external_id_on(&mut *db.pool().acquire().await?, item_id, provider, value).await
+}
+
+/// [`set_external_id`] on the caller's connection (a [`ScanBatch`]'s transaction).
+async fn set_external_id_on(
+    conn: &mut SqliteConnection,
+    item_id: i64,
+    provider: &str,
+    value: &str,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO item_external_ids (item_id, provider, value) VALUES (?, ?, ?)
          ON CONFLICT (item_id, provider) DO UPDATE SET value = excluded.value",
@@ -1253,7 +1271,7 @@ pub async fn set_external_id(db: &Db, item_id: i64, provider: &str, value: &str)
     .bind(item_id)
     .bind(provider)
     .bind(value)
-    .execute(db.pool())
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -1392,11 +1410,26 @@ pub async fn upsert_file(
     size: i64,
     mtime_ms: i64,
 ) -> Result<(i64, FileChange)> {
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let result = upsert_file_on(&mut tx, item_id, path, size, mtime_ms).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// [`upsert_file`] in the caller's transaction, which holds the write lock: it reads the
+/// file's row, then writes it.
+async fn upsert_file_on(
+    tx: &mut Transaction<'_, Sqlite>,
+    item_id: i64,
+    path: &str,
+    size: i64,
+    mtime_ms: i64,
+) -> Result<(i64, FileChange)> {
     let now = now_ms();
     let existing: Option<(i64, i64, i64)> =
         sqlx::query_as("SELECT id, size, mtime_ms FROM media_files WHERE path = ?")
             .bind(path)
-            .fetch_optional(db.pool())
+            .fetch_optional(&mut **tx)
             .await?;
     match existing {
         Some((id, old_size, old_mtime)) => {
@@ -1417,7 +1450,7 @@ pub async fn upsert_file(
             .bind(changed)
             .bind(now)
             .bind(id)
-            .execute(db.pool())
+            .execute(&mut **tx)
             .await?;
             let change = if changed {
                 FileChange::Modified
@@ -1437,7 +1470,7 @@ pub async fn upsert_file(
             .bind(mtime_ms)
             .bind(now)
             .bind(now)
-            .fetch_one(db.pool())
+            .fetch_one(&mut **tx)
             .await?;
             Ok((id, FileChange::Added))
         }
@@ -1823,22 +1856,41 @@ pub async fn set_external_subtitles(
     subs: &[NewExternalSubtitle],
 ) -> Result<()> {
     let stored = external_subtitles(db, file_id).await?;
-    if stored.len() == subs.len() && subs.iter().all(|s| stored.iter().any(|e| s.matches(e))) {
+    if same_subtitles(&stored, subs) {
         return Ok(());
     }
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    set_external_subtitles_on(&mut tx, file_id, subs).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Whether `subs` is the set `stored` holds already.
+fn same_subtitles(stored: &[ExternalSubtitle], subs: &[NewExternalSubtitle]) -> bool {
+    stored.len() == subs.len() && subs.iter().all(|s| stored.iter().any(|e| s.matches(e)))
+}
+
+/// [`set_external_subtitles`] in the caller's transaction, which holds the write lock.
+async fn set_external_subtitles_on(
+    tx: &mut Transaction<'_, Sqlite>,
+    file_id: i64,
+    subs: &[NewExternalSubtitle],
+) -> Result<()> {
     let existing: Vec<ExternalSubtitle> = sqlx::query_as(
         "SELECT id, file_id, path, codec, language, is_forced, is_hearing_impaired
          FROM external_subtitles WHERE file_id = ?",
     )
     .bind(file_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
+    if same_subtitles(&existing, subs) {
+        return Ok(());
+    }
     for e in &existing {
         if !subs.iter().any(|s| s.path == e.path) {
             sqlx::query("DELETE FROM external_subtitles WHERE id = ?")
                 .bind(e.id)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
         }
     }
@@ -1859,11 +1911,68 @@ pub async fn set_external_subtitles(
         .bind(&s.language)
         .bind(s.is_forced)
         .bind(s.is_hearing_impaired)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
-    tx.commit().await?;
     Ok(())
+}
+
+/// The scanner's writes for one title (a movie, or a series with its seasons and
+/// episodes): items, their external ids, files and sidecar subtitle sets, in one
+/// `BEGIN IMMEDIATE` transaction. Nothing is written unless [`Self::commit`] is reached;
+/// dropped before that, the batch rolls back.
+///
+/// The batch holds a connection: call no other function of this crate while it is open.
+pub struct ScanBatch {
+    tx: Transaction<'static, Sqlite>,
+}
+
+impl ScanBatch {
+    pub async fn begin(db: &Db) -> Result<Self> {
+        Ok(Self {
+            tx: db.pool().begin_with("BEGIN IMMEDIATE").await?,
+        })
+    }
+
+    /// [`upsert_scanned`] in the batch.
+    pub async fn upsert_scanned(&mut self, item: &ScannedItem<'_>) -> Result<(i64, bool)> {
+        upsert_scanned_on(&mut self.tx, item).await
+    }
+
+    /// [`set_external_id`] in the batch.
+    pub async fn set_external_id(
+        &mut self,
+        item_id: i64,
+        provider: &str,
+        value: &str,
+    ) -> Result<()> {
+        set_external_id_on(&mut self.tx, item_id, provider, value).await
+    }
+
+    /// [`upsert_file`] in the batch.
+    pub async fn upsert_file(
+        &mut self,
+        item_id: i64,
+        path: &str,
+        size: i64,
+        mtime_ms: i64,
+    ) -> Result<(i64, FileChange)> {
+        upsert_file_on(&mut self.tx, item_id, path, size, mtime_ms).await
+    }
+
+    /// [`set_external_subtitles`] in the batch.
+    pub async fn set_external_subtitles(
+        &mut self,
+        file_id: i64,
+        subs: &[NewExternalSubtitle],
+    ) -> Result<()> {
+        set_external_subtitles_on(&mut self.tx, file_id, subs).await
+    }
+
+    pub async fn commit(self) -> Result<()> {
+        self.tx.commit().await?;
+        Ok(())
+    }
 }
 
 pub async fn external_subtitles(db: &Db, file_id: i64) -> Result<Vec<ExternalSubtitle>> {
