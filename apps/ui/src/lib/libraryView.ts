@@ -108,20 +108,26 @@ export function parseView(params: URLSearchParams): LibraryViewState {
 function parseFilter(raw: string | null): FilterGroup | null {
   if (!raw) return null;
   try {
-    const g = JSON.parse(raw) as FilterGroup;
+    const g: unknown = JSON.parse(raw);
     return isGroup(g) ? g : null;
   } catch {
     return null;
   }
 }
 
+const isRule = (r: unknown): boolean => {
+  if (typeof r !== "object" || r === null) return false;
+  const x: Partial<FilterRule> = r;
+  return typeof x.field === "string" && typeof x.op === "string";
+};
+
 const isGroup = (g: unknown): g is FilterGroup => {
-  const x = g as FilterGroup | null;
+  if (typeof g !== "object" || g === null) return false;
+  const x: Partial<FilterGroup> = g;
   return (
-    Boolean(x) &&
-    (x!.match === "all" || x!.match === "any") &&
-    (x!.rules ?? []).every((r) => r && typeof r.field === "string" && typeof r.op === "string") &&
-    (x!.groups ?? []).every(isGroup)
+    (x.match === "all" || x.match === "any") &&
+    (x.rules === undefined || (Array.isArray(x.rules) && x.rules.every(isRule))) &&
+    (x.groups === undefined || (Array.isArray(x.groups) && x.groups.every(isGroup)))
   );
 };
 
@@ -174,7 +180,7 @@ export type GenreKey = { genre: string | null };
 
 /** Stable cache key for a view, or one of its genre sections (everything that changes the server's answer). */
 export function viewKey(v: LibraryViewState, section?: GenreKey): string {
-  return JSON.stringify([v.sort, v.order, v.q, libraryQueryParams(v, section)]);
+  return JSON.stringify(libraryQueryParams(v, section));
 }
 
 export function activeFilterCount(f: LibraryFilters): number {
