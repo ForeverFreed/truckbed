@@ -329,6 +329,33 @@ test("Auto gives up on a stream it can't switch down from when it keeps stalling
   await leavePlayer(page);
 });
 
+test("leaving the player stops the browser loading the file it played directly", async ({ page }) => {
+  const movie = await setUp(page, "player-direct-release");
+  // The samples are MKV, which the browser never plays directly: the server's answer is changed
+  // to direct play of a file whose download never finishes (the session itself is real).
+  await page.route("**/api/v1/items/*/playback", async (route) => {
+    const res = await route.fetch();
+    expect(res.status()).toBe(200);
+    const info = (await res.json()) as { subtitles: { format: string; url?: string | null }[] };
+    expect(info.subtitles.some((x) => x.format === "text" && x.url), "a text subtitle in the sample (dev/scripts/gen-media.sh)").toBe(true);
+    await route.fulfill({ status: 200, json: { ...info, mode: "direct", url: "/direct-release/movie.mp4" } });
+  });
+  await page.route("**/direct-release/**", () => {});
+  await openPlayer(page, movie);
+  const video = () =>
+    page.evaluate(() => {
+      const v = (window as unknown as { __video?: HTMLVideoElement }).__video;
+      return v ? { src: v.getAttribute("src"), tracks: v.querySelectorAll("track").length, network: v.networkState } : null;
+    });
+  // The element loads the file and has the subtitles as tracks.
+  await expect.poll(() => page.evaluate(() => document.querySelector("video")?.getAttribute("src") ?? "")).toContain("/direct-release/movie.mp4");
+  await page.evaluate(() => ((window as unknown as { __video?: HTMLVideoElement }).__video = document.querySelector("video")!));
+  expect((await video())!.tracks).toBeGreaterThan(0);
+  await leavePlayer(page);
+  // The element left behind loads nothing: no source, no tracks.
+  await expect.poll(video).toEqual({ src: null, tracks: 0, network: 0 });
+});
+
 /** Records the capabilities each playback request asked for. */
 function recordCaps(page: Page) {
   const caps: { maxHeight?: number | null }[] = [];
