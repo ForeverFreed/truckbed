@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { isTv } from "@/lib/tv";
+import { tokenPx } from "@/lib/tokens";
 import { IconButton } from "./Button";
 import s from "./Row.module.css";
 
@@ -84,8 +84,5 @@ export function RowItem({ children }: { children: ReactNode }) {
   return <li className={s.item}>{children}</li>;
 }
 
-const ROW_WIDTH = { poster: 180, landscape: 320 } as const;
-const TV_ROW_WIDTH = { poster: 300, landscape: 540 } as const;
-
-/** A row card's width per shape, for image requests (about the CSS's; bigger in 10-foot mode). */
-export const rowWidth = (shape: "poster" | "landscape") => (isTv() ? TV_ROW_WIDTH : ROW_WIDTH)[shape];
+/** A row card's widest, per shape, for image requests: the CSS's own maximum (bigger in 10-foot mode). */
+export const rowWidth = (shape: "poster" | "landscape") => (shape === "poster" ? tokenPx("--poster-max", 200) : tokenPx("--landscape-max", 360));

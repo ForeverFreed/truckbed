@@ -9,6 +9,7 @@ import { Icon } from "./Icon";
 import { Menu, MenuCheckboxItem, MenuLabel } from "./Menu";
 import { Skeleton } from "./Skeleton";
 import s from "./DataTable.module.css";
+import { tokenPx } from "@/lib/tokens";
 import { isTv } from "@/lib/tv";
 
 export type TableSelection<T> = {
@@ -35,7 +36,6 @@ export type Column<T> = {
   render: (row: T) => ReactNode;
 };
 
-const ROW_HEIGHT = 48;
 /** The widest a column can be dragged or keyed to, in px. */
 const MAX_WIDTH = 1200;
 
@@ -108,6 +108,8 @@ export function DataTable<T>({
   // Default widths are for 1× type; 10-foot mode's text is 1.5× (DESIGN.md §12.4). Widths a
   // user dragged are remembered per device, so they're already the TV's.
   const scale = isTv() ? 1.5 : 1;
+  // A row is as tall as a large control (`--control-lg`), which 10-foot mode makes taller.
+  const rowHeight = tokenPx("--control-lg", 48);
   const widthOf = (c: Column<T>) => Math.max((c.minWidth ?? 60) * scale, widths[c.id] ?? c.width * scale);
   const shown = visible.map((id) => columns.find((c) => c.id === id)).filter((c): c is Column<T> => Boolean(c));
   // The title column (first) takes spare room; the last track holds the columns menu.
@@ -133,7 +135,7 @@ export function DataTable<T>({
 
   const virtualizer = useWindowVirtualizer({
     count,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 10,
     scrollMargin: offsetTop,
     onChange: (v) => {
@@ -213,7 +215,7 @@ export function DataTable<T>({
             const style = {
               gridTemplateColumns: template,
               transform: `translateY(${v.start - virtualizer.options.scrollMargin}px)`,
-              blockSize: ROW_HEIGHT,
+              blockSize: rowHeight,
             };
             const heading = headingAt?.(v.index);
             if (heading !== undefined)

@@ -56,6 +56,7 @@ import { useFileDetails } from "@/lib/session";
 import { createSelection, SelectionContext, useSelectedCount, useSelecting, type Selection } from "@/lib/selection";
 import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
+import { tokenPx } from "@/lib/tokens";
 import { useDraft } from "@/lib/useDraft";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { isWatched } from "@/lib/useWatchedToggle";
@@ -674,8 +675,7 @@ function useSelectionKeys(selection: Selection, libraryId: number, view: Library
   }, [selection, libraryId, view]);
 }
 
-const GAP = 16;
-/** Title + subtitle lines under each poster (MediaCard). */
+/** Title + subtitle lines under each poster (MediaCard), at 1rem type. */
 const CAPTION = 52;
 /** A group's heading row in the grid, at 1rem type. */
 const HEADING = 56;
@@ -730,9 +730,13 @@ function PosterGrid({ pages }: { pages: ViewPages }) {
     return () => ro.disconnect();
   }, []);
 
-  const min = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--poster-min")) || 140;
-  const cols = Math.max(2, Math.floor((width + GAP) / (min + GAP)));
-  const cardWidth = width > 0 ? (width - GAP * (cols - 1)) / cols : min;
+  // The same tokens as the CSS: the cards' least width, the gap between them (Library.module.css
+  // `.row`) and between rows (Grid.module.css `.posters`).
+  const min = tokenPx("--poster-min", 140);
+  const gap = tokenPx("--space-4", 16);
+  const rowGap = tokenPx("--space-5", 24);
+  const cols = Math.max(2, Math.floor((width + gap) / (min + gap)));
+  const cardWidth = width > 0 ? (width - gap * (cols - 1)) / cols : min;
   // The caption and headings are in rem: 10-foot mode's bigger type makes them taller.
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
   const rowHeight = Math.round(cardWidth * 1.5 + CAPTION * rem);
@@ -746,7 +750,7 @@ function PosterGrid({ pages }: { pages: ViewPages }) {
 
   const virtualizer = useWindowVirtualizer({
     count: rowCount,
-    estimateSize: (r) => ("heading" in rowAt(r) ? headingHeight : rowHeight + GAP + 8),
+    estimateSize: (r) => ("heading" in rowAt(r) ? headingHeight : rowHeight + rowGap),
     overscan: 3,
     scrollMargin: offsetTop,
     onChange: (v) => {

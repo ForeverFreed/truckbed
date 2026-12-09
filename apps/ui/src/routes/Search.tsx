@@ -12,6 +12,7 @@ import { MediaCard } from "@/components/MediaCard";
 import { Page } from "@/components/Page";
 import { PluginSlotSection } from "@/components/PluginSlotSection";
 import { PullToRefresh } from "@/components/PullToRefresh";
+import { rowWidth } from "@/components/Row";
 import { Delayed, Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { cx } from "@/lib/cx";
@@ -101,7 +102,7 @@ export default function Search() {
           <ul className={grid.posters} data-nav-group="grid">
             {results.data.map((item) => (
               <li key={item.id}>
-                <MediaCard item={item} width={200} shape="poster" />
+                <MediaCard item={item} width={rowWidth("poster")} shape="poster" />
               </li>
             ))}
           </ul>
