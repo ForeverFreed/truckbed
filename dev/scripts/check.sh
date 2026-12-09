@@ -114,11 +114,8 @@ image_part() {
 
     step "tests that need real tools (ffmpeg, ffprobe, the built plugins)"
     # Synthetic sample media for the tests that run the real ffprobe and ffmpeg.
-    # Regenerated when it predates the newest samples (the subtitle clip, the many/ library's .nfo
-    # files).
-    if [ ! -f "/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv" ] || [ ! -f "/state/media/many/Amber Archive (1980)/movie.nfo" ]; then
-        dev/scripts/gen-media.sh /state/media
-    fi
+    # Regenerated when its version stamp is missing or differs from gen-media.sh's.
+    dev/scripts/gen-media.sh --ensure /state/media
     dev/scripts/plugins.sh
     # These are #[ignore]d, so a plain `cargo test` shows them as ignored instead of passed. Three
     # stay out, by name: two need a GPU (dev/hwtest runs them), one needs the network.

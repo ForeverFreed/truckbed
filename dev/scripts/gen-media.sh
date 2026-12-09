@@ -10,9 +10,26 @@
 #   many/    260 one-second movies sharing one file (hard links): a library big enough to
 #            scroll, page and virtualize in UI tests; a movie.nfo gives each a release date
 #            and genres (none for the Garden titles), so it can be grouped by genre
+#
+# A stamp file (.version) in the output folder records which sample set the folder holds, and is
+# written last. `gen-media.sh --ensure [dir]` generates only when the stamp is missing or differs
+# from MEDIA_VERSION, which is bumped whenever the samples change. check.sh, ui-e2e.sh and
+# dev/hwtest use it.
 set -euo pipefail
 
+MEDIA_VERSION=1
+
+ENSURE=
+if [ "${1:-}" = --ensure ]; then
+    ENSURE=1
+    shift
+fi
 OUT="${1:-/state/media}"
+if [ -n "$ENSURE" ] && [ "$(cat "$OUT/.version" 2>/dev/null || true)" = "$MEDIA_VERSION" ]; then
+    exit 0
+fi
+# An interrupted run must not look current.
+rm -f "$OUT/.version"
 DUR="${TRUCKBED_DEV_MEDIA_SECONDS:-20}"
 mkdir -p "$OUT"
 # libnuma inside the container prints harmless "set_mempolicy" noise from x265; drop it.
@@ -167,3 +184,4 @@ rm "$seed"
 echo "sample media in $OUT:"
 find "$OUT" -type f -not -path "$OUT/many/*" | sort | sed "s|^$OUT/|  |"
 echo "  many/: $n one-second titles"
+echo "$MEDIA_VERSION" >"$OUT/.version"
