@@ -31,10 +31,11 @@ import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
 import { platform } from "@/platform";
 import { detectCapabilities, screenHeight } from "@/platform/capabilities";
-import { createPlayer, type Player as Engine, type PlayerEvent, type PlayerLevel } from "@/player";
+import type { PlayerEvent, PlayerLevel } from "@/player";
 import { bestLevelAtMost, canKeepPlaying, levelCap, playbackState, QUALITIES, reportIsNews, type QualityId, type SentReport } from "@/player/decisions";
 import { burnsIn, engineSubtitles, mediaMetadata, withToken } from "@/player/source";
 import { StallWatch } from "@/player/stalls";
+import { useCastAvailable, usePlayerEngine } from "@/player/useEngine";
 import s from "./Player.module.css";
 
 /**
@@ -75,20 +76,6 @@ type Choice = {
   /** Ask for a stream with qualities to switch between: set when Auto gives up on one without (see `StallWatch`). */
   adaptive: boolean;
 };
-
-/**
- * Whether the player can send the current source to another screen (the browser's Remote
- * Playback API: Chromium on Android, some TVs; plain files only). `source` identifies it.
- */
-function useCastAvailable(player: Engine | null, source: string | null): boolean {
-  // Keyed by source, so a new stream starts out unavailable until the player says otherwise.
-  const [available, setAvailable] = useState<{ source: string; available: boolean } | null>(null);
-  useEffect(() => {
-    if (!player?.cast || !source) return;
-    return player.cast.watch((a) => setAvailable({ source, available: a }));
-  }, [player, source]);
-  return Boolean(source && available?.source === source && available.available);
-}
 
 export default function Player({ id }: { id: number }) {
   const navigate = useNavigate();
@@ -144,18 +131,9 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const { t } = useTranslation();
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
-  /** The engine (`@/player`): the browser's, or a shell's native player. */
-  const [player, setPlayer] = useState<Engine | null>(null);
-  const playerRef = useRef<Engine | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
+  /** The engine (`@/player`): the browser's, or a shell's native player, and what it plays. */
+  const { player, stream } = usePlayerEngine(videoRef);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  /** What the engine plays: its name, the renditions, the viewer's pick (-1: Auto) and the height playing (ABR). */
-  const [stream, setStream] = useState<{ engine: string; levels: readonly PlayerLevel[]; level: number; height: number | null }>({
-    engine: "",
-    levels: [],
-    level: -1,
-    height: null,
-  });
   const { levels, height: levelHeight } = stream;
   /** Renditions to choose between: a single one is nothing to switch to. */
   const ladder = levels.length > 1 ? levels : NO_LEVELS;
@@ -179,8 +157,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const pendingSeek = useRef(0);
   const triedTranscode = useRef(false);
   const lastInput = useRef<"pointer" | "key">("pointer");
-  /** Shortcut targets from the latest render (the key listener below is long-lived). */
-  const keyActionsRef = useRef<PlayerKeyActions>({ cycleSubtitles: () => {}, cycleAudio: () => {}, next: () => {}, chapters: [] });
   const [params] = useSearchParams();
   const user = useUser();
   // Playing from a playlist (`?playlist=`): the player holds it as its queue, and the queue's
@@ -251,29 +227,12 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const burnKey = subtitleTrack && burnsIn(subtitleTrack, choice.burn) ? subtitleTrack.key : null;
   const castAvailable = useCastAvailable(player, info?.url ?? null);
 
-  // The engine lives as long as the player screen; it claims the remote's media keys meanwhile.
-  useEffect(() => {
-    const p = createPlayer(videoRef.current!);
-    playerRef.current = p;
-    setPlayer(p);
-    platform.mediaKeys(true);
-    const offStream = p.on("stream", () =>
-      setStream({ engine: p.engine, levels: [...p.levels], level: p.level, height: p.levels[p.playingLevel]?.height ?? null }),
-    );
-    return () => {
-      offStream();
-      platform.mediaKeys(false);
-      p.destroy();
-    };
-  }, []);
-
   /** The connection failed, or failed again: quiet while there's buffer, else the next retry, and the message after the last. */
   const connectionLost = (detail?: string) => {
     if (detail) lostDetail.current = detail;
-    const p = playerRef.current;
     if (!reconnect) {
       // An engine that can't carry on loading has stopped at the error: its buffer is no use.
-      setReconnect(p?.retry && canKeepPlaying(p) ? 0 : 1);
+      setReconnect(player?.retry && canKeepPlaying(player) ? 0 : 1);
     } else if (reconnect < RECONNECT_ATTEMPTS) {
       setReconnect(reconnect + 1);
     } else {
@@ -440,8 +399,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
 
   /** Before a restart: pick up where playback is now, and drop the last failure. */
   const resume = () => {
-    const p = playerRef.current;
-    if (p && p.currentTime > 0) setStartAt(p.currentTime * 1000);
+    if (player && player.currentTime > 0) setStartAt(player.currentTime * 1000);
     setFailure(null);
   };
 
@@ -561,24 +519,22 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     // A start that is out brings a new session by itself; a later report asks again if not.
     if (id !== sessionRef.current || goneSession.current === id || starting.current) return;
     goneSession.current = id;
-    const p = playerRef.current;
     if (fate === "stopped" || fate === "paused_timeout") {
-      p?.pause();
+      player?.pause();
       setReconnect(null);
       setFailure(fate === "stopped" ? { kind: "stopped", message } : { kind: "pausedTimeout" });
       return;
     }
     // Retry and the reconnect attempts start a session themselves.
     if (failure || reconnect !== null) return;
-    if (!p) return;
-    if (p.paused || p.ended) carryOnAtPlay.current = id;
+    if (!player) return;
+    if (player.paused || player.ended) carryOnAtPlay.current = id;
     else startAgain();
   });
 
   /** Playing again after the session ended while paused: this is when the new one starts. */
   const carryOn = () => {
-    const p = playerRef.current;
-    if (!carryOnAtPlay.current || !p || p.paused || p.ended) return;
+    if (!carryOnAtPlay.current || !player || player.paused || player.ended) return;
     const current = carryOnAtPlay.current === sessionRef.current && !starting.current;
     carryOnAtPlay.current = null;
     if (current) startAgain();
@@ -590,7 +546,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
    * says nothing new.
    */
   const report = useEffectEvent(({ always = false, keepalive = false, atEnd = false } = {}) => {
-    const p = playerRef.current;
+    const p = player;
     // Before the stream is ready the engine's position isn't the playback's: sending it could
     // replace the position to resume at.
     if (!p || !streamReady.current) return;
@@ -636,74 +592,6 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     };
   }, []);
 
-  // Esc (or a TV remote's Back) dismisses a message, then goes back; in full screen the
-  // browser leaves full screen first, and open menus close themselves. Other keys:
-  // `handlePlayerKey`.
-  const messageShowing = messages.length > 0;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      lastInput.current = "key";
-      setIdle(false);
-      if (e.defaultPrevented) return;
-      if ((e.key === "i" || e.key === "I") && !e.altKey && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault();
-        setIdle(false);
-        setShowPlaybackInfo((v) => !v);
-        return;
-      }
-      // A remote's Back (webOS, Tizen, Backspace) works like Esc, but also closes menus and
-      // leaves full screen by leaving the player.
-      if (e.key === "Escape" || platform.isBackKey(e)) {
-        // A message over the picture closes before anything else.
-        if (messageShowing) {
-          e.preventDefault();
-          setMessages((m) => m.slice(1));
-          return;
-        }
-        if (showPlaybackInfo) {
-          setShowPlaybackInfo(false);
-          return;
-        }
-        if (menuOpen) {
-          if (e.key !== "Escape") {
-            e.preventDefault();
-            closeOverlay();
-          }
-          return;
-        }
-        if (platform.fullscreen.active() && e.key === "Escape") return;
-        e.preventDefault();
-        onBack();
-        return;
-      }
-      if (dpad(e, rootRef.current)) {
-        e.preventDefault();
-        return;
-      }
-      if (handlePlayerKey(e, playerRef.current, rootRef.current, keyActionsRef.current)) e.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onBack, menuOpen, showPlaybackInfo, messageShowing]);
-
-  // Hide the controls after 3 s without input while playing (DESIGN.md §8). Keyboard and
-  // remote focus keeps them up; focus left behind by a mouse click doesn't.
-  useEffect(() => {
-    if (idle || menuOpen) return;
-    const timer = window.setTimeout(() => {
-      if (!playerRef.current || playerRef.current.paused) return;
-      const active = document.activeElement as HTMLElement | null;
-      const root = rootRef.current;
-      if (active && root && active !== root && root.contains(active)) {
-        // On a TV the controls hide with focus on the player, so Left/Right seek again.
-        if (isTv()) root.focus({ preventScroll: true });
-        else if (lastInput.current === "pointer") active.blur();
-      }
-      setIdle(true);
-    }, 3000);
-    return () => window.clearTimeout(timer);
-  }, [idle, menuOpen]);
-
   // Show the chosen subtitle the engine draws (WebVTT, or its own format), at the chosen timing.
   const showKey = subtitleTrack && !burnKey && (subtitleTrack.nativeUrl || subtitleTrack.format === "text") ? subtitleTrack.key : null;
   useEffect(() => player?.setSubtitle(showKey), [player, showKey]);
@@ -717,12 +605,13 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
 
   // Subtitle timing for burn-in: the server redraws the stream, so restart once the user
   // stops stepping rather than on every step.
+  const settleOffset = useEffectEvent(() => {
+    resume();
+    setBurnOffsetMs(subtitleOffsetMs);
+  });
   useEffect(() => {
     if (!burnKey || subtitleOffsetMs === burnOffsetMs) return;
-    const timer = window.setTimeout(() => {
-      resume();
-      setBurnOffsetMs(subtitleOffsetMs);
-    }, OFFSET_SETTLE_MS);
+    const timer = window.setTimeout(settleOffset, OFFSET_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [burnKey, subtitleOffsetMs, burnOffsetMs]);
 
@@ -839,9 +728,75 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     next: goNext,
     chapters: info?.chapters ?? file?.chapters ?? [],
   };
-  useEffect(() => {
-    keyActionsRef.current = keyActions;
+
+  // Esc (or a TV remote's Back) dismisses a message, then goes back; in full screen the
+  // browser leaves full screen first, and open menus close themselves. Other keys:
+  // `handlePlayerKey`.
+  const messageShowing = messages.length > 0;
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    lastInput.current = "key";
+    setIdle(false);
+    if (e.defaultPrevented) return;
+    if ((e.key === "i" || e.key === "I") && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      setIdle(false);
+      setShowPlaybackInfo((v) => !v);
+      return;
+    }
+    // A remote's Back (webOS, Tizen, Backspace) works like Esc, but also closes menus and
+    // leaves full screen by leaving the player.
+    if (e.key === "Escape" || platform.isBackKey(e)) {
+      // A message over the picture closes before anything else.
+      if (messageShowing) {
+        e.preventDefault();
+        setMessages((m) => m.slice(1));
+        return;
+      }
+      if (showPlaybackInfo) {
+        setShowPlaybackInfo(false);
+        return;
+      }
+      if (menuOpen) {
+        if (e.key !== "Escape") {
+          e.preventDefault();
+          closeOverlay();
+        }
+        return;
+      }
+      if (platform.fullscreen.active() && e.key === "Escape") return;
+      e.preventDefault();
+      onBack();
+      return;
+    }
+    if (dpad(e, root)) {
+      e.preventDefault();
+      return;
+    }
+    if (handlePlayerKey(e, player, root, keyActions)) e.preventDefault();
   });
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
+  // Hide the controls after 3 s without input while playing (DESIGN.md §8). Keyboard and
+  // remote focus keeps them up; focus left behind by a mouse click doesn't.
+  const hideControls = useEffectEvent(() => {
+    if (!player || player.paused) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && root && active !== root && root.contains(active)) {
+      // On a TV the controls hide with focus on the player, so Left/Right seek again.
+      if (isTv()) root.focus({ preventScroll: true });
+      else if (lastInput.current === "pointer") active.blur();
+    }
+    setIdle(true);
+  });
+  useEffect(() => {
+    if (idle || menuOpen) return;
+    const timer = window.setTimeout(hideControls, 3000);
+    return () => window.clearTimeout(timer);
+  }, [idle, menuOpen]);
 
   const topBar = (
     <div className={s.top}>
@@ -899,10 +854,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   return (
     <PortalContainer.Provider value={root}>
       <div
-        ref={(el) => {
-          rootRef.current = el;
-          setRoot(el);
-        }}
+        ref={setRoot}
         className={cx(s.player, idle && s.idle, underPage && s.underPage)}
         // Over video: dark whatever the theme (styles/themes.css).
         data-on-media=""
@@ -928,7 +880,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           playsInline
           preload="auto"
           onClick={() => togglePlay(player)}
-          onDoubleClick={() => platform.fullscreen.toggle(rootRef.current)}
+          onDoubleClick={() => platform.fullscreen.toggle(root)}
         />
         {topBar}
         <PlayerNotices stopping={stopping} messages={messages} onDismiss={dismissMessage} />
@@ -936,7 +888,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           <PlayerControls
             hidden={idle}
             player={player}
-            rootRef={rootRef}
+            root={root}
             durationMs={durationMs}
             chapters={info?.chapters ?? file.chapters ?? []}
             subtitlesOn={Boolean(choice.subtitle)}

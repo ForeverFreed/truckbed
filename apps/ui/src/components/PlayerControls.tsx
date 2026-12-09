@@ -12,7 +12,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { formatClock } from "@/lib/format";
 import { chapterAt, neighborChapterStartSec, type ChapterMarker } from "@/lib/playerMedia";
@@ -100,7 +100,8 @@ export function PlayerControls(props: {
   /** Faded out (idle while playing); focus inside brings them back. */
   hidden?: boolean;
   player: Player | null;
-  rootRef: RefObject<HTMLDivElement | null>;
+  /** The player screen (full screen, the busy state). */
+  root: HTMLElement | null;
   durationMs: number | null;
   chapters: readonly ChapterMarker[];
   /** The subtitles menu (a `Menu` whose trigger is the subtitles button). */
@@ -136,12 +137,12 @@ export function PlayerControls(props: {
   const toggle = () => togglePlay(props.player);
 
   // Busy state for assistive tech, on the player as a whole.
+  const { root } = props;
   useEffect(() => {
-    const root = props.rootRef.current;
     if (!root) return;
     if (s0.loading) root.setAttribute("aria-busy", "true");
     else root.removeAttribute("aria-busy");
-  }, [s0.loading, props.rootRef]);
+  }, [s0.loading, root]);
 
   // While starting, the play/pause button shows the intent (playing), not `paused`.
   const showPlay = s0.paused && !s0.loading;
@@ -236,7 +237,7 @@ export function PlayerControls(props: {
               label={full ? t("player.exitFullscreen") : t("player.fullscreen")}
               variant="overlay"
               size="lg"
-              onClick={() => platform.fullscreen.toggle(props.rootRef.current)}
+              onClick={() => platform.fullscreen.toggle(props.root)}
             />
           </div>
         </div>
