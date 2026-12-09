@@ -167,7 +167,7 @@ impl LibraryManager {
         manager
     }
 
-    fn new(
+    pub(crate) fn new(
         db: Db,
         bus: EventBus,
         options: ScanOptions,

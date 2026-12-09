@@ -38,6 +38,21 @@ learn what it decodes; the rest is decoded on the processor and encoded on the c
 several NVIDIA cards, the first is used. HDR video is tone-mapped on the card too (through
 OpenCL, which the Container Toolkit passes in with the card).
 
+## Graphics card device
+
+`transcoding.vaapi_device`: a render node such as `/dev/dri/renderD129`; empty by default.
+
+Only AMD and Intel cards (VAAPI) use it. Empty, the server takes the first render node it
+finds (`/dev/dri/renderD*`, in name order); Server → Transcoding offers the ones it found. On a
+machine with several cards, `ls -l /dev/dri/by-path` shows which render node belongs to which
+card (by PCI address). In Docker, the node must be passed in (`--device /dev/dri`, or only
+that node).
+
+With `hardware_acceleration` on `auto`, an NVIDIA card whose driver is present is tried first,
+and this setting only matters if it fails. To use an AMD or Intel card on a machine that also
+has an NVIDIA one, set `hardware_acceleration` to `vaapi`. Of several NVIDIA cards, the first
+is always used. Changes apply after a restart.
+
 ## Codecs on the graphics card
 
 `transcoding.hardware_decode_off` and `transcoding.hardware_encode_off`: lists of codecs, by
@@ -99,6 +114,29 @@ connection or the converter can't keep up, and back up when it can. Only the qua
 is actually using gets converted, so a longer ladder costs nothing until it's used.
 `1` turns switching off: one quality per playback.
 
+## Conversion folder
+
+`transcoding.transcode_dir`: a folder; empty by default, which is `transcodes` in the cache
+folder (`/cache/transcodes` in the container image).
+
+Every playback that is converted or repackaged writes its video here, in a folder of its own
+(`session-…`), while it plays. That folder is deleted when the playback ends: when the player
+stops it, or after `idle_timeout_seconds` (default 300) without a request. At startup the
+server deletes the `session-…` folders a previous run left behind; nothing else in the folder
+is touched.
+
+How much space it needs: a playback keeps every segment it has made until it ends, so its
+folder grows with the time played, at the bitrate of each quality being made. Converted video
+is at most about 20 Mbit/s (4K), 8 Mbit/s for 1080p and 4 Mbit/s for 720p, roughly 9, 3.6
+and 1.8 GB per hour; a repackaged file is written at its own bitrate, so a 40 Mbit/s 4K remux
+takes about 18 GB per hour. The encoder pauses when it is `throttle_seconds` (default 90) ahead
+of the player, so what a playback writes follows what is watched. Multiply by the playbacks
+you expect at once, up to the [conversion limits](#conversions-at-once).
+
+A fast SSD is a good place for it. A RAM disk (tmpfs) is faster still and spares the SSD, but
+it has to be big enough: when the folder is full, the conversions writing to it fail. Changes
+apply after a restart.
+
 ## Index for fast seeking
 
 `library.extract_keyframes`: default on.
@@ -107,6 +145,26 @@ As the second part of the full library index (Server → Activity, where it can 
 server reads each video once in the background to note where its keyframes are. With that index it can repackage a file without converting it and still let players seek
 anywhere and switch quality cleanly. Turning it off saves that one read per file (useful on
 very slow network shares); such files are converted instead when repackaging would be needed.
+
+## Watch folders for changes
+
+`library.watch_files`: default on. `library.scan_interval_minutes`: default 360, 0 for no
+periodic scans. Both apply after a restart.
+
+With watching on, the server asks the operating system to report changes in every library
+folder (inotify on Linux, change notifications on Windows) and scans a library 15 seconds
+after the last change in it, so copying a whole season starts one scan. Setting the watches
+up walks every folder of every library; it runs in the background after startup, so on a big
+library new files are noticed only once it has finished. On Linux each folder takes one
+inotify watch, and the kernel limits how many a user may have
+(`/proc/sys/fs/inotify/max_user_watches`): a folder that can't be watched is named in the
+log, and only the periodic scan picks up its changes.
+
+Network shares (NFS, SMB/CIFS) usually report only changes made by the machine TruckBed runs
+on, not those made on the file server or by other machines. Libraries on a share rely on the
+periodic scan, which rescans every library every `scan_interval_minutes`: lower it if new files
+on a share should show up sooner. A scan reads the folders, not the files, so it is cheap on a
+library that hasn't changed.
 
 ## Your TMDB API key
 

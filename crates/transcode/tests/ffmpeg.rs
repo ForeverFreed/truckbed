@@ -22,9 +22,23 @@ fn sample(rel: &str) -> PathBuf {
     Path::new(&root).join(rel)
 }
 
+/// The shortest sample clip these tests work with: they seek to 12 s and read the segment
+/// from there to 18 s, where captions run up to 17 s.
+const SAMPLE_MIN_MS: i64 = 18_000;
+
 async fn probe(path: &Path) -> (MediaFile, Vec<MediaStream>, Vec<i64>) {
     let prober = Prober::new("ffprobe");
     let probe = prober.probe(path).await.unwrap();
+    if path.starts_with(sample("")) {
+        let duration = probe.duration_ms.unwrap_or(0);
+        assert!(
+            duration >= SAMPLE_MIN_MS,
+            "{} is {duration} ms long; these tests need sample clips of at least \
+             {SAMPLE_MIN_MS} ms. Regenerate them with dev/scripts/gen-media.sh, without a \
+             shorter TRUCKBED_DEV_MEDIA_SECONDS.",
+            path.display()
+        );
+    }
     let keyframes = prober
         .keyframes(path, Duration::from_secs(60))
         .await
@@ -244,6 +258,7 @@ async fn remux_files_segments_by_keyframe() {
     }
     m.stop_all().await;
 }
+
 /// ABR on top of a remux: lower renditions are re-encoded with keyframes on the source's,
 /// so every rendition's segment N covers the same time and players can switch anywhere.
 #[tokio::test]
@@ -542,6 +557,7 @@ async fn burn_in_subtitle_offset_delays_image_and_text_captions() {
         m.stop(&s.id).await;
     }
 }
+
 #[tokio::test]
 #[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn subtitles_convert_to_webvtt() {
@@ -610,6 +626,7 @@ async fn subtitles_convert_to_webvtt() {
         .count();
     assert_eq!(leftovers, 0);
 }
+
 /// A GPU encoder that fails at once (no such device): sessions continue in software.
 #[tokio::test]
 #[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
@@ -778,12 +795,13 @@ async fn gpu_transcodes(gpu: Arc<dyn VideoEncoder>) {
                 .await
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             assert_eq!(s.encoder_name(), gpu.name(), "{what}");
+            // The segment starts on its boundary.
             let at = start_of(&init, &seg);
             assert!(
                 (at - s.plan.start_ms(index)).abs() < 200,
                 "{what}: segment {index} at {at}"
             );
-            // Segments start with a keyframe exactly on the boundary.
+            // The init segment describes the tracks.
             let init_bytes = std::fs::read(&init).unwrap();
             assert!(!truckbed_transcode::mp4::parse_init(&init_bytes).is_empty());
             // Jobs started anywhere write the same init segment, so they splice.

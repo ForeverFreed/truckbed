@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::process::Command;
+use truckbed_library::probe::INPUT_PROTOCOLS;
 
 use crate::command::{EncodeTarget, Overlay, SOFTWARE_TONEMAP, VideoEncoder, burn_graph};
 use crate::hardware::{CodecDepth, GpuCaps, VideoCodec, last_line, run};
@@ -116,7 +117,9 @@ pub async fn probe(ffmpeg: &str, vainfo: &str, device: &str) -> Result<GpuCaps, 
             "-init_hw_device",
             &init,
         ])
-        .args(["-filter_hw_device", "va", "-f", "lavfi", "-i"])
+        .args(["-filter_hw_device", "va", "-f", "lavfi"])
+        .args(INPUT_PROTOCOLS)
+        .arg("-i")
         .arg("testsrc2=size=640x360:rate=25:duration=0.2")
         .args(["-vf", filters, "-c:v", "h264_vaapi", "-f", "null", "-"]);
         cmd

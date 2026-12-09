@@ -759,72 +759,116 @@ impl Rendition {
     }
 
     /// Files the segments a job has finished under their playlist index.
+    ///
+    /// The files are read and renamed without the state lock held, so segment requests don't
+    /// wait on that I/O; the lock is taken to check the job and to record what was filed.
     async fn collect(&self, job_id: u32) {
-        let mut st = self.state.lock().await;
-        if st.job.as_ref().is_none_or(|j| j.id != job_id) {
-            return;
-        }
+        let (tracks, seen) = {
+            let st = self.state.lock().await;
+            match st.job.as_ref().filter(|j| j.id == job_id) {
+                Some(job) => (st.tracks.clone(), job.seen.clone()),
+                None => return,
+            }
+        };
         let mut changed = false;
-        if st.tracks.is_none() {
-            let init = self.dir.join(format!("job{job_id}-init.mp4"));
-            if let Ok(bytes) = tokio::fs::read(&init).await {
-                let tracks = mp4::parse_init(&bytes);
-                if !tracks.is_empty() {
-                    let target = self.dir.join("init.mp4");
-                    if tokio::fs::copy(&init, &target).await.is_ok() {
-                        st.tracks = Some(tracks);
-                        changed = true;
-                    }
+        let tracks = match tracks {
+            Some(tracks) => tracks,
+            None => {
+                let Some(tracks) = self.file_init(job_id).await else {
+                    return;
+                };
+                let mut st = self.state.lock().await;
+                if st.job.as_ref().is_none_or(|j| j.id != job_id) {
+                    return;
                 }
+                changed = st.tracks.is_none();
+                st.tracks.get_or_insert(tracks).clone()
             }
-        }
-        let Some(tracks) = st.tracks.clone() else {
-            return;
         };
+
+        // Finished segments: those the job's playlist lists, by their start time.
         let playlist = self.dir.join(format!("job{job_id}.m3u8"));
-        let Ok(text) = tokio::fs::read_to_string(&playlist).await else {
-            if changed {
-                self.changed.notify_waiters();
-            }
-            return;
-        };
-        let names: Vec<String> = text
+        let text = tokio::fs::read_to_string(&playlist)
+            .await
+            .unwrap_or_default();
+        let mut found = Vec::new();
+        for name in text
             .lines()
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .map(|l| l.rsplit('/').next().unwrap_or(l).to_owned())
-            .collect();
-        for name in names {
-            if st.job.as_ref().is_some_and(|j| j.seen.contains(&name)) {
-                continue;
-            }
-            let src = self.dir.join(&name);
-            let Ok(bytes) = tokio::fs::read(&src).await else {
-                continue;
+            .map(|l| l.rsplit('/').next().unwrap_or(l))
+            .filter(|name| !seen.contains(*name))
+        {
+            let start_ms = match tokio::fs::File::open(self.dir.join(name)).await {
+                Ok(mut file) => match mp4::read_segment_start_ms(&tracks, &mut file).await {
+                    Ok(start_ms) => start_ms,
+                    Err(_) => continue,
+                },
+                Err(_) => continue,
             };
-            let Some(start_ms) = mp4::segment_start_ms(&tracks, &bytes) else {
+            let Some(start_ms) = start_ms else {
                 tracing::warn!(session = %self.session_id, rendition = %self.id, segment = %name, "segment without a decode time");
                 continue;
             };
-            let index = self.plan.nearest_index(start_ms);
-            if st.ready.contains(&index) {
-                let _ = tokio::fs::remove_file(&src).await;
-            } else if tokio::fs::rename(&src, self.dir.join(format!("{index}.m4s")))
+            found.push((name.to_owned(), self.plan.nearest_index(start_ms)));
+        }
+
+        // Which ones are new: decided under the lock, filed after it.
+        let mut to_file = Vec::new();
+        let mut duplicates = Vec::new();
+        if !found.is_empty() {
+            let mut st = self.state.lock().await;
+            let State { job, ready, .. } = &mut *st;
+            let Some(job) = job.as_mut().filter(|j| j.id == job_id) else {
+                return;
+            };
+            for (name, index) in found {
+                if !job.seen.insert(name.clone()) {
+                    continue;
+                }
+                job.produced = Some(job.produced.map_or(index, |p| p.max(index)));
+                if ready.contains(&index) || to_file.iter().any(|(_, i)| *i == index) {
+                    duplicates.push(name);
+                } else {
+                    to_file.push((name, index));
+                }
+                changed = true;
+            }
+        }
+        for name in duplicates {
+            let _ = tokio::fs::remove_file(self.dir.join(name)).await;
+        }
+        let mut filed = Vec::new();
+        for (name, index) in to_file {
+            if tokio::fs::rename(self.dir.join(&name), self.dir.join(format!("{index}.m4s")))
                 .await
                 .is_ok()
             {
-                st.ready.insert(index);
+                filed.push(index);
             }
-            if let Some(job) = st.job.as_mut() {
-                job.seen.insert(name);
-                job.produced = Some(job.produced.map_or(index, |p| p.max(index)));
-            }
-            changed = true;
         }
+
         if changed {
+            let mut st = self.state.lock().await;
+            st.ready.extend(filed);
             self.throttle(&mut st);
             drop(st);
             self.changed.notify_waiters();
         }
+    }
+
+    /// Copies job `job_id`'s init segment to `init.mp4` and returns its tracks; `None` while
+    /// it isn't written yet.
+    async fn file_init(&self, job_id: u32) -> Option<Vec<mp4::Track>> {
+        let init = self.dir.join(format!("job{job_id}-init.mp4"));
+        let bytes = tokio::fs::read(&init).await.ok()?;
+        let tracks = mp4::parse_init(&bytes);
+        if tracks.is_empty() {
+            return None;
+        }
+        tokio::fs::copy(&init, self.dir.join("init.mp4"))
+            .await
+            .ok()?;
+        Some(tracks)
     }
 
     /// Stops the encoder (segments already made stay).
@@ -1203,7 +1247,7 @@ impl TranscodeManager {
                 h264: spec.source_codec.eq_ignore_ascii_case("h264"),
                 codec_switch: spec.codec_switch,
             },
-            config.abr_renditions.max(1),
+            config.abr_renditions,
         );
         let id = new_id();
         let failure = Arc::new(FailureReport {
@@ -1221,7 +1265,10 @@ impl TranscodeManager {
         for (i, decision) in decisions.into_iter().enumerate() {
             let rid = rendition_id(&decision);
             let dir = root.join(&rid);
-            tokio::fs::create_dir_all(&dir).await?;
+            if let Err(e) = tokio::fs::create_dir_all(&dir).await {
+                let _ = tokio::fs::remove_dir_all(&root).await;
+                return Err(e.into());
+            }
             let prepared = if i == 0 {
                 prepare_burn(&config.ffmpeg_path, &spec.input, &decision, &dir).await
             } else if decision.burn.is_some() && !matches!(decision.burn, Some(Burn::Image { .. }))
@@ -1292,15 +1339,18 @@ impl TranscodeManager {
             frame_rate: spec.frame_rate,
             slot,
         });
-        {
-            // Start what the master playlist waits for (and what players start on).
+        // Start what the master playlist waits for (and what players start on).
+        let started = {
             let first = session.probe_rendition();
             let mut st = first.state.lock().await;
             let at = st.requested;
-            if let Err(e) = first.start_job(&mut st, at) {
-                failure.report(&e.to_string());
-                return Err(e);
-            }
+            first.start_job(&mut st, at)
+        };
+        if let Err(e) = started {
+            failure.report(&e.to_string());
+            // The session never ran, so nothing else removes its folder.
+            let _ = tokio::fs::remove_dir_all(&session.root).await;
+            return Err(e);
         }
         self.0
             .sessions

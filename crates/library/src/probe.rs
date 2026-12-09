@@ -10,6 +10,12 @@ use tokio::process::Command;
 use truckbed_core::model::StreamKind;
 use truckbed_db::items::{Chapter, MediaStream, ProbeResult};
 
+/// Input option for every ffmpeg and ffprobe run that opens a library file: only local files
+/// and pipes may be opened. A file that is really a playlist, or another format that names
+/// further resources, then can't make ffmpeg fetch a URL. It goes before the input it
+/// applies to (ffmpeg's `-i`, ffprobe's file argument).
+pub const INPUT_PROTOCOLS: [&str; 2] = ["-protocol_whitelist", "file,pipe"];
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProbeError {
     #[error("cannot run ffprobe `{path}`: {source}")]
@@ -68,6 +74,7 @@ impl Prober {
                 "-show_streams",
                 "-show_chapters",
             ])
+            .args(INPUT_PROTOCOLS)
             .arg(path)
             .stdin(Stdio::null())
             .kill_on_drop(true)
@@ -102,6 +109,7 @@ impl Prober {
                 "-of",
                 "csv=print_section=0",
             ])
+            .args(INPUT_PROTOCOLS)
             .arg(path)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -441,6 +449,28 @@ mod tests {
     #[test]
     fn rejects_garbage() {
         assert!(parse_probe(b"not json").is_err());
+    }
+
+    /// A library file that is really a playlist naming a URL: ffprobe refuses to fetch it,
+    /// by the whitelist TruckBed passes (ffmpeg's own default for local files is wider).
+    #[tokio::test]
+    #[ignore = "needs ffprobe (dev/truckbed check runs it)"]
+    async fn real_ffprobe_opens_no_url_a_file_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let playlist = dir.path().join("remote.m3u8");
+        std::fs::write(
+            &playlist,
+            "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nhttp://127.0.0.1:9/segment.ts\n#EXT-X-ENDLIST\n",
+        )
+        .unwrap();
+        let result = Prober::new("ffprobe").probe(&playlist).await;
+        let Err(ProbeError::Failed(message)) = &result else {
+            panic!("ffprobe read the playlist: {result:?}");
+        };
+        assert!(
+            message.contains("Protocol 'http' not on whitelist 'file,pipe'"),
+            "{message}"
+        );
     }
 
     /// Runs real ffmpeg and ffprobe on a file it generates. Ignored by default, like the other

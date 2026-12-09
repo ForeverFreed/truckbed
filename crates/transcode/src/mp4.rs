@@ -230,6 +230,64 @@ pub fn segment_start_ms(tracks: &[Track], segment: &[u8]) -> Option<i64> {
     Some(i64::try_from(ms).ok()? - crate::command::MEDIA_TIME_OFFSET_MS)
 }
 
+/// Largest `moof` box [`read_segment_start_ms`] reads; a bigger one isn't a segment of ours.
+const MAX_MOOF: u64 = 1 << 20;
+
+/// [`segment_start_ms`] of the segment `reader` is at the start of, reading only the
+/// fragment headers (`moof`): the media data between them is skipped, not read. `None` when
+/// the segment has no decode time for the track it's timed by.
+pub async fn read_segment_start_ms<R>(
+    tracks: &[Track],
+    reader: &mut R,
+) -> std::io::Result<Option<i64>>
+where
+    R: tokio::io::AsyncRead + tokio::io::AsyncSeek + Unpin,
+{
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let mut moofs = Vec::new();
+    loop {
+        let mut header = [0u8; 16];
+        match reader.read_exact(&mut header[..8]).await {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(e),
+        }
+        let size32 = u32::from_be_bytes([header[0], header[1], header[2], header[3]]);
+        let (header_len, size) = match size32 {
+            // Runs to the end of the file: nothing follows it.
+            0 => break,
+            1 => {
+                reader.read_exact(&mut header[8..16]).await?;
+                let mut large = [0u8; 8];
+                large.copy_from_slice(&header[8..16]);
+                (16, u64::from_be_bytes(large))
+            }
+            n => (8, u64::from(n)),
+        };
+        let Some(body) = size.checked_sub(header_len) else {
+            break;
+        };
+        if &header[4..8] == b"moof" {
+            if size > MAX_MOOF {
+                break;
+            }
+            let start = moofs.len();
+            moofs.extend_from_slice(&header[..header_len as usize]);
+            moofs.resize(start + size as usize, 0);
+            reader
+                .read_exact(&mut moofs[start + header_len as usize..])
+                .await?;
+            if let Some(ms) = segment_start_ms(tracks, &moofs) {
+                return Ok(Some(ms));
+            }
+        } else {
+            let skip = i64::try_from(body).map_err(std::io::Error::other)?;
+            reader.seek(std::io::SeekFrom::Current(skip)).await?;
+        }
+    }
+    Ok(segment_start_ms(tracks, &moofs))
+}
+
 /// `CODECS` attribute for a master playlist.
 pub fn codecs_attribute(tracks: &[Track]) -> Option<String> {
     let codecs: Vec<&str> = tracks.iter().filter_map(|t| t.codec.as_deref()).collect();
@@ -315,6 +373,61 @@ mod tests {
         seg.extend(mk(b"mdat", &[0u8; 16]));
         assert_eq!(decode_times(&seg), vec![(2, 1_056_000), (1, 529_001)]);
         assert_eq!(segment_start_ms(&tracks, &seg), Some(12_041));
+        segment_start_from_the_headers_alone(&tracks, &moof);
+    }
+
+    /// The start time read from a segment file stops at the first fragment header: the media
+    /// data isn't read.
+    fn segment_start_from_the_headers_alone(tracks: &[Track], moof: &[u8]) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut seg = mk(b"styp", b"msdh");
+        seg.extend(mk(b"moof", moof));
+        let moof_end = seg.len() as u64;
+        seg.extend(mk(b"mdat", &vec![0u8; 1 << 20]));
+        let mut file = std::io::Cursor::new(seg.clone());
+        let start = runtime.block_on(read_segment_start_ms(tracks, &mut file));
+        assert_eq!(start.unwrap(), Some(12_041));
+        assert_eq!(file.position(), moof_end, "read past the fragment header");
+
+        // A segment of several fragments, the first without the video track: the data
+        // between the headers is skipped.
+        let audio_only = {
+            let mut tfhd = vec![0u8; 4];
+            tfhd.extend_from_slice(&2u32.to_be_bytes());
+            let mut tfdt = vec![0u8, 0, 0, 0];
+            tfdt.extend_from_slice(&(48000u32 * 22).to_be_bytes());
+            let mut traf = mk(b"tfhd", &tfhd);
+            traf.extend(mk(b"tfdt", &tfdt));
+            let mut m = mk(b"mfhd", &[0u8; 8]);
+            m.extend(mk(b"traf", &traf));
+            m
+        };
+        let mut seg = mk(b"moof", &audio_only);
+        seg.extend(mk(b"mdat", &[0u8; 4096]));
+        seg.extend(mk(b"moof", moof));
+        seg.extend(mk(b"mdat", &[0u8; 16]));
+        let mut file = std::io::Cursor::new(seg);
+        let start = runtime.block_on(read_segment_start_ms(tracks, &mut file));
+        assert_eq!(start.unwrap(), Some(12_041));
+
+        // No fragment, or a truncated one: no start time, no error past the end.
+        let mut file = std::io::Cursor::new(mk(b"mdat", &[0u8; 16]));
+        assert_eq!(
+            runtime
+                .block_on(read_segment_start_ms(tracks, &mut file))
+                .unwrap(),
+            None
+        );
+        let mut truncated = mk(b"moof", moof);
+        truncated.truncate(20);
+        let mut file = std::io::Cursor::new(truncated);
+        assert!(
+            runtime
+                .block_on(read_segment_start_ms(tracks, &mut file))
+                .is_err()
+        );
     }
 
     #[test]

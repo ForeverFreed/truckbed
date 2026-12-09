@@ -25,7 +25,7 @@ use crate::config::{LogFormat, LoggingSettings, ServerSettings};
 
 /// The complete HTTP application: API routes, then the web UI as fallback.
 pub fn app(state: AppState, server: &ServerSettings) -> Router {
-    let ui = match &server.web_dir {
+    let ui = match config::folder(&server.web_dir) {
         Some(dir) => {
             tracing::info!(dir = %dir.display(), "serving web UI from disk");
             ui::from_dir(dir)

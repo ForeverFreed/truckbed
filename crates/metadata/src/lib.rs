@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use truckbed_core::events::Event;
 use truckbed_core::model::{ImageKind, ItemKind};
@@ -22,7 +22,7 @@ pub mod nfo;
 pub mod tmdb;
 
 use nfo::Nfo;
-use tmdb::{SeasonDetails, TmdbClient, TmdbError};
+use tmdb::{FindResults, SeasonDetails, TmdbClient, TmdbError};
 
 /// TruckBed's project key for The Movie Database (a v3 API key), shipped so metadata works out of
 /// the box, as docs/decisions.md ("Bundled TMDB key") records. It's public by nature: any shipped
@@ -32,12 +32,11 @@ const PROJECT_TMDB_KEY: &str = "b9e63257c6feceb88b8e33bae7561474";
 /// The TMDB key built into this binary: `TRUCKBED_TMDB_API_KEY` at build time when it's set and
 /// not empty (e.g. a fork with its own key), otherwise the project key. Owners can always set
 /// their own key in the settings, which wins over this one.
-pub fn built_in_tmdb_key() -> Option<&'static str> {
-    let key = option_env!("TRUCKBED_TMDB_API_KEY")
+pub fn built_in_tmdb_key() -> &'static str {
+    option_env!("TRUCKBED_TMDB_API_KEY")
         .map(str::trim)
         .filter(|k| !k.is_empty())
-        .unwrap_or(PROJECT_TMDB_KEY);
-    Some(key)
+        .unwrap_or(PROJECT_TMDB_KEY)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -64,8 +63,207 @@ pub struct MetadataService {
     bus: EventBus,
     tmdb: Option<TmdbClient>,
     options: MetadataOptions,
-    seasons: Mutex<HashMap<(i64, i32), Arc<SeasonDetails>>>,
     plugins: Option<Arc<PluginHost>>,
+}
+
+/// TMDB season details fetched during one refresh batch, so a season's episodes share one
+/// request. Every batch (a scan's refresh, or one item refreshed on its own) starts with an
+/// empty cache, so a refresh always sees TMDB's current data.
+#[derive(Default)]
+struct SeasonCache(HashMap<(i64, i32), Arc<SeasonDetails>>);
+
+/// What a refresh reads from the files next to an item: its NFO and its artwork.
+#[derive(Default)]
+struct LocalFiles {
+    nfo: Nfo,
+    images: Vec<(ImageKind, PathBuf)>,
+}
+
+/// Runs `read` on the blocking thread pool: finding and reading local files is synchronous
+/// file I/O, which mustn't hold up the async workers (a slow network share stalls it).
+async fn read_local(
+    read: impl FnOnce() -> LocalFiles + Send + 'static,
+) -> Result<LocalFiles, MetadataError> {
+    tokio::task::spawn_blocking(read)
+        .await
+        .map_err(|e| MetadataError::Io(std::io::Error::other(e)))
+}
+
+/// What TMDB says about a movie or a series, in TruckBed's terms.
+struct Found {
+    metadata: ItemMetadata,
+    poster: Option<String>,
+    backdrop: Option<String>,
+    /// Ids on other sites, as `(provider, id)`.
+    ids: Vec<(&'static str, String)>,
+}
+
+/// The TMDB calls and fields that differ between movies and series; the lookup around
+/// them is [`MetadataService::title`].
+trait TmdbTitle {
+    /// A search result.
+    type Hit;
+    type Details;
+    async fn search(
+        tmdb: &TmdbClient,
+        title: &str,
+        year: Option<i32>,
+    ) -> Result<Vec<Self::Hit>, TmdbError>;
+    /// The id of the first match of a lookup by IMDb id.
+    fn imdb_match(found: &FindResults) -> Option<i64>;
+    /// Title, original title, release date and popularity, for [`tmdb::best_match`].
+    fn hit_fields(hit: &Self::Hit) -> (&str, Option<&str>, Option<&str>, f64);
+    fn hit_id(hit: &Self::Hit) -> i64;
+    async fn details(tmdb: &TmdbClient, id: i64) -> Result<Self::Details, TmdbError>;
+    /// The details, with the age rating for `country`.
+    fn read(details: Self::Details, country: &str) -> Found;
+}
+
+struct Movie;
+
+impl TmdbTitle for Movie {
+    type Hit = tmdb::MovieResult;
+    type Details = tmdb::MovieDetails;
+
+    async fn search(
+        tmdb: &TmdbClient,
+        title: &str,
+        year: Option<i32>,
+    ) -> Result<Vec<Self::Hit>, TmdbError> {
+        tmdb.search_movie(title, year).await
+    }
+
+    fn imdb_match(found: &FindResults) -> Option<i64> {
+        found.movie_results.first().map(|m| m.id)
+    }
+
+    fn hit_fields(m: &Self::Hit) -> (&str, Option<&str>, Option<&str>, f64) {
+        (
+            m.title.as_str(),
+            m.original_title.as_deref(),
+            m.release_date.as_deref(),
+            m.popularity,
+        )
+    }
+
+    fn hit_id(m: &Self::Hit) -> i64 {
+        m.id
+    }
+
+    async fn details(tmdb: &TmdbClient, id: i64) -> Result<Self::Details, TmdbError> {
+        tmdb.movie(id).await
+    }
+
+    fn read(details: Self::Details, country: &str) -> Found {
+        Found {
+            metadata: ItemMetadata {
+                title: details.title,
+                original_title: details.original_title,
+                sort_title: None,
+                year: tmdb::year_of(details.release_date.as_deref()),
+                overview: details.overview.filter(|s| !s.is_empty()),
+                tagline: details.tagline.filter(|s| !s.is_empty()),
+                premiere_date: details.release_date.filter(|s| !s.is_empty()),
+                runtime_ms: details.runtime.filter(|r| *r > 0).map(|m| m * 60_000),
+                community_rating: details.vote_average.filter(|v| *v > 0.0),
+                official_rating: details.release_dates.as_ref().and_then(|r| {
+                    r.results
+                        .iter()
+                        .find(|c| c.iso_3166_1 == country)
+                        .and_then(|c| c.release_dates.iter().find(|d| !d.certification.is_empty()))
+                        .map(|d| d.certification.clone())
+                }),
+                genres: non_empty_list(details.genres.into_iter().map(|g| g.name).collect()),
+                studios: non_empty_list(
+                    details
+                        .production_companies
+                        .into_iter()
+                        .map(|g| g.name)
+                        .collect(),
+                ),
+            },
+            poster: details.poster_path,
+            backdrop: details.backdrop_path,
+            ids: details
+                .imdb_id
+                .filter(|s| !s.is_empty())
+                .map(|imdb| ("imdb", imdb))
+                .into_iter()
+                .collect(),
+        }
+    }
+}
+
+struct Series;
+
+impl TmdbTitle for Series {
+    type Hit = tmdb::TvResult;
+    type Details = tmdb::TvDetails;
+
+    async fn search(
+        tmdb: &TmdbClient,
+        title: &str,
+        year: Option<i32>,
+    ) -> Result<Vec<Self::Hit>, TmdbError> {
+        tmdb.search_tv(title, year).await
+    }
+
+    fn imdb_match(found: &FindResults) -> Option<i64> {
+        found.tv_results.first().map(|r| r.id)
+    }
+
+    fn hit_fields(r: &Self::Hit) -> (&str, Option<&str>, Option<&str>, f64) {
+        (
+            r.name.as_str(),
+            r.original_name.as_deref(),
+            r.first_air_date.as_deref(),
+            r.popularity,
+        )
+    }
+
+    fn hit_id(r: &Self::Hit) -> i64 {
+        r.id
+    }
+
+    async fn details(tmdb: &TmdbClient, id: i64) -> Result<Self::Details, TmdbError> {
+        tmdb.tv(id).await
+    }
+
+    fn read(details: Self::Details, country: &str) -> Found {
+        let mut ids = Vec::new();
+        if let Some(ext) = details.external_ids {
+            if let Some(imdb) = ext.imdb_id.filter(|s| !s.is_empty()) {
+                ids.push(("imdb", imdb));
+            }
+            if let Some(tvdb) = ext.tvdb_id {
+                ids.push(("tvdb", tvdb.to_string()));
+            }
+        }
+        Found {
+            metadata: ItemMetadata {
+                title: details.name,
+                original_title: details.original_name,
+                sort_title: None,
+                year: tmdb::year_of(details.first_air_date.as_deref()),
+                overview: details.overview.filter(|s| !s.is_empty()),
+                tagline: details.tagline.filter(|s| !s.is_empty()),
+                premiere_date: details.first_air_date.filter(|s| !s.is_empty()),
+                runtime_ms: details.episode_run_time.first().map(|m| m * 60_000),
+                community_rating: details.vote_average.filter(|v| *v > 0.0),
+                official_rating: details.content_ratings.as_ref().and_then(|r| {
+                    r.results
+                        .iter()
+                        .find(|c| c.iso_3166_1 == country && !c.rating.is_empty())
+                        .map(|c| c.rating.clone())
+                }),
+                genres: non_empty_list(details.genres.into_iter().map(|g| g.name).collect()),
+                studios: non_empty_list(details.networks.into_iter().map(|g| g.name).collect()),
+            },
+            poster: details.poster_path,
+            backdrop: details.backdrop_path,
+            ids,
+        }
+    }
 }
 
 impl MetadataService {
@@ -75,7 +273,6 @@ impl MetadataService {
             bus,
             tmdb,
             options,
-            seasons: Mutex::new(HashMap::new()),
             plugins: None,
         }
     }
@@ -92,14 +289,23 @@ impl MetadataService {
 
     /// Refreshes one item now.
     pub async fn refresh_item(&self, id: i64) -> Result<(), MetadataError> {
+        self.refresh_in_batch(id, &mut SeasonCache::default()).await
+    }
+
+    /// Refreshes one item as part of a batch that shares `seasons`.
+    async fn refresh_in_batch(
+        &self,
+        id: i64,
+        seasons: &mut SeasonCache,
+    ) -> Result<(), MetadataError> {
         let Some(item) = items::get(&self.db, id).await? else {
             return Ok(());
         };
         let result = match item.kind {
             ItemKind::Movie => self.movie(&item).await,
             ItemKind::Series => self.series(&item).await,
-            ItemKind::Season => self.season(&item).await,
-            ItemKind::Episode => self.episode(&item).await,
+            ItemKind::Season => self.season(&item, seasons).await,
+            ItemKind::Episode => self.episode(&item, seasons).await,
         };
         if result.is_ok() {
             self.bus.publish(Event::MetadataRefreshed { item_id: id });
@@ -127,258 +333,146 @@ impl MetadataService {
         Ok(())
     }
 
-    // ---- movies ---------------------------------------------------------------------------
+    /// Stores what a refresh found: the artwork (local first), then the metadata, `ours`
+    /// (local) over `remote` (TMDB), with what the plugins add.
+    async fn save(
+        &self,
+        item: &Item,
+        local_images: Vec<(ImageKind, PathBuf)>,
+        remote_images: Vec<(ImageKind, String)>,
+        remote: ItemMetadata,
+        ours: ItemMetadata,
+    ) -> Result<(), MetadataError> {
+        self.store_images(item.id, local_images, remote_images)
+            .await?;
+        let merged = self
+            .with_plugin_metadata(item, overlay(remote, ours))
+            .await?;
+        items::set_metadata(&self.db, item.id, &merged).await?;
+        Ok(())
+    }
+
+    // ---- movies and series ----------------------------------------------------------------
 
     async fn movie(&self, item: &Item) -> Result<(), MetadataError> {
         let files = items::files_for_item(&self.db, item.id).await?;
         let first = files.first().map(|f| PathBuf::from(&f.path));
+        let file_count = files.len();
         let dir = item.path.as_deref().map(PathBuf::from);
-        let stem = first.as_deref().and_then(stem_of);
-        let own_folder = dir
-            .as_deref()
-            .is_some_and(|d| count_videos(d) == files.len());
-
-        let nfo = match &dir {
-            Some(d) => {
-                let mut names: Vec<String> = stem.iter().cloned().collect();
-                if own_folder {
-                    names.push("movie".into());
-                }
-                read_nfo(d, &names)
-            }
-            None => Nfo::default(),
-        };
-        self.store_nfo_ids(item.id, &nfo).await?;
-        let local = nfo_metadata(&nfo);
-
-        let mut remote = ItemMetadata::default();
-        let mut remote_images = Vec::new();
-        if let Some(tmdb) = &self.tmdb {
-            let ids = self.ids(item.id).await?;
-            let title = local.title.clone().unwrap_or_else(|| item.title.clone());
-            let year = local.year.or(item.year);
-            let found = match self.movie_id(tmdb, &ids, &title, year).await? {
-                // A stale id (e.g. from an old NFO) is "no match", not a failure.
-                Some(id) => match tmdb.movie(id).await {
-                    Ok(details) => Some((id, details)),
-                    Err(TmdbError::Status(404)) => None,
-                    Err(e) => return Err(e.into()),
-                },
-                None => None,
+        let local = read_local(move || {
+            let Some(dir) = dir else {
+                return LocalFiles::default();
             };
-            if let Some((tmdb_id, details)) = found {
-                items::set_external_id(&self.db, item.id, "tmdb", &tmdb_id.to_string()).await?;
-                if let Some(imdb) = details.imdb_id.as_deref().filter(|s| !s.is_empty()) {
-                    items::set_external_id(&self.db, item.id, "imdb", imdb).await?;
-                }
-                let country = tmdb.country().to_owned();
-                remote = ItemMetadata {
-                    title: details.title.clone(),
-                    original_title: details.original_title.clone(),
-                    sort_title: None,
-                    year: tmdb::year_of(details.release_date.as_deref()),
-                    overview: details.overview.clone().filter(|s| !s.is_empty()),
-                    tagline: details.tagline.clone().filter(|s| !s.is_empty()),
-                    premiere_date: details.release_date.clone().filter(|s| !s.is_empty()),
-                    runtime_ms: details.runtime.filter(|r| *r > 0).map(|m| m * 60_000),
-                    community_rating: details.vote_average.filter(|v| *v > 0.0),
-                    official_rating: details.release_dates.as_ref().and_then(|r| {
-                        r.results
-                            .iter()
-                            .find(|c| c.iso_3166_1 == country)
-                            .and_then(|c| {
-                                c.release_dates.iter().find(|d| !d.certification.is_empty())
-                            })
-                            .map(|d| d.certification.clone())
-                    }),
-                    genres: non_empty_list(details.genres.iter().map(|g| g.name.clone()).collect()),
-                    studios: non_empty_list(
-                        details
-                            .production_companies
-                            .iter()
-                            .map(|g| g.name.clone())
-                            .collect(),
-                    ),
-                };
-                remote_images.extend(
-                    details
-                        .poster_path
-                        .map(|p| (ImageKind::Poster, tmdb.image_url(&p, "w780"))),
-                );
-                remote_images.extend(
-                    details
-                        .backdrop_path
-                        .map(|p| (ImageKind::Backdrop, tmdb.image_url(&p, "w1280"))),
-                );
-            } else {
-                tracing::info!(item_id = item.id, %title, ?year, "no TMDB match");
+            let stem = first.as_deref().and_then(stem_of);
+            let own_folder = count_videos(&dir) == file_count;
+            let mut names: Vec<String> = stem.iter().cloned().collect();
+            if own_folder {
+                names.push("movie".into());
             }
-        }
-
-        let local_images = match &dir {
-            Some(d) => local::item_images(d, stem.as_deref(), own_folder, false),
-            None => vec![],
-        };
-        self.store_images(item.id, local_images, remote_images)
-            .await?;
-        let merged = self
-            .with_plugin_metadata(item, overlay(remote, local))
-            .await?;
-        items::set_metadata(&self.db, item.id, &merged).await?;
-        Ok(())
-    }
-
-    async fn movie_id(
-        &self,
-        tmdb: &TmdbClient,
-        ids: &HashMap<String, String>,
-        title: &str,
-        year: Option<i32>,
-    ) -> Result<Option<i64>, MetadataError> {
-        if let Some(id) = ids.get("tmdb").and_then(|id| id.parse().ok()) {
-            return Ok(Some(id));
-        }
-        if let Some(imdb) = ids.get("imdb")
-            && let Some(found) = tmdb.find_by_imdb(imdb).await?.movie_results.first()
-        {
-            return Ok(Some(found.id));
-        }
-        let mut results = tmdb.search_movie(title, year).await?;
-        if results.is_empty() && year.is_some() {
-            results = tmdb.search_movie(title, None).await?;
-        }
-        Ok(tmdb::best_match(&results, title, year, |m| {
-            (
-                m.title.as_str(),
-                m.original_title.as_deref(),
-                m.release_date.as_deref(),
-                m.popularity,
-            )
+            LocalFiles {
+                nfo: read_nfo(&dir, &names),
+                images: local::item_images(&dir, stem.as_deref(), own_folder, false),
+            }
         })
-        .map(|m| m.id))
+        .await?;
+        self.title::<Movie>(item, local).await
     }
-
-    // ---- series / seasons / episodes ------------------------------------------------------
 
     async fn series(&self, item: &Item) -> Result<(), MetadataError> {
         let dir = item.path.as_deref().map(PathBuf::from);
-        let nfo = dir
-            .as_deref()
-            .map(|d| read_nfo(d, &["tvshow".into()]))
-            .unwrap_or_default();
-        self.store_nfo_ids(item.id, &nfo).await?;
-        let local = nfo_metadata(&nfo);
+        let local = read_local(move || match dir {
+            Some(dir) => LocalFiles {
+                nfo: read_nfo(&dir, &["tvshow".into()]),
+                images: local::item_images(&dir, None, true, false),
+            },
+            None => LocalFiles::default(),
+        })
+        .await?;
+        self.title::<Series>(item, local).await
+    }
+
+    /// Refreshes a movie or a series: its NFO, then TMDB, then the plugins.
+    async fn title<K: TmdbTitle>(
+        &self,
+        item: &Item,
+        local: LocalFiles,
+    ) -> Result<(), MetadataError> {
+        self.store_nfo_ids(item.id, &local.nfo).await?;
+        let ours = nfo_metadata(&local.nfo);
 
         let mut remote = ItemMetadata::default();
         let mut remote_images = Vec::new();
         if let Some(tmdb) = &self.tmdb {
-            let ids = self.ids(item.id).await?;
-            let title = local.title.clone().unwrap_or_else(|| item.title.clone());
-            let year = local.year.or(item.year);
-            let found = match self.tv_id(tmdb, &ids, &title, year).await? {
-                Some(id) => match tmdb.tv(id).await {
-                    Ok(details) => Some((id, details)),
-                    Err(TmdbError::Status(404)) => None,
-                    Err(e) => return Err(e.into()),
-                },
-                None => None,
-            };
-            if let Some((tmdb_id, details)) = found {
-                items::set_external_id(&self.db, item.id, "tmdb", &tmdb_id.to_string()).await?;
-                if let Some(ext) = &details.external_ids {
-                    if let Some(imdb) = ext.imdb_id.as_deref().filter(|s| !s.is_empty()) {
-                        items::set_external_id(&self.db, item.id, "imdb", imdb).await?;
+            let title = ours.title.clone().unwrap_or_else(|| item.title.clone());
+            let year = ours.year.or(item.year);
+            match self.tmdb_details::<K>(tmdb, item.id, &title, year).await? {
+                Some((tmdb_id, details)) => {
+                    let found = K::read(details, tmdb.country());
+                    items::set_external_id(&self.db, item.id, "tmdb", &tmdb_id.to_string()).await?;
+                    for (provider, value) in &found.ids {
+                        items::set_external_id(&self.db, item.id, provider, value).await?;
                     }
-                    if let Some(tvdb) = ext.tvdb_id {
-                        items::set_external_id(&self.db, item.id, "tvdb", &tvdb.to_string())
-                            .await?;
-                    }
+                    remote = found.metadata;
+                    remote_images.extend(
+                        found
+                            .poster
+                            .map(|p| (ImageKind::Poster, tmdb.image_url(&p, "w780"))),
+                    );
+                    remote_images.extend(
+                        found
+                            .backdrop
+                            .map(|p| (ImageKind::Backdrop, tmdb.image_url(&p, "w1280"))),
+                    );
                 }
-                let country = tmdb.country().to_owned();
-                remote = ItemMetadata {
-                    title: details.name.clone(),
-                    original_title: details.original_name.clone(),
-                    sort_title: None,
-                    year: tmdb::year_of(details.first_air_date.as_deref()),
-                    overview: details.overview.clone().filter(|s| !s.is_empty()),
-                    tagline: details.tagline.clone().filter(|s| !s.is_empty()),
-                    premiere_date: details.first_air_date.clone().filter(|s| !s.is_empty()),
-                    runtime_ms: details.episode_run_time.first().map(|m| m * 60_000),
-                    community_rating: details.vote_average.filter(|v| *v > 0.0),
-                    official_rating: details.content_ratings.as_ref().and_then(|r| {
-                        r.results
-                            .iter()
-                            .find(|c| c.iso_3166_1 == country && !c.rating.is_empty())
-                            .map(|c| c.rating.clone())
-                    }),
-                    genres: non_empty_list(details.genres.iter().map(|g| g.name.clone()).collect()),
-                    studios: non_empty_list(
-                        details.networks.iter().map(|g| g.name.clone()).collect(),
-                    ),
-                };
-                remote_images.extend(
-                    details
-                        .poster_path
-                        .map(|p| (ImageKind::Poster, tmdb.image_url(&p, "w780"))),
-                );
-                remote_images.extend(
-                    details
-                        .backdrop_path
-                        .map(|p| (ImageKind::Backdrop, tmdb.image_url(&p, "w1280"))),
-                );
-            } else {
-                tracing::info!(item_id = item.id, %title, ?year, "no TMDB match");
+                None => tracing::info!(item_id = item.id, %title, ?year, "no TMDB match"),
             }
         }
-        let local_images = match &dir {
-            Some(d) => local::item_images(d, None, true, false),
-            None => vec![],
-        };
-        self.store_images(item.id, local_images, remote_images)
-            .await?;
-        let merged = self
-            .with_plugin_metadata(item, overlay(remote, local))
-            .await?;
-        items::set_metadata(&self.db, item.id, &merged).await?;
-        Ok(())
+        self.save(item, local.images, remote_images, remote, ours)
+            .await
     }
 
-    async fn tv_id(
+    /// The title's TMDB id and details: by the TMDB id it has, its IMDb id, then a search
+    /// with and without the year. A stale id (e.g. from an old NFO) is "no match", not a
+    /// failure.
+    async fn tmdb_details<K: TmdbTitle>(
         &self,
         tmdb: &TmdbClient,
-        ids: &HashMap<String, String>,
+        item_id: i64,
         title: &str,
         year: Option<i32>,
-    ) -> Result<Option<i64>, MetadataError> {
-        if let Some(id) = ids.get("tmdb").and_then(|id| id.parse().ok()) {
-            return Ok(Some(id));
-        }
-        if let Some(imdb) = ids.get("imdb")
-            && let Some(found) = tmdb.find_by_imdb(imdb).await?.tv_results.first()
+    ) -> Result<Option<(i64, K::Details)>, MetadataError> {
+        let ids = self.ids(item_id).await?;
+        let id = if let Some(id) = ids.get("tmdb").and_then(|id| id.parse().ok()) {
+            Some(id)
+        } else if let Some(imdb) = ids.get("imdb")
+            && let Some(id) = K::imdb_match(&tmdb.find_by_imdb(imdb).await?)
         {
-            return Ok(Some(found.id));
+            Some(id)
+        } else {
+            let mut results = K::search(tmdb, title, year).await?;
+            if results.is_empty() && year.is_some() {
+                results = K::search(tmdb, title, None).await?;
+            }
+            tmdb::best_match(&results, title, year, K::hit_fields).map(K::hit_id)
+        };
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        match K::details(tmdb, id).await {
+            Ok(details) => Ok(Some((id, details))),
+            Err(TmdbError::Status(404)) => Ok(None),
+            Err(e) => Err(e.into()),
         }
-        let mut results = tmdb.search_tv(title, year).await?;
-        if results.is_empty() && year.is_some() {
-            results = tmdb.search_tv(title, None).await?;
-        }
-        Ok(tmdb::best_match(&results, title, year, |r| {
-            (
-                r.name.as_str(),
-                r.original_name.as_deref(),
-                r.first_air_date.as_deref(),
-                r.popularity,
-            )
-        })
-        .map(|r| r.id))
     }
 
-    /// TMDB season details for an item's series, cached for the duration of the process
-    /// (one request per season instead of one per episode).
+    // ---- seasons and episodes -------------------------------------------------------------
+
+    /// TMDB season details for an item's series, fetched once per refresh batch.
     async fn tmdb_season(
         &self,
         series: &Item,
         number: i32,
+        seasons: &mut SeasonCache,
     ) -> Result<Option<Arc<SeasonDetails>>, MetadataError> {
         let Some(tmdb) = &self.tmdb else {
             return Ok(None);
@@ -391,12 +485,7 @@ impl MetadataService {
         else {
             return Ok(None);
         };
-        if let Some(cached) = self
-            .seasons
-            .lock()
-            .expect("cache lock")
-            .get(&(tv_id, number))
-        {
+        if let Some(cached) = seasons.0.get(&(tv_id, number)) {
             return Ok(Some(cached.clone()));
         }
         let details = match tmdb.season(tv_id, number).await {
@@ -404,32 +493,36 @@ impl MetadataService {
             Err(TmdbError::Status(404)) => return Ok(None),
             Err(e) => return Err(e.into()),
         };
-        self.seasons
-            .lock()
-            .expect("cache lock")
-            .insert((tv_id, number), details.clone());
+        seasons.0.insert((tv_id, number), details.clone());
         Ok(Some(details))
     }
 
-    async fn season(&self, item: &Item) -> Result<(), MetadataError> {
+    async fn season(&self, item: &Item, seasons: &mut SeasonCache) -> Result<(), MetadataError> {
         let Some(series) = self.parent(item).await? else {
             return Ok(());
         };
         let number = item.index_number.unwrap_or(1);
-        let season_dir = item.path.as_deref().map(PathBuf::from);
         let series_dir = series.path.as_deref().map(PathBuf::from);
-        let own_dir = season_dir
+        let own_dir = item
+            .path
             .as_deref()
-            .filter(|d| Some(*d) != series_dir.as_deref());
-
-        let nfo = own_dir
-            .map(|d| read_nfo(d, &["season".into()]))
-            .unwrap_or_default();
-        let local = nfo_metadata(&nfo);
+            .map(PathBuf::from)
+            .filter(|d| Some(d) != series_dir.as_ref());
+        let local = read_local(move || LocalFiles {
+            nfo: own_dir
+                .as_deref()
+                .map(|d| read_nfo(d, &["season".into()]))
+                .unwrap_or_default(),
+            images: local::season_poster(own_dir.as_deref(), series_dir.as_deref(), number)
+                .map(|p| vec![(ImageKind::Poster, p)])
+                .unwrap_or_default(),
+        })
+        .await?;
+        let ours = nfo_metadata(&local.nfo);
 
         let mut remote = ItemMetadata::default();
         let mut remote_images = Vec::new();
-        if let Some(season) = self.tmdb_season(&series, number).await? {
+        if let Some(season) = self.tmdb_season(&series, number, seasons).await? {
             remote = ItemMetadata {
                 title: season.name.clone().filter(|s| !s.is_empty()),
                 overview: season.overview.clone().filter(|s| !s.is_empty()),
@@ -441,33 +534,26 @@ impl MetadataService {
                 remote_images.push((ImageKind::Poster, tmdb.image_url(path, "w780")));
             }
         }
-        let local_images = local::season_poster(own_dir, series_dir.as_deref(), number)
-            .map(|p| vec![(ImageKind::Poster, p)])
-            .unwrap_or_default();
-        self.store_images(item.id, local_images, remote_images)
-            .await?;
-        let merged = self
-            .with_plugin_metadata(item, overlay(remote, local))
-            .await?;
-        items::set_metadata(&self.db, item.id, &merged).await?;
-        Ok(())
+        self.save(item, local.images, remote_images, remote, ours)
+            .await
     }
 
-    async fn episode(&self, item: &Item) -> Result<(), MetadataError> {
+    async fn episode(&self, item: &Item, seasons: &mut SeasonCache) -> Result<(), MetadataError> {
         let files = items::files_for_item(&self.db, item.id).await?;
         let file = files.first().map(|f| PathBuf::from(&f.path));
-        let stem = file.as_deref().and_then(stem_of);
-        let dir = file
-            .as_deref()
-            .and_then(Path::parent)
-            .map(Path::to_path_buf);
-
-        let nfo = match (&dir, &stem) {
-            (Some(d), Some(s)) => read_nfo(d, std::slice::from_ref(s)),
-            _ => Nfo::default(),
-        };
-        self.store_nfo_ids(item.id, &nfo).await?;
-        let local = nfo_metadata(&nfo);
+        let local = read_local(move || {
+            let stem = file.as_deref().and_then(stem_of);
+            match (file.as_deref().and_then(Path::parent), stem) {
+                (Some(dir), Some(stem)) => LocalFiles {
+                    nfo: read_nfo(dir, std::slice::from_ref(&stem)),
+                    images: local::item_images(dir, Some(&stem), false, true),
+                },
+                _ => LocalFiles::default(),
+            }
+        })
+        .await?;
+        self.store_nfo_ids(item.id, &local.nfo).await?;
+        let ours = nfo_metadata(&local.nfo);
 
         let mut remote = ItemMetadata::default();
         let mut remote_images = Vec::new();
@@ -478,7 +564,7 @@ impl MetadataService {
         };
         if let (Some(season), Some(series), Some(number)) = (&season, &series, item.index_number) {
             let season_number = season.index_number.unwrap_or(1);
-            if let Some(details) = self.tmdb_season(series, season_number).await?
+            if let Some(details) = self.tmdb_season(series, season_number, seasons).await?
                 && let Some(ep) = details.episodes.iter().find(|e| e.episode_number == number)
             {
                 remote = ItemMetadata {
@@ -495,17 +581,8 @@ impl MetadataService {
                 }
             }
         }
-        let local_images = match (&dir, &stem) {
-            (Some(d), Some(s)) => local::item_images(d, Some(s), false, true),
-            _ => vec![],
-        };
-        self.store_images(item.id, local_images, remote_images)
-            .await?;
-        let merged = self
-            .with_plugin_metadata(item, overlay(remote, local))
-            .await?;
-        items::set_metadata(&self.db, item.id, &merged).await?;
-        Ok(())
+        self.save(item, local.images, remote_images, remote, ours)
+            .await
     }
 
     async fn parent(&self, item: &Item) -> Result<Option<Item>, MetadataError> {
@@ -759,9 +836,10 @@ impl MetadataRefresher for MetadataService {
 impl MetadataService {
     async fn refresh_all(&self, item_ids: &[i64], progress: &truckbed_library::Progress) -> u64 {
         let mut failed = 0;
+        let mut seasons = SeasonCache::default();
         for (n, id) in item_ids.iter().enumerate() {
             progress(n as u64);
-            if let Err(e) = self.refresh_item(*id).await {
+            if let Err(e) = self.refresh_in_batch(*id, &mut seasons).await {
                 tracing::warn!(item_id = id, "metadata refresh failed: {e}");
                 failed += 1;
                 if matches!(e, MetadataError::Tmdb(TmdbError::Unauthorized)) {
@@ -781,6 +859,7 @@ fn stem_of(path: &Path) -> Option<String> {
     path.file_stem().map(|s| s.to_string_lossy().into_owned())
 }
 
+/// Video files directly in `dir`. Blocking: reads the folder.
 fn count_videos(dir: &Path) -> usize {
     std::fs::read_dir(dir)
         .map(|entries| {
@@ -795,6 +874,7 @@ fn count_videos(dir: &Path) -> usize {
         .unwrap_or(0)
 }
 
+/// The first NFO named `<name>.nfo` in `dir`, parsed. Blocking: reads the folder and file.
 fn read_nfo(dir: &Path, names: &[String]) -> Nfo {
     local::find_nfo(dir, names)
         .and_then(|path| std::fs::read(&path).ok())

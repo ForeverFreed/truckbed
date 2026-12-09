@@ -1,4 +1,7 @@
 //! Finding local artwork and NFO files next to media.
+//!
+//! Every function here reads folders synchronously: call them from a blocking thread
+//! (`tokio::task::spawn_blocking`), as the metadata service does.
 
 use std::path::{Path, PathBuf};
 

@@ -1,6 +1,7 @@
 //! Building the running server from settings: database, event bus, metadata, library
 //! worker, watcher and first-run setup.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -67,20 +68,9 @@ pub async fn start(
 
     // Plugins: each one's settings are read from `[plugin.<id>]` whenever it (re)starts.
     let plugins = if plugin_settings.enabled {
-        let dir = plugin_settings
-            .directory
-            .clone()
-            .filter(|d| !d.as_os_str().is_empty())
-            .unwrap_or_else(|| dirs.data.join("plugins"));
-        let (source_registry, config_file) = (registry.clone(), dirs.config_file());
-        let source: truckbed_plugin_host::SettingsSource = Arc::new(move |id| {
-            source_registry
-                .table(Some(&config_file), "plugin", id)
-                .unwrap_or_else(|e| {
-                    tracing::warn!(plugin = id, "cannot read the plugin's settings: {e}");
-                    Default::default()
-                })
-        });
+        let dir = crate::config::folder(&plugin_settings.directory)
+            .map_or_else(|| dirs.data.join("plugins"), Path::to_path_buf);
+        let source = plugin_settings_source(registry.clone(), dirs.config_file());
         match truckbed_plugin_host::PluginHost::start(
             db.clone(),
             &bus,
@@ -106,25 +96,14 @@ pub async fn start(
         None
     };
 
-    let tmdb = if metadata.tmdb_enabled {
-        let key = metadata
+    let tmdb = metadata.tmdb_enabled.then(|| {
+        let own_key = metadata
             .tmdb_api_key
-            .clone()
-            .filter(|k| !k.trim().is_empty())
-            .or_else(|| built_in_tmdb_key().map(str::to_owned));
-        match key {
-            Some(key) => Some(TmdbClient::new(key.trim(), &metadata.language)),
-            None => {
-                tracing::warn!(
-                    "no TMDB API key: only local NFO files and artwork will be used. \
-                     Set metadata.tmdb_api_key (TRUCKBED__METADATA__TMDB_API_KEY) to fetch metadata."
-                );
-                None
-            }
-        }
-    } else {
-        None
-    };
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty());
+        TmdbClient::new(own_key.unwrap_or(built_in_tmdb_key()), &metadata.language)
+    });
     let metadata_service = MetadataService::new(
         db.clone(),
         bus.clone(),
@@ -197,12 +176,7 @@ pub async fn start(
     let transcoder = truckbed_transcode::TranscodeManager::start_with_fallback(
         truckbed_transcode::TranscodeConfig {
             ffmpeg_path: transcoding.ffmpeg_path.clone(),
-            work_dir: transcoding
-                .transcode_dir
-                .clone()
-                .filter(|d| !d.trim().is_empty())
-                .map(Into::into)
-                .unwrap_or_else(|| dirs.cache.join("transcodes")),
+            work_dir: transcode_dir(&transcoding, dirs),
             segment_secs: transcoding.segment_seconds,
             throttle_ahead: Duration::from_secs(transcoding.throttle_seconds.into()),
             idle_timeout: Duration::from_secs(transcoding.idle_timeout_seconds.into()),
@@ -210,7 +184,7 @@ pub async fn start(
             max_gpu_transcodes: transcoding.max_gpu_transcodes as usize,
             max_transcodes_per_user: transcoding.max_transcodes_per_user as usize,
             segment_wait: Duration::from_secs(30),
-            abr_renditions: transcoding.abr_renditions.clamp(1, 5) as usize,
+            abr_renditions: transcoding.abr_renditions as usize,
             rendition_idle: Duration::from_secs(30),
         },
         encoder,
@@ -307,6 +281,8 @@ pub async fn start(
     state
         .playbacks
         .set_policy(crate::config::playback_policy(settings));
+    // Only lists the libraries: the watches are set up in the background while the server
+    // starts listening and answering.
     state.sync_watcher().await;
 
     // Expired sessions pile up otherwise.
@@ -325,6 +301,40 @@ pub async fn start(
     });
 
     Ok(Started { state, db })
+}
+
+/// Reads a plugin's `[plugin.<id>]` settings from the config file each time the plugin host
+/// asks (when the plugin starts or its settings change). The host asks from async code, so
+/// the file is read with [`tokio::task::block_in_place`] wherever that is allowed (a
+/// multi-threaded runtime), which moves the worker's other tasks elsewhere meanwhile.
+fn plugin_settings_source(
+    registry: Arc<truckbed_settings::SettingsRegistry>,
+    config_file: PathBuf,
+) -> truckbed_plugin_host::SettingsSource {
+    Arc::new(move |id| {
+        let read = || {
+            registry
+                .table(Some(&config_file), "plugin", id)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(plugin = id, "cannot read the plugin's settings: {e}");
+                    Default::default()
+                })
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime)
+                if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread =>
+            {
+                tokio::task::block_in_place(read)
+            }
+            _ => read(),
+        }
+    })
+}
+
+/// Where transcodes are written: `transcoding.transcode_dir`, or a folder in the cache.
+fn transcode_dir(transcoding: &TranscodingSettings, dirs: &Dirs) -> PathBuf {
+    crate::config::folder(&transcoding.transcode_dir)
+        .map_or_else(|| dirs.cache.join("transcodes"), Path::to_path_buf)
 }
 
 /// Finds what this machine lets the server measure (the GPU among the cards the transcoder
@@ -621,5 +631,29 @@ mod tests {
             Some(CodecUnavailable::NoGpu)
         );
         assert!(info.encode_codecs[0].off);
+    }
+
+    fn read_plugin_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        std::fs::write(&file, "[plugin.probe]\ngreeting = \"hi\"\n").unwrap();
+        let source = plugin_settings_source(Arc::new(crate::config::registry()), file);
+        assert_eq!(source("probe")["greeting"], "hi");
+        assert!(source("other").is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plugin_settings_are_read_on_a_multi_threaded_runtime() {
+        read_plugin_settings();
+    }
+
+    #[tokio::test]
+    async fn plugin_settings_are_read_on_a_single_threaded_runtime() {
+        read_plugin_settings();
+    }
+
+    #[test]
+    fn plugin_settings_are_read_outside_a_runtime() {
+        read_plugin_settings();
     }
 }

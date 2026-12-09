@@ -1,14 +1,19 @@
 //! Settings sections owned by the server binary, and where its directories live.
+//!
+//! The doc comments on settings fields are also the help text the dashboard shows, so they
+//! are plain sentences, not Markdown: an address like `[::]:8420` or a bare web address in
+//! them is meant literally, and rustdoc's link lints don't apply.
+#![allow(rustdoc::broken_intra_doc_links, rustdoc::bare_urls)]
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use truckbed_settings::{SettingsRegistry, SettingsSection};
 
 /// Every settings section the server knows about. Adding a section means registering it
-/// here; it then shows up in `settings.schema.json` and (later) the dashboard.
+/// here; it then shows up in `settings.schema.json` and the dashboard.
 pub fn registry() -> SettingsRegistry {
     let mut registry = SettingsRegistry::new();
     registry
@@ -593,12 +598,12 @@ pub struct LibrarySettings {
     ///
     /// Scan a library shortly after files in it change. Network shares usually don't report
     /// changes, so the regular scan covers them.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#watch-folders-for-changes"))]
     pub watch_files: bool,
     /// Scan every
     ///
     /// Minutes between automatic scans of every library. 0 turns them off.
-    #[schemars(extend("x-restart" = true))]
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#watch-folders-for-changes"))]
     pub scan_interval_minutes: u64,
     /// Files analysed at once
     ///
@@ -979,6 +984,265 @@ impl Dirs {
     }
 }
 
+/// A folder setting's value, or `None` when it isn't set. Empty (or only spaces) counts as
+/// not set: that is how the dashboard clears a folder, and each folder setting then falls
+/// back to its default.
+pub fn folder(setting: &Option<PathBuf>) -> Option<&Path> {
+    setting
+        .as_deref()
+        .filter(|path| !path.to_string_lossy().trim().is_empty())
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct TranscodingSettings {
+    /// ffmpeg program
+    ///
+    /// The ffmpeg program used to convert video: a name on the PATH or a full path.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
+    pub ffmpeg_path: String,
+    /// Graphics card
+    ///
+    /// Convert video on a graphics card when one works; it's much faster than the processor.
+    /// If the card fails on a file, that playback continues on the processor.
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#graphics-card"))]
+    pub hardware_acceleration: HardwareAcceleration,
+    /// Graphics card device
+    ///
+    /// Which AMD or Intel card to use when there are several. Empty: the first one found.
+    /// Of several NVIDIA cards, the first is always used.
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#graphics-card-device"))]
+    pub vaapi_device: Option<String>,
+    /// Decode on the graphics card
+    ///
+    /// Codecs the graphics card decodes. One turned off is decoded by the processor and still
+    /// encoded on the card.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-docs" = "settings.md#codecs-on-the-graphics-card"
+    ))]
+    pub hardware_decode_off: Vec<String>,
+    /// Encode on the graphics card
+    ///
+    /// Codecs the graphics card encodes. With one turned off, video converted to it is
+    /// converted by the processor alone.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-docs" = "settings.md#codecs-on-the-graphics-card"
+    ))]
+    pub hardware_encode_off: Vec<String>,
+    /// Processor encoding speed
+    ///
+    /// Faster presets use less processor time; slower ones give smaller, sharper video.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-advanced" = true,
+        "x-docs" = "settings.md#processor-encoding-speed"
+    ))]
+    pub software_preset: SoftwarePreset,
+    /// Highest quality
+    ///
+    /// Never convert video above this height in pixels (e.g. 1080), whatever the original
+    /// is. Empty: no limit.
+    #[schemars(extend("x-restart" = true), range(min = 144))]
+    pub max_height: Option<u32>,
+    /// Conversions at once on the processor
+    ///
+    /// How many videos the processor can convert at the same time. Playing a file as it is,
+    /// or repackaging it, doesn't count.
+    #[schemars(
+        extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"),
+        range(min = 1)
+    )]
+    pub max_cpu_transcodes: u32,
+    /// Conversions at once on the graphics card
+    ///
+    /// How many videos the graphics card can convert at the same time. With every one
+    /// taken, the next video is refused rather than converted on the processor.
+    #[schemars(
+        extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"),
+        range(min = 1)
+    )]
+    pub max_gpu_transcodes: u32,
+    /// Conversions per person
+    ///
+    /// How many videos one account can have converting at the same time, on the processor
+    /// and the graphics card together, so one person can't use up every conversion. 0: no
+    /// limit per person.
+    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"))]
+    pub max_transcodes_per_user: u32,
+    /// Segment length
+    ///
+    /// Seconds of video per streaming segment.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 2, max = 10))]
+    pub segment_seconds: u32,
+    /// Convert ahead by
+    ///
+    /// Pause converting when this many seconds are ready ahead of the player.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
+    pub throttle_seconds: u32,
+    /// End idle playback after
+    ///
+    /// Seconds without requests (e.g. a paused player) before a playback is ended.
+    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 30))]
+    pub idle_timeout_seconds: u32,
+    /// Conversion folder
+    ///
+    /// Where converted video is written while it plays. A fast SSD or a RAM disk is ideal.
+    /// Empty: a folder in the cache directory.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-advanced" = true,
+        "x-docs" = "settings.md#conversion-folder"
+    ))]
+    pub transcode_dir: Option<PathBuf>,
+    /// Qualities per playback
+    ///
+    /// How many qualities a player can switch between, the best one included. Lower ones
+    /// are only converted while a player uses them. 1 turns switching off.
+    #[schemars(
+        extend(
+            "x-restart" = true,
+            "x-advanced" = true,
+            "x-docs" = "settings.md#qualities-per-playback"
+        ),
+        range(min = 1, max = 5)
+    )]
+    pub abr_renditions: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum HardwareAcceleration {
+    /// Use a graphics card if one works, otherwise the processor.
+    Auto,
+    /// Always use the processor.
+    None,
+    /// VAAPI: AMD and Intel graphics cards on Linux. Falls back to the processor.
+    Vaapi,
+    /// NVENC: NVIDIA graphics cards. Falls back to the processor.
+    Nvenc,
+}
+
+/// x264 presets, fastest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SoftwarePreset {
+    Ultrafast,
+    Superfast,
+    Veryfast,
+    Faster,
+    Fast,
+    Medium,
+    Slow,
+    Slower,
+    Veryslow,
+}
+
+impl SoftwarePreset {
+    /// The x264 preset name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ultrafast => "ultrafast",
+            Self::Superfast => "superfast",
+            Self::Veryfast => "veryfast",
+            Self::Faster => "faster",
+            Self::Fast => "fast",
+            Self::Medium => "medium",
+            Self::Slow => "slow",
+            Self::Slower => "slower",
+            Self::Veryslow => "veryslow",
+        }
+    }
+}
+
+impl Default for TranscodingSettings {
+    fn default() -> Self {
+        Self {
+            ffmpeg_path: "ffmpeg".into(),
+            hardware_acceleration: HardwareAcceleration::Auto,
+            vaapi_device: None,
+            hardware_decode_off: Vec::new(),
+            hardware_encode_off: Vec::new(),
+            software_preset: SoftwarePreset::Veryfast,
+            max_height: None,
+            max_cpu_transcodes: 4,
+            max_gpu_transcodes: 4,
+            max_transcodes_per_user: 3,
+            segment_seconds: 6,
+            throttle_seconds: 90,
+            idle_timeout_seconds: 300,
+            transcode_dir: None,
+            abr_renditions: 4,
+        }
+    }
+}
+
+impl SettingsSection for TranscodingSettings {
+    const KEY: &'static str = "transcoding";
+    const TITLE: &'static str = "Transcoding";
+    const CATEGORY: &'static str = "transcoding";
+    /// One cap for every encoder, before it split into one per kind.
+    const RETIRED: &'static [&'static str] = &["max_transcodes"];
+
+    fn upgrade(values: &mut serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+        let Some(both) = values.get("max_transcodes").cloned() else {
+            return Vec::new();
+        };
+        for key in ["max_cpu_transcodes", "max_gpu_transcodes"] {
+            values.entry(key).or_insert_with(|| both.clone());
+        }
+        vec![format!(
+            "transcoding.max_transcodes is now two settings, max_cpu_transcodes and \
+             max_gpu_transcodes; {both} is used for each one that isn't set. The old key is \
+             removed the next time the transcoding settings are saved."
+        )]
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if !(2..=10).contains(&self.segment_seconds) {
+            return Err("segment_seconds must be between 2 and 10".into());
+        }
+        if self.max_cpu_transcodes == 0 {
+            return Err("max_cpu_transcodes must be at least 1".into());
+        }
+        if self.max_gpu_transcodes == 0 {
+            return Err("max_gpu_transcodes must be at least 1".into());
+        }
+        if self.max_height.is_some_and(|h| h < 144) {
+            return Err("max_height must be at least 144".into());
+        }
+        if self.throttle_seconds < 2 * self.segment_seconds {
+            return Err("throttle_seconds must be at least twice segment_seconds".into());
+        }
+        if self.idle_timeout_seconds < 30 {
+            return Err("idle_timeout_seconds must be at least 30".into());
+        }
+        if !(1..=5).contains(&self.abr_renditions) {
+            return Err("abr_renditions must be between 1 and 5".into());
+        }
+        for (key, list) in [
+            ("hardware_decode_off", &self.hardware_decode_off),
+            ("hardware_encode_off", &self.hardware_encode_off),
+        ] {
+            known_codecs(key, list)?;
+        }
+        Ok(())
+    }
+}
+
+/// Checks that every entry of the codec list `key` is a codec the GPU backends know.
+fn known_codecs(key: &str, list: &[String]) -> Result<(), String> {
+    use truckbed_transcode::VideoCodec;
+    match list.iter().find(|c| VideoCodec::from_name(c).is_none()) {
+        Some(unknown) => Err(format!(
+            "{key}: unknown codec \"{unknown}\" (known: {})",
+            VideoCodec::ALL.map(VideoCodec::name).join(", ")
+        )),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1147,247 +1411,107 @@ mod tests {
             .to_string();
         assert!(e.contains("local_networks"), "{e}");
     }
-}
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct TranscodingSettings {
-    /// ffmpeg program
-    ///
-    /// The ffmpeg program used to convert video: a name on the PATH or a full path.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
-    pub ffmpeg_path: String,
-    /// Graphics card
-    ///
-    /// Convert video on a graphics card when one works; it's much faster than the processor.
-    /// If the card fails on a file, that playback continues on the processor.
-    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#graphics-card"))]
-    pub hardware_acceleration: HardwareAcceleration,
-    /// Graphics card device
-    ///
-    /// Which AMD or Intel card to use when there are several. Empty: the first one found.
-    /// Of several NVIDIA cards, the first is always used.
-    #[schemars(extend("x-restart" = true))]
-    pub vaapi_device: Option<String>,
-    /// Decode on the graphics card
-    ///
-    /// Codecs the graphics card decodes. One turned off is decoded by the processor and still
-    /// encoded on the card.
-    #[schemars(extend(
-        "x-restart" = true,
-        "x-docs" = "settings.md#codecs-on-the-graphics-card"
-    ))]
-    pub hardware_decode_off: Vec<String>,
-    /// Encode on the graphics card
-    ///
-    /// Codecs the graphics card encodes. With one turned off, video converted to it is
-    /// converted by the processor alone.
-    #[schemars(extend(
-        "x-restart" = true,
-        "x-docs" = "settings.md#codecs-on-the-graphics-card"
-    ))]
-    pub hardware_encode_off: Vec<String>,
-    /// Processor encoding speed
-    ///
-    /// Faster presets use less processor time; slower ones give smaller, sharper video.
-    #[schemars(extend(
-        "x-restart" = true,
-        "x-advanced" = true,
-        "x-docs" = "settings.md#processor-encoding-speed"
-    ))]
-    pub software_preset: SoftwarePreset,
-    /// Highest quality
-    ///
-    /// Never convert video above this height in pixels (e.g. 1080), whatever the original
-    /// is. Empty: no limit.
-    #[schemars(extend("x-restart" = true), range(min = 144))]
-    pub max_height: Option<u32>,
-    /// Conversions at once on the processor
-    ///
-    /// How many videos the processor can convert at the same time. Playing a file as it is,
-    /// or repackaging it, doesn't count.
-    #[schemars(
-        extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"),
-        range(min = 1)
-    )]
-    pub max_cpu_transcodes: u32,
-    /// Conversions at once on the graphics card
-    ///
-    /// How many videos the graphics card can convert at the same time. With every one
-    /// taken, the next video is refused rather than converted on the processor.
-    #[schemars(
-        extend("x-restart" = true, "x-docs" = "settings.md#conversions-at-once"),
-        range(min = 1)
-    )]
-    pub max_gpu_transcodes: u32,
-    /// Conversions per person
-    ///
-    /// How many videos one account can have converting at the same time, on the processor
-    /// and the graphics card together, so one person can't use up every conversion. 0: no
-    /// limit per person.
-    #[schemars(extend("x-restart" = true))]
-    pub max_transcodes_per_user: u32,
-    /// Segment length
-    ///
-    /// Seconds of video per streaming segment.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 2, max = 10))]
-    pub segment_seconds: u32,
-    /// Convert ahead by
-    ///
-    /// Pause converting when this many seconds are ready ahead of the player.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
-    pub throttle_seconds: u32,
-    /// End idle playback after
-    ///
-    /// Seconds without requests (e.g. a paused player) before a playback is ended.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 30))]
-    pub idle_timeout_seconds: u32,
-    /// Conversion folder
-    ///
-    /// Where converted video is written while it plays. A fast SSD or a RAM disk is ideal.
-    /// Empty: a folder in the cache directory.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
-    pub transcode_dir: Option<String>,
-    /// Qualities per playback
-    ///
-    /// How many qualities a player can switch between, the best one included. Lower ones
-    /// are only converted while a player uses them. 1 turns switching off.
-    #[schemars(
-        extend(
-            "x-restart" = true,
-            "x-advanced" = true,
-            "x-docs" = "settings.md#qualities-per-playback"
-        ),
-        range(min = 1, max = 5)
-    )]
-    pub abr_renditions: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum HardwareAcceleration {
-    /// Use a graphics card if one works, otherwise the processor.
-    Auto,
-    /// Always use the processor.
-    None,
-    /// VAAPI: AMD and Intel graphics cards on Linux. Falls back to the processor.
-    Vaapi,
-    /// NVENC: NVIDIA graphics cards. Falls back to the processor.
-    Nvenc,
-}
-
-/// x264 presets, fastest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum SoftwarePreset {
-    Ultrafast,
-    Superfast,
-    Veryfast,
-    Faster,
-    Fast,
-    Medium,
-    Slow,
-    Slower,
-    Veryslow,
-}
-
-impl SoftwarePreset {
-    /// The x264 preset name.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ultrafast => "ultrafast",
-            Self::Superfast => "superfast",
-            Self::Veryfast => "veryfast",
-            Self::Faster => "faster",
-            Self::Fast => "fast",
-            Self::Medium => "medium",
-            Self::Slow => "slow",
-            Self::Slower => "slower",
-            Self::Veryslow => "veryslow",
-        }
-    }
-}
-
-impl Default for TranscodingSettings {
-    fn default() -> Self {
-        Self {
-            ffmpeg_path: "ffmpeg".into(),
-            hardware_acceleration: HardwareAcceleration::Auto,
-            vaapi_device: None,
-            hardware_decode_off: Vec::new(),
-            hardware_encode_off: Vec::new(),
-            software_preset: SoftwarePreset::Veryfast,
-            max_height: None,
-            max_cpu_transcodes: 4,
-            max_gpu_transcodes: 4,
-            max_transcodes_per_user: 3,
-            segment_seconds: 6,
-            throttle_seconds: 90,
-            idle_timeout_seconds: 300,
-            transcode_dir: None,
-            abr_renditions: 4,
-        }
-    }
-}
-
-impl SettingsSection for TranscodingSettings {
-    const KEY: &'static str = "transcoding";
-    const TITLE: &'static str = "Transcoding";
-    const CATEGORY: &'static str = "transcoding";
-    /// One cap for every encoder, before it split into one per kind.
-    const RETIRED: &'static [&'static str] = &["max_transcodes"];
-
-    fn upgrade(values: &mut serde_json::Map<String, serde_json::Value>) -> Vec<String> {
-        let Some(both) = values.get("max_transcodes").cloned() else {
-            return Vec::new();
+    #[test]
+    fn abr_renditions_out_of_range_are_rejected() {
+        let with = |abr_renditions| TranscodingSettings {
+            abr_renditions,
+            ..Default::default()
         };
-        for key in ["max_cpu_transcodes", "max_gpu_transcodes"] {
-            values.entry(key).or_insert_with(|| both.clone());
+        assert!(with(1).validate().is_ok());
+        assert!(with(5).validate().is_ok());
+        for bad in [0, 6] {
+            assert_eq!(
+                with(bad).validate().unwrap_err(),
+                "abr_renditions must be between 1 and 5"
+            );
         }
-        vec![format!(
-            "transcoding.max_transcodes is now two settings, max_cpu_transcodes and \
-             max_gpu_transcodes; {both} is used for each one that isn't set. The old key is \
-             removed the next time the transcoding settings are saved."
-        )]
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        std::fs::write(&file, "[transcoding]\nabr_renditions = 9\n").unwrap();
+        let e = registry().load(Some(&file)).unwrap_err().to_string();
+        assert!(e.contains("abr_renditions must be between 1 and 5"), "{e}");
     }
 
-    fn validate(&self) -> Result<(), String> {
-        if !(2..=10).contains(&self.segment_seconds) {
-            return Err("segment_seconds must be between 2 and 10".into());
+    #[test]
+    fn empty_folder_settings_mean_the_default() {
+        assert_eq!(folder(&None), None);
+        for empty in ["", "  "] {
+            assert_eq!(folder(&Some(empty.into())), None, "{empty:?}");
         }
-        if self.max_cpu_transcodes == 0 {
-            return Err("max_cpu_transcodes must be at least 1".into());
-        }
-        if self.max_gpu_transcodes == 0 {
-            return Err("max_gpu_transcodes must be at least 1".into());
-        }
-        if self.max_height.is_some_and(|h| h < 144) {
-            return Err("max_height must be at least 144".into());
-        }
-        if self.throttle_seconds < 2 * self.segment_seconds {
-            return Err("throttle_seconds must be at least twice segment_seconds".into());
-        }
-        if self.idle_timeout_seconds < 30 {
-            return Err("idle_timeout_seconds must be at least 30".into());
-        }
-        for (key, list) in [
-            ("hardware_decode_off", &self.hardware_decode_off),
-            ("hardware_encode_off", &self.hardware_encode_off),
-        ] {
-            known_codecs(key, list)?;
-        }
-        Ok(())
-    }
-}
+        assert_eq!(
+            folder(&Some("/srv/transcodes".into())),
+            Some(Path::new("/srv/transcodes"))
+        );
 
-/// Checks that every entry of the codec list `key` is a codec the GPU backends know.
-fn known_codecs(key: &str, list: &[String]) -> Result<(), String> {
-    use truckbed_transcode::VideoCodec;
-    match list.iter().find(|c| VideoCodec::from_name(c).is_none()) {
-        Some(unknown) => Err(format!(
-            "{key}: unknown codec \"{unknown}\" (known: {})",
-            VideoCodec::ALL.map(VideoCodec::name).join(", ")
-        )),
-        None => Ok(()),
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        std::fs::write(
+            &file,
+            "[transcoding]\ntranscode_dir = \"/srv/transcodes\"\n\n\
+             [plugins]\ndirectory = \"\"\n\n[server]\nweb_dir = \" \"\n",
+        )
+        .unwrap();
+        let settings = registry().load(Some(&file)).unwrap().settings;
+        let transcoding: TranscodingSettings = settings.get();
+        assert_eq!(
+            folder(&transcoding.transcode_dir),
+            Some(Path::new("/srv/transcodes"))
+        );
+        assert_eq!(folder(&settings.get::<PluginsSettings>().directory), None);
+        assert_eq!(folder(&settings.get::<ServerSettings>().web_dir), None);
+    }
+
+    /// Every "Learn more" link lands on a heading of its page in `docs/`.
+    #[test]
+    fn docs_links_name_existing_headings() {
+        fn links(value: &serde_json::Value, out: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    for (key, value) in map {
+                        match (key.as_str(), value) {
+                            ("x-docs", serde_json::Value::String(link)) => out.push(link.clone()),
+                            _ => links(value, out),
+                        }
+                    }
+                }
+                serde_json::Value::Array(list) => list.iter().for_each(|v| links(v, out)),
+                _ => {}
+            }
+        }
+        // GitHub's anchor for a heading: lower case, spaces to dashes, other punctuation gone.
+        let anchor = |heading: &str| -> String {
+            heading
+                .trim()
+                .to_lowercase()
+                .chars()
+                .filter_map(|c| match c {
+                    ' ' => Some('-'),
+                    c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+                    _ => None,
+                })
+                .collect()
+        };
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let mut found = Vec::new();
+        links(&registry().json_schema(), &mut found);
+        assert!(found.len() > 10, "{found:?}");
+        for link in found {
+            let Some((page, heading)) = link.rsplit('/').next().and_then(|l| l.split_once('#'))
+            else {
+                continue;
+            };
+            let text = std::fs::read_to_string(docs.join(page))
+                .unwrap_or_else(|e| panic!("{link}: cannot read docs/{page}: {e}"));
+            let headings: Vec<String> = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("## ").or_else(|| l.strip_prefix("### ")))
+                .map(anchor)
+                .collect();
+            assert!(
+                headings.iter().any(|h| h == heading),
+                "{link}: no such heading in docs/{page}"
+            );
+        }
     }
 }

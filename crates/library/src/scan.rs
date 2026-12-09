@@ -35,15 +35,39 @@ pub struct Walk {
 
 /// Walks `root` (following symlinks; loops are detected) and collects video files with their
 /// sidecar subtitles. Blocking: call from `spawn_blocking`.
+///
+/// Paths are stored as text, so a folder, video or subtitle whose name isn't valid Unicode
+/// (UTF-8 on Unix, UTF-16 on Windows) is skipped with an error saying so: stored with its
+/// invalid bytes replaced, it couldn't be opened again.
 pub fn walk(root: &Path) -> Walk {
     let mut walk = Walk::default();
     let mut videos = Vec::new();
     let mut subtitles: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+    let mut unreadable_names = Vec::new();
 
     let entries = walkdir::WalkDir::new(root)
         .follow_links(true)
         .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !naming::is_ignored(e.path()));
+        .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            if e.file_name().to_str().is_none() {
+                let hidden = e.file_name().to_string_lossy().starts_with('.');
+                let wanted = !hidden
+                    && (e.file_type().is_dir()
+                        || naming::has_extension(e.path(), naming::VIDEO_EXTENSIONS)
+                        || naming::has_extension(e.path(), naming::SUBTITLE_EXTENSIONS));
+                if wanted {
+                    unreadable_names.push(format!(
+                        "{}: skipped, its name isn't valid Unicode; rename it to add it",
+                        e.path().display()
+                    ));
+                }
+                return false;
+            }
+            !naming::is_ignored(e.path())
+        });
     for entry in entries {
         let entry = match entry {
             Ok(entry) => entry,
@@ -106,6 +130,7 @@ pub fn walk(root: &Path) -> Walk {
         });
     }
     walk.files.sort_by(|a, b| a.path.cmp(&b.path));
+    walk.errors.extend(unreadable_names);
     walk
 }
 
@@ -683,5 +708,37 @@ mod tests {
             .map(|s| s.language.as_deref())
             .collect();
         assert_eq!(forced, vec![Some("ger")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn walk_skips_names_that_are_not_unicode() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let bad = |name: &[u8]| root.join(OsStr::from_bytes(name));
+        std::fs::write(root.join("Heat (1995).mkv"), b"x").unwrap();
+        std::fs::write(bad(b"Al\xffen (1979).mkv"), b"x").unwrap();
+        std::fs::write(bad(b"Heat (1995).\xff.srt"), b"x").unwrap();
+        std::fs::create_dir(bad(b"Ran \xfe (1985)")).unwrap();
+        std::fs::write(bad(b"Ran \xfe (1985)").join("Ran (1985).mkv"), b"x").unwrap();
+        // Not a video or a subtitle, or hidden: of no interest, so no warning.
+        std::fs::write(bad(b"notes \xff.txt"), b"x").unwrap();
+        std::fs::create_dir(bad(b".cache \xff")).unwrap();
+
+        let walk = walk(root);
+        let names: Vec<_> = walk.files.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(names, [root.join("Heat (1995).mkv")]);
+        assert!(walk.files[0].subtitles.is_empty());
+        assert_eq!(walk.errors.len(), 3, "{:?}", walk.errors);
+        assert!(
+            walk.errors
+                .iter()
+                .all(|e| e.contains("isn't valid Unicode")),
+            "{:?}",
+            walk.errors
+        );
     }
 }
