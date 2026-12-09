@@ -440,6 +440,14 @@ async fn misbehaving_plugins_are_stopped() {
         matches!(&err, PluginError::Call(CallError::Trap(m)) if m.contains("out of memory")),
         "{err}"
     );
+    // A guest bug that touches memory is a crash, not a lack of memory.
+    f.host.run_task("probe", "counter").await.unwrap();
+    let err = f.host.run_task("probe", "out_of_bounds").await.unwrap_err();
+    assert!(
+        matches!(&err, PluginError::Call(CallError::Trap(m))
+            if m.contains("out of bounds") && !m.contains("out of memory")),
+        "{err}"
+    );
     let err = f.host.run_task("probe", "panic").await.unwrap_err();
     assert!(
         matches!(&err, PluginError::Call(CallError::Trap(m)) if m.contains("panic")),

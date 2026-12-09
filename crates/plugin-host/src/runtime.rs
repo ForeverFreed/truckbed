@@ -194,7 +194,10 @@ impl Runtime {
         let metadata_exports = metadata::GuestIndices::new(&pre).map_err(failed)?;
         // Added in 1.1: a plugin built against 1.0 doesn't have it.
         let routes_exports = routes::GuestIndices::new(&pre).ok();
-        let instance: Instance = pre.instantiate_async(&mut store).await.map_err(failed)?;
+        let instance: Instance = match pre.instantiate_async(&mut store).await {
+            Ok(instance) => instance,
+            Err(e) => return Err(trap(e, &store.data().limits)),
+        };
         let plugin = plugin_exports.load(&mut store, &instance).map_err(failed)?;
         let metadata = metadata_exports
             .load(&mut store, &instance)
@@ -349,6 +352,9 @@ pub(crate) struct State {
 struct InstanceLimiter {
     budget: usize,
     used: usize,
+    /// A growth was refused or failed: the trap that follows is the plugin running out of
+    /// memory.
+    out_of_memory: bool,
 }
 
 /// What a table element is counted as: a reference.
@@ -356,7 +362,11 @@ const TABLE_ELEMENT_BYTES: usize = size_of::<usize>();
 
 impl InstanceLimiter {
     fn new(budget: usize) -> Self {
-        Self { budget, used: 0 }
+        Self {
+            budget,
+            used: 0,
+            out_of_memory: false,
+        }
     }
 
     fn grow(&mut self, bytes: usize) -> wasmtime::Result<bool> {
@@ -365,10 +375,13 @@ impl InstanceLimiter {
                 self.used = total;
                 Ok(true)
             }
-            _ => wasmtime::bail!(
-                "out of memory: the plugin asked for more than its {} MiB",
-                self.budget >> 20
-            ),
+            _ => {
+                self.out_of_memory = true;
+                wasmtime::bail!(
+                    "the plugin asked for more than its {} MiB",
+                    self.budget >> 20
+                )
+            }
         }
     }
 }
@@ -384,7 +397,8 @@ impl ResourceLimiter for InstanceLimiter {
     }
 
     fn memory_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
-        Err(error.context("out of memory"))
+        self.out_of_memory = true;
+        Err(error)
     }
 
     fn table_growing(
@@ -401,7 +415,8 @@ impl ResourceLimiter for InstanceLimiter {
     }
 
     fn table_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
-        Err(error.context("out of memory"))
+        self.out_of_memory = true;
+        Err(error)
     }
 
     fn instances(&self) -> usize {
@@ -515,8 +530,14 @@ pub struct Sandbox {
 
 impl Sandbox {
     fn budget(&mut self, budget: Duration) {
-        self.store.data_mut().deadline = Instant::now() + budget;
+        let state = self.store.data_mut();
+        state.deadline = Instant::now() + budget;
+        state.limits.out_of_memory = false;
         self.store.set_epoch_deadline(1);
+    }
+
+    fn trap(&self, error: wasmtime::Error) -> CallError {
+        trap(error, &self.store.data().limits)
     }
 
     pub async fn manifest(&mut self) -> Result<String, CallError> {
@@ -524,7 +545,7 @@ impl Sandbox {
         self.plugin
             .call_manifest(&mut self.store)
             .await
-            .map_err(trap)
+            .map_err(|e| self.trap(e))
     }
 
     pub async fn on_event(&mut self, kind: &str, payload: &str) -> Result<(), CallError> {
@@ -532,7 +553,7 @@ impl Sandbox {
         self.plugin
             .call_on_event(&mut self.store, kind, payload)
             .await
-            .map_err(trap)?
+            .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 
@@ -541,7 +562,7 @@ impl Sandbox {
         self.plugin
             .call_run_task(&mut self.store, name)
             .await
-            .map_err(trap)?
+            .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 
@@ -550,7 +571,7 @@ impl Sandbox {
         self.metadata
             .call_lookup(&mut self.store, query)
             .await
-            .map_err(trap)?
+            .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 
@@ -570,19 +591,18 @@ impl Sandbox {
         routes
             .call_handle(&mut self.store, request)
             .await
-            .map_err(trap)?
+            .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 }
 
-fn trap(error: wasmtime::Error) -> CallError {
+/// What a failed call into the instance means, for the admin.
+fn trap(error: wasmtime::Error, limits: &InstanceLimiter) -> CallError {
     let message = match error.downcast_ref::<wasmtime::Trap>() {
+        _ if limits.out_of_memory => format!("it ran out of memory ({error:#})"),
         Some(wasmtime::Trap::Interrupt) => "it ran out of time".to_owned(),
         Some(wasmtime::Trap::UnreachableCodeReached) => {
             "it stopped with an error (a panic); see the server log".to_owned()
-        }
-        _ if format!("{error:#}").contains("memory") => {
-            format!("it ran out of memory ({error:#})")
         }
         _ => format!("{error:#}"),
     };
@@ -680,5 +700,21 @@ mod tests {
         assert!(limiter.table_growing(0, fits, None).unwrap());
         assert!(limiter.table_growing(fits, 2 * fits, None).is_err());
         assert!(limiter.table_growing(0, usize::MAX, None).is_err());
+    }
+
+    #[test]
+    fn only_a_refused_growth_is_out_of_memory() {
+        let mut limiter = InstanceLimiter::new(1 << 20);
+        let guest_bug = wasmtime::Error::from(wasmtime::Trap::MemoryOutOfBounds);
+        let CallError::Trap(message) = trap(guest_bug, &limiter) else {
+            panic!("not a trap");
+        };
+        assert!(!message.contains("out of memory"), "{message}");
+
+        let refused = limiter.memory_growing(0, 2 << 20, None).unwrap_err();
+        let CallError::Trap(message) = trap(refused, &limiter) else {
+            panic!("not a trap");
+        };
+        assert!(message.contains("out of memory"), "{message}");
     }
 }
