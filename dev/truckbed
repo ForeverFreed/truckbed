@@ -28,12 +28,15 @@ DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$DEV_DIR/.." && pwd)"
 STATE="$DEV_DIR/state"
 IMAGE="truckbed-dev:latest"
+# The image carries the hash of the dev/Dockerfile it was built from, to tell when it is out of date.
+HASH_LABEL="truckbed.dev-dockerfile-sha256"
+dockerfile_hash() { sha256sum <"$DEV_DIR/Dockerfile" | cut -d' ' -f1; }
 
 case "${1:-}" in
     image)
         # Host networking: apt fetches from the default build bridge stall on this host.
         # The Dockerfile copies nothing from a build context, so none is sent (dev/ holds dev/state).
-        exec docker build --network host -t "$IMAGE" - <"$DEV_DIR/Dockerfile"
+        exec docker build --network host --label "$HASH_LABEL=$(dockerfile_hash)" -t "$IMAGE" - <"$DEV_DIR/Dockerfile"
         ;;
     check)
         if [[ "${2:-}" == quick ]]; then
@@ -41,6 +44,13 @@ case "${1:-}" in
         fi
         ;;
 esac
+
+# Warn (on stderr, so output other scripts parse stays clean) when the local image wasn't built
+# from the current dev/Dockerfile. Nothing is said when there is no image: docker run fails on that.
+if built="$(docker image inspect --format "{{ index .Config.Labels \"$HASH_LABEL\" }}" "$IMAGE" 2>/dev/null)" \
+    && [[ "$built" != "$(dockerfile_hash)" ]]; then
+    echo "warning: $IMAGE wasn't built from the current dev/Dockerfile (its hash label is missing or differs); rebuild it with dev/truckbed image" >&2
+fi
 
 # The host's pnpm store: the one `pnpm store path` names (without its vNN layout folder, which
 # pnpm adds itself), or pnpm's default where pnpm isn't on the host.

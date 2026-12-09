@@ -1,5 +1,10 @@
 {
   "name": "truckbed",
+  "description": "A self-hosted media server designed to be exceptionally good at being a media server. Expandable via plugins, and built for the future. Built in Rust.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ForeverFreed/truckbed.git"
+  },
   "private": true,
   "license": "GPL-3.0-or-later",
   "packageManager": "pnpm@10.24.0",

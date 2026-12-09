@@ -27,6 +27,7 @@
 //               woff2 is already compressed.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 // docs/decisions.md, "Size budgets are report-only": set for the DESIGN.md stack, with admin and
@@ -55,7 +56,7 @@ const ACCOUNT_ROOTS = [
   "src/lib/webauthn.ts",
   "src/api/account.ts",
 ];
-const dist = new URL("../dist/", import.meta.url).pathname;
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const manifestPath = join(dist, ".vite/manifest.json");
 
 const gz = (path) => gzipSync(readFileSync(path), { level: 9 }).length;
@@ -142,8 +143,9 @@ for (const [kind, bytes] of Object.entries(totals)) {
     `${ok ? "ok  " : enforce ? "FAIL" : "over"} ${labels[kind]}: ${kb.toFixed(1)} KB${kind === "fonts" ? "" : " gzip"} (budget ${BUDGET_KB[kind]} KB)`,
   );
 }
-// Chromium 85 (DESIGN.md §18.1) guards on the built CSS. Lightning CSS lowers direction-dependent properties (inset-inline-start, logical radii)
-// to `:not(:lang(ar),…)` selectors, which Chromium 85 can't parse: those rules silently do
+// Chromium 85 (DESIGN.md §18.1) guards on the built CSS. Lightning CSS lowers
+// direction-dependent properties (inset-inline-start, logical radii) to
+// `:not(:lang(ar),…)` selectors, which Chromium 85 can't parse: those rules silently do
 // nothing on 2022 TVs. stylelint bans the sources; this catches anything that slips through.
 for (const name of readdirSync(assets)) {
   if (!name.endsWith(".css")) continue;

@@ -11,6 +11,10 @@ if [ "$(id -u)" = "0" ]; then
         echo "entrypoint: refusing to run as root (PUID=0)" >&2
         exit 1
     fi
+    if [ "$PGID" = "0" ]; then
+        echo "entrypoint: refusing to run as the root group (PGID=0)" >&2
+        exit 1
+    fi
     for dir in "$TRUCKBED_CONFIG_DIR" "$TRUCKBED_DATA_DIR" "$TRUCKBED_CACHE_DIR"; do
         mkdir -p "$dir"
         # Only chown when needed, so huge existing data dirs don't slow every start.

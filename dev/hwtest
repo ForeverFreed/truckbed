@@ -28,7 +28,7 @@ bundled() {
     # The last line printed is the test program's path in the container (/state/target/...).
     program="$("$DEV_DIR/truckbed" sh -c "
         set -e
-        [ -f '/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv' ] || dev/scripts/gen-media.sh /state/media >&2
+        dev/scripts/gen-media.sh --ensure /state/media >&2
         cargo test -p truckbed-transcode --test ffmpeg --no-run --message-format=json \
             | jq -r 'select(.executable != null and .target.name == \"ffmpeg\") | .executable'
     " | tail -n 1)"
@@ -54,15 +54,16 @@ case "${1:-}" in
         fi
         device="${2:-/dev/dri/renderD128}"
         [[ -e "$device" ]] || { echo "no such device: $device" >&2; exit 1; }
-        TRUCKBED_DEV_VAAPI=1 TRUCKBED_DEV_VAAPI_DEVICE="$device" exec "$DEV_DIR/truckbed" sh -c "
+        # The render node is the program's first argument ($1), never part of its text.
+        TRUCKBED_DEV_VAAPI=1 TRUCKBED_DEV_VAAPI_DEVICE="$device" exec "$DEV_DIR/truckbed" sh -c '
             set -e
-            echo '== vainfo'
-            vainfo --display drm --device '$device' 2>&1 | grep -E 'Driver version|VAEntrypoint(VLD|EncSlice)' || true
-            [ -f '/state/media/movies/Subtitle Test (2022)/Subtitle Test (2022).mkv' ] || dev/scripts/gen-media.sh /state/media
-            echo '== tests'
-            TRUCKBED_SAMPLE_MEDIA=/state/media TRUCKBED_VAAPI_DEVICE='$device' \
+            echo "== vainfo"
+            vainfo --display drm --device "$1" 2>&1 | grep -E "Driver version|VAEntrypoint(VLD|EncSlice)" || true
+            dev/scripts/gen-media.sh --ensure /state/media
+            echo "== tests"
+            TRUCKBED_SAMPLE_MEDIA=/state/media TRUCKBED_VAAPI_DEVICE="$1" \
                 cargo test -p truckbed-transcode --test ffmpeg -- --include-ignored --nocapture vaapi failing_gpu
-        "
+        ' sh "$device"
         ;;
     nvenc)
         bundled "${2:-}" nvenc

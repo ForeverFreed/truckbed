@@ -248,15 +248,25 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A version tag is tagged as it is and also moves :latest; a manual run tags the branch name
+      # with characters a tag can't hold replaced (feature/x becomes :feature-x). The labels carry
+      # the version and the commit.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/foreverfreed/truckbed
+          flavor: latest=false
+          tags: |
+            type=ref,event=tag
+            type=ref,event=branch
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          # A version tag also moves :latest; a manual run tags the branch name (e.g. :main).
-          tags: |
-            ghcr.io/foreverfreed/truckbed:${{ github.ref_name }}
-            ${{ startsWith(github.ref, 'refs/tags/v') && 'ghcr.io/foreverfreed/truckbed:latest' || '' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

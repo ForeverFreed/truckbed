@@ -45,7 +45,7 @@ else
 fi
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @truckbed/ui build)" >&2; exit 1; }
-[ -f "$MEDIA/many/Amber Archive (1980)/movie.nfo" ] || dev/scripts/gen-media.sh "$MEDIA"
+dev/scripts/gen-media.sh --ensure "$MEDIA"
 # The test plugin the plugins pages install (tests/plugins.alone.spec.ts), built by dev/scripts/plugins.sh.
 export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-${CARGO_TARGET_DIR:-target}/plugins/wasm32-wasip2/release/truckbed_plugin_probe.wasm}"
 [ -f "$E2E_PROBE_PLUGIN" ] || dev/scripts/plugins.sh >/dev/null
