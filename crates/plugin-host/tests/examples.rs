@@ -6,7 +6,6 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use truckbed_core::model::{ItemKind, LibraryKind};
@@ -176,12 +175,16 @@ async fn webhook_posts_chosen_events_in_the_chosen_format() {
         item_id: movie,
         played: true,
     });
+    // Events reach the plugin in order: once the message for the last one arrived, every
+    // earlier event was handled, and a message for an ignored one would be here too.
     eventually(async || {
         let received = server.received_requests().await.unwrap_or_default();
-        (received.len() >= 2).then_some(())
+        received
+            .iter()
+            .any(|r| String::from_utf8_lossy(&r.body).contains("Ana finished"))
+            .then_some(())
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
     server.verify().await;
     assert_eq!(server.received_requests().await.unwrap().len(), 2);
 

@@ -15,6 +15,13 @@ impl Plugin for Probe {
     fn on_event(event: Event) -> Result<(), String> {
         let record = serde_json::json!({ "kind": event.kind, "payload": event.payload });
         storage::set("last_event", record.to_string().as_bytes())?;
+        // Every kind it got, in order, so tests can tell what never arrived.
+        let mut kinds = storage::get_string("event_kinds").unwrap_or_default();
+        if !kinds.is_empty() {
+            kinds.push(' ');
+        }
+        kinds.push_str(&event.kind);
+        storage::set("event_kinds", kinds.as_bytes())?;
         if event.kind == "item_added" {
             let url = settings_json()["url"]
                 .as_str()

@@ -390,8 +390,6 @@ async fn events_reach_subscribed_plugins_with_their_details() {
         removed: 0,
         failed: 0,
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(stored(&f, "last_event").await, None);
 
     f.host.enable("probe", asked()).await.unwrap();
     // Not subscribed: ignored.
@@ -401,11 +399,17 @@ async fn events_reach_subscribed_plugins_with_their_details() {
         library_id: 1,
         kind: truckbed_core::model::ItemKind::Movie,
     });
+    // Events reach a plugin in order: once the last one arrived, the earlier ones were
+    // either delivered before it or not at all.
     let last = eventually(async || {
         let v = stored(&f, "last_event").await?;
         v.contains("item_added").then_some(v)
     })
     .await;
+    assert_eq!(
+        stored(&f, "event_kinds").await.as_deref(),
+        Some("item_added")
+    );
     let last: Value = serde_json::from_str(&last).unwrap();
     assert_eq!(last["payload"]["itemId"], 42);
     assert_eq!(last["payload"]["libraryId"], 1);
