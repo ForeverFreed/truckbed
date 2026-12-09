@@ -518,12 +518,15 @@ pub async fn mfa_login(
     State(state): State<AppState>,
     Json(req): Json<MfaLoginRequest>,
 ) -> ApiResult<Response> {
-    let Some(Pending::Mfa {
-        user_id,
-        device,
-        client,
-        failures,
-    }) = state.accounts.pending.take(&req.mfa_token)
+    let Some((
+        Pending::Mfa {
+            user_id,
+            device,
+            client,
+            failures,
+        },
+        expires,
+    )) = state.accounts.pending.take_with_expiry(&req.mfa_token)
     else {
         return Err(mfa_expired());
     };
@@ -559,7 +562,7 @@ pub async fn mfa_login(
                     client,
                     failures: failures + 1,
                 },
-                super::auth::MFA_TTL,
+                expires,
             );
         }
         return Err(ApiError::new(

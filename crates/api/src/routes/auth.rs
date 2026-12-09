@@ -23,7 +23,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, SESSION_COOKIE};
 
 /// How long a password sign-in waits for its second step.
-pub(crate) const MFA_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const MFA_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// A second sign-in step the account can use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
