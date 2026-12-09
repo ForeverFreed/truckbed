@@ -64,6 +64,8 @@ export function Button({
   );
 }
 
+const ICON_SIZE = { sm: s.iconSm, md: s.iconMd, lg: s.iconLg };
+
 /**
  * Icon-only button: always has an accessible label and a tooltip (DESIGN.md §4.10).
  */
@@ -89,7 +91,7 @@ export function IconButton({
       type="button"
       aria-label={label}
       aria-pressed={pressed}
-      className={cx(s.iconButton, s[variant], s[`icon-${size}`], className)}
+      className={cx(s.iconButton, s[variant], ICON_SIZE[size], className)}
       {...rest}
     >
       <Icon icon={icon} size={size === "lg" ? "lg" : "md"} />

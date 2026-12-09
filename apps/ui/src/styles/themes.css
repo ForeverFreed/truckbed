@@ -13,6 +13,9 @@
 [data-scheme="dark"],
 [data-scheme="light"] [data-on-media] {
   color-scheme: dark;
+  /* Text on a --danger fill (the confirm dialogs' Danger button): a dark theme's --danger is a
+     light red, a light theme's a dark one. */
+  --on-danger: #141414;
   /* The ink of touch press feedback, over any surface or artwork. */
   --press: rgb(255 255 255 / 12%);
   /* §4.6 Elevation */
@@ -21,6 +24,7 @@
 
 [data-scheme="light"] {
   color-scheme: light;
+  --on-danger: #ffffff;
   --press: rgb(0 0 0 / 10%);
   --shadow-float: 0 8px 24px rgb(0 0 0 / 18%);
 }
