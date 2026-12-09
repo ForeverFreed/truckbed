@@ -1,6 +1,6 @@
 import type { ActiveSession, LibraryActivity, LogLine, ServerEvent, User } from "@truckbed/api-client";
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { setLive, streamsPaused, subscribeStreams } from "./live";
 import { accessKey } from "@/lib/session";
 import { keys } from "./queries";
@@ -180,11 +180,9 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
  * (lines may have been missed: refetch).
  */
 export function useLogStream(onLine: (line: LogLine) => void, onReconnect: () => void) {
-  const handlers = useRef({ onLine, onReconnect });
+  const line = useEffectEvent(onLine);
+  const reconnected = useEffectEvent(onReconnect);
   const reopened = useRef(false);
-  useEffect(() => {
-    handlers.current = { onLine, onReconnect };
-  });
   const paused = usePaused();
   useEffect(() => {
     if (paused || typeof EventSource === "undefined") return;
@@ -193,13 +191,13 @@ export function useLogStream(onLine: (line: LogLine) => void, onReconnect: () =>
     let first = !reopened.current;
     reopened.current = true;
     source.addEventListener("ready", () => {
-      if (!first) handlers.current.onReconnect();
+      if (!first) reconnected();
       first = false;
     });
-    source.addEventListener("lagged", () => handlers.current.onReconnect());
+    source.addEventListener("lagged", () => reconnected());
     source.addEventListener("log", (e) => {
-      const line = parse<LogLine>(e as MessageEvent);
-      if (line) handlers.current.onLine(line);
+      const parsed = parse<LogLine>(e as MessageEvent);
+      if (parsed) line(parsed);
     });
     return () => source.close();
   }, [paused]);

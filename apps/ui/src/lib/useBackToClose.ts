@@ -1,10 +1,14 @@
-import { useContext, useEffect, useRef, useState } from "react";
-import { UNSAFE_NavigationContext, useLocation, useNavigate } from "react-router";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useLocation, useNavigate, type Location, type NavigateOptions, type Navigator, type To } from "react-router";
+import { historyUserState, useRouterNavigator } from "./routerInternals";
 
 let counter = 0;
 
-type OverlayState = { usr?: { overlay?: number } } | null;
-const currentOverlay = () => (window.history.state as OverlayState)?.usr?.overlay;
+/** The overlay or guard entry the current history entry is, if it is one. */
+const currentOverlay = (): number | undefined => {
+  const state = historyUserState();
+  return typeof state === "object" && state !== null && "overlay" in state && typeof state.overlay === "number" ? state.overlay : undefined;
+};
 
 /**
  * Browser Back closes the topmost overlay before it leaves the page (DESIGN.md §5.2). While
@@ -18,53 +22,56 @@ export function useBackToClose(open: boolean, onClose: () => void) {
   const location = useLocation();
   const navigate = useNavigate();
   const id = useRef(0);
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
+  // Effect Events: the location is read when the entry is pushed, so the effect only reacts to open/close.
+  const pushEntry = useEffectEvent((mine: number) => {
+    const { to, options } = overlayEntry(location, mine);
+    void navigate(to, options);
   });
+  const back = useEffectEvent(() => void navigate(-1));
+  const close = useEffectEvent(onClose);
 
   useEffect(() => {
     if (!open) return;
     const mine = ++counter;
     id.current = mine;
-    // The same URL, query included (a bare "." would drop it).
-    void navigate(
-      { pathname: location.pathname, search: location.search, hash: location.hash },
-      { state: { ...(location.state as object | null), overlay: mine }, preventScrollReset: true },
-    );
+    pushEntry(mine);
     const onPop = () => {
       // Moved off our entry: close. An overlay opened on top of this one has a higher id;
       // popping its entry lands back on ours, which keeps this one open.
       const now = currentOverlay();
       if (now === undefined || now < mine) {
         id.current = 0;
-        closeRef.current();
+        close();
       }
     };
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("popstate", onPop);
       // Closed by the UI: drop our entry if it's still the current one.
-      if (id.current === mine && currentOverlay() === mine) void navigate(-1);
+      if (id.current === mine && currentOverlay() === mine) back();
       id.current = 0;
     };
-    // Only reacts to open/close; `location.state` is read at that moment.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 }
 
-type Go = (to: unknown, state?: unknown, opts?: unknown) => void;
-type PatchableNavigator = { push: Go; replace: Go };
+/** A history entry for the same URL as `location`, query included (a bare "." would drop it), marked as `overlay`'s. */
+function overlayEntry(location: Location, overlay: number): { to: To; options: NavigateOptions } {
+  return {
+    to: { pathname: location.pathname, search: location.search, hash: location.hash },
+    options: { state: { ...(location.state as object | null), overlay }, preventScrollReset: true },
+  };
+}
 
-const pathOf = (to: unknown) =>
-  typeof to === "string" ? new URL(to, window.location.href).pathname : ((to as { pathname?: string }).pathname ?? window.location.pathname);
+type Go = Navigator["push"];
+
+const pathOf = (to: To) => (typeof to === "string" ? new URL(to, window.location.href).pathname : (to.pathname ?? window.location.pathname));
 
 /**
  * Route in-app navigations to another page through `onLeave` (which may run them later).
  * Same-page navigations (search params, overlay entries) pass straight through. Returns the
  * undo. A module function: it mutates the router's navigator, which a component mustn't.
  */
-function interceptNavigation(nav: PatchableNavigator, onLeave: (go: () => void) => void) {
+function interceptNavigation(nav: Navigator, onLeave: (go: () => void) => void) {
   const { push, replace } = nav;
   const wrap =
     (original: Go): Go =>
@@ -94,15 +101,25 @@ function interceptNavigation(nav: PatchableNavigator, onLeave: (go: () => void) 
  * Closing or reloading the tab is covered by `beforeunload`.
  */
 export function useLeaveGuard(active: boolean) {
-  const { navigator } = useContext(UNSAFE_NavigationContext);
+  const navigator = useRouterNavigator();
   const location = useLocation();
   const navigate = useNavigate();
   const [pending, setPending] = useState<{ go: () => void } | null>(null);
   const [armed, setArmed] = useState(0);
+  // Effect Events: the location is read when the guard entry is pushed (on arming).
+  /** Pushes the guard entry; returns the key of the entry below it. */
+  const pushEntry = useEffectEvent((mine: number) => {
+    const { to, options } = overlayEntry(location, mine);
+    void navigate(to, options);
+    return location.key;
+  });
+  const back = useEffectEvent(() => void navigate(-1));
+  // Back went past the guard entry: ask, and leaving goes back once more.
+  const askBeforeBack = useEffectEvent(() => setPending({ go: () => void navigate(-1) }));
 
   useEffect(() => {
     if (!active) return;
-    return interceptNavigation(navigator as unknown as PatchableNavigator, (go) => setPending({ go }));
+    return interceptNavigation(navigator, (go) => setPending({ go }));
   }, [active, navigator]);
 
   useEffect(() => {
@@ -115,21 +132,17 @@ export function useLeaveGuard(active: boolean) {
     return () => window.removeEventListener("beforeunload", onUnload);
   }, [active]);
 
+  // Re-armed by `stay`.
   useEffect(() => {
     if (!active) return;
     const mine = ++counter;
-    const below = location.key;
     let left = false;
-    // The same URL, query included (a bare "." would drop it).
-    void navigate(
-      { pathname: location.pathname, search: location.search, hash: location.hash },
-      { state: { ...(location.state as object | null), overlay: mine }, preventScrollReset: true },
-    );
+    const below = pushEntry(mine);
     const onPop = () => {
       const now = currentOverlay();
       if (now === undefined || now < mine) {
         left = true;
-        setPending({ go: () => void navigate(-1) });
+        askBeforeBack();
       }
     };
     window.addEventListener("popstate", onPop);
@@ -139,11 +152,9 @@ export function useLeaveGuard(active: boolean) {
         // Dropping the guard entry is a Back to the entry below: keep the scroll where it is
         // (the shell restores the position saved for that entry, AppShell's scroll restoration).
         sessionStorage.setItem(`scroll:${below}`, String(window.scrollY));
-        void navigate(-1);
+        back();
       }
     };
-    // Re-armed by `stay`; `location` is read at that moment.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, armed]);
 
   return {

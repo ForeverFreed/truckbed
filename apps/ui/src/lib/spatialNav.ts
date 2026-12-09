@@ -1,4 +1,5 @@
 import { isText, platform } from "@/platform";
+import { historyIndex } from "./routerInternals";
 import { isTv } from "./tv";
 
 /**
@@ -241,8 +242,8 @@ export function goBack() {
     closeOverlay();
     return;
   }
-  // The router numbers its entries: at the first one there's nowhere in the app to go back to.
-  if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) window.history.back();
+  // At the app's first entry there's nowhere in the app to go back to.
+  if (historyIndex() > 0) window.history.back();
 }
 
 function onBack(e: KeyboardEvent) {
