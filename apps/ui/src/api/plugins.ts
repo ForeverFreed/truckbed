@@ -13,7 +13,6 @@ export type PluginsView = Schemas["PluginsView"];
 export type Plugin = Schemas["PluginDto"];
 export type BrokenPlugin = Schemas["BrokenPluginDto"];
 export type Capabilities = Schemas["CapabilitiesDto"];
-export type PluginState = Schemas["PluginStateDto"];
 export type PluginTask = Schemas["PluginTaskDto"];
 export type PluginRoute = Schemas["PluginRouteDto"];
 export type PluginUi = Schemas["PluginUiDto"];
