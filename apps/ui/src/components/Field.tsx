@@ -8,7 +8,7 @@ type ControlProps = { id: string; "aria-describedby"?: string; "aria-invalid"?: 
 
 /**
  * A form field (DESIGN.md §6.5): label above, always visible; helper text below; an error
- * replaces the helper, in --danger with an icon. The control gets the ids it needs.
+ * replaces the helper, in --danger-text with an icon. The control gets the ids it needs.
  */
 export function Field({
   label,
