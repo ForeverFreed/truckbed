@@ -21,8 +21,10 @@ use truckbed_plugin_host::{
 };
 use utoipa::ToSchema;
 
+use super::settings::{check_if_match, record_changes, reject_env_overrides};
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManagePlugins};
+use truckbed_db::audit::AuditAction;
 
 /// Where a plugin stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -667,34 +669,14 @@ pub async fn put_plugin_settings(
         .settings_schema(&id)
         .ok_or_else(|| ApiError::not_found("plugin"))?;
     let s = settings_admin(&state)?;
-    let prefix = format!("{TABLE}.{id}.");
-    let overridden: Vec<String> = s
-        .registry
-        .env_overrides()
-        .into_iter()
-        .filter_map(|k| k.strip_prefix(&prefix).map(str::to_owned))
-        .filter(|k| values.contains_key(k))
-        .collect();
-    if !overridden.is_empty() {
-        return Err(ApiError::bad_request(format!(
-            "set by environment variables, change them there: {}",
-            overridden.join(", ")
-        )));
-    }
+    reject_env_overrides(s, &format!("{TABLE}.{id}."), &values)?;
     let _guard = s.write_lock.lock().await;
     let before = saved_table(s, &id).await?;
-    if let Some(expected) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) {
-        let expected = expected.trim().trim_matches('"');
-        if expected != "*"
-            && expected != truckbed_settings::version_of(&Value::Object(before.clone()))
-        {
-            return Err(ApiError::new(
-                StatusCode::PRECONDITION_FAILED,
-                "settings_changed",
-                format!("[plugin.{id}] was changed by someone else since you loaded it"),
-            ));
-        }
-    }
+    check_if_match(
+        &headers,
+        &truckbed_settings::version_of(&Value::Object(before.clone())),
+        &format!("{TABLE}.{id}"),
+    )?;
     let (_, secrets) = plugin_schema(&id, schema.clone());
     let registry = s.registry.clone();
     let path = s.config_file.clone();
@@ -711,38 +693,10 @@ pub async fn put_plugin_settings(
     .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_settings", e.to_string()))?;
 
     // The settings audit log, like the server's own settings.
-    let mut changes = Vec::new();
-    let mut fields: Vec<&String> = before.keys().chain(after.keys()).collect();
-    fields.sort();
-    fields.dedup();
-    for field in fields {
-        let (from, to) = (
-            before.get(field).cloned().unwrap_or(Value::Null),
-            after.get(field).cloned().unwrap_or(Value::Null),
-        );
-        if from == to {
-            continue;
-        }
-        let mask = |v: Value| {
-            if secrets.contains(field) && !v.is_null() {
-                Value::String(truckbed_settings::MASK.into())
-            } else {
-                v
-            }
-        };
-        changes.push(truckbed_settings::SettingChange {
-            section: format!("{TABLE}.{id}"),
-            key: field.clone(),
-            from: mask(from),
-            to: mask(to),
-        });
-    }
-    if !changes.is_empty() {
-        let json = serde_json::to_string(&changes).map_err(ApiError::internal)?;
-        truckbed_db::audit::record(&state.db, user.user.id, &user.user.username, "save", &json)
-            .await?;
-        tracing::info!(user = %user.user.username, plugin = id, "plugin settings changed");
-    }
+    let changes = truckbed_settings::diff_table(&format!("{TABLE}.{id}"), &before, &after, |f| {
+        secrets.iter().any(|s| s == f)
+    });
+    record_changes(&state, &user, AuditAction::Save, &changes).await?;
     host.reload_settings(&id).await;
     Ok(Json(settings_view(s, &id, schema, &after)))
 }

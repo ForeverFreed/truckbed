@@ -451,9 +451,9 @@ impl SettingsRegistry {
 
     /// What changed between two sets of settings, field by field. Secret values are masked.
     pub fn diff(&self, before: &Settings, after: &Settings) -> Vec<SettingChange> {
+        let empty = Map::new();
         let mut changes = Vec::new();
         for (key, entry) in &self.sections {
-            let empty = Map::new();
             let old = before
                 .values
                 .get(key)
@@ -464,31 +464,9 @@ impl SettingsRegistry {
                 .get(key)
                 .and_then(Value::as_object)
                 .unwrap_or(&empty);
-            let mut fields: Vec<&String> = old.keys().chain(new.keys()).collect();
-            fields.sort();
-            fields.dedup();
-            for field in fields {
-                let (from, to) = (
-                    old.get(field).cloned().unwrap_or(Value::Null),
-                    new.get(field).cloned().unwrap_or(Value::Null),
-                );
-                if from == to {
-                    continue;
-                }
-                let mask = |v: Value| {
-                    if is_secret(&entry.schema, field) && !v.is_null() {
-                        Value::String(MASK.into())
-                    } else {
-                        v
-                    }
-                };
-                changes.push(SettingChange {
-                    section: (*key).to_owned(),
-                    key: field.clone(),
-                    from: mask(from),
-                    to: mask(to),
-                });
-            }
+            changes.extend(diff_table(key, old, new, |field| {
+                is_secret(&entry.schema, field)
+            }));
         }
         changes
     }
@@ -775,6 +753,43 @@ fn write_table(
     Ok(())
 }
 
+/// What changed between two saved tables of one section (`section` names it in the
+/// result), field by field in key order. Values of fields `secret` names are masked.
+pub fn diff_table(
+    section: &str,
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+    secret: impl Fn(&str) -> bool,
+) -> Vec<SettingChange> {
+    let mut fields: Vec<&String> = before.keys().chain(after.keys()).collect();
+    fields.sort();
+    fields.dedup();
+    let mut changes = Vec::new();
+    for field in fields {
+        let (from, to) = (
+            before.get(field).cloned().unwrap_or(Value::Null),
+            after.get(field).cloned().unwrap_or(Value::Null),
+        );
+        if from == to {
+            continue;
+        }
+        let mask = |v: Value| {
+            if secret(field) && !v.is_null() {
+                Value::String(MASK.into())
+            } else {
+                v
+            }
+        };
+        changes.push(SettingChange {
+            section: section.to_owned(),
+            key: field.clone(),
+            from: mask(from),
+            to: mask(to),
+        });
+    }
+    changes
+}
+
 /// A short, stable fingerprint of some saved values: changes whenever they do.
 pub fn version_of(value: &Value) -> String {
     fingerprint(value)
@@ -980,6 +995,28 @@ mod tests {
     use super::*;
     use figment::Jail;
     use serde::Deserialize;
+
+    #[test]
+    fn table_diffs_skip_equal_fields_and_mask_secrets() {
+        let table = |v: Value| v.as_object().unwrap().clone();
+        let before = table(serde_json::json!({"a": 1, "same": true, "token": "old"}));
+        let after = table(serde_json::json!({"b": 2, "same": true, "token": "new"}));
+        let changes = diff_table("plugin.demo", &before, &after, |f| f == "token");
+        let change = |key: &str, from: Value, to: Value| SettingChange {
+            section: "plugin.demo".into(),
+            key: key.into(),
+            from,
+            to,
+        };
+        assert_eq!(
+            changes,
+            [
+                change("a", 1.into(), Value::Null),
+                change("b", Value::Null, 2.into()),
+                change("token", MASK.into(), MASK.into()),
+            ]
+        );
+    }
 
     #[derive(Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
     #[serde(default, deny_unknown_fields)]
