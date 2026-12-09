@@ -1,4 +1,4 @@
-import type { FilterGroup, GenreSection, GroupBy, ItemSummary, LibraryFilters, LibraryFilterOptions, Resolution, SmartView, SortField } from "@truckbed/api-client";
+import type { FilterGroup, GenreSection, GroupBy, ItemSummary, LibraryFilters, LibraryFilterOptions, SmartView, SortField } from "@truckbed/api-client";
 import { useQueries } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, BookmarkPlus, Check, Ellipsis, LayoutGrid, List, Search, X } from "lucide-react";
@@ -31,7 +31,7 @@ import { EmptyState, ErrorState, NotFound } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
-import { codecName, formatBytes, formatDate, formatNumber, formatRuntime, hdrLabel } from "@/lib/format";
+import { codecName, formatBytes, formatDate, formatNumber, formatRuntime, hdrLabel, resolutionName } from "@/lib/format";
 import {
   activeFilterCount,
   ADDED_DAYS,
@@ -376,7 +376,6 @@ function FilterBar({
   const codecs = [...new Set([...(options?.videoCodecs ?? []), ...filters.codecs])];
   const active = activeFilterCount(filters) + (rules > 0 ? 1 : 0);
   const toggleIn = <T,>(list: T[], v: T, on: boolean) => (on ? [...list, v] : list.filter((x) => x !== v));
-  const resLabel: Record<Resolution, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
 
   return (
     <div className={s.chips} role="group" aria-label={t("library.filters")}>
@@ -389,7 +388,7 @@ function FilterBar({
       {resolutions.length > 1 &&
         resolutions.map((r) => (
           <Chip key={r} pressed={filters.resolutions.includes(r)} onPressedChange={(on) => onChange({ resolutions: toggleIn(filters.resolutions, r, on) })}>
-            {resLabel[r]}
+            {resolutionName(r)}
           </Chip>
         ))}
       {(options?.hdr || filters.hdr != null) && (
@@ -824,13 +823,12 @@ function ItemTable({
   // Re-render the visible rows when the selection changes.
   const selecting = useSelectedCount(selection) > 0;
   const fileDetails = useFileDetails();
-  const resLabel: Record<Resolution, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
   const every: Column<ItemSummary>[] = [
     { id: "title", label: t("library.colTitle"), width: 320, minWidth: 160, sortField: "title", required: true, render: (r) => <span className={s.cellTitle}>{r.title}</span> },
     { id: "year", label: t("library.colYear"), width: 80, align: "end", sortField: "release_date", render: (r) => r.year ?? "" },
     { id: "runtime", label: t("library.colRuntime"), width: 96, align: "end", sortField: "runtime", render: (r) => formatRuntime(r.runtimeMs) },
     { id: "rating", label: t("library.colRating"), width: 80, align: "end", sortField: "rating", render: (r) => (r.communityRating ? r.communityRating.toFixed(1) : "") },
-    { id: "resolution", label: t("library.colResolution"), width: 104, sortField: "resolution", render: (r) => (r.media.resolution ? resLabel[r.media.resolution] : "") },
+    { id: "resolution", label: t("library.colResolution"), width: 104, sortField: "resolution", render: (r) => (r.media.resolution ? resolutionName(r.media.resolution) : "") },
     { id: "codec", label: t("library.colCodec"), width: 96, mono: true, render: (r) => codecName(r.media.videoCodec) },
     { id: "hdr", label: t("library.colHdr"), width: 96, render: (r) => hdrLabel(r.media.hdr) },
     { id: "size", label: t("library.colSize"), width: 104, align: "end", sortField: "size", render: (r) => (r.media.size ? formatBytes(r.media.size) : "") },

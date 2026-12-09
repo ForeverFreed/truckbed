@@ -2,7 +2,7 @@ import type { FilterField, FilterGroup, FilterOp, FilterRule, LibraryFilterOptio
 import { Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { codecName } from "@/lib/format";
+import { codecName, resolutionName } from "@/lib/format";
 import { isDetailField, RESOLUTIONS } from "@/lib/libraryView";
 import { useFileDetails } from "@/lib/session";
 import { useDraft } from "@/lib/useDraft";
@@ -56,8 +56,7 @@ export default function FilterBuilder({
   const choices = (f: FilterField): { value: string; label: string }[] => {
     if (f === "genre") return (options?.genres ?? []).map((g) => ({ value: g, label: g }));
     if (f === "codec") return (options?.videoCodecs ?? []).map((c) => ({ value: c, label: codecName(c) }));
-    const res: Record<string, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
-    return RESOLUTIONS.map((r) => ({ value: r, label: res[r]! }));
+    return RESOLUTIONS.map((r) => ({ value: r, label: resolutionName(r) }));
   };
   const fileDetails = useFileDetails();
   // Fields with nothing to choose from (no genres yet) aren't offered, nor are file details

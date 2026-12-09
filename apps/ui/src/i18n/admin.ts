@@ -217,6 +217,7 @@ export const enAdmin = {
       selected: "Selected:",
     },
     users: {
+      handle: "@{{username}}",
       create: "Create user",
       createdToast: "Created {{name}}",
       saved: "Saved {{name}}",

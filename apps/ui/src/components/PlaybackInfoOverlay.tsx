@@ -55,7 +55,7 @@ export function PlaybackInfoOverlay(props: {
           </>
         )}
         <dt>{t("player.infoSource")}</dt>
-        <dd>{joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), videoStream && `${videoStream.width}×${videoStream.height}`, file.size ? formatBytes(file.size) : null])}</dd>
+        <dd>{joinMeta([containerName(file.container), videoStream && codecName(videoStream.codec), videoStream?.width && videoStream.height ? t("tech.dimensions", { width: videoStream.width, height: videoStream.height }) : null, file.size ? formatBytes(file.size) : null])}</dd>
         <dt>{t("player.infoPlayer")}</dt>
         <dd>{joinMeta([props.engine, platform.name !== "browser" && platform.name])}</dd>
         {stats.videoDecoder && (

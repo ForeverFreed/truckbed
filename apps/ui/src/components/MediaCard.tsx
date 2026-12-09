@@ -7,7 +7,7 @@ import { usePreferences, useRefreshItem } from "@/api/queries";
 import { i18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
-import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta } from "@/lib/format";
+import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta, resolutionName } from "@/lib/format";
 import { useCan, useFileDetails, usePlaylistsOn } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
@@ -72,7 +72,7 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
 /** Optional 4K / HDR badges, bottom left (DESIGN.md §6.2: only when the user enables them and their role shows file details). */
 function TechBadges({ item }: { item: ItemSummary }) {
   const { media } = item;
-  const res = media.resolution === "uhd" ? "4K" : null;
+  const res = media.resolution === "uhd" ? resolutionName("uhd") : null;
   const hdr = media.hdr ? hdrLabel(media.hdr) : null;
   if (!res && !hdr) return null;
   return (

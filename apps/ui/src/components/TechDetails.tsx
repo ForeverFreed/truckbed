@@ -63,11 +63,11 @@ function FileDetails({ file, multiple }: { file: MediaFile; multiple: boolean })
   const videoLine = (v: MediaStream) =>
     joinMeta([
       resolutionLabel(v.width, v.height),
-      codecName(v.codec) + (v.profile ? ` ${v.profile}` : ""),
-      hdrLabel(v.hdr) || "SDR",
-      v.bitDepth ? `${v.bitDepth}-bit` : "",
-      v.width && v.height ? `${v.width}×${v.height}` : "",
-      v.frameRate ? `${Math.round(v.frameRate * 100) / 100} fps` : "",
+      v.profile ? t("tech.codecProfile", { codec: codecName(v.codec), profile: v.profile }) : codecName(v.codec),
+      hdrLabel(v.hdr) || t("tech.sdr"),
+      v.bitDepth ? t("tech.bitDepth", { depth: v.bitDepth }) : "",
+      v.width && v.height ? t("tech.dimensions", { width: v.width, height: v.height }) : "",
+      v.frameRate ? t("tech.frameRate", { fps: Math.round(v.frameRate * 100) / 100 }) : "",
       formatBitrate(v.bitrate),
     ]);
   const audioLine = (a: MediaStream) =>
@@ -75,7 +75,7 @@ function FileDetails({ file, multiple }: { file: MediaFile; multiple: boolean })
       languageName(a.language),
       codecName(a.codec),
       channelsLabel(a),
-      a.sampleRate ? `${a.sampleRate / 1000} kHz` : "",
+      a.sampleRate ? t("tech.sampleRate", { khz: a.sampleRate / 1000 }) : "",
       formatBitrate(a.bitrate),
       a.title && a.title !== channelsLabel(a) ? a.title : "",
       ...flags(a),
