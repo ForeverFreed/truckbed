@@ -37,7 +37,7 @@ const ONLY: Record<"xs" | "md" | "lg" | "tv", string[]> = {
   tv: ["dpad.spec.ts", "perf.spec.ts"],
 };
 /** Pure logic, no page and no server: the `logic` project runs these once, in the tier phase. */
-const LOGIC = ["player-logic.spec.ts", "plugin-slots-logic.spec.ts", "series-playback.spec.ts", "strings.spec.ts"];
+const LOGIC = ["api-logic.spec.ts", "player-logic.spec.ts", "plugin-slots-logic.spec.ts", "series-playback.spec.ts", "strings.spec.ts"];
 /** Tests that change the shared server for everyone: the `alone` project, after the tiers. */
 const ALONE = "*.alone.spec.ts";
 /** What a tier project leaves out: the alone and logic specs, and other tiers' own specs. */
