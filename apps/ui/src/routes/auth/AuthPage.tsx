@@ -4,7 +4,7 @@ import { usePageTitle } from "@/lib/pageTitle";
 import s from "@/routes/Auth.module.css";
 
 /**
- * A signed-out page (DESIGN.md §11, signed-out pages): the server's logo or name, a title,
+ * A signed-out page (DESIGN.md §11.1): the server's logo or name, a title,
  * and one short form or a result. Same frame as the sign-in page.
  */
 export function AuthPage({ title, lead, wide, children }: { title: string; lead?: ReactNode; wide?: boolean; children?: ReactNode }) {

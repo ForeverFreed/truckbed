@@ -89,7 +89,7 @@ export const togglePlay = (player: Player | null) => {
   else player?.pause();
 };
 
-/** Quick starts and short seeks don't flash a spinner (DESIGN.md loading rules). */
+/** Quick starts and short seeks don't flash a spinner (DESIGN.md §6.10). */
 const LOADING_DELAY_MS = 300;
 
 /**

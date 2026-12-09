@@ -33,7 +33,7 @@ const PluginPage = lazy(() => import("./routes/PluginPage"));
 const Player = lazy(() => import("./routes/Player"));
 const MySettings = lazy(() => import("./routes/settings/MySettings"));
 const ServerSettings = lazy(() => import("./routes/settings/ServerSettings"));
-// Signed-out pages besides sign-in (DESIGN.md §11): each its own small chunk.
+// Signed-out pages besides sign-in (DESIGN.md §11.1): each its own small chunk.
 const Signup = lazy(() => import("./routes/auth/Signup"));
 const ForgotPassword = lazy(() => import("./routes/auth/ForgotPassword"));
 const ResetPassword = lazy(() => import("./routes/auth/ResetPassword"));

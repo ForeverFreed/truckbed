@@ -17,7 +17,7 @@ import shared from "@/styles/shared.module.css";
 import s from "./Auth.module.css";
 
 /**
- * Sign in (DESIGN.md §11, signed-out pages): username or email and password, then a second
+ * Sign in (DESIGN.md §11.1): username or email and password, then a second
  * step when the account has one (authenticator code, recovery code or passkey). Also the way to
  * the other signed-out pages: forgot password, create account, sign in with a passkey, and
  * "Sign in with a code" (quick connect), which comes first on TVs. Kept small: every signed-out

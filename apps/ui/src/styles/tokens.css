@@ -60,7 +60,7 @@
   --text-small: 400 0.8125rem/1.125rem var(--font-ui);
   --text-micro: 600 0.6875rem/0.875rem var(--font-ui);
   --text-mono: 400 0.8125rem/1.125rem var(--font-mono);
-  /* A code read across a room (quick connect, DESIGN.md §11): display size, in mono. */
+  /* A code read across a room (quick connect, DESIGN.md §11.1): display size, in mono. */
   --text-code-display: 600 2.5rem/3rem var(--font-mono);
   /* Subtitles over video: scales with the viewport so they read the same on any screen. */
   --text-cue: 400 clamp(1rem, 2.6vw, 2.75rem) / 1.3 var(--font-ui);
@@ -129,7 +129,7 @@
   --icon-md: 20px;
   --icon-lg: 24px;
 
-  /* §4.11 Sizes: controls, hit areas, layout */
+  /* §4.9.1 Sizes: controls, hit areas, layout */
   --control-sm: 32px;
   --control-md: 40px;
   --control-lg: 48px;

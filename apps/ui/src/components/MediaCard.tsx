@@ -108,7 +108,7 @@ const LONG_OK_MS = 600;
  * tooltip) and one secondary line. Overlays: watched/unplayed (top right), progress, and
  * optional 4K/HDR badges. Hover or focus scales it and shows Play (centre) and ⋯ (top
  * right). Touch: tap opens, long-press opens the menu. Keys on a focused card: `W` toggles
- * watched; `.`, the context-menu key or Shift+F10 open the menu (DESIGN.md §10).
+ * watched; `.`, the context-menu key or Shift+F10 open the menu (§6.2).
  *
  * Inside a selectable list (`SelectionContext`), `X`, the corner checkbox or the menu's
  * "Select" pick the card; while anything is selected, clicking (Shift: a range), tapping or

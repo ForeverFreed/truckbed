@@ -11,7 +11,7 @@ import { AuthPage } from "./AuthPage";
 import "@/i18n/account";
 
 /**
- * Forgot password (DESIGN.md §11, signed-out pages): asks for a reset link. The answer is the
+ * Forgot password (DESIGN.md §11.1): asks for a reset link. The answer is the
  * same whether or not the account exists, so the page can't be used to find accounts.
  */
 export default function ForgotPassword() {

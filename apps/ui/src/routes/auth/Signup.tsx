@@ -17,7 +17,7 @@ import { AuthPage } from "./AuthPage";
 import "@/i18n/account";
 
 /**
- * Create an account (DESIGN.md §11, signed-out pages): with an invite link (`?invite=`), or by
+ * Create an account (DESIGN.md §11.1): with an invite link (`?invite=`), or by
  * anyone when the server has open sign-up. Signs in at once, or asks to confirm the email
  * address first when the server requires it.
  */

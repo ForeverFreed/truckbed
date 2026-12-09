@@ -18,7 +18,7 @@ import "@/i18n/account";
 const POLL_MS = 2000;
 
 /**
- * Sign in with a code (quick connect, DESIGN.md §11): this device shows a code; someone signed
+ * Sign in with a code (quick connect, DESIGN.md §11.1): this device shows a code; someone signed
  * in approves it under My settings → Devices, and this device signs in on its next check. Made
  * for TVs, where typing a password with a remote is slow.
  */
