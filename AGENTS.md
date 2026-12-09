@@ -33,7 +33,6 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
   - **Size budgets** (`apps/ui/scripts/check-budget.mjs`) are [report-only](docs/decisions.md#size-budgets-are-report-only): read the numbers, but don't trade features or React Compiler memoization for them. The script's Chromium 85 CSS guards still fail the build.
   - **Initial chunk.** `Home`, `ProfileMenu`, `Toaster` and the Radix tooltip implementation are deferred with `lazy()` + `Suspense`. Don't statically import them from the app entry or shell.
   - **Deferred pieces stay usable.** `Tooltip` renders its children while its implementation loads, and the toast store retains early messages.
-- **Dev server for owner checks:** when asked to leave it running, use `TRUCKBED_DEV_VAAPI=1 dev/truckbed server` as a persistent background process and verify `http://127.0.0.1:8420/health`. `dev/truckbed check` can stop the container, so re-check health afterward and restart it if needed (unless the owner asks for it to stay down).
 - **Platforms:** Linux first (x86_64 + aarch64), Windows must build and pass its tests. Wrap Unix-only code in `#[cfg(unix)]` with a Windows fallback.
 - **Media in tests:** synthetic only (`dev/truckbed gen-media`). Never commit real media.
 
@@ -103,3 +102,9 @@ These add to the **UI** convention above.
 - **Live regions.** A live region stays mounted (only its text changes), and never sits on a value that changes more than about once a second.
 - **Mutations.** Toasts, Undo and cache writes go in `useMutation`'s own callbacks (or after `mutateAsync`), not per-call `mutate` callbacks that die on unmount. Mutations that write the same resource share a `scope`, so they run in order.
 - **Offline state.** Only a real network failure marks the server unreachable. A proxy's 502/503/504 is an HTTP error, not "offline".
+
+## Maintainer only
+
+These apply only in the maintainer's own environment.
+
+- **Dev server for owner checks:** when asked to leave it running, use `TRUCKBED_DEV_VAAPI=1 dev/truckbed server` as a persistent background process and verify `http://127.0.0.1:8420/health`. `dev/truckbed check` can stop the container, so re-check health afterward and restart it if needed (unless the owner asks for it to stay down).
