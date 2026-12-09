@@ -4,7 +4,7 @@
 # Multi-arch (CI): docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile .
 
 # ---- web UI -------------------------------------------------------------------------------
-FROM node:24-trixie-slim AS ui
+FROM node:26-trixie-slim AS ui
 WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
