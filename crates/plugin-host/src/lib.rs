@@ -137,6 +137,11 @@ struct Inner {
 struct Loaded {
     manifest: Manifest,
     component: Component,
+    /// What its sandboxes may reach: the manifest's capabilities, plus the runtime's extra
+    /// hosts.
+    capabilities: Capabilities,
+    /// One HTTP client for all its requests and downloads, built for `capabilities`.
+    http: reqwest::Client,
     file: PathBuf,
     size: u64,
     status: Mutex<Status>,
@@ -174,17 +179,14 @@ impl Loaded {
 
     /// What a new sandbox for this plugin may do: its manifest's capabilities (it only
     /// runs once they're approved) and its current settings.
-    fn context(&self, db: &Db, limits: &Limits) -> Result<Arc<PluginContext>, String> {
+    fn context(&self, db: &Db) -> Result<Arc<PluginContext>, String> {
         let settings = self.status.lock().expect("status lock").settings.clone()?;
-        let mut capabilities = self.manifest.capabilities.clone();
-        capabilities
-            .network
-            .extend(limits.extra_hosts.iter().cloned());
         Ok(Arc::new(PluginContext::new(
             self.manifest.id.clone(),
             db.clone(),
-            capabilities,
+            self.capabilities.clone(),
             settings,
+            Some(self.http.clone()),
         )))
     }
 }
@@ -537,7 +539,7 @@ impl PluginHost {
             return Err(format!("plugin `{id}` isn't running"));
         }
         plugin
-            .context(&self.inner.db, self.inner.runtime.limits())?
+            .context(&self.inner.db)?
             .download(url, max_bytes)
             .await
     }
@@ -632,6 +634,7 @@ impl Inner {
             self.db.clone(),
             Capabilities::default(),
             json!({}),
+            None,
         ));
         let mut sandbox = self.runtime.instantiate(&component, ctx).await?;
         let json = sandbox.manifest().await?;
@@ -655,10 +658,18 @@ impl Inner {
         let row = db::upsert(&self.db, &manifest.id, &manifest.version, &manifest_json).await?;
         let granted: Capabilities = serde_json::from_str(&row.granted).unwrap_or_default();
         let settings = self.resolve_settings(&manifest);
+        let mut capabilities = manifest.capabilities.clone();
+        capabilities
+            .network
+            .extend(self.runtime.limits().extra_hosts.iter().cloned());
+        let http = runtime::http_client(capabilities.clone())
+            .map_err(|e| PluginError::Invalid(format!("cannot set up its HTTP client: {e}")))?;
         let (tx, rx) = mpsc::channel(EVENT_QUEUE);
         let loaded = Arc::new(Loaded {
             manifest,
             component,
+            capabilities,
+            http,
             file: path.to_owned(),
             size: bytes.len() as u64,
             status: Mutex::new(Status {
@@ -727,9 +738,7 @@ async fn call_locked<R>(
     f: impl AsyncFnOnce(&mut Sandbox) -> Result<R, CallError>,
 ) -> Result<R, CallError> {
     if guard.is_none() {
-        let ctx = plugin
-            .context(db, runtime.limits())
-            .map_err(CallError::Plugin)?;
+        let ctx = plugin.context(db).map_err(CallError::Plugin)?;
         match runtime.instantiate(&plugin.component, ctx).await {
             Ok(sandbox) => *guard = Some(sandbox),
             Err(e) => {

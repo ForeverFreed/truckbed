@@ -225,35 +225,47 @@ pub struct PluginContext {
     pub capabilities: Capabilities,
     /// Its settings, defaults filled in (JSON object).
     pub settings: Value,
-    http: reqwest::Client,
+    /// Its HTTP client (from [`http_client`] for `capabilities`), shared by every context of
+    /// the plugin so connections are reused. `None`: it may not use the network.
+    http: Option<reqwest::Client>,
+}
+
+/// The HTTP client for a plugin that may reach the hosts in `allowed`: redirects stay
+/// within them, and every request has a time limit. Build one per plugin and reuse it.
+pub fn http_client(allowed: Capabilities) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(concat!(
+            "TruckBed/",
+            env!("CARGO_PKG_VERSION"),
+            " (https://github.com/ForeverFreed/truckbed; plugin)"
+        ))
+        .timeout(HTTP_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            // Redirects stay within the approved hosts, too.
+            if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("too many redirects")
+            } else if attempt
+                .url()
+                .host_str()
+                .is_some_and(|h| allowed.allows_host(h))
+            {
+                attempt.follow()
+            } else {
+                attempt.error("redirect to a host the plugin may not reach")
+            }
+        }))
+        .build()
 }
 
 impl PluginContext {
-    pub fn new(id: String, db: Db, capabilities: Capabilities, settings: Value) -> Self {
-        let allowed = capabilities.clone();
-        let http = reqwest::Client::builder()
-            .user_agent(concat!(
-                "TruckBed/",
-                env!("CARGO_PKG_VERSION"),
-                " (https://github.com/ForeverFreed/truckbed; plugin)"
-            ))
-            .timeout(HTTP_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                // Redirects stay within the approved hosts, too.
-                if attempt.previous().len() >= MAX_REDIRECTS {
-                    attempt.error("too many redirects")
-                } else if attempt
-                    .url()
-                    .host_str()
-                    .is_some_and(|h| allowed.allows_host(h))
-                {
-                    attempt.follow()
-                } else {
-                    attempt.error("redirect to a host the plugin may not reach")
-                }
-            }))
-            .build()
-            .expect("HTTP client builds");
+    /// `http` is the plugin's client from [`http_client`] for the same `capabilities`.
+    pub fn new(
+        id: String,
+        db: Db,
+        capabilities: Capabilities,
+        settings: Value,
+        http: Option<reqwest::Client>,
+    ) -> Self {
         Self {
             id,
             db,
@@ -261,6 +273,12 @@ impl PluginContext {
             settings,
             http,
         }
+    }
+
+    fn http(&self) -> Result<&reqwest::Client, String> {
+        self.http
+            .as_ref()
+            .ok_or_else(|| "this plugin may not use the network".to_owned())
     }
 
     /// Checks a URL against the plugin's `network` capability.
@@ -282,7 +300,12 @@ impl PluginContext {
     /// Downloads `url` within the plugin's network capability (for artwork it suggests).
     pub async fn download(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
         let url = self.check_url(url)?;
-        let response = self.http.get(url).send().await.map_err(|e| e.to_string())?;
+        let response = self
+            .http()?
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
         if !response.status().is_success() {
             return Err(format!("HTTP {}", response.status().as_u16()));
         }
@@ -297,7 +320,7 @@ impl PluginContext {
             }
             other => return Err(format!("method `{other}` isn't allowed")),
         };
-        let mut builder = self.http.request(method, url);
+        let mut builder = self.http()?.request(method, url);
         for (name, value) in &request.headers {
             builder = builder.header(name, value);
         }

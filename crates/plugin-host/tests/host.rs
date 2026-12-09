@@ -4,10 +4,12 @@
 //! the built `.wasm` files. The tests are ignored by default; `dev/truckbed check` runs them.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use truckbed_db::{Db, plugins as db};
 use truckbed_events::{Event, EventBus};
 use truckbed_plugin_host::{
@@ -315,6 +317,67 @@ async fn host_functions_follow_settings_and_capabilities() {
     let info = f.host.info("probe").await.unwrap();
     assert_eq!(info.state, PluginState::Enabled);
     assert_eq!(info.error.as_deref(), Some("probe failed"));
+}
+
+/// An HTTP/1.1 server on 127.0.0.1 that answers every request with `ok` and keeps the
+/// connection open. Its URL, and how many connections it has accepted.
+async fn counting_server() -> (String, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let connections = Arc::new(AtomicUsize::new(0));
+    let accepted = connections.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            accepted.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let mut received = Vec::new();
+                let mut chunk = [0; 4096];
+                loop {
+                    // Requests without a body: each ends with an empty line.
+                    while let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n") {
+                        received.drain(..end + 4);
+                        let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
+                        if socket.write_all(answer).await.is_err() {
+                            return;
+                        }
+                    }
+                    match socket.read(&mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => received.extend_from_slice(&chunk[..n]),
+                    }
+                }
+            });
+        }
+    });
+    (url, connections)
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_plugins_requests_and_downloads_share_its_connections() {
+    let bytes = probe();
+    let (url, connections) = counting_server().await;
+    let f = fixture(Limits::default()).await;
+    f.host.install(bytes).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+
+    let poster = format!("{url}/poster.png");
+    assert_eq!(
+        f.host.download("probe", &poster, 1024).await.unwrap(),
+        b"ok"
+    );
+    assert_eq!(
+        f.host.download("probe", &poster, 1024).await.unwrap(),
+        b"ok"
+    );
+    f.settings
+        .lock()
+        .unwrap()
+        .insert("url".into(), Value::String(format!("{url}/data")));
+    f.host.reload_settings("probe").await;
+    f.host.run_task("probe", "fetch").await.unwrap();
+    assert_eq!(stored(&f, "fetched").await.as_deref(), Some("200 ok"));
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
