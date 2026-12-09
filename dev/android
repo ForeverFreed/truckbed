@@ -7,7 +7,7 @@
 #   dev/android build [task...]    build the APK (Gradle tasks, default assembleDebug)
 #   dev/android server             start a throwaway server on 127.0.0.1:8421 with the sample
 #                                  libraries and a generated admin (dev/state/android/admin.env);
-#                                  needs `dev/truckbed ui` and `dev/truckbed cargo build -p truckbed-server`
+#                                  builds the server in the dev image first; needs `dev/truckbed ui`
 #   dev/android server-stop
 #   dev/android emulator           start the emulator headless (needs /dev/kvm); it reaches the
 #                                  throwaway server as http://10.0.2.2:8421
@@ -57,6 +57,9 @@ case "${1:-}" in
         ;;
     server)
         A="$STATE/android"
+        [[ -f "$REPO/apps/ui/dist/index.html" ]] || { echo "the server serves apps/ui/dist: build the UI first (dev/truckbed ui)" >&2; exit 1; }
+        # Built in the dev image, into its own build folder (dev/state/target), like ui-e2e.sh does.
+        "$DEV_DIR/truckbed" cargo build -q -p truckbed-server --locked
         mkdir -p "$A/server"
         docker rm -f truckbed-android-server >/dev/null 2>&1 || true
         # TMDB off: the sample titles are synthetic, and a test server stays offline.

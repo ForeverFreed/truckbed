@@ -17,7 +17,7 @@ import { settled } from "./wait";
  * (axe, no sideways scrolling, screenshots in /state/screens/p6d).
  */
 
-const PROBE = process.env.E2E_PROBE_PLUGIN ?? "/state/plugin-target/wasm32-wasip2/release/truckbed_plugin_probe.wasm";
+const PROBE = process.env.E2E_PROBE_PLUGIN ?? "/state/target/plugins/wasm32-wasip2/release/truckbed_plugin_probe.wasm";
 const TV_USER_AGENT =
   "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager";
 /** The tiers of playwright.config.ts, for the screens the flow passes through. */

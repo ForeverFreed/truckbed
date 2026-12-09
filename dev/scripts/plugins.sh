@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Builds the plugin SDK, the example plugins and the test plugin for wasm32-wasip2.
-#   dev/truckbed dev/scripts/plugins.sh          -> build (release) into /state/plugin-target
-#   dev/truckbed dev/scripts/plugins.sh check    -> rustfmt + clippy + build, as CI does
-# The built plugins are in /state/plugin-target/wasm32-wasip2/release/*.wasm.
+#   dev/scripts/plugins.sh          -> build (release) into <target>/plugins
+#   dev/scripts/plugins.sh check    -> rustfmt + clippy + build, as CI does
+# Runs on the host and in the dev container. <target> is the server workspace's build folder:
+# target/ on the host, /state/target in the container (CARGO_TARGET_DIR). The built plugins are
+# in <target>/plugins/wasm32-wasip2/release/*.wasm.
 set -euo pipefail
-cd "$(dirname "$0")/../../plugin-api"
-export CARGO_TARGET_DIR=/state/plugin-target
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO/target}/plugins"
+cd "$REPO/plugin-api"
 
 if [[ "${1:-}" == "check" ]]; then
     cargo fmt --all --check

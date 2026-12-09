@@ -3,7 +3,8 @@
 #   openapi.json                         <- truckbed-api routes (utoipa)
 #   settings.schema.json                 <- settings registry
 #   packages/api-client-ts/src/schema.d.ts <- openapi.json
-# Runs inside the dev container (dev/truckbed codegen). CI runs it and fails on any diff.
+# Runs on the host (dev/scripts/check.sh quick) and in the dev container (dev/truckbed codegen).
+# The check runs it and fails on any diff.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

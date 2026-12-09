@@ -1,0 +1,7 @@
+# The Rust toolchain for the host. dev/Dockerfile and docker/Dockerfile build from the same
+# version (rust:<channel>-trixie), and dev/scripts/check.sh compares them.
+[toolchain]
+channel = "1.100"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-wasip2", "x86_64-pc-windows-gnu"]

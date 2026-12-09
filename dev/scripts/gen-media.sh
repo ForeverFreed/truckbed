@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Generate a small sample library for development and tests (dev/state/media by default).
 # Synthetic test patterns only: no copyrighted content, reproducible, ~30 MB total.
+# Runs in the dev container (dev/truckbed gen-media, check.sh image), with the dev image's ffmpeg.
 #
 #   movies/  H.264 1080p 23.976 with 2 audio tracks + embedded and external subtitles
 #            HEVC 10-bit 4K HDR10 (PQ/BT.2020, white at 203 nits)

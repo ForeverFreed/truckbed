@@ -15,10 +15,10 @@ The manifest format, capabilities, settings and limits are described in [`docs/p
 This folder is a Cargo workspace of its own, built for `wasm32-wasip2`:
 
 ```sh
-dev/truckbed dev/scripts/plugins.sh
+dev/scripts/plugins.sh
 ```
 
-The `.wasm` files land in `dev/state/plugin-target/wasm32-wasip2/release/`. Install one by uploading it in Server → Plugins, or by copying it into the server's plugins folder.
+(`dev/truckbed dev/scripts/plugins.sh` runs it in the dev container.) The `.wasm` files land in `target/plugins/wasm32-wasip2/release/` (`dev/state/target/plugins/wasm32-wasip2/release/` in the container). Install one by uploading it in Server → Plugins, or by copying it into the server's plugins folder.
 
 ## Answering HTTP requests
 

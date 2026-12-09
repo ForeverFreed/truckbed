@@ -14,23 +14,31 @@ For questions, use [Discussions](https://github.com/ForeverFreed/truckbed/discus
 
 ## Setting up
 
-You need Docker and bash, and nothing else. Every tool (Rust, Node, pnpm, ffmpeg, the test browsers) runs inside a dev container through the `dev/truckbed` script, so nothing is installed on your machine. Linux is the main development platform.
+Linux is the main development platform. Install on your machine:
+
+- **rustup.** It reads [`rust-toolchain.toml`](rust-toolchain.toml) and installs the pinned Rust, rustfmt, clippy and targets the first time you run `cargo`.
+- **Node 24** ([`.node-version`](.node-version)) and **pnpm through corepack** (`corepack enable`). The pnpm version comes from `packageManager` in `package.json`.
+- **The MinGW-w64 C compiler** (`x86_64-w64-mingw32-gcc`), which the Windows-target lint needs.
+- **`cargo-deny`** at the version `ARG CARGO_DENY` pins in `dev/Dockerfile` (`cargo install --locked cargo-deny@<version>`).
+- **Docker and bash**, for the dev container behind `dev/truckbed`. It holds what depends on the machine: ffmpeg, headless Chromium and the browser tests. You don't install those.
+
+The host builds into `target/` and the container into `dev/state/target`, so don't point one at the other's folder.
 
 ```sh
 dev/truckbed image       # build the dev container (once, and when dev/Dockerfile changes)
 dev/truckbed gen-media   # make a small synthetic sample library
-dev/truckbed ui          # build the web UI
+dev/truckbed ui          # build the web UI (the server serves it, so do this before the server)
 dev/truckbed server      # run the server on http://127.0.0.1:8420
 ```
 
-To run one crate's tests: `dev/truckbed cargo test -p truckbed-db`. The README's [Development](README.md#development) section lists the other commands.
+To run one crate's tests: `cargo test -p truckbed-db`. The README's [Development](README.md#development) section lists the other commands.
 
 ## Making a change
 
 1. Fork the repository and create a branch from `main`.
 2. Make your change, with tests for what it fixes or adds.
 3. Update the docs that describe what you changed, in the same pull request.
-4. Run `dev/truckbed check`. It is exactly what CI runs: formatting, lints, the licence check, every test, the UI build and the browser tests. It takes a few minutes once the first build is done, and it has to pass. While you work, `dev/truckbed check quick` (the same without the browser tests) and `dev/truckbed ui-e2e tests/<spec>.ts` (one browser spec) are faster.
+4. Run `dev/truckbed check`. It is the quick check on your machine (formatting, lints, the licence check, every test, codegen drift, the UI build), then the dev container's part (the tests that run the real ffmpeg, the licence notices and the browser tests). It has to pass, and CI runs the same. While you work, `dev/truckbed check quick` (the first part alone, no Docker, about 40 seconds once built) and `dev/truckbed ui-e2e tests/<spec>.ts` (one browser spec) are faster.
 5. Open a pull request that says what the change does and why. Keep it to one subject; two unrelated fixes are two pull requests.
 
 ## Rules

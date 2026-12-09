@@ -1,5 +1,7 @@
-# Sandboxed TruckBed dev toolchain: Rust + Node/pnpm + ffmpeg (for the sample-media generator).
-# Nothing is installed on the host. dev/truckbed shows how this image is run.
+# The TruckBed dev image: Rust + Node/pnpm + ffmpeg + headless Chromium, for what depends on the
+# machine (the real-tool tests, the browser tests, the licence notices) and for running any tool
+# sandboxed. The quick check runs on the host toolchain. dev/truckbed shows how this image is run.
+# The Rust and Node versions match rust-toolchain.toml and .node-version (check.sh compares them).
 FROM node:24-trixie AS node
 
 FROM rust:1.100-trixie
@@ -64,7 +66,11 @@ RUN case "$(dpkg --print-architecture)" in \
     && rm /tmp/cargo-about.tar.gz
 
 # The container runs as the host uid, so the shared caches must be world-writable.
-ENV CARGO_HOME=/state/home/.cargo \
+# RUSTUP_TOOLCHAIN: the repo's rust-toolchain.toml names a channel (major.minor), not the installed
+# toolchain (major.minor.patch); without it rustup would try to install that channel into the read-only
+# RUSTUP_HOME. dev/truckbed mounts the host's pnpm store and points npm_config_store_dir at it.
+ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
+    CARGO_HOME=/state/home/.cargo \
     CARGO_TARGET_DIR=/state/target \
     PNPM_HOME=/state/home/.pnpm \
     npm_config_store_dir=/state/home/.pnpm-store \

@@ -8,7 +8,7 @@ Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`pl
 
 ## Example plugins
 
-Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/examples); build them with `dev/truckbed dev/scripts/plugins.sh`.
+Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/examples); build them with `dev/scripts/plugins.sh` (or `dev/truckbed dev/scripts/plugins.sh` in the dev container).
 
 | Plugin | What it does | Asks for |
 |---|---|---|

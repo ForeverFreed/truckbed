@@ -69,7 +69,7 @@ What works today:
 
 **Plugins**
 - WebAssembly plugins in a sandbox: they react to server events, add metadata sources, run scheduled tasks, answer HTTP requests from signed-in accounts, add their own results, with actions, to search, and add pages to the app (sandboxed, themed like it; scripts only for plugins the owner trusts completely). They reach only the sites, storage and events an admin approved when turning them on. Install by upload in the dashboard or by dropping a file into the plugins folder; no restart.
-- Three example plugins are in the source, not in the server or its image: a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). Build them with `dev/truckbed dev/scripts/plugins.sh` and upload the `.wasm` files. The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any licence ([`docs/plugins.md`](docs/plugins.md)).
+- Three example plugins are in the source, not in the server or its image: a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). Build them with `dev/scripts/plugins.sh` and upload the `.wasm` files. The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any licence ([`docs/plugins.md`](docs/plugins.md)).
 
 **One UI for every screen**
 - Desktop, tablet, phone and TV are all first-class: a 10-foot mode with spatial D-pad navigation and remote Back keys, touch gestures and bottom sheets on phones, full keyboard control, a command palette (`Ctrl/⌘+K`), multi-select with bulk actions, a filter builder and saved smart views.
@@ -125,27 +125,38 @@ Unknown keys are errors, so typos don't fail silently. [`docs/settings.md`](docs
 
 ## Development
 
-Every tool runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): Rust, Node/pnpm, ffmpeg, Chromium). Nothing is installed on the host; caches, build output and dev data live in `dev/state/`.
+Day-to-day work uses a host toolchain; what depends on the machine runs in a Docker dev container ([`dev/Dockerfile`](dev/Dockerfile): Rust, Node/pnpm, ffmpeg, Chromium). The [decision](docs/decisions.md#host-toolchain) has the reasons.
+
+**On the host** you need:
+- rustup, which installs the Rust version, components and targets that [`rust-toolchain.toml`](rust-toolchain.toml) names on first use;
+- Node 24 ([`.node-version`](.node-version)) and pnpm through corepack (`corepack enable`; the version is `packageManager` in `package.json`);
+- the MinGW-w64 C compiler (`x86_64-w64-mingw32-gcc`), for the Windows-target clippy;
+- `cargo-deny` at the version `ARG CARGO_DENY` pins in `dev/Dockerfile` (`cargo install --locked cargo-deny@<version>`);
+- Docker, for the image part only. ffmpeg, cargo-about and Chromium stay in the image.
+
+The host builds into `target/`, the container into `dev/state/target`; dev data, caches and sample media live in `dev/state/`.
 
 ```sh
+dev/truckbed check quick # on the host, no Docker, about 40 s warm: fmt, clippy (Linux and Windows), licences, plugins, tests, codegen drift, UI typecheck/lint/build. For each commit
 dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
-dev/truckbed check       # everything CI runs: fmt, clippy, licences, tests, codegen drift, UI lint/build/size report/e2e
-dev/truckbed check quick # the same without the browser tests and licence notices: for each commit
+dev/truckbed check image # in the image: real ffmpeg tests, licence notices, browser tests
+dev/truckbed check       # the full check, before a push: the quick check, then the image part
 dev/truckbed ui-e2e      # the browser tests alone; Playwright arguments narrow them (tests/player.spec.ts)
 dev/truckbed codegen     # regenerate openapi.json, settings.schema.json and the TS client
-dev/truckbed ui          # build the web UI into apps/ui/dist, with the third-party licence notices
+dev/truckbed ui          # build the web UI into apps/ui/dist, with the third-party licence notices; run it before the server has a UI to serve
 dev/truckbed server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist
 dev/truckbed ui-dev      # Vite dev server on http://127.0.0.1:5173 (with dev/truckbed server running)
-dev/truckbed ui-e2e      # Chromium 85 smoke + Playwright (axe, layout, pixels) against a throwaway server
 dev/truckbed gen-media   # synthetic sample library in dev/state/media
-dev/truckbed cargo test -p truckbed-transcode   # any other command
+dev/truckbed cargo test -p truckbed-transcode   # any other command, in the container
 ```
+
+Plain `cargo ...`, `pnpm ...`, `dev/scripts/codegen.sh` and `dev/scripts/plugins.sh` work on the host; the other `dev/truckbed` subcommands run in the container.
 
 `TRUCKBED_DEV_VAAPI=1 dev/truckbed server` passes a GPU render node into the container, and `dev/hwtest vaapi` runs the GPU tests. `dev/hwtest vaapi <ssh host>` and `dev/hwtest nvenc [ssh host]` run them on another machine's AMD, Intel or NVIDIA card, in a container with the release image's ffmpeg and drivers.
 
 `dev/android` builds the Android shell and runs it on a headless emulator, in a container with the Android SDK ([`apps/capacitor/README.md`](apps/capacitor/README.md)).
 
-Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check` must pass before every commit; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
+Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check quick` must pass before every commit and `dev/truckbed check` before every push; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
 ### Repository layout
 
@@ -170,7 +181,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
 | `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
 | `docker/` | Release image, entrypoint, compose examples |
-| `dev/` | Sandboxed dev toolchain (`dev/truckbed`), scripts, sample-media generator, GPU tests, the Android toolchain (`dev/android`) |
+| `dev/` | Dev entry point (`dev/truckbed`), its image, scripts, sample-media generator, GPU tests, the Android toolchain (`dev/android`) |
 | `docs/` | User documentation and README screenshots |
 | `spikes/c2-desktop` | The Linux desktop playback experiment, kept for WebKitGTK re-checks |
 

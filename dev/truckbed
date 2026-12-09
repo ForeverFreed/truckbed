@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Run a command inside the sandboxed TruckBed dev container.
+# TruckBed's dev entry point. The quick check runs on the host toolchain (rustup, Node and pnpm,
+# pinned by rust-toolchain.toml, .node-version and packageManager); everything else runs in the
+# dev container, whose image (dev/Dockerfile) adds ffmpeg and headless Chromium.
 #   dev/truckbed image               -> build the dev image
-#   dev/truckbed check               -> everything CI runs (fmt, clippy, licences, tests, codegen drift, UI lint/build/budget/e2e)
-#   dev/truckbed check quick         -> the same without the browser tests and licence notices (about a minute)
+#   dev/truckbed check quick         -> on the host: fmt, clippy, licences, plugins, tests, codegen drift,
+#                                       UI typecheck/lint/build/budget (no Docker)
+#   dev/truckbed check image         -> in the container: the real-tool tests, the licence notices and the
+#                                       browser tests, building all it uses itself
+#   dev/truckbed check               -> everything CI runs: the quick check on the host, then the image part
 #   dev/truckbed ui-e2e [args]       -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built);
 #                                       Playwright arguments narrow it, e.g. tests/player.spec.ts
 #   dev/truckbed codegen             -> regenerate openapi.json, settings.schema.json and the TS API client
@@ -10,11 +15,13 @@
 #   dev/truckbed server [args]       -> run truckbed-server on 127.0.0.1:8420, serving apps/ui/dist
 #   dev/truckbed ui-dev              -> Vite dev server on 127.0.0.1:5173 (proxies /api to the server)
 #   dev/truckbed gen-media           -> generate sample clips into dev/state/media
-#   dev/truckbed <any command>       -> e.g. dev/truckbed cargo test -p truckbed-settings
+#   dev/truckbed <any command>       -> in the container, e.g. dev/truckbed cargo test -p truckbed-settings
 #
-# Sandboxing: runs as your uid (no root-owned files). The only host paths mounted are the
-# repo (/src) and dev/state (HOME, cargo/pnpm caches, build output, server data, sample
-# media). Ports are published on loopback only. Nothing is installed on the host.
+# The container runs as your uid (no root-owned files). The host paths mounted are the repo
+# (/src), dev/state (HOME, the cargo cache, build output, server data, sample media) and the
+# host's pnpm store, at the same path as on the host: node_modules is shared by both sides and
+# records the store's path. Ports are published on loopback only. The container builds into
+# dev/state/target, the host into target/: a binary built on one side links that side's libc.
 set -euo pipefail
 
 DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,19 +29,39 @@ REPO="$(cd "$DEV_DIR/.." && pwd)"
 STATE="$DEV_DIR/state"
 IMAGE="truckbed-dev:latest"
 
-if [[ "${1:-}" == "image" ]]; then
-    # Host networking: apt fetches from the default build bridge stall on this host.
-    exec docker build --network host -t "$IMAGE" "$DEV_DIR"
-fi
+case "${1:-}" in
+    image)
+        # Host networking: apt fetches from the default build bridge stall on this host.
+        # The Dockerfile copies nothing from a build context, so none is sent (dev/ holds dev/state).
+        exec docker build --network host -t "$IMAGE" - <"$DEV_DIR/Dockerfile"
+        ;;
+    check)
+        if [[ "${2:-}" == quick ]]; then
+            exec "$DEV_DIR/scripts/check.sh" quick
+        fi
+        ;;
+esac
 
-mkdir -p "$STATE/home" "$STATE/target" "$STATE/config" "$STATE/data" "$STATE/cache" "$STATE/media"
+# The host's pnpm store: the one `pnpm store path` names (without its vNN layout folder, which
+# pnpm adds itself), or pnpm's default where pnpm isn't on the host.
+if command -v pnpm >/dev/null 2>&1; then
+    STORE="$(cd "$REPO" && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm store path)"
+    [[ "$STORE" =~ ^(.*)/v[0-9]+$ ]] && STORE="${BASH_REMATCH[1]}"
+else
+    STORE="${XDG_DATA_HOME:-$HOME/.local/share}/pnpm/store"
+fi
+[[ "$STORE" == /* ]] || { echo "can't place the pnpm store: '$STORE' isn't an absolute path" >&2; exit 1; }
+
+mkdir -p "$STATE/home" "$STATE/target" "$STATE/config" "$STATE/data" "$STATE/cache" "$STATE/media" "$STORE"
 
 common=(
     --rm --init
     --user "$(id -u):$(id -g)"
     -v "$REPO:/src"
     -v "$STATE:/state"
+    -v "$STORE:$STORE"
     -e HOME=/state/home
+    -e npm_config_store_dir="$STORE"
     -e CI="${CI:-}"
     -w /src
 )
@@ -62,7 +89,18 @@ fi
 run() { exec docker run "${common[@]}" "$@"; }
 
 case "${1:-}" in
-    check)    shift; run "$IMAGE" dev/scripts/check.sh "$@" ;;
+    check)
+        shift
+        case "${1:-}" in
+            image) run "$IMAGE" dev/scripts/check.sh image ;;
+            "")
+                "$DEV_DIR/scripts/check.sh" quick
+                docker run "${common[@]}" "$IMAGE" dev/scripts/check.sh image
+                printf '\n\033[1;35m==> %s\033[0m\n' "all checks passed"
+                ;;
+            *) echo "usage: dev/truckbed check [quick|image]" >&2; exit 2 ;;
+        esac
+        ;;
     codegen)  shift; run "$IMAGE" dev/scripts/codegen.sh "$@" ;;
     ui-e2e)   shift; run "$IMAGE" dev/scripts/ui-e2e.sh "$@" ;;
     ui)       shift; run "$IMAGE" sh -c 'pnpm install --frozen-lockfile && pnpm --filter @truckbed/ui build && dev/scripts/notices.sh' ;;
@@ -85,6 +123,6 @@ case "${1:-}" in
             -e TRUCKBED_API_PROXY="${TRUCKBED_API_PROXY:-http://host.docker.internal:8420}" \
             "$IMAGE" pnpm --filter @truckbed/ui dev --host 0.0.0.0 "$@"
         ;;
-    "") echo "usage: dev/truckbed <image|check|codegen|ui|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
+    "") echo "usage: dev/truckbed <image|check [quick|image]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
     *) run "$IMAGE" "$@" ;;
 esac

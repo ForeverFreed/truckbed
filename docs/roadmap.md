@@ -25,7 +25,7 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Foundations
 
-**Done:** Cargo and pnpm workspaces with a sandboxed Docker toolchain (`dev/truckbed`), the typed settings registry, the event bus, OpenAPI export with a generated TS client and drift check, a synthetic sample-media generator, the release image, and CI on GitHub Actions.
+**Done:** Cargo and pnpm workspaces with a host toolchain for day-to-day work and a Docker dev image for the real-tool and browser tests (`dev/truckbed`), the typed settings registry, the event bus, OpenAPI export with a generated TS client and drift check, a synthetic sample-media generator, the release image, and CI on GitHub Actions.
 
 ### Library and metadata
 
@@ -321,24 +321,8 @@ Nothing blocks it: plugin routes and the `search_results` slot are built ([Plugi
 
 - **New:** search also shows Seerr's results, to request a title. A title already in the library isn't listed twice.
 
-### Host toolchain *(planned)*
-
-The next piece of work. Nothing here is built; today every tool runs through `dev/truckbed` ([hard rule](../AGENTS.md#hard-rules)).
-
-- **Pin what the image pins.** A `rust-toolchain.toml` (the Rust version, rustfmt, clippy, the `wasm32-wasip2` and Windows targets), and a Node version file. `package.json` already pins pnpm (`packageManager`) and names the Node range (`engines`).
-- **Pinned tools.** `cargo-deny` and `cargo-about` are checksum-pinned binaries in the image; on a host they need a documented install at the same versions.
-- **Scripts.** `dev/scripts/*.sh` assume the container's `/src` and `/state` paths and its environment (`CARGO_TARGET_DIR`, the pnpm store). They need paths relative to the repo.
-- **System packages.** ffmpeg and ffprobe, the libraries headless Chromium needs, and the MinGW compiler for the Windows lint come from the developer's distribution; the README lists them.
-- **The browser tests and the real-tool tests stay in the dev image** ([decision](decisions.md#host-toolchain)): `dev/truckbed ui-e2e` and the `#[ignore]`d ffmpeg, ffprobe and plugin tests. The quick check runs on the host; the full check is the quick check plus that container part.
-- **Two build folders.** The host builds into `target/`, the dev image into `dev/state/target`: a binary built on the host can't be assumed to run in the image.
-- **One Rust pin.** The dev image's `FROM rust:<version>` and CI's Windows job state the version too. The check fails when they differ from `rust-toolchain.toml`.
-- **CI.** A job with the pinned toolchain installed on the runner runs the quick check (x86_64 and aarch64); a job in the dev image runs the browser tests and the real-tool tests (x86_64).
-- **`dev/android` stays in its containers.** `dev/android server` builds the server it starts in the dev image itself, instead of expecting a build made beforehand.
-- **Docs.** The sandboxed-toolchain rule in `AGENTS.md`, the README's developing section, `CONTRIBUTING.md` and the decision entry change with it.
-
 ## Open questions
 
-- **Next: develop with a host toolchain.** Move day-to-day work from the `dev/truckbed` container to rustup, Node and pnpm on the developer's machine, as is usual for Rust projects. Not started; what runs where is [decided](decisions.md#host-toolchain), and the steps are under [Host toolchain](#host-toolchain-planned).
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
 - **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.
@@ -603,7 +587,6 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **DOC-045** (`DESIGN.md`). Spelling is mixed across the docs: DESIGN.md uses both color/colour, behavior/behaviour and center/centre, and README.md says "licence" in the text under a "License" heading. Pick US or British English for docs and UI copy and enforce it with a spell checker.
 - **DOC-046** (`DESIGN.md`). DESIGN.md addresses AI agents in §0, §17 and §20, cites internal stage codes in §12.4 and §20, and describes unbuilt features as present: thumbnail preview, skip intro, the Downloads tab, Add to collection and Delete. Address contributors, name features, and mark those planned.
 - **DOC-049** (`apps/ui/public/licenses/OFL-atkinson-hyperlegible-next.txt`). The first line of both bundled font licence files (OFL-atkinson-hyperlegible-next.txt and OFL-jetbrains-mono.txt in apps/ui/public/licenses) runs two copyright notices and a font file name together. Replace each file with the upstream OFL.txt, which has one copyright line.
-- **DOC-053** (`README.md`). README.md's Development section doesn't say `dev/truckbed ui` must run before `dev/truckbed server` has a UI to serve, or how to run one Playwright spec (E2E_PW_ARGS, set inside the container). The usage message printed by dev/truckbed also omits ui-e2e. Add all three.
 
 **Polish**
 - **DOC-047** (`DESIGN.md`). DESIGN.md §18 states "Styling via tokens only" in a later bullet although the Styling bullet above already says "using tokens only". Merge the lint rules (stylelint, ESLint) into the Styling bullet and delete the repeat.

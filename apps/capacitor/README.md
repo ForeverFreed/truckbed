@@ -42,9 +42,9 @@ dev/android build           # -> apps/capacitor/android/app/build/outputs/apk/de
 Install that APK on a device with `adb install -r`, or try it on the headless emulator (needs `/dev/kvm`):
 
 ```sh
-dev/truckbed ui && dev/truckbed cargo build -p truckbed-server
+dev/truckbed ui
 dev/android image emulator  # adds the emulator and a system image
-dev/android server          # a throwaway server with the sample libraries on 127.0.0.1:8421
+dev/android server          # builds the server in the dev image; a throwaway server with the sample libraries on 127.0.0.1:8421
 dev/android emulator
 dev/android install
 dev/android adb shell am start -n io.github.foreverfreed.truckbed.preview/truckbed.shell.MainActivity

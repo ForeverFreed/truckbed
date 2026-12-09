@@ -5,13 +5,16 @@ name: CI
 # - the Linux checks, the Windows job and a test build of the release image run on every other
 #   push to main and PR; the Windows job also runs weekly, so a new toolchain or runner image
 #   shows up without a push;
-# - x86_64 runs the full check, browser tests included; aarch64 runs the quick check (lints,
-#   Rust tests, the UI build), since the browser tests exercise the UI, not the architecture;
+# - the quick check (lints, Rust tests, codegen drift, the UI build) runs on x86_64 and aarch64,
+#   on the runner's own toolchain; the dev image part (the tests that run the real ffmpeg, the
+#   licence notices, the browser tests) runs on x86_64 only, since it exercises the UI and the
+#   tools, not the architecture;
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
 #   for version tags (v*) and on demand.
-# `dev/truckbed check` runs the same Linux checks locally before every push, and lints the
-# Windows build, which the Windows job here builds and tests.
+# `dev/truckbed check` runs the same Linux checks locally before every push (the quick check on
+# the host, then the dev image part), and lints the Windows build, which the Windows job here
+# builds and tests. The Rust and Node versions come from rust-toolchain.toml and .node-version.
 # Actions are pinned by commit, with the version in a comment.
 on:
   push:
@@ -47,7 +50,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The same checks as `dev/truckbed check`, in the same dev container, so local == CI.
+  # `dev/truckbed check quick`, as on a developer's machine: the toolchain the repo pins, installed
+  # on the runner, and no container.
   check:
     if: github.event_name != 'schedule'
     name: check (linux ${{ matrix.arch }})
@@ -57,11 +61,49 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-24.04
-            level: ""
           - arch: aarch64
             runner: ubuntu-24.04-arm
-            level: quick
     runs-on: ${{ matrix.runner }}
+    env:
+      CI: "1"
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      # Runners have little disk: no incremental data, and line tables instead of full debug
+      # info, which keep file and line in panics and backtraces.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup reads rust-toolchain.toml: the version, rustfmt, clippy and the two extra targets.
+      - run: rustup toolchain install
+      # The registry, the build output and ~/.cargo/bin (cargo-deny, below).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.arch }}
+      - name: MinGW-w64 C compiler (for the Windows-target clippy)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32
+      - name: cargo-deny, at the version the dev image pins
+        run: |
+          version="$(sed -n 's/^ARG CARGO_DENY=//p' dev/Dockerfile)"
+          [ -n "$version" ] || { echo "dev/Dockerfile names no cargo-deny version" >&2; exit 1; }
+          if [ "$(cargo deny --version 2>/dev/null)" != "cargo-deny $version" ]; then
+            cargo install --locked "cargo-deny@$version"
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # pnpm, at the version package.json's packageManager names.
+      - run: corepack enable
+      - run: dev/truckbed check quick
+
+  # `dev/truckbed check image`: what depends on the machine, in the dev image, so its ffmpeg,
+  # fonts and browser libraries are the ones the baselines were made with. It builds all it
+  # uses itself.
+  browser:
+    if: github.event_name != 'schedule'
+    name: browser tests (linux x86_64)
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,25 +114,24 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
-      # Registry, pnpm store and build output. Restoring and saving take about two minutes and
-      # save about nine of compiling. The test browsers and the plugin build aren't in it:
-      # fetching or building them takes less time than moving them through the cache would.
-      # v2: built with CI's cargo settings (see dev/truckbed). A new prefix starts clean, so
-      # artifacts built with other settings aren't restored next to the new ones.
+      # Registry, pnpm store and build output. The test browsers aren't in it: fetching them
+      # takes less time than moving them through the cache would.
+      # A new prefix starts clean, so artifacts built with other settings aren't restored next
+      # to the new ones.
       - name: Restore cargo and pnpm state
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             dev/state/home/.cargo/registry
-            dev/state/home/.pnpm-store
             dev/state/target
-          key: dev-v2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}
+            ~/.local/share/pnpm/store
+          key: image-v1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}
           restore-keys: |
-            dev-v2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}-
-            dev-v2-${{ matrix.arch }}-
+            image-v1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'dev/Dockerfile') }}-
+            image-v1-
       - run: dev/truckbed image
-      - run: dev/truckbed check ${{ matrix.level }}
+      - run: dev/truckbed check image
         env:
           CI: "1"
       - name: Disk space left
@@ -106,8 +147,8 @@ jobs:
         with:
           path: |
             dev/state/home/.cargo/registry
-            dev/state/home/.pnpm-store
             dev/state/target
+            ~/.local/share/pnpm/store
           key: ${{ steps.cache.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}', github.run_id) || '' }}
       # Playwright's traces, screenshots and error context for failed UI tests, and the log
       # of the server they ran against.
@@ -115,7 +156,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-results-${{ matrix.arch }}
+          name: playwright-results
           path: |
             dev/state/playwright-results/
             dev/state/playwright-results-alone/
@@ -130,10 +171,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
-        with:
-          toolchain: "1.100"
-          components: clippy
+      # rustup reads rust-toolchain.toml, as on Linux.
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The Linux check never compiles the cfg(windows) code, so it is linted here.
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -190,7 +229,7 @@ jobs:
           exit 1
 
   image:
-    needs: check
+    needs: [check, browser]
     if: >-
       startsWith(github.ref, 'refs/tags/v')
       || (github.event_name == 'workflow_dispatch' && inputs.image)

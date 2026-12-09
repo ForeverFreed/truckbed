@@ -6,12 +6,13 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 
 ## Hard rules
 
-- **Sandboxed toolchain.** Run cargo/pnpm/node/ffmpeg only through `dev/truckbed` (Docker), and Gradle, the Android SDK and the emulator only through `dev/android`. Don't install toolchains or packages on the host, and don't use the host's `cargo`/`node`/`adb`.
+- **Two toolchains.** Day-to-day work and `dev/truckbed check quick` use the host toolchain: rustup (`rust-toolchain.toml`), Node (`.node-version`) and pnpm (`packageManager`). ffmpeg, the real-tool tests, the licence notices and the browser tests run only in the dev image (`dev/truckbed <command>`); Gradle, the Android SDK and the emulator only through `dev/android`. Don't install system packages or global tools without asking the owner.
+- **Separate build folders.** The host builds into `target/`, the dev image into `dev/state/target`. Never point one side at the other's folder: a binary built on one side links that side's libc.
 - **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. TruckBed is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/truckbed codegen`, commit both.
-- **`dev/truckbed check quick` must pass before every commit that changes code, scripts, tests or build files.** A commit that only touches prose docs (`*.md`) doesn't need it.
+- **`dev/truckbed check quick` must pass before every commit that changes code, scripts, tests or build files.** It runs on the host, without Docker: fmt, clippy (Linux and Windows target), licences, plugins, tests, codegen drift, UI typecheck/lint/build. A commit that only touches prose docs (`*.md`) doesn't need it.
 - **A UI change also runs the specs it touches** before the commit: `dev/truckbed ui-e2e tests/<spec>.ts`.
-- **`dev/truckbed check` (the full check) must pass before every push.** It is exactly what CI runs ([decision](docs/decisions.md#quick-check-per-commit-full-check-per-push)).
+- **`dev/truckbed check` (the full check) must pass before every push.** It is the quick check on the host, then `check image` in the dev image (real-tool tests, licence notices, browser tests): what CI runs on Linux x86_64 ([decision](docs/decisions.md#quick-check-per-commit-full-check-per-push)).
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
@@ -89,6 +90,7 @@ Comments are documentation, and the repo is public.
 - **Iterate narrow, finish wide.** While fixing a failing spec, rerun that spec (`dev/truckbed ui-e2e tests/<spec>.ts`), not the whole check. Run the full check once, on the final tree.
 - **Pixel baselines** are updated with a narrowed run (`dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots`), for every tier, and the PNGs are looked at before they are committed.
 - **Pin build inputs.** Actions are pinned by commit SHA and base images by version or digest. Dependabot (`.github/dependabot.yml`) updates them.
+- **Toolchain pins move together.** The Rust version in `rust-toolchain.toml` and the Node major in `.node-version` match the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile`; the quick check fails when they differ.
 
 ## UI rules
 

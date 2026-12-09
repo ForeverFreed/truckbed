@@ -548,7 +548,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-02, amended 2026-12-03*
 
-- **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64: the same `dev/truckbed check` as locally; aarch64: `dev/truckbed check quick`, so without the browser tests, which exercise the UI and not the architecture), the Windows job (clippy, build, tests) and a test build of the release image for amd64, which is started once and must report healthy.
+- **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64 and aarch64: `dev/truckbed check quick` with the pinned toolchain installed on the runner; x86_64 also `dev/truckbed check image` in the dev image, the browser and real-tool tests, which exercise the UI and ffmpeg and not the architecture), the Windows job (clippy, build, tests, with the toolchain from `rust-toolchain.toml`) and a test build of the release image for amd64, which is started once and must report healthy.
 - **Weekly:** the Windows job and the advisory lookup, which also runs on version tags and on demand.
 - **Publishing:** the release image (amd64 + arm64) is pushed only for `v*` tags and on demand, so nothing is published from `main`.
 - **Every commit pushed to `main` gets a result:** a newer push queues behind the run in progress. Only a pull request's newer push cancels its older run.
@@ -557,13 +557,13 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 ### Quick check per commit, full check per push
 
-- **Decision:** a commit needs `dev/truckbed check quick` (everything except the browser tests and the licence notices) plus the browser specs the change touches. The full `dev/truckbed check` runs before a push, and CI runs it again.
+- **Decision:** a commit needs `dev/truckbed check quick` (everything except the real-tool tests, the licence notices and the browser tests; it runs on the host) plus the browser specs the change touches. The full `dev/truckbed check` (the quick check, then `check image` in the dev image) runs before a push, and CI runs the same two parts.
 - **Why:** the browser suite is most of the full check's time whatever changed, and commits are pushed in batches, so running it per commit bought little.
-- **Consequences:** a regression only the browser tests see can sit in local commits until the push. Find it then and fix it in a new commit.
+- **Consequences:** a regression only the browser tests or the real-tool tests see can sit in local commits until the push. Find it then and fix it in a new commit.
 
 ### Host toolchain
 
-*2026-12-09* *(planned: until it is built, every tool runs through `dev/truckbed`; the steps are in the [roadmap](roadmap.md#host-toolchain-planned))*
+*2026-12-09*
 
 - **Decision:** day-to-day work and the quick check use rustup, Node and pnpm on the developer's machine, pinned by `rust-toolchain.toml`, a Node version file and `packageManager`.
 - **The dev image stays for what depends on the machine:** the browser tests (pixel baselines, the Chromium 85 smoke) and the tests that run the real ffmpeg and ffprobe. The full check is the quick check on the host plus those in the image.
@@ -571,7 +571,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Android:** `dev/android` keeps the SDK, Gradle and the emulator in their containers. Its throwaway server is built in the dev image, by `dev/android server` itself.
 - **Why:** a host toolchain is what Rust contributors expect, and editors and incremental builds work without a container in between. Text rendering follows the machine's FreeType, fontconfig and fonts, so pixel baselines taken on one machine fail on another; the real-tool tests should run the ffmpeg the release image ships ([Debian 13](#debian-13-base)). CI has to run what contributors run, or the host path breaks unnoticed. The Android SDK has no single pin file, and its container keeps its adb server apart from the developer's own.
 - **Rejected:** making the baselines and real-tool tests independent of the host (a fight with every distribution's font stack and ffmpeg version); keeping all of CI in the dev image (the host path would go untested); the Android SDK on the host.
-- **Consequences:** the full check and the browser specs still need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml`, the dev image and CI's Windows job, and the check compares them.
+- **Consequences:** the full check and the browser specs still need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml` and in the `FROM rust:` lines of the two Dockerfiles, and the quick check fails when they differ, so a Dependabot bump of the base images needs the pin file bumped in the same pull request. The same holds for Node and `.node-version`.
 
 ### Dependency licences and advisories
 
