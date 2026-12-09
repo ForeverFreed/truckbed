@@ -818,7 +818,7 @@ function ItemTable({
     { id: "runtime", label: t("library.colRuntime"), width: 96, align: "end", sortField: "runtime", render: (r) => formatRuntime(r.runtimeMs) },
     { id: "rating", label: t("library.colRating"), width: 80, align: "end", sortField: "rating", render: (r) => (r.communityRating ? r.communityRating.toFixed(1) : "") },
     { id: "resolution", label: t("library.colResolution"), width: 104, sortField: "resolution", render: (r) => (r.media.resolution ? resLabel[r.media.resolution] : "") },
-    { id: "codec", label: t("library.colCodec"), width: 96, mono: true, render: (r) => r.media.videoCodec ?? "" },
+    { id: "codec", label: t("library.colCodec"), width: 96, mono: true, render: (r) => codecName(r.media.videoCodec) },
     { id: "hdr", label: t("library.colHdr"), width: 96, render: (r) => hdrLabel(r.media.hdr) },
     { id: "size", label: t("library.colSize"), width: 104, align: "end", sortField: "size", render: (r) => (r.media.size ? formatBytes(r.media.size) : "") },
     { id: "added", label: t("library.colAdded"), width: 128, sortField: "date_added", render: (r) => formatDate(r.createdAt) },
