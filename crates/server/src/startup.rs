@@ -70,15 +70,7 @@ pub async fn start(
     let plugins = if plugin_settings.enabled {
         let dir = crate::config::folder(&plugin_settings.directory)
             .map_or_else(|| dirs.data.join("plugins"), Path::to_path_buf);
-        let (source_registry, config_file) = (registry.clone(), dirs.config_file());
-        let source: truckbed_plugin_host::SettingsSource = Arc::new(move |id| {
-            source_registry
-                .table(Some(&config_file), "plugin", id)
-                .unwrap_or_else(|e| {
-                    tracing::warn!(plugin = id, "cannot read the plugin's settings: {e}");
-                    Default::default()
-                })
-        });
+        let source = plugin_settings_source(registry.clone(), dirs.config_file());
         match truckbed_plugin_host::PluginHost::start(
             db.clone(),
             &bus,
@@ -104,25 +96,14 @@ pub async fn start(
         None
     };
 
-    let tmdb = if metadata.tmdb_enabled {
-        let key = metadata
+    let tmdb = metadata.tmdb_enabled.then(|| {
+        let own_key = metadata
             .tmdb_api_key
-            .clone()
-            .filter(|k| !k.trim().is_empty())
-            .or_else(|| built_in_tmdb_key().map(str::to_owned));
-        match key {
-            Some(key) => Some(TmdbClient::new(key.trim(), &metadata.language)),
-            None => {
-                tracing::warn!(
-                    "no TMDB API key: only local NFO files and artwork will be used. \
-                     Set metadata.tmdb_api_key (TRUCKBED__METADATA__TMDB_API_KEY) to fetch metadata."
-                );
-                None
-            }
-        }
-    } else {
-        None
-    };
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty());
+        TmdbClient::new(own_key.unwrap_or(built_in_tmdb_key()), &metadata.language)
+    });
     let metadata_service = MetadataService::new(
         db.clone(),
         bus.clone(),
@@ -318,6 +299,34 @@ pub async fn start(
     });
 
     Ok(Started { state, db })
+}
+
+/// Reads a plugin's `[plugin.<id>]` settings from the config file each time the plugin host
+/// asks (when the plugin starts or its settings change). The host asks from async code, so
+/// the file is read with [`tokio::task::block_in_place`] wherever that is allowed (a
+/// multi-threaded runtime), which moves the worker's other tasks elsewhere meanwhile.
+fn plugin_settings_source(
+    registry: Arc<truckbed_settings::SettingsRegistry>,
+    config_file: PathBuf,
+) -> truckbed_plugin_host::SettingsSource {
+    Arc::new(move |id| {
+        let read = || {
+            registry
+                .table(Some(&config_file), "plugin", id)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(plugin = id, "cannot read the plugin's settings: {e}");
+                    Default::default()
+                })
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime)
+                if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread =>
+            {
+                tokio::task::block_in_place(read)
+            }
+            _ => read(),
+        }
+    })
 }
 
 /// Where transcodes are written: `transcoding.transcode_dir`, or a folder in the cache.
@@ -620,5 +629,29 @@ mod tests {
             Some(CodecUnavailable::NoGpu)
         );
         assert!(info.encode_codecs[0].off);
+    }
+
+    fn read_plugin_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        std::fs::write(&file, "[plugin.probe]\ngreeting = \"hi\"\n").unwrap();
+        let source = plugin_settings_source(Arc::new(crate::config::registry()), file);
+        assert_eq!(source("probe")["greeting"], "hi");
+        assert!(source("other").is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plugin_settings_are_read_on_a_multi_threaded_runtime() {
+        read_plugin_settings();
+    }
+
+    #[tokio::test]
+    async fn plugin_settings_are_read_on_a_single_threaded_runtime() {
+        read_plugin_settings();
+    }
+
+    #[test]
+    fn plugin_settings_are_read_outside_a_runtime() {
+        read_plugin_settings();
     }
 }

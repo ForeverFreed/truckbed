@@ -255,6 +255,41 @@ async fn shows_seasons_and_episodes() {
     );
 }
 
+#[tokio::test]
+async fn season_details_are_fetched_once_per_refresh() {
+    let server = mock_tmdb().await;
+    let f = fixture(&server).await;
+    let season_requests = || async {
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/3/tv/63639/season/1")
+            .count()
+    };
+    f.manager.scan(f.shows, false).await.unwrap();
+    assert_eq!(
+        season_requests().await,
+        1,
+        "the season and its two episodes share one request"
+    );
+
+    // TMDB changes the episode's title; the next refresh sees the change.
+    Mock::given(method("GET"))
+        .and(path("/3/tv/63639/season/1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "name": "Season 1", "air_date": "2015-12-14",
+            "episodes": [{"episode_number": 1, "name": "Dulcinea (renamed)"}]
+        })))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    f.manager.scan(f.shows, true).await.unwrap();
+    assert_eq!(season_requests().await, 2, "a new refresh asks again");
+    find(&f.db, f.shows, ItemKind::Episode, "Dulcinea (renamed)").await;
+}
+
 #[test]
 fn average_color_of_an_image() {
     let dir = tempfile::tempdir().unwrap();
