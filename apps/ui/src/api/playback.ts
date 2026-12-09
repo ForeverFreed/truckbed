@@ -66,8 +66,11 @@ export async function reportProgress(itemId: number, report: ProgressReport, kee
   }
 }
 
-/** A session's renditions: encoder speed and which ones can't keep up. */
-export async function sessionInfo(sessionId: string): Promise<SessionInfo | null> {
-  const { data } = await api.GET("/api/v1/playback/{session}", { params: { path: { session: sessionId } } }).catch(() => ({ data: undefined }));
-  return data ?? null;
+/**
+ * A session's renditions: encoder speed and which ones can't keep up; `null` when asking
+ * failed. The player asks every few seconds to steer its quality, so a failed answer is
+ * skipped and the next one counts. A network failure still marks the server unreachable.
+ */
+export function sessionInfo(sessionId: string): Promise<SessionInfo | null> {
+  return call(api.GET("/api/v1/playback/{session}", { params: { path: { session: sessionId } } })).catch(() => null);
 }
