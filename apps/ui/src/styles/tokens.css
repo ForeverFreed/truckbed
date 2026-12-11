@@ -1,6 +1,6 @@
 /*
  * Design tokens: with themes.css, the only place raw values live (DESIGN.md §4). Components use
- * these through CSS Modules; stylelint rejects raw colours, z-indexes, durations and px font
+ * these through CSS Modules; stylelint rejects raw colors, z-indexes, durations and px font
  * sizes anywhere else. Change a value in DESIGN.md first, then here.
  *
  * Breakpoints (DESIGN.md §4.9) can't be custom properties inside media queries; use these
@@ -10,8 +10,8 @@
 :root,
 [data-theme="dark"],
 [data-scheme="light"] [data-on-media] {
-  /* §4.1 Colour: TruckBed Dark, the default theme. The other built-in themes are in
-     themes.css; each sets every token of this block. A light theme uses these colours over
+  /* §4.1 Color: TruckBed Dark, the default theme. The other built-in themes are in
+     themes.css; each sets every token of this block. A light theme uses these colors over
      video and artwork (`data-on-media`). */
   --bg: #0e0f11;
   /* --bg's channels, for the gradients below that fade the background in or out. */
@@ -38,7 +38,7 @@
 }
 
 :root {
-  /* §4.1 Colour: the same in every theme. */
+  /* §4.1 Color: the same in every theme. */
   --scrim: rgb(0 0 0 / 60%);
   /* Derived: scrims for text over artwork (§4.1), fading to transparent. */
   --scrim-bottom: linear-gradient(to top, rgb(0 0 0 / 80%), rgb(0 0 0 / 40%) 50%, rgb(0 0 0 / 0%));
@@ -73,7 +73,7 @@
   --cue-shadow: 2px 2px 3px rgb(0 0 0 / 90%), 3px 3px 6px rgb(0 0 0 / 60%);
   --cue-raised: -1px -1px 0 rgb(255 255 255 / 30%), 1px 1px 0 rgb(0 0 0 / 100%), 2px 2px 1px rgb(0 0 0 / 80%);
   --cue-depressed: 1px 1px 0 rgb(255 255 255 / 30%), -1px -1px 0 rgb(0 0 0 / 100%), -2px -2px 1px rgb(0 0 0 / 80%);
-  /* Per-user subtitle colours besides white (--text-1): the usual caption palette, about as
+  /* Per-user subtitle colors besides white (--text-1): the usual caption palette, about as
      light as white, so the box and edges keep them readable the same way. */
   --cue-yellow: #ffe14d;
   --cue-cyan: #6ae6f2;

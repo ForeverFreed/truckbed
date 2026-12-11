@@ -16,7 +16,7 @@ const OFF = ':disabled, [aria-disabled="true"], [data-no-press]';
 
 /**
  * How long a finger rests before the ripple shows. A touch that turns into a scroll is
- * cancelled within this, so scrolling a list doesn't flash the row under the finger; a tap
+ * canceled within this, so scrolling a list doesn't flash the row under the finger; a tap
  * shorter than this shows its ripple when the finger lifts.
  */
 const SHOW_DELAY_MS = 80;

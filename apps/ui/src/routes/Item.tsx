@@ -1,5 +1,4 @@
-import type { ChildItem, ItemDetail, ItemSummary, MediaFile } from "@truckbed/api-client";
-import { itemImageUrl } from "@truckbed/api-client";
+import { itemImageUrl, type ChildItem, type ItemDetail, type ItemSummary, type MediaFile } from "@truckbed/api-client";
 import { Check, ChevronDown, Ellipsis, Play } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

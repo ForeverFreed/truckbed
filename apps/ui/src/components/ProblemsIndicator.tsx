@@ -109,7 +109,7 @@ function problemText(p: Problem, t: TFunction): string {
 
 /**
  * Server-wide problems, for users who manage settings (DESIGN.md §2.4): one unobtrusive top-bar control,
- * shown only while there are problems, with the count and a severity icon (not colour alone).
+ * shown only while there are problems, with the count and a severity icon (not color alone).
  * It opens a list in plain words, each with the technical reason under "Details" and a link to
  * where it's fixed.
  */

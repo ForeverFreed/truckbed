@@ -4,12 +4,12 @@ import { isTv } from "@/lib/tv";
 
 /**
  * What a plugin page gets of the app's look (`docs/plugins.md`, Pages): the public design
- * tokens with the values the app wears right now (the theme's colours, type, spacing, radii),
+ * tokens with the values the app wears right now (the theme's colors, type, spacing, radii),
  * whether the theme is dark or light, the language and whether 10-foot mode is on.
  */
 export type PageTheme = { tokens: Record<string, string>; colorScheme: "dark" | "light"; locale: string; tv: boolean };
 
-/** The public tokens besides the theme's colours: every type, spacing and radius token. */
+/** The public tokens besides the theme's colors: every type, spacing and radius token. */
 const PUBLIC = /^--(font|text|space|radius)-/;
 
 let names: string[] | null = null;

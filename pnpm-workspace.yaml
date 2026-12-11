@@ -2,3 +2,10 @@ packages:
   - apps/ui
   - apps/capacitor
   - packages/*
+
+# One TypeScript for every package. `tsc` is the native compiler (TypeScript 7); the
+# `typescript` name is TypeScript 6, for the tools that load the compiler's JS API
+# (typescript-eslint, openapi-typescript).
+catalog:
+  "@typescript/native": npm:typescript@^7.0.2
+  typescript: npm:@typescript/typescript6@^6.0.2

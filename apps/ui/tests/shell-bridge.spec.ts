@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openPlayer, signInAs } from "./fixtures";
 
 /**
  * The optional members of shell bridge v1 (docs/decisions.md, "Player and Platform interfaces";
@@ -8,7 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
  * formats and the shell's own tab bar. A fake shell is injected the way a real one would be (`window.truckbedShell`).
  */
 
-/** What the fake shell is given (serialised into the page). */
+/** What the fake shell is given (serialized into the page). */
 type Options = {
   streamToken?: boolean;
   surface?: "page" | "under-page";
@@ -152,18 +153,6 @@ const last = <T>(list: T[]): T | undefined => list[list.length - 1];
 const shellLog = (page: Page) => page.evaluate(() => (window as unknown as { __shellLog: ShellLog }).__shellLog);
 const shellEmit = (page: Page, event: string) => page.evaluate((e) => (window as unknown as { __shellEmit(e: string): void }).__shellEmit(e), event);
 
-/** A viewer of its own (watch state stays per test), signed in. */
-async function signIn(page: Page, username: string) {
-  const admin = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(admin.ok()).toBeTruthy();
-  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD } });
-  expect([201, 409]).toContain(created.status());
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: process.env.E2E_PASSWORD, client: "playwright" } });
-  expect(res.ok()).toBeTruthy();
-}
-
 async function movieId(page: Page, title: string) {
   const found = (await (await page.request.get(`/api/v1/search?q=${encodeURIComponent(title)}&limit=5`)).json()) as { id: number; title: string }[];
   const movie = found.find((i) => i.title === title);
@@ -180,11 +169,9 @@ function recordPlayback(page: Page): PlaybackBody[] {
   return bodies;
 }
 
-/** In through the details page, so leaving the player has somewhere in the app to go back to. */
-async function openPlayer(page: Page, id: number) {
-  await page.goto(`/item/${id}`);
-  await page.getByRole("main").getByRole("link", { name: /^(Play|Resume)/ }).first().click();
-  await expect(page).toHaveURL(/\/play\/\d+/);
+/** The player, opened from the details page (Play or Resume), once the shell's engine has the stream. */
+async function openShellPlayer(page: Page, id: number) {
+  await openPlayer(page, id, { orResume: true });
   await expect.poll(async () => (await shellLog(page)).loads.length).toBe(1);
 }
 
@@ -192,11 +179,11 @@ const lgOnly = (name: string) => test.skip(name !== "lg", "engine contract: one 
 
 test("capabilities extend the browser's; stream tokens and metadata reach the engine", async ({ page, request }, info) => {
   lgOnly(info.project.name);
-  await signIn(page, "bridge-token");
+  await signInAs(page, "bridge-token");
   const id = await movieId(page, "Test Pattern One");
   const bodies = recordPlayback(page);
   await page.addInitScript(installShell, { streamToken: true } satisfies Options);
-  await openPlayer(page, id);
+  await openShellPlayer(page, id);
 
   // The shell got the browser's detection and extended it; the server got the result.
   const log = await shellLog(page);
@@ -224,21 +211,21 @@ test("capabilities extend the browser's; stream tokens and metadata reach the en
 
 test("a browser's playback asks for no stream token", async ({ page }, info) => {
   lgOnly(info.project.name);
-  await signIn(page, "bridge-no-token");
+  await signInAs(page, "bridge-no-token");
   const id = await movieId(page, "Test Pattern One");
   const bodies = recordPlayback(page);
   await page.addInitScript(installShell, {} satisfies Options);
-  await openPlayer(page, id);
+  await openShellPlayer(page, id);
   expect(bodies[0]!.streamToken).toBeUndefined();
   expect((await shellLog(page)).loads[0]!.url).not.toMatch(/[?&]st=/);
 });
 
 test("a native surface under the page: transparent player, hidden video, restored on leaving", async ({ page }, info) => {
   lgOnly(info.project.name);
-  await signIn(page, "bridge-surface");
+  await signInAs(page, "bridge-surface");
   const id = await movieId(page, "Test Pattern One");
   await page.addInitScript(installShell, { surface: "under-page" } satisfies Options);
-  await openPlayer(page, id);
+  await openShellPlayer(page, id);
   const html = page.locator("html");
   await expect(html).toHaveAttribute("data-player-surface", "under-page");
   const styles = () =>
@@ -263,10 +250,10 @@ test("a native surface under the page: transparent player, hidden video, restore
 
 test("the picture-in-picture hint follows playback; controls visibility reaches the engine", async ({ page }, info) => {
   lgOnly(info.project.name);
-  await signIn(page, "bridge-pip");
+  await signInAs(page, "bridge-pip");
   const id = await movieId(page, "Test Pattern One");
   await page.addInitScript(installShell, {} satisfies Options);
-  await openPlayer(page, id);
+  await openShellPlayer(page, id);
   await expect.poll(async () => (await shellLog(page)).pip).toEqual([true]);
 
   // Controls start shown, hide after 3 s idle while playing, come back on mouse move.
@@ -296,11 +283,11 @@ test("the picture-in-picture hint follows playback; controls visibility reaches 
 
 test("a capabilities event restarts playback where it is, with fresh capabilities", async ({ page }, info) => {
   lgOnly(info.project.name);
-  await signIn(page, "bridge-caps");
+  await signInAs(page, "bridge-caps");
   const id = await movieId(page, "Test Pattern One");
   const bodies = recordPlayback(page);
   await page.addInitScript(installShell, {} satisfies Options);
-  await openPlayer(page, id);
+  await openShellPlayer(page, id);
   await page.keyboard.press("5"); // 50 % of the fake's 60 s
   await expect(page.getByText("0:30 / 1:00")).toBeVisible();
   // An AV receiver came on: 6 channels now.
@@ -320,7 +307,7 @@ test("a capabilities event restarts playback where it is, with fresh capabilitie
 
 test("the shell's safe-area insets reach the layout and follow its event", async ({ page }, info) => {
   test.skip(info.project.name === "tv", "TVs have overscan margins, not safe areas");
-  await signIn(page, "bridge-safe-area");
+  await signInAs(page, "bridge-safe-area");
   await page.addInitScript(installShell, { safeArea: { top: 24, right: 0, bottom: 16, left: 0 } } satisfies Options);
   await page.goto("/");
   const inset = (side: string) => page.evaluate((s) => document.documentElement.style.getPropertyValue(`--shell-safe-${s}`), side);
@@ -346,7 +333,7 @@ test("the shell's safe-area insets reach the layout and follow its event", async
 
 test("a shell's own tab bar: the UI shows none, tells it the tabs and follows its taps", async ({ page }, info) => {
   test.skip(info.project.name !== "xs", "the tab bar: phones");
-  await signIn(page, "bridge-tabs");
+  await signInAs(page, "bridge-tabs");
   await page.addInitScript(installShell, { tabBar: true } satisfies Options);
   const tap = (id: string) => page.evaluate((tab) => (window as unknown as { __tabSelect(id: string): void }).__tabSelect(tab), id);
   await page.goto("/");
@@ -372,7 +359,7 @@ test("a shell's own tab bar: the UI shows none, tells it the tabs and follows it
   await expect(page).toHaveURL(/\/libraries$/);
 
   // Where the UI's shell isn't on screen, the bar goes.
-  await openPlayer(page, await movieId(page, "Test Pattern One"));
+  await openShellPlayer(page, await movieId(page, "Test Pattern One"));
   await expect.poll(async () => last((await shellLog(page)).tabs)).toBeNull();
   // Back on a page with the shell, under none of the tabs.
   await page.goBack();
@@ -381,7 +368,7 @@ test("a shell's own tab bar: the UI shows none, tells it the tabs and follows it
 });
 
 test("Switch server appears only in a shell that offers it", async ({ page }) => {
-  await signIn(page, "bridge-switch");
+  await signInAs(page, "bridge-switch");
   // Phones: the account menu is the Profile tab's page list (DESIGN.md §5.1).
   const phone = page.viewportSize()!.width < 900;
   const openAccount = async (p: Page) => {
@@ -408,11 +395,11 @@ test("Switch server appears only in a shell that offers it", async ({ page }) =>
 
 test("an engine that draws PGS and ASS gets the originals; nothing is burned in", async ({ page }, info) => {
   lgOnly(info.project.name);
-  await signIn(page, "bridge-native-subs");
+  await signInAs(page, "bridge-native-subs");
   const id = await movieId(page, "Subtitle Test");
   const bodies = recordPlayback(page);
   await page.addInitScript(installShell, { subtitleFormats: ["pgs", "ass"] } satisfies Options);
-  await openPlayer(page, id);
+  await openShellPlayer(page, id);
   expect(bodies[0]!.capabilities?.subtitleFormats).toEqual(["pgs", "ass"]);
   const subs = (await shellLog(page)).loads[0]!.subtitles;
   const pgs = subs.find((s) => s.format === "pgs");
@@ -432,11 +419,11 @@ test("an engine that draws PGS and ASS gets the originals; nothing is burned in"
 
 test("an engine without subtitle timing: no timing controls for its subtitles, burn-in still has them", async ({ page }, info) => {
   lgOnly(info.project.name);
-  await signIn(page, "bridge-no-offset");
+  await signInAs(page, "bridge-no-offset");
   const id = await movieId(page, "Subtitle Test");
   const bodies = recordPlayback(page);
   await page.addInitScript(installShell, { noOffset: true } satisfies Options);
-  await openPlayer(page, id);
+  await openShellPlayer(page, id);
   await page.getByRole("button", { name: "Subtitles" }).click();
   const text = page.getByRole("menuitemradio").filter({ hasNotText: /^Off$|image|original styling/ }).first();
   await text.click();

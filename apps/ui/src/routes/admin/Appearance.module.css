@@ -84,7 +84,7 @@
   white-space: nowrap;
 }
 
-/* ---- The configurator: the fields, and next to them a picture of the app in the colours. ---- */
+/* ---- The configurator: the fields, and next to them a picture of the app in the colors. ---- */
 
 .editor {
   display: grid;
@@ -136,7 +136,7 @@
   gap: var(--space-2);
 }
 
-/* The browser's colour picker, shown as a square of the colour. */
+/* The browser's color picker, shown as a square of the color. */
 .well {
   flex: none;
   inline-size: var(--control-md);
@@ -202,7 +202,7 @@
   gap: var(--space-2);
 }
 
-/* The picture: it wears the colours being edited (`themeProps`), so every token below is the
+/* The picture: it wears the colors being edited (`themeProps`), so every token below is the
    draft's, whatever the page wears. */
 .preview {
   display: flex;

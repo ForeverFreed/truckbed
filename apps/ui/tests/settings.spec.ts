@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { saveBar, signIn } from "./settings";
+import { signIn } from "./fixtures";
+import { saveBar } from "./settings";
 
 /**
  * Settings areas and admin operations (DESIGN.md §11, §6.5): the explicit
@@ -147,14 +148,14 @@ test("activity page renders scans and playback", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Playing now" })).toBeVisible();
 });
 
-test("About credits TMDB and links to licence files that exist", async ({ page }) => {
+test("About credits TMDB and links to license files that exist", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/about");
-  const credits = page.getByRole("region", { name: "Credits and licences" });
+  const credits = page.getByRole("region", { name: "Credits and licenses" });
   await expect(credits.getByText("not endorsed, certified, or otherwise approved by TMDB")).toBeVisible();
   const logo = credits.getByRole("img", { name: "TMDB" });
   await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
-  // The notices are written by the build (Vite and dev/scripts/notices.sh), the font licences
+  // The notices are written by the build (Vite and dev/scripts/notices.sh), the font licenses
   // come from public/: a link to a file the build didn't produce would be a 404.
   const files = await credits.locator('a[href^="/licenses/"]').evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
   expect(files).toHaveLength(4);
@@ -215,7 +216,7 @@ test("Server and Activity live in the profile menu, not the sidebar", async ({ p
   await expect(page).toHaveURL(/\/admin\/activity$/);
 });
 
-test("subtitle colour and edges save and show in the preview", async ({ page }, info) => {
+test("subtitle color and edges save and show in the preview", async ({ page }, info) => {
   // An account of its own: other tests rewrite the viewers' preferences in parallel.
   await signIn(page);
   const username = `subtitles-${info.project.name}`;
@@ -272,7 +273,7 @@ test("quick preference changes are saved one after the other, and an earlier ans
   // A request made after the click: once it is answered, a second save sent at the click
   // would have been seen.
   expect(await page.evaluate(() => fetch("/health").then((r) => r.ok))).toBe(true);
-  expect(saves.length, "the second save waits for the first one's answer").toBe(1);
+  expect(saves, "the second save waits for the first one's answer").toHaveLength(1);
   release();
   await expect.poll(() => saves.length).toBe(2);
   expect(saves[1]).toMatchObject({ subtitleColor: "yellow", subtitleEdge: "raised" });

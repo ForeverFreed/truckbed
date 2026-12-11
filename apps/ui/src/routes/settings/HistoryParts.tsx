@@ -67,7 +67,7 @@ const METHODS = {
 } as const satisfies Record<PlayMode, string>;
 
 /** "Dark · S1 E2 · Lies", or the movie's title. */
-export function entryTitle(e: Pick<HistoryEntry, "title" | "seriesTitle" | "seasonNumber" | "episodeNumber">): string {
+function entryTitle(e: Pick<HistoryEntry, "title" | "seriesTitle" | "seasonNumber" | "episodeNumber">): string {
   return e.seriesTitle ? joinMeta([e.seriesTitle, episodeLabel(e.seasonNumber, e.episodeNumber), e.title]) : e.title;
 }
 

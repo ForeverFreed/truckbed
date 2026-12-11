@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { fakeLog, installDirectShell, leavePlayer, playDirect } from "./fakePlayer";
+import { signIn } from "./fixtures";
 
 /**
  * Messages to players (DESIGN.md §8, §10): someone who manages users writes to a viewer from
@@ -17,11 +18,6 @@ const SENDER_NAME = "Sam Supervisor";
 
 /** A name no other test, repeat or earlier run has used. */
 const unique = (info: TestInfo, base: string) => `${base}-${info.repeatEachIndex}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-
-async function signIn(page: Page, username: string) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), `sign in as ${username}`).toBe(200);
-}
 
 /** The sample movie's id. */
 async function sampleMovie(page: Page): Promise<number> {

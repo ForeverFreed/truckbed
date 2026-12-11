@@ -86,7 +86,7 @@ export function SettingsForm({
   if (fields.length === 0) return null;
   const form = (
     <SchemaForm
-      values={settings.data.values as Record<string, Record<string, unknown>>}
+      values={settings.data.values}
       versions={settings.data.versions}
       save={(section, values, version) => save.mutateAsync({ section, values, version })}
       fields={fields}
@@ -413,8 +413,7 @@ function formatValue(v: unknown, t: (k: "settings.on" | "settings.off" | "settin
   if (v === null || v === undefined || v === "") return t("settings.notSet");
   if (typeof v === "boolean") return v ? t("settings.on") : t("settings.off");
   if (Array.isArray(v)) return v.length ? v.join(", ") : t("settings.notSet");
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
+  return typeof v === "string" || typeof v === "number" ? String(v) : JSON.stringify(v);
 }
 
 function SettingRow({
@@ -533,7 +532,7 @@ function SettingRow({
                 {...p}
                 className={s.input}
                 mono
-                rows={Math.min(8, Math.max(3, (Array.isArray(value) ? value.length : String(value ?? "").split("\n").length) + 1))}
+                rows={Math.min(8, Math.max(3, (Array.isArray(value) ? value.length : (typeof value === "string" ? value : "").split("\n").length) + 1))}
                 spellCheck={false}
                 value={Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : ""}
                 disabled={disabled}
@@ -550,7 +549,7 @@ function SettingRow({
                 min={schema.minimum}
                 max={schema.maximum}
                 step={types.includes("integer") ? 1 : "any"}
-                value={value === null || value === undefined ? "" : String(value)}
+                value={typeof value === "number" || typeof value === "string" ? String(value) : ""}
                 placeholder={isNullable(schema) ? t("settings.notSet") : undefined}
                 disabled={disabled}
                 onChange={(e) => onChange(e.target.value)}

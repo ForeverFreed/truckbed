@@ -140,7 +140,7 @@ html[data-tv] .media {
   transform-origin: right;
 }
 
-/* Play (centre) and ⋯ (top right) appear on hover/focus (DESIGN.md §6.2). */
+/* Play (center) and ⋯ (top right) appear on hover/focus (DESIGN.md §6.2). */
 .play,
 .playHint {
   position: absolute;
@@ -291,7 +291,7 @@ html[data-touch] .card:not(.active) .count {
   box-shadow: 0 0 0 var(--selection-ring) var(--accent);
 }
 
-/* While selecting, a click selects: the centre Play hint would only mislead. */
+/* While selecting, a click selects: the center Play hint would only mislead. */
 .selecting .playHint {
   display: none;
 }

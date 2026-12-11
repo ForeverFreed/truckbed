@@ -153,14 +153,17 @@ function frameMain(c: FrameConfig) {
     }
   }
 
-  window.addEventListener("message", function (e) {
+  window.addEventListener("message", function (e: MessageEvent<unknown>) {
     if (e.source !== parentWindow) return;
-    const data = e.data;
-    if (!data || typeof data !== "object" || data[c.key] !== c.version) return;
+    const message = e.data;
+    if (!message || typeof message !== "object") return;
+    const data = message as Record<string, unknown>;
+    if (data[c.key] !== c.version) return;
     if (data.type === "reply") {
-      const request = pending[data.id];
+      const id = Number(data.id);
+      const request = pending[id];
       if (!request) return;
-      delete pending[data.id];
+      delete pending[id];
       if (typeof data.error === "string") request.reject(new Error(data.error));
       else request.resolve(data);
     } else if (data.type === "init" || data.type === "theme") {

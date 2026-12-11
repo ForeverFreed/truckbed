@@ -1,4 +1,4 @@
-// Vite plugin: writes dist/licenses/third-party-ui.html, the licence notices of every npm
+// Vite plugin: writes dist/licenses/third-party-ui.html, the license notices of every npm
 // package whose code ends up in the built JS. Server → About links to it. The fonts have their
 // own files in public/licenses/; the server's crates get theirs from dev/scripts/notices.sh.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -37,8 +37,8 @@ export function thirdPartyNotices(): Plugin {
             license?: unknown;
             repository?: string | { url?: string };
           };
-          // A package without a licence can't be shipped: stop the build rather than leave it out.
-          if (typeof pkg.license !== "string") this.error(`${pkg.name}: no licence in its package.json`);
+          // A package without a license can't be shipped: stop the build rather than leave it out.
+          if (typeof pkg.license !== "string") this.error(`${pkg.name}: no license in its package.json`);
           const texts = readdirSync(dir)
             .filter((file) => LICENCE_FILE.test(file))
             .sort()
@@ -51,10 +51,10 @@ export function thirdPartyNotices(): Plugin {
       const body = packages
         .map((p) => {
           const head = `== ${p.name} ${p.version} (${p.license})${p.repository ? `\n${p.repository}` : ""}`;
-          return `${head}\n\n${p.texts.length > 0 ? p.texts.join("\n\n") : "(The package ships no licence file.)"}`;
+          return `${head}\n\n${p.texts.length > 0 ? p.texts.join("\n\n") : "(The package ships no license file.)"}`;
         })
         .join("\n\n\n");
-      const title = "TruckBed web UI: third-party licences";
+      const title = "TruckBed web UI: third-party licenses";
       const intro = "The TruckBed web UI includes code from these npm packages.";
       this.emitFile({
         type: "asset",

@@ -84,7 +84,7 @@ function TechBadges({ item }: { item: ItemSummary }) {
 }
 
 /** The secondary line under a card: year, or "S2 · E5", or a season's episode count. */
-export function cardSubtitle(item: ItemSummary): string {
+function cardSubtitle(item: ItemSummary): string {
   if (item.kind === "episode") return episodeLabel(null, item.indexNumber, item.indexNumberEnd);
   if (item.kind === "season") return item.childCount ? i18n.t("media.episodes", { count: item.childCount }) : "";
   return item.year ? String(item.year) : "";
@@ -106,7 +106,7 @@ const LONG_OK_MS = 600;
 /**
  * A media card (DESIGN.md §6.2): artwork, then the title on one line (full title in a
  * tooltip) and one secondary line. Overlays: watched/unplayed (top right), progress, and
- * optional 4K/HDR badges. Hover or focus scales it and shows Play (centre) and ⋯ (top
+ * optional 4K/HDR badges. Hover or focus scales it and shows Play (center) and ⋯ (top
  * right). Touch: tap opens, long-press opens the menu. Keys on a focused card: `W` toggles
  * watched; `.`, the context-menu key or Shift+F10 open the menu (§6.2).
  *

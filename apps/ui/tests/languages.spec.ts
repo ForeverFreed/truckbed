@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, request, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
+import { signIn } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -56,11 +57,6 @@ class Admin {
   }
 }
 
-async function signIn(page: Page, username = process.env.E2E_USER) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), `sign in as ${username}`).toBe(200);
-}
-
 /** The signed-in user's saved language fields. */
 async function ownLanguages(page: Page): Promise<Languages | string> {
   const res = await page.request.get("/api/v1/me/preferences");
@@ -69,7 +65,7 @@ async function ownLanguages(page: Page): Promise<Languages | string> {
   return { audioLanguage: p.audioLanguage, subtitleLanguage: p.subtitleLanguage, subtitleMode: p.subtitleMode };
 }
 
-/** Picks an option of the select labelled `label`. */
+/** Picks an option of the select labeled `label`. */
 async function choose(page: Page, label: string, option: string) {
   await page.getByRole("combobox", { name: label }).click();
   await page.getByRole("option", { name: option, exact: true }).click();

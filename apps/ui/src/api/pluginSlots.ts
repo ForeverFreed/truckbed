@@ -23,8 +23,8 @@ import { keys } from "./keys";
  */
 
 type Schemas = components["schemas"];
-export type UiSlot = Schemas["UiSlotDto"];
-export type PluginUiExtensions = Schemas["PluginUiExtensionsDto"];
+type UiSlot = Schemas["UiSlotDto"];
+type PluginUiExtensions = Schemas["PluginUiExtensionsDto"];
 
 /** One slot of one plugin, as the page draws it. */
 export type SlotSource = { plugin: PluginUiExtensions; slot: UiSlot };

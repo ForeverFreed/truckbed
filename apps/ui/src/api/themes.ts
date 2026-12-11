@@ -15,7 +15,7 @@ export function useThemes() {
 }
 
 /** The themes a choice shows: the pair with `matchDevice`, else the one. */
-export const shownIds = (choice: ThemeChoice) => (choice.matchDevice ? [choice.darkTheme, choice.lightTheme] : [choice.theme]);
+const shownIds = (choice: ThemeChoice) => (choice.matchDevice ? [choice.darkTheme, choice.lightTheme] : [choice.theme]);
 
 /**
  * Wears a choice at once, ahead of the server's answer: picking a theme shows it without a

@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
+import { signIn } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -8,13 +9,6 @@ import { settled } from "./wait";
  * presents itself as an LG webOS TV (playwright.config.ts), so 10-foot mode switches on by
  * itself, and everything here is driven by arrow keys, Enter and the remotes' Back keys.
  */
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 /** What has focus: tag, href, the region it's in, and where it is. */
 const focused = (page: Page) =>
@@ -148,7 +142,7 @@ async function openCatalog(page: Page) {
 test("D-pad: Down past the rendered rows of a virtualized grid", async ({ page }) => {
   const start = await openCatalog(page);
   // Each press moves one row down, also past the rows the virtualizer had rendered (it renders
-  // more as focus scrolls the page). Wait while a neighbouring row still shows placeholders.
+  // more as focus scrolls the page). Wait while a neighboring row still shows placeholders.
   const loaded = () =>
     page.evaluate(() => {
       const el = document.activeElement!.getBoundingClientRect();

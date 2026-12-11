@@ -1,5 +1,4 @@
-import type { LucideIcon } from "lucide-react";
-import { ChevronRight, Search as SearchIcon, X } from "lucide-react";
+import { ChevronRight, Search as SearchIcon, X, type LucideIcon } from "lucide-react";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useParams, useSearchParams } from "react-router";

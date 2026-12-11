@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
+import { signIn } from "./fixtures";
 
 /**
  * The codec switches on Server → Transcoding (DESIGN.md §11): one switch per codec for
@@ -10,13 +11,6 @@ import { WCAG_TAGS } from "./axe";
  * would mark the shared server "restart required" for every other spec, so the save here is
  * answered in the test too; the API tests cover the real one.
  */
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.status(), "admin sign-in").toBe(200);
-}
 
 const saveBar = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
 const decodeGroup = (page: Page) => page.getByRole("group", { name: "Decode on the graphics card" });

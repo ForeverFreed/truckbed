@@ -19,7 +19,7 @@
   background: var(--surface-3);
 }
 
-/* The severity colour is on the icon only: --danger text on surfaces is under 4.5:1. */
+/* The severity color is on the icon only: --danger text on surfaces is under 4.5:1. */
 .error svg {
   color: var(--danger);
 }

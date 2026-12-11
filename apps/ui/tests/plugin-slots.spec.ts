@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { MAX_ANSWER_BYTES, MAX_ITEMS } from "../src/lib/pluginSlot";
 import { WCAG_TAGS } from "./axe";
+import { signIn } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -13,7 +14,6 @@ import { settled } from "./wait";
  * validator and the picture rule, pure logic, are in plugin-slots-logic.spec.ts.
  */
 
-const PASSWORD = process.env.E2E_PASSWORD ?? "";
 /** A library query with results (the synthetic samples' "Test Pattern" titles). */
 const Q = "test";
 /** A query nothing in the libraries matches. */
@@ -27,11 +27,6 @@ const PNG = Buffer.from(
 
 type Fulfill = Parameters<Route["fulfill"]>[0];
 type FakePlugin = { id: string; title: string; imageHosts?: string[] };
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), "sign in").toBe(200);
-}
 
 /** `/ui/extensions` lists these plugins, each with a `search_results` slot at `/search`, in this order. */
 async function fakeExtensions(page: Page, plugins: FakePlugin[]) {
@@ -136,7 +131,7 @@ test("a plugin's section shows under the library's results, with its heading and
   expect(calls.get).toEqual([Q]);
 });
 
-test("plugins aren't asked below two characters, nor per keystroke, and a superseded request is cancelled", async ({ page }) => {
+test("plugins aren't asked below two characters, nor per keystroke, and a superseded request is canceled", async ({ page }) => {
   await signIn(page);
   await fakeExtensions(page, [{ id: "seerr", title: "Seerr" }]);
   // The first long-enough query is held: the next one supersedes it.

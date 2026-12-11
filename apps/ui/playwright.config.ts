@@ -54,6 +54,8 @@ export default defineConfig({
   // A runner-shaped run waits longer: a busy 4-CPU machine is slower to first paint or segment.
   expect: { timeout: FULL_RUN ? 15_000 : 5_000, toHaveScreenshot: { maxDiffPixelRatio: 0.002 } },
   fullyParallel: true,
+  // A stray `test.only` would quietly narrow a full run to one test.
+  forbidOnly: FULL_RUN,
   // Hosted CI runners have four cores; a full run matches them, a narrowed one uses more.
   workers: FULL_RUN ? 4 : 8,
   // The JSON report records every test's outcome per project (ran, skipped, failed), so two

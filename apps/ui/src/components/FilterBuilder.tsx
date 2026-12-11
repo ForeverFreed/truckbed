@@ -228,9 +228,9 @@ function RuleEditor({
             ]}
           />
         ) : sp.kind === "choice" ? (
-          <Select aria-label={t("filters.value")} value={String(rule.value ?? "")} onValueChange={(v) => onChange({ ...rule, value: v })} options={choices(rule.field)} />
+          <Select aria-label={t("filters.value")} value={typeof rule.value === "string" ? rule.value : ""} onValueChange={(v) => onChange({ ...rule, value: v })} options={choices(rule.field)} />
         ) : sp.kind === "text" ? (
-          <TextValue value={String(rule.value ?? "")} onChange={(v) => onChange({ ...rule, value: v })} />
+          <TextValue value={typeof rule.value === "string" ? rule.value : ""} onChange={(v) => onChange({ ...rule, value: v })} />
         ) : (
           <NumberInput
             key={rule.field}

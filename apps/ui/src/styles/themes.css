@@ -1,14 +1,14 @@
 /*
- * The built-in themes besides the default (DESIGN.md §4.2). A theme is the colour tokens of
+ * The built-in themes besides the default (DESIGN.md §4.2). A theme is the color tokens of
  * tokens.css's first block, set on whatever carries `data-theme`: <html> for the page, any
- * element for a preview. `lib/theme.ts` picks the theme; a custom theme's colours arrive as
+ * element for a preview. `lib/theme.ts` picks the theme; a custom theme's colors arrive as
  * inline custom properties instead of a block here. `scripts/check-themes.mjs` holds every
  * block to the full token list, the server's list of themes and the contrast rules.
  */
 
 /* What follows from a theme being dark or light (`data-scheme`, set next to `data-theme`).
    Video and artwork are dark whatever the theme, so what's drawn over them (`data-on-media`)
-   is dark in a light theme too: tokens.css gives it the default theme's colours. */
+   is dark in a light theme too: tokens.css gives it the default theme's colors. */
 :root,
 [data-scheme="dark"],
 [data-scheme="light"] [data-on-media] {
@@ -58,7 +58,7 @@
   --backdrop-far: none;
 }
 
-/* Mid grey. */
+/* Mid gray. */
 [data-theme="graphite"] {
   --bg: #2a2c30;
   --bg-rgb: 42 44 48;
@@ -179,7 +179,7 @@
  * shows as a still picture. On TVs and with reduced motion the layers don't move.
  */
 
-/* Slow drifting bands of colour. */
+/* Slow drifting bands of color. */
 [data-theme="aurora"] {
   --bg: #080d1a;
   --bg-rgb: 8 13 26;

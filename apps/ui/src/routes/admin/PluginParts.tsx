@@ -31,7 +31,7 @@ import "@/i18n/admin";
 const ANY_HOST = "*";
 
 /** Turned off automatically after crashing 3 times in a row (the server keeps the last error). */
-export const stoppedAfterCrash = (p: Plugin) => p.state === "disabled" && Boolean(p.error);
+const stoppedAfterCrash = (p: Plugin) => p.state === "disabled" && Boolean(p.error);
 
 export function StateBadge({ plugin: p }: { plugin: Plugin }) {
   const { t } = useTranslation();

@@ -1,17 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
  * Touch (DESIGN.md §12.2) on a phone (the xs tier: touch, coarse pointer): pull-to-refresh,
  * press feedback, long-press menus as bottom sheets, and 44×44 touch targets on the main screens.
  */
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 type Point = { x: number; y: number };
 
@@ -147,7 +141,7 @@ test("a finger on a control shows press feedback over it; a mouse doesn't", asyn
   await expect(layer).toHaveAttribute("data-on", "");
   const over = (await layer.boundingBox())!;
   for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(over[side] - box[side]), side).toBeLessThan(1);
-  expect(await layer.getAttribute("aria-hidden")).toBe("true");
+  await expect(layer).toHaveAttribute("aria-hidden", "true");
   // Lifting the finger is the tap: the feedback goes and the row opens.
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await cdp.detach();
@@ -158,7 +152,7 @@ test("a finger on a control shows press feedback over it; a mouse doesn't", asyn
 test("a tap in the middle of a poster opens the title, not the Play button that focus brings up", async ({ page }) => {
   await signIn(page);
   await page.goto("/library/1");
-  // A movie: its card has the centre Play button for hover and focus.
+  // A movie: its card has the center Play button for hover and focus.
   const card = page.locator("main a[href^='/item/']").first();
   await expect(card).toBeVisible();
   await settled(page);

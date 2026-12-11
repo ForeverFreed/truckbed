@@ -1,4 +1,4 @@
-/* Bottom-left on desktop, bottom-centre above the tab bar on phones (DESIGN.md §6.8), inside
+/* Bottom-left on desktop, bottom-center above the tab bar on phones (DESIGN.md §6.8), inside
    the overscan margin and the safe-area insets. */
 .viewport {
   position: fixed;

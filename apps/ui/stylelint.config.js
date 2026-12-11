@@ -1,5 +1,5 @@
 // CSS lint (DESIGN.md §4 and §18.1). Runs in `dev/truckbed check`.
-// Colours, font sizes and z-index come from tokens; layout uses logical properties; and
+// Colors, font sizes and z-index come from tokens; layout uses logical properties; and
 // nothing Chromium 85 (2022 TVs) can't parse gets through. Lightning CSS lowers `inset`,
 // symmetric logical shorthands and nesting, so those are allowed; direction-dependent ones
 // it can only lower with `:lang()` selectors Chromium 85 rejects (see below, and the
@@ -20,11 +20,11 @@ const chromium85Bans = {
 export default {
   rules: {
     ...chromium85Bans,
-    "color-no-hex": [true, { message: "Use a colour token from tokens.css (DESIGN.md §4.1)" }],
-    "color-named": ["never", { message: "Use a colour token from tokens.css (DESIGN.md §4.1)" }],
+    "color-no-hex": [true, { message: "Use a color token from tokens.css (DESIGN.md §4.1)" }],
+    "color-named": ["never", { message: "Use a color token from tokens.css (DESIGN.md §4.1)" }],
     "function-disallowed-list": [
       [...chromium85Bans["function-disallowed-list"][0], "rgb", "rgba", "hsl", "hsla"],
-      { message: "Use a token from tokens.css (DESIGN.md §4.1); Chromium 85 lacks newer colour functions" },
+      { message: "Use a token from tokens.css (DESIGN.md §4.1); Chromium 85 lacks newer color functions" },
     ],
     "declaration-property-value-disallowed-list": [
       {

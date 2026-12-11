@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
+import { signInAs } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -11,17 +12,9 @@ import { settled } from "./wait";
  * signs in as its own user on each tier, because they change remembered views.
  */
 
-/** Signs in as this test's own user on this tier (the tests run in parallel). */
-async function signIn(page: Page, info: TestInfo, who: string) {
-  const name = `group-${who}-${info.project.name}`;
-  const admin = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(admin.ok()).toBeTruthy();
-  const created = await page.request.post("/api/v1/users", { data: { username: name, password: process.env.E2E_PASSWORD } });
-  expect([201, 409]).toContain(created.status());
-  const res = await page.request.post("/api/v1/auth/login", { data: { username: name, password: process.env.E2E_PASSWORD, client: "playwright" } });
-  expect(res.ok()).toBeTruthy();
+/** Signs in as this test's own user on this tier (the tests run in parallel), with no remembered views. */
+async function signInWithoutViews(page: Page, info: TestInfo, who: string) {
+  await signInAs(page, `group-${who}-${info.project.name}`);
   // Start from no remembered views.
   const prefs = await page.request.get("/api/v1/me/preferences");
   expect(prefs.ok()).toBeTruthy();
@@ -57,7 +50,7 @@ const AMBER_SECTIONS = [
 ];
 
 test("grouped by genre: a heading per genre with its count, the sort inside each, No genre last", async ({ page }, info) => {
-  await signIn(page, info, "sections");
+  await signInWithoutViews(page, info, "sections");
   const path = await catalog(page);
   // The list layout, on a screen tall enough that every row of the ten titles is drawn (the
   // table renders only the rows near the screen).
@@ -101,7 +94,7 @@ test("grouped by genre: a heading per genre with its count, the sort inside each
 });
 
 test("grouping is a view option: chosen in the toolbar, in the URL and remembered for the library", async ({ page }, info) => {
-  await signIn(page, info, "option");
+  await signInWithoutViews(page, info, "option");
   const path = await catalog(page);
   await page.goto(path);
   await expect(cards(page).first()).toBeVisible();
@@ -137,7 +130,7 @@ test("grouping is a view option: chosen in the toolbar, in the URL and remembere
 
 test("arrow keys move from one group's cards to the next group's, never onto a heading", async ({ page }, info) => {
   test.skip(page.viewportSize()!.width < 900 || info.project.name === "md", "arrow keys in a grid: lg and tv tiers");
-  await signIn(page, info, "keys");
+  await signInWithoutViews(page, info, "keys");
   const path = await catalog(page);
   await page.goto(`${path}?group=genre&q=amber&sort=title`);
   await expect(headings(page).first()).toHaveText(AMBER_SECTIONS[0]!);
@@ -155,7 +148,7 @@ test("arrow keys move from one group's cards to the next group's, never onto a h
 });
 
 test("sort by release date: a bare year counts as its 1 January, and an old ?sort=year link still works", async ({ page }, info) => {
-  await signIn(page, info, "release");
+  await signInWithoutViews(page, info, "release");
   const path = await catalog(page);
   // The Amber titles came out from 1980 (Archive) to 1989 (Garden, a year only) in order.
   await page.goto(`${path}?q=amber&sort=year`);
@@ -169,7 +162,7 @@ test("sort by release date: a bare year counts as its 1 January, and an old ?sor
 
 test("a smart view keeps its grouping", async ({ page }, info) => {
   test.skip(page.viewportSize()!.width < 900 || info.project.name === "md", "the sidebar: lg and tv tiers");
-  await signIn(page, info, "view");
+  await signInWithoutViews(page, info, "view");
   const path = await catalog(page);
   await page.goto(`${path}?group=genre&q=amber`);
   await expect(headings(page).first()).toHaveText(AMBER_SECTIONS[0]!);

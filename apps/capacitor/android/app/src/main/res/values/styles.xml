@@ -8,7 +8,7 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
-    <!-- While the app starts: the page colour with the launcher icon, then the theme above. -->
+    <!-- While the app starts: the page color with the launcher icon, then the theme above. -->
     <style name="AppTheme.Launch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>

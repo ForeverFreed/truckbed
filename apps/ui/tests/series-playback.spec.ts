@@ -49,7 +49,7 @@ test("a remembered audio choice without a channel count doesn't score on channel
   expect(pickAudioTrack({ language: "jpn", channels: null }, tracks)).toBe(2);
 });
 
-test("next-episode countdown honours the autoplay preference and stops on cancel", () => {
+test("next-episode countdown honors the autoplay preference and stops on cancel", () => {
   expect(countdownPlan(false, true, 10)).toEqual({ show: true, autoplay: false, remainingSec: null });
   expect(countdownPlan(true, true, 10)).toEqual({ show: true, autoplay: true, remainingSec: 10 });
   expect(countdownPlan(true, false, 10)).toEqual({ show: false, autoplay: false, remainingSec: null });

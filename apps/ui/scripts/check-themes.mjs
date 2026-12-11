@@ -2,7 +2,7 @@
 // the rest) to their rules. Runs with the UI lint. A theme must:
 //   - be one of the server's built-in themes (`BuiltinTheme` in openapi.json), and every one of
 //     those must have a block;
-//   - set exactly the colour tokens the default theme sets, each colour as #rrggbb;
+//   - set exactly the color tokens the default theme sets, each color as #rrggbb;
 //   - give `--bg-rgb` the channels of `--bg`;
 //   - pass the contrast rules of src/lib/themeRules.json (WCAG 2 ratios, DESIGN.md §13);
 //   - keep text readable over what an animated theme draws behind the page.
@@ -12,10 +12,10 @@ import { fileURLToPath } from "node:url";
 const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 // The contrast rules, shared with the theme configurator's warnings (src/lib/themeColors.ts).
-// They name colours as the API does (`surface1`, `accentHover`); `token` gives the CSS name.
+// They name colors as the API does (`surface1`, `accentHover`); `token` gives the CSS name.
 const rules = JSON.parse(read("../src/lib/themeRules.json"));
 const token = (color) => `--${color.replace(/([A-Z])/g, "-$1").replace(/(\d)/, "-$1").toLowerCase()}`;
-/** Tokens of a theme that aren't one colour. */
+/** Tokens of a theme that aren't one color. */
 const NOT_A_COLOR = ["--bg-rgb", "--backdrop", "--backdrop-far"];
 
 /** `{ "--token": "value" }` of the rule whose selector list has `selector`. */
@@ -78,7 +78,7 @@ const themes = {};
 for (const id of ids) {
   const theme = block(id === "dark" ? tokensCss : themesCss, `[data-theme="${id}"]`);
   if (theme) themes[id] = theme;
-  else problems.push(`${id}: the server lists this theme, but no [data-theme="${id}"] block sets its colours`);
+  else problems.push(`${id}: the server lists this theme, but no [data-theme="${id}"] block sets its colors`);
 }
 for (const match of (tokensCss + themesCss).matchAll(/\[data-theme="([a-z0-9-]+)"\]/g)) {
   if (!ids.includes(match[1])) problems.push(`${match[1]}: has a block, but the server's BuiltinTheme doesn't list it`);

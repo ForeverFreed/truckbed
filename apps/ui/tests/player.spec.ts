@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { fakeLog, installDirectShell, installFakeShell, leavePlayer, openPlayer, playDirect, sessionOf } from "./fakePlayer";
+import { fakeLog, installDirectShell, installFakeShell, leavePlayer, playDirect, sessionOf } from "./fakePlayer";
+import { openPlayer, setUp } from "./fixtures";
 
 /**
  * The player screen talks to its engine only through the `Player` interface (docs/decisions.md,
@@ -10,22 +11,6 @@ import { fakeLog, installDirectShell, installFakeShell, leavePlayer, openPlayer,
 
 // The engine is the same at every tier: playwright.config.ts runs this file at lg only; the layout
 // tiers are covered by the other specs.
-
-/** A viewer of its own (so watch state doesn't leak between tests), and the sample movie's id. */
-async function setUp(page: Page, username: string) {
-  const admin = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(admin.ok()).toBeTruthy();
-  const created = await page.request.post("/api/v1/users", { data: { username, password: process.env.E2E_PASSWORD } });
-  expect([201, 409]).toContain(created.status());
-  const found = (await (await page.request.get("/api/v1/search?q=Test%20Pattern%20One&limit=5")).json()) as { id: number; title: string }[];
-  const movie = found.find((i) => i.title === "Test Pattern One");
-  expect(movie, "sample movie (dev/scripts/gen-media.sh)").toBeTruthy();
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: process.env.E2E_PASSWORD, client: "playwright" } });
-  expect(res.ok()).toBeTruthy();
-  return movie!.id;
-}
 
 test("a shell's player drives the player screen", async ({ page }) => {
   const movie = await setUp(page, "player-shell");

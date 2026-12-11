@@ -5,7 +5,7 @@ import type { Player } from "@/player/types";
  * The bridge a native shell (Tauri, webOS, Tizen, Android TV, mobile) injects as
  * `window.truckbedShell` before the server-hosted UI loads (docs/decisions.md, "TV and mobile apps
  * load the UI from the server"). Every member but `version` and `name` is optional: the UI checks
- * for a member before using it and falls back to the browser's behaviour, so an older shell keeps
+ * for a member before using it and falls back to the browser's behavior, so an older shell keeps
  * working.
  *
  * Versioning: `version` is the bridge's major version. A major bump means a member changed
@@ -176,7 +176,7 @@ export function resolveBridge(value: unknown): ShellBridge | null {
     const v = b[member];
     if (v === undefined) continue;
     if (!fits(v)) {
-      console.warn(`truckbed: the shell bridge's \`${member}\` isn't what the UI expects (${typeof v}); using the browser's behaviour instead`);
+      console.warn(`truckbed: the shell bridge's \`${member}\` isn't what the UI expects (${typeof v}); using the browser's behavior instead`);
       continue;
     }
     bridge[member] = typeof v === "function" ? v.bind(value) : v;

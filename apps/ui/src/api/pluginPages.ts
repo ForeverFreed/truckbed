@@ -9,7 +9,7 @@ import { keys } from "./keys";
  * session goes with every call, like any other API call.
  */
 
-export type PluginMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+type PluginMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** A route's answer as the plugin gave it: any status, its content type and the bytes. */
 export type PluginAnswer = { ok: boolean; status: number; contentType: string; body: ArrayBuffer };
@@ -81,7 +81,7 @@ export async function callPluginRoute(pluginId: string, path: string, request: P
 }
 
 /** The server's own error (`{ code, message }`) in an answer, as an `ApiError`. */
-export function answerError(answer: PluginAnswer): ApiError {
+function answerError(answer: PluginAnswer): ApiError {
   let code = "http";
   let message = `HTTP ${answer.status}`;
   if (answer.contentType.startsWith("application/json")) {
@@ -99,7 +99,7 @@ export function answerError(answer: PluginAnswer): ApiError {
 }
 
 /** The most a page's document or a script may be. */
-export const MAX_DOCUMENT = 2 << 20;
+const MAX_DOCUMENT = 2 << 20;
 
 /**
  * A route's answer as text: 2xx, at most `MAX_DOCUMENT`, a content type `accept` takes, valid
@@ -122,7 +122,7 @@ export async function pluginText(pluginId: string, route: string, accept: (mime:
 /**
  * A plugin page's document: its route's HTML, fetched once per visit of the page (a refetch
  * would reload the page and lose what the viewer did there). No automatic retries: a crash
- * counts towards the server turning the plugin off. The error state's Retry refetches.
+ * counts toward the server turning the plugin off. The error state's Retry refetches.
  */
 export function usePluginDocument(pluginId: string, route: string) {
   return useQuery({

@@ -10,7 +10,7 @@ import { keys } from "./keys";
  */
 
 type Schemas = components["schemas"];
-export type UiExtensions = Schemas["UiExtensionsView"];
+type UiExtensions = Schemas["UiExtensionsView"];
 export type PluginUiExtensions = Schemas["PluginUiExtensionsDto"];
 
 /** `signedIn`: only asked for with an account. A newly running plugin shows up when the app is next focused. */
@@ -28,7 +28,7 @@ export function useUiExtensions(signedIn: boolean) {
 export type PluginPageEntry = { pluginId: string; pluginName: string; pageId: string; title: string; to: string };
 
 /** Every page the signed-in account's plugins add, in the list's order (plugins by id, pages as listed). */
-export function pluginPageEntries(extensions: UiExtensions | undefined): PluginPageEntry[] {
+function pluginPageEntries(extensions: UiExtensions | undefined): PluginPageEntry[] {
   return (extensions?.plugins ?? []).flatMap((p) =>
     p.pages.map((page) => ({
       pluginId: p.id,

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
+import { Link, NavigationType, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
 import { usePluginPages } from "@/api/extensions";
 import { useLibraries, usePlaybackSessions, usePreferences, useViews } from "@/api/queries";
 import { savedQueryParams } from "@/lib/libraryView";
@@ -437,11 +437,11 @@ function useScrollRestoration() {
   useEffect(() => {
     const key = `scroll:${location.key}`;
     let frame = 0;
-    const samePage = type === "REPLACE" && location.pathname === lastPath.current;
+    const samePage = type === NavigationType.Replace && location.pathname === lastPath.current;
     lastPath.current = location.pathname;
     if (samePage) {
       // The page updated its own URL state; leave scroll and focus alone.
-    } else if (type === "POP") {
+    } else if (type === NavigationType.Pop) {
       const target = Number(sessionStorage.getItem(key) ?? 0);
       const href = sessionStorage.getItem(`focus:${location.key}`);
       const started = performance.now();

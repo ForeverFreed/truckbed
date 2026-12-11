@@ -41,7 +41,7 @@ export function usePlayerEvents(userId: number): { stopping: ServerStopping | nu
     source.addEventListener("server", (e) => {
       let ev: ServerEvent;
       try {
-        ev = JSON.parse(String((e as MessageEvent).data)) as ServerEvent;
+        ev = JSON.parse(String(e.data)) as ServerEvent;
       } catch {
         return;
       }

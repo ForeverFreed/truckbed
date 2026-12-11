@@ -27,7 +27,7 @@ import { cx } from "@/lib/cx";
 import shared from "@/styles/shared.module.css";
 import { Slider } from "./Slider";
 
-export const SKIP_SECONDS = 10;
+const SKIP_SECONDS = 10;
 
 type PlayerSnapshot = {
   current: number;

@@ -43,7 +43,15 @@ export function errorText(e: unknown): string {
 export function errorDetail(e: unknown): string | undefined {
   if (e instanceof ApiError) return e.status ? `${e.status} ${e.code}: ${e.message}` : e.message;
   if (e instanceof Error) return e.message;
-  return e === undefined || e === null ? undefined : String(e);
+  if (e === undefined || e === null) return undefined;
+  // Something thrown that isn't an Error: a string as it is, anything else as JSON (an object's
+  // own text would be "[object Object]").
+  if (typeof e === "string") return e;
+  try {
+    return JSON.stringify(e);
+  } catch {
+    return undefined;
+  }
 }
 
 /** "Too many failed attempts. Try again in N minutes." for a 429 (from `Retry-After`), else null. */

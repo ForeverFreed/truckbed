@@ -31,7 +31,7 @@
   text-shadow: var(--cue-outline);
 }
 
-/* The viewer's caption size, background, colour and edge (My settings → Subtitles,
+/* The viewer's caption size, background, color and edge (My settings → Subtitles,
    DESIGN.md §13). */
 .video[data-cue-size="small"]::cue {
   font: var(--text-cue-small);

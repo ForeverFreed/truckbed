@@ -10,7 +10,6 @@ import { keys } from "./keys";
  */
 
 type Schemas = components["schemas"];
-export type PluginsView = Schemas["PluginsView"];
 export type Plugin = Schemas["PluginDto"];
 export type BrokenPlugin = Schemas["BrokenPluginDto"];
 export type Capabilities = Schemas["CapabilitiesDto"];

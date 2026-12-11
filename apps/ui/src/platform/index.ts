@@ -6,7 +6,7 @@ import { resolveBridge, type PlatformFullscreen, type ShellBridge, type ShellEve
  * through here: TV detection, the remote's Back key, full screen, the tab bar, media keys, safe-area insets, the
  * light or dark setting, the server switcher, the picture-in-picture hint and the shell's events. Playback capabilities are in
  * `./capabilities.ts` (loaded with the pages that need them) and the player in `@/player`. The
- * browser's behaviour is the default; a shell overrides what it provides.
+ * browser's behavior is the default; a shell overrides what it provides.
  */
 
 /** TV engines: LG webOS, Samsung Tizen, generic smart TVs, Android/Google TV, Fire TV, Sony. */
@@ -81,10 +81,10 @@ const SIDES = ["top", "right", "bottom", "left"] as const;
  * event. Nothing happens without a shell that reports insets.
  */
 export function initShellSafeArea() {
-  const read = shell?.safeArea;
+  const read = shell?.safeArea?.bind(shell);
   if (!read) return;
   const apply = () => {
-    const insets = read.call(shell);
+    const insets = read();
     for (const side of SIDES) {
       const px = Number(insets?.[side]);
       if (Number.isFinite(px) && px >= 0) document.documentElement.style.setProperty(`--shell-safe-${side}`, `${px}px`);

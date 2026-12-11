@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, request, test, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { fakeLog, installDirectShell } from "./fakePlayer";
+import { signInAs } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
@@ -22,16 +23,6 @@ const unique = (info: TestInfo, base: string) => `${base}-${info.project.name}-$
 
 type Entry = { item: { id: number; title: string } };
 
-/** Signs the page in as an account of its own (made on first use). */
-async function signInAs(page: Page, username: string) {
-  const admin = await page.request.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: PASSWORD, client: "playwright" } });
-  expect(admin.status(), "admin sign-in").toBe(200);
-  const created = await page.request.post("/api/v1/users", { data: { username, password: PASSWORD } });
-  expect([201, 409], `create ${username}`).toContain(created.status());
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), `sign in as ${username}`).toBe(200);
-}
-
 /** A sample title's id (dev/scripts/gen-media.sh). */
 async function itemId(page: Page, title: string, kind?: string): Promise<number> {
   const res = await page.request.get(`/api/v1/search?q=${encodeURIComponent(title)}&limit=20`);
@@ -47,7 +38,7 @@ async function episodes(page: Page): Promise<number[]> {
   const seasons = (await (await page.request.get(`/api/v1/items/${show}/children`)).json()) as { id: number }[];
   expect(seasons.length, "the sample show's season").toBeGreaterThan(0);
   const eps = (await (await page.request.get(`/api/v1/items/${seasons[0]!.id}/children`)).json()) as { id: number }[];
-  expect(eps.length, "the sample show's episodes").toBe(2);
+  expect(eps, "the sample show's episodes").toHaveLength(2);
   return eps.map((e) => e.id);
 }
 

@@ -14,7 +14,7 @@ const HOST = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{
  * connections, no form submissions, no `<base>`. `*` (any host) adds none: a page gets its
  * pictures from such a plugin through its routes.
  */
-export function pagePolicy(imageHosts: string[]): string {
+function pagePolicy(imageHosts: string[]): string {
   const hosts = imageHosts.filter((h) => HOST.test(h)).map((h) => ` https://${h.toLowerCase()}`);
   return [
     "default-src 'none'",

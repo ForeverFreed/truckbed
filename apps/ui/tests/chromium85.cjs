@@ -105,7 +105,7 @@ async function main() {
       `focused: ${await focused()}`,
     );
 
-    // Item details (focus + Enter, as a remote does: a pointer click at the card's centre
+    // Item details (focus + Enter, as a remote does: a pointer click at the card's center
     // would hit its Play button), then Back restores the library URL.
     await page.focus("main a[href^='/item/']");
     await page.keyboard.press("Enter");

@@ -4,5 +4,5 @@
     "types": ["vite/client"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "vite.config.ts", ".storybook", "tests"]
+  "include": ["src", "vite.config.ts", "tests"]
 }

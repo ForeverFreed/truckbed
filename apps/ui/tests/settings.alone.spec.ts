@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { saveBar, signIn } from "./settings";
+import { signIn } from "./fixtures";
+import { saveBar } from "./settings";
 
 /**
  * Settings tests that change the shared server for everyone (DESIGN.md §11): a save round trip
@@ -101,7 +102,7 @@ test("the full library index shows its progress and can be paused and resumed", 
     const state = index.locator("p[role=status]");
     // The harness waited for the index, so every sample file is counted on both bars.
     await expect(state).toHaveText("Every file is indexed.");
-    for (const name of ["Files analysed", "Indexed for fast seeking"]) {
+    for (const name of ["Files analyzed", "Indexed for fast seeking"]) {
       await expect(index.getByRole("progressbar", { name })).toHaveAttribute("aria-valuenow", "100");
     }
     await index.getByRole("button", { name: "Pause" }).click();

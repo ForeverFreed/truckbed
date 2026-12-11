@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { Admin, expectNoViolations, signIn, unique } from "./themes";
+import { signIn } from "./fixtures";
+import { Admin, expectNoViolations, unique } from "./themes";
 import { settled } from "./wait";
 
 /**

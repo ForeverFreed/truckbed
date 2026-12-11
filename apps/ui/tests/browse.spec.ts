@@ -1,4 +1,5 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./fixtures";
 
 /**
  * Browse and details (DESIGN.md §6.2, §6.4, §7): filter chips and sort in
@@ -7,13 +8,6 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
  * and the tests run in order, because they change that user's remembered preferences.
  */
 test.describe.configure({ mode: "serial" });
-
-async function signIn(page: Page, info: TestInfo) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: `viewer-${info.project.name}`, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 async function libraryId(page: Page, name: string) {
   const libs = (await (await page.request.get("/api/v1/libraries")).json()) as { id: number; name: string }[];
@@ -25,14 +19,14 @@ async function libraryId(page: Page, name: string) {
 /** Each card's main link (the caption link and the Play overlay are hidden from AT). */
 const cards = (page: Page) => page.locator("main a[href^='/item/'][title]");
 
-/** Open a card as a keyboard or remote user does (a click at its centre hits Play). */
+/** Open a card as a keyboard or remote user does (a click at its center hits Play). */
 async function open(page: Page, index = 0) {
   await cards(page).nth(index).focus();
   await page.keyboard.press("Enter");
 }
 
 test.beforeEach(async ({ page }, info) => {
-  await signIn(page, info);
+  await signIn(page, `viewer-${info.project.name}`);
   // Start from no remembered views.
   const prefs = (await (await page.request.get("/api/v1/me/preferences")).json()) as Record<string, unknown>;
   await page.request.put("/api/v1/me/preferences", { data: { ...prefs, libraries: {} } });
@@ -270,8 +264,8 @@ test("a season tab controls the episode list as its tab panel", async ({ page })
   await expect(tab).toBeVisible();
   const panel = page.getByRole("tabpanel");
   await expect(panel.getByRole("listitem").first()).toBeVisible();
-  expect(await tab.getAttribute("aria-controls")).toBe(await panel.getAttribute("id"));
-  expect(await panel.getAttribute("aria-labelledby")).toBe(await tab.getAttribute("id"));
+  await expect(tab).toHaveAttribute("aria-controls", String(await panel.getAttribute("id")));
+  await expect(panel).toHaveAttribute("aria-labelledby", String(await tab.getAttribute("id")));
 });
 
 test("details page: play, technical details remembered", async ({ page }) => {

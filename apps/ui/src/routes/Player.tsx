@@ -489,7 +489,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   useEffect(() => player?.setSubtitle(showKey), [player, showKey]);
   useEffect(() => player?.setSubtitleOffset?.(subtitleOffsetMs), [player, subtitleOffsetMs]);
   // Timing works for burned-in subtitles (the server) and for engines that can shift theirs.
-  const canTime = Boolean(burnKey) || Boolean(player?.setSubtitleOffset);
+  const canTime = Boolean(burnKey) || player?.setSubtitleOffset !== undefined;
 
   // A native engine lifts its subtitles clear of the controls while they show.
   const controlsVisible = !idle && !failure;

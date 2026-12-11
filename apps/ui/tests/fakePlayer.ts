@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { openPlayer } from "./fixtures";
 
 /**
  * A fake player engine, injected the way a native shell would (`window.truckbedShell`,
@@ -159,13 +160,6 @@ export async function leavePlayer(page: Page) {
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL(/\/item\/\d+$/, { timeout: 500 });
   }).toPass();
-}
-
-/** Opens the player from the details page, so leaving it has somewhere in the app to go back to. */
-export async function openPlayer(page: Page, movie: number) {
-  await page.goto(`/item/${movie}`);
-  await page.getByRole("link", { name: "Play", exact: true }).click();
-  await expect(page).toHaveURL(/\/play\/\d+/);
 }
 
 /** A fake engine that plays the samples as they are, so every playback is direct play. */

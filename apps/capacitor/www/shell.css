@@ -1,5 +1,5 @@
 /* The shell's own two pages (the server picker and the "can't reach the server" page), in the
-   server UI's look: the colours and sizes are the values of apps/ui/src/styles/tokens.css. */
+   server UI's look: the colors and sizes are the values of apps/ui/src/styles/tokens.css. */
 :root {
   --bg: #0e0f11;
   --surface-1: #16181b;
