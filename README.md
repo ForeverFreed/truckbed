@@ -4,7 +4,7 @@
 
 **A self-hosted media server designed to be exceptionally good at being a media server. Expandable via plugins, and built for the future. Built in Rust.**
 
-[![CI](https://github.com/ForeverFreed/truckbed/actions/workflows/ci.yml/badge.svg)](https://github.com/ForeverFreed/truckbed/actions/workflows/ci.yml) [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![CI](https://github.com/ForeverFreed/truckbed/actions/workflows/ci.yml/badge.svg)](https://github.com/ForeverFreed/truckbed/actions/workflows/ci.yml) [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 [Screenshots](#screenshots) · [Features](#features) · [Running it](#running-it) · [Development](#development) · [Roadmap](#roadmap) · [Docs](#documentation)
 
@@ -71,7 +71,7 @@ What works today:
 
 **Plugins**
 - WebAssembly plugins in a sandbox: they react to server events, add metadata sources, run scheduled tasks, answer HTTP requests from signed-in accounts, add their own results, with actions, to search, and add pages to the app (sandboxed, themed like it; scripts only for plugins the owner trusts completely). They reach only the sites, storage and events an admin approved when turning them on. Install by upload in the dashboard or by dropping a file into the plugins folder; no restart.
-- Three example plugins are in the source, not in the server or its image: a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). Build them with `dev/scripts/plugins.sh` and upload the `.wasm` files. The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any licence ([`docs/plugins.md`](docs/plugins.md)).
+- Three example plugins are in the source, not in the server or its image: a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). Build them with `dev/scripts/plugins.sh` and upload the `.wasm` files. The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any license ([`docs/plugins.md`](docs/plugins.md)).
 
 **One UI for every screen**
 - Desktop, tablet, phone and TV are all first-class: a 10-foot mode with spatial D-pad navigation and remote Back keys, touch gestures and bottom sheets on phones, full keyboard control, a command palette (`Ctrl/⌘+K`), multi-select with bulk actions, a filter builder and saved smart views.
@@ -141,13 +141,13 @@ Day-to-day work uses a host toolchain; what depends on the machine runs in a Doc
 The host builds into `target/`, the container into `dev/state/target`; dev data, caches and sample media live in `dev/state/`.
 
 ```sh
-dev/truckbed check quick # on the host, no Docker, about 40 s warm: fmt, clippy (Linux and Windows), licences, plugins, tests, codegen drift, UI typecheck/lint/build. For each commit
+dev/truckbed check quick # on the host, no Docker, about 40 s warm: fmt, clippy (Linux and Windows), licenses, plugins, tests, codegen drift, UI typecheck/lint/build. For each commit
 dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
-dev/truckbed check image # in the image: real ffmpeg tests, licence notices, browser tests
+dev/truckbed check image # in the image: real ffmpeg tests, license notices, browser tests
 dev/truckbed check       # the full check, before a push: the quick check, then the image part
 dev/truckbed ui-e2e      # the browser tests alone; Playwright arguments narrow them (tests/player.spec.ts)
 dev/truckbed codegen     # regenerate openapi.json, settings.schema.json and the TS client
-dev/truckbed ui          # build the web UI into apps/ui/dist, with the third-party licence notices; run it before the server has a UI to serve
+dev/truckbed ui          # build the web UI into apps/ui/dist, with the third-party license notices; run it before the server has a UI to serve
 dev/truckbed server      # run the server on http://127.0.0.1:8420, serving apps/ui/dist
 dev/truckbed ui-dev      # Vite dev server on http://127.0.0.1:5173 (with dev/truckbed server running)
 dev/truckbed gen-media   # synthetic sample library in dev/state/media
@@ -231,8 +231,8 @@ The detailed status, what's next and open questions are in [`docs/roadmap.md`](d
 
 ## License
 
-Copyright (C) 2026 The TruckBed contributors. TruckBed is free software under the [GPL-3.0-or-later](LICENSE); the plugin interface and SDK in [`plugin-api/`](plugin-api/) are MIT OR Apache-2.0. The bundled fonts (Atkinson Hyperlegible Next, JetBrains Mono) are under the SIL Open Font License; their licence texts ship with the UI build.
+Copyright (C) 2026 The TruckBed contributors. TruckBed is free software under the [GPL-3.0-or-later](LICENSE); the plugin interface and SDK in [`plugin-api/`](plugin-api/) are MIT OR Apache-2.0. The bundled fonts (Atkinson Hyperlegible Next, JetBrains Mono) are under the SIL Open Font License; their license texts ship with the UI build.
 
-The licences of the Rust crates and npm packages built into the server and the web UI are collected at build time; Server → About links to them, and to the font licences.
+The licenses of the Rust crates and npm packages built into the server and the web UI are collected at build time; Server → About links to them, and to the font licenses.
 
 This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.

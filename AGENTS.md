@@ -6,13 +6,13 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 
 ## Hard rules
 
-- **Two toolchains.** Day-to-day work and `dev/truckbed check quick` use the host toolchain: rustup (`rust-toolchain.toml`), Node (`.node-version`) and pnpm (`packageManager`). ffmpeg, the real-tool tests, the licence notices and the browser tests run only in the dev image (`dev/truckbed <command>`); Gradle, the Android SDK and the emulator only through `dev/android`. Don't install system packages or global tools without asking the owner.
+- **Two toolchains.** Day-to-day work and `dev/truckbed check quick` use the host toolchain: rustup (`rust-toolchain.toml`), Node (`.node-version`) and pnpm (`packageManager`). ffmpeg, the real-tool tests, the license notices and the browser tests run only in the dev image (`dev/truckbed <command>`); Gradle, the Android SDK and the emulator only through `dev/android`. Don't install system packages or global tools without asking the owner.
 - **Separate build folders.** The host builds into `target/`, the dev image into `dev/state/target`. Never point one side at the other's folder: a binary built on one side links that side's libc.
 - **Clean room.** Never copy, translate or consult Jellyfin (or Emby/Plex) source code for implementation. TruckBed is a ground-up design. Jellyfin's *published API docs* may be used only for a future, separate compat layer.
 - **Generated files are never hand-edited:** `openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`. Change the Rust source, run `dev/truckbed codegen`, commit both.
-- **`dev/truckbed check quick` must pass before every commit that changes code, scripts, tests or build files.** It runs on the host, without Docker: fmt, clippy (Linux and Windows target), licences, plugins, tests, codegen drift, UI typecheck/lint/build. A commit that only touches prose docs (`*.md`) doesn't need it.
+- **`dev/truckbed check quick` must pass before every commit that changes code, scripts, tests or build files.** It runs on the host, without Docker: fmt, clippy (Linux and Windows target), licenses, plugins, tests, codegen drift, UI typecheck/lint/build. A commit that only touches prose docs (`*.md`) doesn't need it.
 - **A UI change also runs the specs it touches** before the commit: `dev/truckbed ui-e2e tests/<spec>.ts`.
-- **`dev/truckbed check` (the full check) must pass before every push.** It is the quick check on the host, then `check image` in the dev image (real-tool tests, licence notices, browser tests): what CI runs on Linux x86_64 ([decision](docs/decisions.md#quick-check-per-commit-full-check-per-push)).
+- **`dev/truckbed check` (the full check) must pass before every push.** It is the quick check on the host, then `check image` in the dev image (real-tool tests, license notices, browser tests): what CI runs on Linux x86_64 ([decision](docs/decisions.md#quick-check-per-commit-full-check-per-push)).
 - **Commits** carry `Co-authored-by: Claude <noreply@anthropic.com>` when a Claude model was used. Don't push or open PRs unless asked.
 
 ## Conventions
@@ -59,7 +59,7 @@ These are the only env vars TruckBed reads. Anything else is a setting.
 Comments are documentation, and the repo is public.
 
 - **Describe the code as it is now.** Comments and docs don't cite plan phases or stage codes (Phase 4, D3, C0, 6d), commit hashes, dates or chat options, and don't narrate history ("now", "previously", "changed to"). Name the feature or link the doc section instead.
-- **When a decision changes, update every place that states the old behaviour.** Don't append a correction elsewhere.
+- **When a decision changes, update every place that states the old behavior.** Don't append a correction elsewhere.
 - **Label what isn't built.** Anything not built yet is marked *(planned)*. Never describe it as existing.
 - **Every path or command a doc names must exist.** When you add a crate, a top-level folder or a doc file, update the README's layout and docs tables and the docs map above in the same commit.
 - **Keep personal details out of tracked files.** That covers the maintainer's machines, hostnames, network, hardware and schedule, in docs, comments, fixtures and screenshots alike.

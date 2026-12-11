@@ -16,7 +16,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 | R6 | One dashboard for every setting | A typed settings registry; the dashboard is generated from it, so nothing is left out |
 | R7 | A strong plugin API, no reinstall needed | Sandboxed plugins, loaded at run time, behind a stable interface |
 | R8 | Optional email sign-up, password reset, MFA | Each one toggled by the owner, SMTP configured in the dashboard |
-| R9 | Themes | Dark with an amber accent for v1 ([`DESIGN.md`](../DESIGN.md)); every colour is a semantic token, so a light theme is a second token block *(planned)* |
+| R9 | Themes | Dark with an amber accent for v1 ([`DESIGN.md`](../DESIGN.md)); every color is a semantic token, so a light theme is a second token block *(planned)* |
 | R10 | One repo for server, web, desktop, mobile and TV | Server, shared UI, generated clients and thin shells share one API contract; clients that share only the API live in their own repos |
 
 ## Overview
@@ -79,7 +79,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 ### Library and metadata
 
 - **Scanning:** a scanner plus a file watcher (`notify`), with periodic rescans as the fallback. A scan walks the folders, stores the titles and fetches their metadata; it doesn't open the files, so a new library fills in quickly.
-- **Library index:** a second worker reads the files while scans go on: ffprobe for every file's audio and subtitle streams and chapters, then each video's keyframes (a read of the whole file). Someone who manages libraries can pause and resume it on the Activity page; a pause stops the read in flight and survives a restart. Playback analyses a file on the spot if the index hasn't reached it.
+- **Library index:** a second worker reads the files while scans go on: ffprobe for every file's audio and subtitle streams and chapters, then each video's keyframes (a read of the whole file). Someone who manages libraries can pause and resume it on the Activity page; a pause stops the read in flight and survives a restart. Playback analyzes a file on the spot if the index hasn't reached it.
 - **Metadata providers,** in order: local files (Kodi-style NFO, sidecar artwork), then TMDB with the project's bundled key ([decision](decisions.md#bundled-tmdb-key)), then metadata plugins, which fill only empty fields. Other sources (Wikidata, TheTVDB, …) come as plugins. A subtitle provider such as OpenSubtitles *(planned)* would be a plugin too.
 - **Tracks:** external `.srt`, `.ass` and `.vtt` files are picked up by file name. Text subtitles are converted to WebVTT once per track and cached. Image subtitles (PGS, VobSub) and styled ASS are burned in only when the client can't draw them. Audio and subtitle choices are remembered per user per series; per-user language preferences *(planned)*.
 
@@ -143,7 +143,7 @@ Alternatives considered: Flutter with flutter_rust_bridge (good on mobile and An
 
 ### Theming
 
-- Defined by `DESIGN.md` §3–4. All tokens (colour, type, space, radius, elevation, motion, z-index) live in `apps/ui/src/styles/tokens.css`; components use semantic tokens only, enforced by stylelint.
+- Defined by `DESIGN.md` §3–4. All tokens (color, type, space, radius, elevation, motion, z-index) live in `apps/ui/src/styles/tokens.css`; components use semantic tokens only, enforced by stylelint.
 - v1 is dark only. A light theme *(planned)* is a second token block, with System/Dark/Light per user. Native shells would get constants generated from `tokens.css` when they need them.
 
 ## Repository layout
@@ -185,8 +185,8 @@ truckbed/
 
 - **Two toolchains** ([decision](decisions.md#host-toolchain)): the host's rustup, Node and pnpm, pinned by `rust-toolchain.toml`, `.node-version` and `packageManager`, and the dev image (`dev/Dockerfile`) with ffmpeg and headless Chromium. `dev/truckbed` is the entry point: `check quick` runs on the host, every other subcommand (`image`, `check image`, `codegen`, `ui`, `ui-e2e`, `server`, `ui-dev`, `gen-media`, any command) in the image. Host and image build into `target/` and `dev/state/target`.
 - **One version per tool:** the quick check compares the Rust and Node pins with the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile` and fails when they differ.
-- **`dev/truckbed check quick`** runs on the host: fmt, clippy (for Linux, and for the Windows target so `cfg(windows)` code is linted), dependency licences, plugin builds, tests, codegen drift, UI typecheck, lint, build and size report. It gates each commit.
-- **`dev/truckbed check image`** runs in the dev image and builds what it uses: the `#[ignore]`d tests that run the real ffmpeg, ffprobe and plugins, the licence notices, and the end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines). **`dev/truckbed check`** is both, in that order, and gates a push.
+- **`dev/truckbed check quick`** runs on the host: fmt, clippy (for Linux, and for the Windows target so `cfg(windows)` code is linted), dependency licenses, plugin builds, tests, codegen drift, UI typecheck, lint, build and size report. It gates each commit.
+- **`dev/truckbed check image`** runs in the dev image and builds what it uses: the `#[ignore]`d tests that run the real ffmpeg, ffprobe and plugins, the license notices, and the end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines). **`dev/truckbed check`** is both, in that order, and gates a push.
 - **The end-to-end run has a hosted runner's shape wherever it runs:** 4 Playwright workers, and the server and browsers held to 4 CPUs. The tiers run in parallel against one server; tests that change that server for everyone (`*.alone.spec.ts`) run afterwards, one at a time.
 - **The release image** (`docker/Dockerfile`) compiles the dependencies as a layer of their own (cargo-chef), so a rebuild after a code or UI change only compiles the workspace's crates.
 - **CI** (`.github/workflows/ci.yml`):

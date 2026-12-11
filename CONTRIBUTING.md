@@ -38,7 +38,7 @@ To run one crate's tests: `cargo test -p truckbed-db`. The README's [Development
 1. Fork the repository and create a branch from `main`.
 2. Make your change, with tests for what it fixes or adds.
 3. Update the docs that describe what you changed, in the same pull request.
-4. Run `dev/truckbed check`. It is the quick check on your machine (formatting, lints, the licence check, every test, codegen drift, the UI build), then the dev container's part (the tests that run the real ffmpeg, the licence notices and the browser tests). It has to pass, and CI runs the same. While you work, `dev/truckbed check quick` (the first part alone, no Docker, about 40 seconds once built) and `dev/truckbed ui-e2e tests/<spec>.ts` (one browser spec) are faster.
+4. Run `dev/truckbed check`. It is the quick check on your machine (formatting, lints, the license check, every test, codegen drift, the UI build), then the dev container's part (the tests that run the real ffmpeg, the license notices and the browser tests). It has to pass, and CI runs the same. While you work, `dev/truckbed check quick` (the first part alone, no Docker, about 40 seconds once built) and `dev/truckbed ui-e2e tests/<spec>.ts` (one browser spec) are faster.
 5. Open a pull request that says what the change does and why. Keep it to one subject; two unrelated fixes are two pull requests.
 
 ## Rules
@@ -63,8 +63,8 @@ We also request (but do not require) that AI-assisted contributors use sufficien
 
 Point your agent at [`AGENTS.md`](AGENTS.md): it holds the rules above and the conventions for each part of the code.
 
-## Licence
+## License
 
-TruckBed is [GPL-3.0-or-later](LICENSE). The plugin interface and SDK in `plugin-api/` are MIT OR Apache-2.0, so that plugins can use any licence.
+TruckBed is [GPL-3.0-or-later](LICENSE). The plugin interface and SDK in `plugin-api/` are MIT OR Apache-2.0, so that plugins can use any license.
 
-By opening a pull request you agree that your contribution is licensed under the licence of the part of the repository it changes. There is nothing to sign.
+By opening a pull request you agree that your contribution is licensed under the license of the part of the repository it changes. There is nothing to sign.

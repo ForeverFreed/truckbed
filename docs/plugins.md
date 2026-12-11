@@ -4,7 +4,7 @@ Plugins add to what a TruckBed server does without changing the server: they can
 
 A plugin is a WebAssembly component that runs in a sandbox inside the server. It can't read files, open sockets or see the environment. It can only use what its manifest asks for and an admin approved: network access to named hosts, a private key-value store, the server events it subscribed to, answering requests at the routes it lists, and adding to the app.
 
-Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`plugin-api/wit/plugin.wit`) and the Rust SDK. The interface and SDK are MIT OR Apache-2.0, so a plugin can use any licence.
+Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`plugin-api/wit/plugin.wit`) and the Rust SDK. The interface and SDK are MIT OR Apache-2.0, so a plugin can use any license.
 
 ## Example plugins
 
@@ -297,7 +297,7 @@ A page is one HTML document its route answers (`text/html`, UTF-8, at most 2 MiB
 | `truckbed.navigate(to)` | Opens a place in the app: a path starting with a single `/` (`/search?q=dune`). Anything else is refused. |
 | `truckbed.toast(message, kind?)` | Shows a short message (`kind`: `"info"`, or `"error"`), 1-200 characters, as text. At most 5 in 10 seconds; more are refused. |
 | `truckbed.back()` | Does what the remote's Back does: closes an open menu or dialog, else goes back. |
-| `truckbed.theme` | `{ colorScheme, tokens }`: `"dark"` or `"light"`, and the app's design tokens with the values it wears now (colours, type, spacing, radii: `--bg`, `--text-1`, `--accent`, `--text-body`, `--space-4`, `--radius-md`, …). |
+| `truckbed.theme` | `{ colorScheme, tokens }`: `"dark"` or `"light"`, and the app's design tokens with the values it wears now (colors, type, spacing, radii: `--bg`, `--text-1`, `--accent`, `--text-body`, `--space-4`, `--radius-md`, …). |
 | `truckbed.onTheme(listener)` | Calls `listener(theme)` whenever the app's theme, its 10-foot mode or its language changes. Returns a function that stops it. |
 | `truckbed.locale`, `truckbed.tv` | The app's language (`en`) and whether its 10-foot mode is on. |
 

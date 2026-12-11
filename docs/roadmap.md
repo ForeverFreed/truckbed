@@ -183,9 +183,9 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 **Built** ([decision](decisions.md#themes), `DESIGN.md` §4.2): ten built-in themes (five dark, two light, three animated), custom themes made in a configurator with a live preview and contrast warnings, the server's theme (Server → Appearance), a role's rule for whether its users choose and from which themes, and each user's own choice (My settings → Display). The choice is one theme, or a dark and light pair that follows the device. A change to the server's theme, a custom theme or a role's rule reaches open clients without a reload. Animated themes stay still on TVs and with reduced motion.
 
 **Open:**
-- No theme has been looked at on a real TV or in the Android shell. The shell's own surfaces (splash, server picker, native tab bar) keep their dark colours.
+- No theme has been looked at on a real TV or in the Android shell. The shell's own surfaces (splash, server picker, native tab bar) keep their dark colors.
 - Pixel baselines cover TruckBed Dark only. The other themes rely on the contrast lint and the accessibility sweep in a light and an animated theme.
-- The contrast lint checks token pairs, not every place a colour is used: a component that puts text on an unusual surface can still fall short in one theme.
+- The contrast lint checks token pairs, not every place a color is used: a component that puts text on an unusual surface can still fall short in one theme.
 - A user's own choice reaches their other devices at the next load, not live.
 - No end-to-end test picks the server's theme on Server → Appearance: the specs share one server, and its theme would change under the others. The API tests cover the save.
 
@@ -347,7 +347,7 @@ The pre-public checklist, from a review of the whole repository in December 2026
 - [x] **RUST-007.** Send security headers (`crates/server/src/lib.rs`): `X-Content-Type-Options`, `frame-ancestors`/`X-Frame-Options`, `Referrer-Policy` ([decision](decisions.md#response-headers-and-compression)).
 - [x] **RUST-014.** Re-check the user on open SSE streams (`crates/api/src/routes/system.rs`) after sign-out, demotion or disabling.
 - [x] **RUST-008 (decided).** Make the trusted-proxy default (`crates/server/src/config.rs`) loopback only (`127.0.0.0/8`, `::1`), and document how to add a reverse proxy.
-- [x] **RUST-009.** Normalise the login-throttle key (`crates/api/src/routes/auth.rs`): trim it, and use the resolved account.
+- [x] **RUST-009.** Normalize the login-throttle key (`crates/api/src/routes/auth.rs`): trim it, and use the resolved account.
 - [x] **RUST-003.** Make the plugin memory cap (`crates/plugin-host/src/runtime.rs`) cover all of a plugin's memories.
 
 **UI bugs a first tester would hit**
@@ -365,7 +365,7 @@ The pre-public checklist, from a review of the whole repository in December 2026
 - [x] **TB-022.** Make the wait loops in `dev/scripts/ui-e2e.sh` fail on timeout.
 - [x] **TB-030.** Windows (clippy, build, tests) runs on every push to `main` and every PR, and weekly (`.github/workflows/ci.yml`).
 - [x] **TB-031 (actions pinned).** Actions in `.github/workflows/ci.yml` are pinned by commit SHA, and checkouts don't keep the token.
-- [x] **TB-032 (licences).** cargo-deny with a licence allow-list (`deny.toml`) runs in `dev/truckbed check`; every dependency is GPL-3-compatible. CI looks up advisories weekly.
+- [x] **TB-032 (licenses).** cargo-deny with a license allow-list (`deny.toml`) runs in `dev/truckbed check`; every dependency is GPL-3-compatible. CI looks up advisories weekly.
 - [x] **TB-032 (Dependabot).** `.github/dependabot.yml` covers cargo (the workspace and `plugin-api`), npm, the pinned actions and the base images, weekly and grouped. Each of its PRs runs CI.
 - [x] **Advisories.** The first lookup's findings are fixed: `quick-xml` 0.42, `sqlx` 0.9 with SQLite 3.54, and the yanked `pin-project-lite` and `sha2` versions replaced.
 - [x] **TB-033.** Every push to `main` and every PR builds the release image (`docker/Dockerfile`, amd64, not published) and waits for its health check.
@@ -381,7 +381,7 @@ The pre-public checklist, from a review of the whole repository in December 2026
 **Community and legal files**
 - [x] **DOC-001.** CONTRIBUTING.md, CODE_OF_CONDUCT.md, SUPPORT.md, and the issue forms and PR template in `.github/`.
 - [x] **DOC-002.** SECURITY.md. Turning on private vulnerability reporting is in the GitHub settings list below.
-- [x] **DOC-003.** The build collects the licence notices of the npm packages and crates that ship ([decision](decisions.md#dependency-licences-and-advisories)); the binary embeds them and Server → About links to them. *(The copyright line is in the README.)*
+- [x] **DOC-003.** The build collects the license notices of the npm packages and crates that ship ([decision](decisions.md#dependency-licenses-and-advisories)); the binary embeds them and Server → About links to them. *(The copyright line is in the README.)*
 - [x] **DOC-005.** The AI disclosure in `README.md` says which tools are used and how output is checked, and points to the contribution policy.
 
 **README**
@@ -439,7 +439,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 ### Tests, build and CI
 
 **Smaller**
-- **TB-042** (`apps/ui/tests/pixels.spec.ts`). "pixels: player chrome, paused" masks the `<video>`, which fills the player, so every tier's `player-paused` baseline is one flat mask colour and the test can't fail on a change to the controls. Mask nothing behind the controls (a paused, blank picture is the same every run) or compare the top bar and the controls as element screenshots.
+- **TB-042** (`apps/ui/tests/pixels.spec.ts`). "pixels: player chrome, paused" masks the `<video>`, which fills the player, so every tier's `player-paused` baseline is one flat mask color and the test can't fail on a change to the controls. Mask nothing behind the controls (a paused, blank picture is the same every run) or compare the top bar and the controls as element screenshots.
 - **TB-006** (`crates/plugin-host/tests/common/mod.rs`). The `TRUCKBED_TEST_PLUGINS` loader is written once per crate (`plugin-host/tests/common`, `api/tests/plugins.rs`, `metadata/src/tests.rs`, `server/src/lib.rs`). One copy needs a test-support crate: decide whether that is worth a crate.
 - **TB-018** (`apps/ui/playwright.config.ts`). The Playwright config has no `forbidOnly`, so a stray `test.only` silently narrows the CI run, and `eslint.config.js` has no `eslint-plugin-playwright` rules for `tests/**`. Add `forbidOnly` for a full run (`E2E_FULL_RUN`, which the config already reads) and the plugin's recommended config.
 - **TB-020** (`apps/ui/tests/ui.spec.ts`). `signIn` is written separately in ten spec files under `apps/ui/tests` (plus `signInFresh`, `signInAs`, `signInWithApi`), and `audit`/`trackErrors`, `setUp` and `openPlayer` are each written twice. Move them into a shared fixtures module, as `wait.ts` and `axe.ts` already do for their helpers.
@@ -455,7 +455,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 
 **Smaller**
 - **DOC-004** (`README.md`). The repo has no CHANGELOG.md. Start one (Keep a Changelog format) at the first tagged release.
-- **DOC-045** (`DESIGN.md`). Spelling is mixed across the docs: DESIGN.md uses both color/colour, behavior/behaviour and center/centre, and README.md says "licence" in the text under a "License" heading. Pick US or British English for docs and UI copy and enforce it with a spell checker.
+- **DOC-045** (`DESIGN.md`). Spelling is mixed across the docs: DESIGN.md uses both color/colour, behavior/behaviour and center/centre, and README.md says "license" in the text under a "License" heading. Pick US or British English for docs and UI copy and enforce it with a spell checker.
 
 ### Not reviewed yet
 
