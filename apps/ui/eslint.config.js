@@ -1,6 +1,7 @@
 // UI lint. Runs in `dev/truckbed check`.
 import js from "@eslint/js";
 import i18next from "eslint-plugin-i18next";
+import playwright from "eslint-plugin-playwright";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
@@ -54,6 +55,27 @@ export default tseslint.config(
     files: ["tests/**", "scripts/**", "*.config.{js,ts}"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { "i18next/no-literal-string": "off" },
+  },
+  {
+    files: ["tests/**/*.ts"],
+    ...playwright.configs["flat/recommended"],
+    rules: {
+      ...playwright.configs["flat/recommended"].rules,
+      // Tier skips name a condition and a reason, and show up as skipped.
+      "playwright/no-skipped-test": ["warn", { allowConditional: true }],
+      // The tiers lay screens out differently (a tab bar on phones, a sidebar elsewhere, TV
+      // overscan), so one test checks each tier's own layout; key-press loops and cleanup branch too.
+      "playwright/no-conditional-in-test": "off",
+      "playwright/no-conditional-expect": "off",
+      // `expect(await x.count()).toBe(0)` asserts that nothing is there now, before a later event;
+      // toHaveCount(0) would wait for it to go away instead.
+      "playwright/prefer-to-have-count": "off",
+    },
+  },
+  {
+    // Holding a key or a finger down for a set time is the input itself, not a wait for the page.
+    files: ["tests/dpad.spec.ts", "tests/touch.spec.ts"],
+    rules: { "playwright/no-wait-for-timeout": "off" },
   },
   {
     // CommonJS: puppeteer-core 5 (the Chromium 85 driver) predates ESM.

@@ -238,6 +238,7 @@ test("search query lives in the URL", async ({ page }) => {
   await box.fill("zzzz-nothing");
   await expect(page.getByText(/No results for/)).toBeVisible();
 });
+
 test("typing in a search box that updates the URL keeps focus", async ({ page }) => {
   await signIn(page);
   // Slower than the title search's debounce, so every keystroke rewrites the URL.

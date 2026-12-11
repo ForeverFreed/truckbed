@@ -272,7 +272,7 @@ test("quick preference changes are saved one after the other, and an earlier ans
   // A request made after the click: once it is answered, a second save sent at the click
   // would have been seen.
   expect(await page.evaluate(() => fetch("/health").then((r) => r.ok))).toBe(true);
-  expect(saves.length, "the second save waits for the first one's answer").toBe(1);
+  expect(saves, "the second save waits for the first one's answer").toHaveLength(1);
   release();
   await expect.poll(() => saves.length).toBe(2);
   expect(saves[1]).toMatchObject({ subtitleColor: "yellow", subtitleEdge: "raised" });

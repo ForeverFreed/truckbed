@@ -147,7 +147,7 @@ test("a finger on a control shows press feedback over it; a mouse doesn't", asyn
   await expect(layer).toHaveAttribute("data-on", "");
   const over = (await layer.boundingBox())!;
   for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(over[side] - box[side]), side).toBeLessThan(1);
-  expect(await layer.getAttribute("aria-hidden")).toBe("true");
+  await expect(layer).toHaveAttribute("aria-hidden", "true");
   // Lifting the finger is the tap: the feedback goes and the row opens.
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await cdp.detach();

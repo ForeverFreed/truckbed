@@ -47,7 +47,7 @@ async function episodes(page: Page): Promise<number[]> {
   const seasons = (await (await page.request.get(`/api/v1/items/${show}/children`)).json()) as { id: number }[];
   expect(seasons.length, "the sample show's season").toBeGreaterThan(0);
   const eps = (await (await page.request.get(`/api/v1/items/${seasons[0]!.id}/children`)).json()) as { id: number }[];
-  expect(eps.length, "the sample show's episodes").toBe(2);
+  expect(eps, "the sample show's episodes").toHaveLength(2);
   return eps.map((e) => e.id);
 }
 

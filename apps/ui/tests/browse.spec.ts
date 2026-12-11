@@ -270,8 +270,8 @@ test("a season tab controls the episode list as its tab panel", async ({ page })
   await expect(tab).toBeVisible();
   const panel = page.getByRole("tabpanel");
   await expect(panel.getByRole("listitem").first()).toBeVisible();
-  expect(await tab.getAttribute("aria-controls")).toBe(await panel.getAttribute("id"));
-  expect(await panel.getAttribute("aria-labelledby")).toBe(await tab.getAttribute("id"));
+  await expect(tab).toHaveAttribute("aria-controls", String(await panel.getAttribute("id")));
+  await expect(panel).toHaveAttribute("aria-labelledby", String(await tab.getAttribute("id")));
 });
 
 test("details page: play, technical details remembered", async ({ page }) => {

@@ -99,8 +99,9 @@ test("authenticator app: set up, then sign in with a code and with a recovery co
   await confirm.getByLabel("Current password").fill(PASSWORD);
   await confirm.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
-  const secret = await page.getByRole("button", { name: /^Copy [A-Z2-7]+$/ }).getAttribute("title");
-  expect(secret).toBeTruthy();
+  const copy = page.getByRole("button", { name: /^Copy [A-Z2-7]+$/ });
+  await expect(copy).toHaveAttribute("title", /.+/);
+  const secret = await copy.getAttribute("title");
   await page.screenshot({ path: `${ACCOUNT_SHOTS}/security-setup-lg.png`, fullPage: true });
   const step = Math.floor(Date.now() / 30_000);
   await page.getByLabel("Enter the 6-digit code the app shows").fill(totp(secret!, step));
