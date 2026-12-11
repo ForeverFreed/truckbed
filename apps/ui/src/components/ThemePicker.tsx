@@ -54,7 +54,7 @@ export function ThemeSwatch({ theme }: { theme: ThemeLook }) {
 }
 
 /** One theme out of a list, as cards (Radix RadioGroup). */
-export function ThemePicker({
+function ThemePicker({
   label,
   themes,
   value,

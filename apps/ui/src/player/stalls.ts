@@ -10,7 +10,7 @@
 /** One stall this long is too much. */
 export const STALL_LONG_MS = 3000;
 /** So are this many stalls starting within `STALL_WINDOW_MS`, however short. */
-export const STALL_REPEATS = 2;
+const STALL_REPEATS = 2;
 export const STALL_WINDOW_MS = 60_000;
 
 export class StallWatch {

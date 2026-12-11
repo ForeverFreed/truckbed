@@ -12,12 +12,10 @@ import { CLIENT, signedIn } from "./queries";
  */
 
 type Schemas = components["schemas"];
-export type InviteInfo = Schemas["InviteInfo"];
 export type Invite = Schemas["InviteDto"];
 export type InviteCreated = Schemas["InviteCreated"];
 export type Passkey = Schemas["PasskeyDto"];
 export type TotpSetup = Schemas["TotpSetup"];
-export type PasskeyChallenge = Schemas["PasskeyChallenge"];
 
 // ---- signed out ------------------------------------------------------------------------
 

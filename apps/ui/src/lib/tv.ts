@@ -15,7 +15,7 @@ const KEY = "truckbed.tv";
 
 const listeners = new Set<() => void>();
 
-export function tvLayout(): TvLayout {
+function tvLayout(): TvLayout {
   const v = localStorage.getItem(KEY);
   return v === "on" || v === "off" ? v : "auto";
 }

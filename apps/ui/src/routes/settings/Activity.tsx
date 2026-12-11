@@ -47,7 +47,7 @@ const STATES = {
   buffering: { label: "admin.activity.buffering", tone: "info" },
 } as const satisfies Record<ActiveSession["state"], unknown>;
 
-export function titleOf(x: ActiveSession): string {
+function titleOf(x: ActiveSession): string {
   return x.seriesTitle ? joinMeta([x.seriesTitle, episodeLabel(x.seasonNumber, x.episodeNumber), x.itemTitle]) : (x.itemTitle ?? "");
 }
 

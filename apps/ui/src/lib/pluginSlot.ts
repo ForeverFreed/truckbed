@@ -8,17 +8,17 @@
 /** Most items a section shows. */
 export const MAX_ITEMS = 50;
 /** Most actions on one item. */
-export const MAX_ACTIONS = 3;
+const MAX_ACTIONS = 3;
 /** Longest item or action id; a longer one drops the item or action (it's sent back, so it can't be cut). */
-export const MAX_ID = 200;
+const MAX_ID = 200;
 /** Longest texts, in characters; longer ones are cut with "…". */
-export const MAX_TEXT = { title: 200, subtitle: 200, status: 40, label: 40, message: 300 } as const;
+const MAX_TEXT = { title: 200, subtitle: 200, status: 40, label: 40, message: 300 } as const;
 /** Largest answer read, in bytes; a larger one is an error. */
 export const MAX_ANSWER_BYTES = 512 * 1024;
 /** Fewest characters (trimmed) of a query a plugin is asked with. */
 export const MIN_QUERY = 2;
 
-export type SlotAction = { id: string; label: string };
+type SlotAction = { id: string; label: string };
 export type SlotItem = {
   id: string;
   title: string;
@@ -121,7 +121,7 @@ export function parseJson(body: string): unknown {
 }
 
 /** Where a plugin's own routes are served (docs/plugins.md, Routes). */
-export const pluginHttpBase = (pluginId: string) => `/api/v1/plugins/${encodeURIComponent(pluginId)}/http`;
+const pluginHttpBase = (pluginId: string) => `/api/v1/plugins/${encodeURIComponent(pluginId)}/http`;
 
 /**
  * The `src` for an item's `image`, or null when it may not be shown: a path of the plugin's

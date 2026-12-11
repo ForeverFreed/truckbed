@@ -84,7 +84,7 @@ function TechBadges({ item }: { item: ItemSummary }) {
 }
 
 /** The secondary line under a card: year, or "S2 · E5", or a season's episode count. */
-export function cardSubtitle(item: ItemSummary): string {
+function cardSubtitle(item: ItemSummary): string {
   if (item.kind === "episode") return episodeLabel(null, item.indexNumber, item.indexNumberEnd);
   if (item.kind === "season") return item.childCount ? i18n.t("media.episodes", { count: item.childCount }) : "";
   return item.year ? String(item.year) : "";

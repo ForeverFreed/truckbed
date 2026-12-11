@@ -11,7 +11,6 @@ import { keys } from "./keys";
 
 type Schemas = components["schemas"];
 export type HistoryEntry = Schemas["HistoryEntryDto"];
-export type Statistics = Schemas["StatisticsDto"];
 export type RankedTitle = Schemas["RankedTitle"];
 export type UserTotals = Schemas["UserTotalsDto"];
 

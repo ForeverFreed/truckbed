@@ -60,7 +60,7 @@ export function themeProps(theme: ThemeLook): { "data-theme": string; "data-sche
 }
 
 /** The theme of an answer that shows now: with a pair, the one for the device's setting. */
-export function shownTheme(appearance: Appearance, deviceDark: boolean): ThemeLook | undefined {
+function shownTheme(appearance: Appearance, deviceDark: boolean): ThemeLook | undefined {
   const { choice, themes } = appearance;
   const id = !choice.matchDevice ? choice.theme : deviceDark ? choice.darkTheme : choice.lightTheme;
   return themes.find((t) => t.id === id);

@@ -12,8 +12,8 @@ export const ENVELOPE = "truckbed";
 export const VERSION = 1;
 
 /** The methods a page may use for its own routes. */
-export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-export type Method = (typeof METHODS)[number];
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+type Method = (typeof METHODS)[number];
 
 /** Request bodies a page sends: at most 1 MiB, the server's own limit for a route. */
 export const MAX_REQUEST_BODY = 1 << 20;

@@ -50,7 +50,7 @@ const candidates = (scope: HTMLElement) => Array.from(scope.querySelectorAll<HTM
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Focus `el` and bring it into view (smoothly unless reduced motion; rows scroll sideways). */
-export function focusInto(el: HTMLElement, center = false) {
+function focusInto(el: HTMLElement, center = false) {
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: center ? "center" : "nearest", inline: "nearest", behavior: reduced() ? "auto" : "smooth" });
 }

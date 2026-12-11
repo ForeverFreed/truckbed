@@ -14,5 +14,8 @@
   "scripts": {
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "knip": "^6.55.0"
   }
 }

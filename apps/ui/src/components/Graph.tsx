@@ -7,7 +7,7 @@ import "@/i18n/admin";
 export type GraphPoint = { at: number; value: number | null };
 
 /** The latest, average and highest of the points that have a value. */
-export function summarize(points: GraphPoint[]): { now: number | null; average: number | null; peak: number | null } {
+function summarize(points: GraphPoint[]): { now: number | null; average: number | null; peak: number | null } {
   const values = points.flatMap((p) => (p.value === null ? [] : [p.value]));
   const now = values[values.length - 1];
   if (now === undefined) return { now: null, average: null, peak: null };

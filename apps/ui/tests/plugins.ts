@@ -6,7 +6,7 @@ import { settled } from "./wait";
 /** What the plugin specs share: plugins.spec.ts (faked answers) and plugins.alone.spec.ts (the real probe). */
 
 /** Screenshots of the plugin screens, for review. */
-export const SHOTS = "/state/screens/p6d";
+const SHOTS = "/state/screens/p6d";
 
 export async function signIn(page: Page) {
   const res = await page.request.post("/api/v1/auth/login", {

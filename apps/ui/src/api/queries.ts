@@ -115,7 +115,7 @@ export function useSetup() {
  * see the new user, or would keep showing the old one). The theme is kept the same way and
  * asked for again: who is signed in decides whose theme it is.
  */
-export function clearUserData(qc: QueryClient) {
+function clearUserData(qc: QueryClient) {
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.setup[0] && q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.appearance[0] });
   void qc.invalidateQueries({ queryKey: keys.appearance });
 }
@@ -474,7 +474,7 @@ export function useActivity(enabled = true) {
   });
 }
 
-export function isBusy(a: LibraryActivity | undefined) {
+function isBusy(a: LibraryActivity | undefined) {
   return Boolean(a && (a.running || a.queued.length > 0 || a.index.state === "running"));
 }
 

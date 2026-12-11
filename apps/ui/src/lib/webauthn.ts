@@ -14,14 +14,14 @@ export function webauthnAvailable(): boolean {
 /** The user closed or cancelled the browser's passkey prompt (or it timed out): not an error to show. */
 export class PasskeyCancelled extends Error {}
 
-export function toBase64Url(buffer: ArrayBuffer | ArrayBufferView): string {
+function toBase64Url(buffer: ArrayBuffer | ArrayBufferView): string {
   const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   let binary = "";
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export function fromBase64Url(value: string): ArrayBuffer {
+function fromBase64Url(value: string): ArrayBuffer {
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
   const bytes = new Uint8Array(binary.length);

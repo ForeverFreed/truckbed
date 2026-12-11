@@ -13,7 +13,6 @@ type Schemas = components["schemas"];
 export type MetricsReport = Schemas["MetricsReport"];
 export type MetricPoint = Schemas["MetricPoint"];
 export type MetricsRange = Schemas["MetricsRange"];
-export type MetricSources = Schemas["MetricSources"];
 
 export const RANGES: MetricsRange[] = ["hour", "day", "week", "month"];
 
