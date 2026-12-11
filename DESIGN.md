@@ -142,7 +142,9 @@ Derived from these, the same in every theme:
 - `--scrim-bottom`, `--scrim-top`: black gradients for text over artwork, fading to transparent (bottom-up and top-down).
 - `--scrim-start`: `--bg` fading out from the left edge, behind a details page's text over its backdrop.
 - `--fade-to-bg`: artwork fading into `--bg` at its bottom edge.
-- `--overlay-hover`: a translucent white hover fill for controls drawn over video or artwork. A theme also sets `--bg-rgb` (the channels of `--bg`, for gradients that fade the background in or out) and, when it is animated, `--backdrop` and `--backdrop-far`.
+- `--overlay-hover`: a translucent white hover fill for controls drawn over video or artwork.
+
+A theme also sets `--bg-rgb` (the channels of `--bg`, for gradients that fade the background in or out) and, when it is animated, `--backdrop` and `--backdrop-far`.
 
 Rules:
 - **MUST:** `--accent` appears on at most **one** primary action per view, plus focus rings, progress bars and selection state. It is not decoration.
