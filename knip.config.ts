@@ -8,7 +8,7 @@ const config: KnipConfig = {
     ".": { entry: [], project: [] },
     "apps/ui": {
       entry: [
-        // Run by `node` from package.json and dev/scripts (licence notices).
+        // Run by `node` from package.json and dev/scripts (license notices).
         "scripts/*.{mjs,ts}",
         // The Chromium 85 smoke test, run by dev/scripts/ui-e2e.sh under Puppeteer.
         "tests/chromium85.cjs",

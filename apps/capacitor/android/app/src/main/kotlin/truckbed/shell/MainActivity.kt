@@ -75,7 +75,7 @@ class MainActivity : BridgeActivity() {
     }
 
     companion object {
-        /** The UI's page colour (`--bg` in apps/ui/src/styles/tokens.css), shown until a page has drawn. */
+        /** The UI's page color (`--bg` in apps/ui/src/styles/tokens.css), shown until a page has drawn. */
         const val PAGE_BACKGROUND = "#0E0F11"
     }
 }

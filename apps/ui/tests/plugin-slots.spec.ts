@@ -131,7 +131,7 @@ test("a plugin's section shows under the library's results, with its heading and
   expect(calls.get).toEqual([Q]);
 });
 
-test("plugins aren't asked below two characters, nor per keystroke, and a superseded request is cancelled", async ({ page }) => {
+test("plugins aren't asked below two characters, nor per keystroke, and a superseded request is canceled", async ({ page }) => {
   await signIn(page);
   await fakeExtensions(page, [{ id: "seerr", title: "Seerr" }]);
   // The first long-enough query is held: the next one supersedes it.

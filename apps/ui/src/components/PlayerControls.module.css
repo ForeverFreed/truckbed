@@ -122,7 +122,7 @@ html[data-tv] .controls {
   --spin-period: var(--loop-spin-slow);
 }
 
-/* The connection is lost: the ring turns to the plain text colour and the text says so. */
+/* The connection is lost: the ring turns to the plain text color and the text says so. */
 .ringRetry {
   border-top-color: var(--text-1);
 }

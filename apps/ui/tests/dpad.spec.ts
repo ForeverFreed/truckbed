@@ -142,7 +142,7 @@ async function openCatalog(page: Page) {
 test("D-pad: Down past the rendered rows of a virtualized grid", async ({ page }) => {
   const start = await openCatalog(page);
   // Each press moves one row down, also past the rows the virtualizer had rendered (it renders
-  // more as focus scrolls the page). Wait while a neighbouring row still shows placeholders.
+  // more as focus scrolls the page). Wait while a neighboring row still shows placeholders.
   const loaded = () =>
     page.evaluate(() => {
       const el = document.activeElement!.getBoundingClientRect();

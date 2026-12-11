@@ -9,7 +9,7 @@ import { openPlayer, signInAs } from "./fixtures";
  * formats and the shell's own tab bar. A fake shell is injected the way a real one would be (`window.truckbedShell`).
  */
 
-/** What the fake shell is given (serialised into the page). */
+/** What the fake shell is given (serialized into the page). */
 type Options = {
   streamToken?: boolean;
   surface?: "page" | "under-page";

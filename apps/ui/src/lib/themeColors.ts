@@ -3,9 +3,9 @@ import { COLOR_NAMES, COLOR_TOKENS, type ThemeLook } from "./theme";
 import rules from "./themeRules.json";
 
 /**
- * A theme's colours as values (docs/decisions.md, "Themes"), for the theme configurator: the
- * colours a built-in theme's CSS block sets, and how well text can be read in a set of
- * colours. The rules are the ones the built-in themes are held to (`scripts/check-themes.mjs`).
+ * A theme's colors as values (docs/decisions.md, "Themes"), for the theme configurator: the
+ * colors a built-in theme's CSS block sets, and how well text can be read in a set of
+ * colors. The rules are the ones the built-in themes are held to (`scripts/check-themes.mjs`).
  */
 
 export type ColorName = keyof ThemeColors;
@@ -13,7 +13,7 @@ export type ColorName = keyof ThemeColors;
 export const isHex = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
 
 /**
- * The colours a theme has: a custom theme's own, or the ones a built-in theme's block gives an
+ * The colors a theme has: a custom theme's own, or the ones a built-in theme's block gives an
  * element that wears it.
  */
 export function colorsOf(theme: ThemeLook): ThemeColors {
@@ -35,7 +35,7 @@ function luminance(hex: string): number {
   return 0.2126 * channel(n >> 16) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
 }
 
-/** The WCAG 2 contrast ratio of two `#rrggbb` colours, 1 to 21. */
+/** The WCAG 2 contrast ratio of two `#rrggbb` colors, 1 to 21. */
 function contrast(a: string, b: string): number {
   const [lighter, darker] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (lighter + 0.05) / (darker + 0.05);
@@ -59,7 +59,7 @@ function failing(colors: ThemeColors, list: Rule[]): ContrastIssue[] {
   return issues;
 }
 
-/** Where a set of colours falls short of the contrast rules: a theme can be saved with these. */
+/** Where a set of colors falls short of the contrast rules: a theme can be saved with these. */
 export const contrastIssues = (colors: ThemeColors) => failing(colors, rules.contrast);
 
 /** Where the main text can't be read at all: the server refuses such a theme. */

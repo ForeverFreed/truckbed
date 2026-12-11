@@ -6,7 +6,7 @@ import { resolveBridge, type PlatformFullscreen, type ShellBridge, type ShellEve
  * through here: TV detection, the remote's Back key, full screen, the tab bar, media keys, safe-area insets, the
  * light or dark setting, the server switcher, the picture-in-picture hint and the shell's events. Playback capabilities are in
  * `./capabilities.ts` (loaded with the pages that need them) and the player in `@/player`. The
- * browser's behaviour is the default; a shell overrides what it provides.
+ * browser's behavior is the default; a shell overrides what it provides.
  */
 
 /** TV engines: LG webOS, Samsung Tizen, generic smart TVs, Android/Google TV, Fire TV, Sony. */

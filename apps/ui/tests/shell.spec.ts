@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 
 /**
- * App shell and navigation behaviour (DESIGN.md §5): Back closes overlays
+ * App shell and navigation behavior (DESIGN.md §5): Back closes overlays
  * first, scroll comes back on Back, the sidebar remembers its state, search lives in the URL.
  * Runs at every tier; tests that need a sidebar or a long page skip where they don't apply.
  */

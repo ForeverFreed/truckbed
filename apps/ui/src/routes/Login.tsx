@@ -255,7 +255,7 @@ function SecondStep({ challenge, onRestart }: { challenge: MfaChallenge; onResta
 
 /**
  * Sign in with a passkey: on its own (the browser offers this server's passkeys, no username)
- * or as the second step. The WebAuthn helper loads only now. Cancelling the browser's prompt
+ * or as the second step. The WebAuthn helper loads only now. Canceling the browser's prompt
  * just returns to the form.
  */
 function PasskeyButton({

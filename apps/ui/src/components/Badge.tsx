@@ -6,7 +6,7 @@ import s from "./Badge.module.css";
 
 /**
  * Small label (DESIGN.md §6.9). Neutral unless it shows status; a status badge always has an
- * icon or text, never colour alone (§4.1).
+ * icon or text, never color alone (§4.1).
  */
 export function Badge({
   children,

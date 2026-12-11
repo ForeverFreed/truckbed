@@ -106,7 +106,7 @@ const LONG_OK_MS = 600;
 /**
  * A media card (DESIGN.md §6.2): artwork, then the title on one line (full title in a
  * tooltip) and one secondary line. Overlays: watched/unplayed (top right), progress, and
- * optional 4K/HDR badges. Hover or focus scales it and shows Play (centre) and ⋯ (top
+ * optional 4K/HDR badges. Hover or focus scales it and shows Play (center) and ⋯ (top
  * right). Touch: tap opens, long-press opens the menu. Keys on a focused card: `W` toggles
  * watched; `.`, the context-menu key or Shift+F10 open the menu (§6.2).
  *

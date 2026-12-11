@@ -11,7 +11,7 @@ import { Switch } from "./Toggle";
 import "@/i18n/themes";
 
 /**
- * Picking a theme (DESIGN.md §4.2): a card per theme showing its colours, and the choice
+ * Picking a theme (DESIGN.md §4.2): a card per theme showing its colors, and the choice
  * between one theme and a dark and light pair that follows the device.
  */
 
@@ -34,7 +34,7 @@ export function themeName(t: TFunction, theme: Pick<Theme, "id" | "name" | "buil
   return key ? t(key) : theme.name;
 }
 
-/** A theme's colours as a small picture of the app: side bar, text, cards and the accent. */
+/** A theme's colors as a small picture of the app: side bar, text, cards and the accent. */
 export function ThemeSwatch({ theme }: { theme: ThemeLook }) {
   return (
     <span className={s.swatch} {...themeProps(theme)} aria-hidden="true">

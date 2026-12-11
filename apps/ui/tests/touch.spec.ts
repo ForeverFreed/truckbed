@@ -152,7 +152,7 @@ test("a finger on a control shows press feedback over it; a mouse doesn't", asyn
 test("a tap in the middle of a poster opens the title, not the Play button that focus brings up", async ({ page }) => {
   await signIn(page);
   await page.goto("/library/1");
-  // A movie: its card has the centre Play button for hover and focus.
+  // A movie: its card has the center Play button for hover and focus.
   const card = page.locator("main a[href^='/item/']").first();
   await expect(card).toBeVisible();
   await settled(page);

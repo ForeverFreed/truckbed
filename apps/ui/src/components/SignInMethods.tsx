@@ -308,7 +308,7 @@ export function PasskeySection() {
     try {
       credential = await createPasskey(options);
     } catch (e) {
-      // Cancelled in the browser's prompt: back to the dialog, nothing to report.
+      // Canceled in the browser's prompt: back to the dialog, nothing to report.
       if (e instanceof PasskeyCancelled) return false;
       throw e;
     }

@@ -6,7 +6,7 @@ import s from "./Notice.module.css";
 
 /**
  * A neutral note on a raised panel: a message above a form or a hint on an empty page. With an
- * `icon` it tells a state of the server (`tone` colours the icon) and can offer the `action`
+ * `icon` it tells a state of the server (`tone` colors the icon) and can offer the `action`
  * that settles it, which wraps below the text on narrow screens. Pass `role="status"` when it
  * appears on its own.
  */

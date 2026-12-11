@@ -122,7 +122,7 @@ export async function pluginText(pluginId: string, route: string, accept: (mime:
 /**
  * A plugin page's document: its route's HTML, fetched once per visit of the page (a refetch
  * would reload the page and lose what the viewer did there). No automatic retries: a crash
- * counts towards the server turning the plugin off. The error state's Retry refetches.
+ * counts toward the server turning the plugin off. The error state's Retry refetches.
  */
 export function usePluginDocument(pluginId: string, route: string) {
   return useQuery({

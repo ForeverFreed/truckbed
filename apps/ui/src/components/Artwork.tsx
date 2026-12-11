@@ -33,7 +33,7 @@ export function Artwork({
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   return (
-    // The image's average colour fills the box until it loads (blur-up stand-in, §7.1).
+    // The image's average color fills the box until it loads (blur-up stand-in, §7.1).
     <div className={cx(s.box, s[shape], className)} style={url && !failed && color ? { backgroundColor: color } : undefined}>
       {url && !failed ? (
         <img

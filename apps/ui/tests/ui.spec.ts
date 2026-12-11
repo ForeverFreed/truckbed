@@ -130,7 +130,7 @@ test("URL state: library sort survives reload and Back", async ({ page }) => {
   await page.reload();
   await expect(page).toHaveURL(/order=desc/);
   await expect(page.getByRole("button", { name: /Descending/ })).toBeVisible();
-  // Focus + Enter: a click at the card's centre would hit its Play button.
+  // Focus + Enter: a click at the card's center would hit its Play button.
   await page.locator("main a[href^='/item/'][title]").first().focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/item\//);

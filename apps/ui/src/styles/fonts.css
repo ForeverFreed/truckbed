@@ -2,7 +2,7 @@
  * Self-hosted fonts (DESIGN.md §4.3): no CDN requests. Bundled from @fontsource by Vite, so
  * they get hashed names and cache forever. `unicode-range` means a latin-ext face downloads
  * only when a title needs it; anything else (Cyrillic, Greek, CJK, Arabic) falls back to
- * the system fonts in --font-ui. Licence: SIL OFL 1.1 (apps/ui/public/licenses/).
+ * the system fonts in --font-ui. License: SIL OFL 1.1 (apps/ui/public/licenses/).
  */
 @font-face {
   font-family: "Atkinson Hyperlegible Next";

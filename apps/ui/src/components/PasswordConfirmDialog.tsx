@@ -31,7 +31,7 @@ export function PasswordConfirmDialog({
   description: ReactNode;
   confirmLabel: string;
   danger?: boolean;
-  /** Resolves when done (the dialog closes), or `false` to stay open quietly (a cancelled prompt). */
+  /** Resolves when done (the dialog closes), or `false` to stay open quietly (a canceled prompt). */
   onConfirm: (password: string) => Promise<void | false>;
   describeError?: (e: unknown) => string | null;
   children?: ReactNode;

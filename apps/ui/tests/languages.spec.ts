@@ -65,7 +65,7 @@ async function ownLanguages(page: Page): Promise<Languages | string> {
   return { audioLanguage: p.audioLanguage, subtitleLanguage: p.subtitleLanguage, subtitleMode: p.subtitleMode };
 }
 
-/** Picks an option of the select labelled `label`. */
+/** Picks an option of the select labeled `label`. */
 async function choose(page: Page, label: string, option: string) {
   await page.getByRole("combobox", { name: label }).click();
   await page.getByRole("option", { name: option, exact: true }).click();

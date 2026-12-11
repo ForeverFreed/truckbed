@@ -129,7 +129,7 @@ object PlayerHost {
     }
 
     /**
-     * Puts the video view below [web] and takes over Back. [background] is the page colour the
+     * Puts the video view below [web] and takes over Back. [background] is the page color the
      * WebView shows while nothing plays; [emit] delivers state and events to the page.
      */
     fun attach(activity: Activity, web: WebView, background: Int, emit: (JSObject) -> Unit) {

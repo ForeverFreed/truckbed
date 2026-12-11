@@ -95,7 +95,7 @@ test("plugins: install, approve, settings, tasks, turn off, remove", async ({ pa
 
     const listed = (p: Page) => expect(p.getByRole("link", { name: "Probe", exact: true })).toBeVisible();
     await everyTier(browser, "plugins-off", "/admin/plugins", listed);
-    // The approval dialog at every tier (cancelled: nothing is approved).
+    // The approval dialog at every tier (canceled: nothing is approved).
     await everyTier(browser, "plugins-approve", "/admin/plugins", async (p) => {
       await p.getByRole("button", { name: "Turn on" }).click();
       await expect(p.getByRole("dialog", { name: "Turn on Probe?" })).toBeVisible();

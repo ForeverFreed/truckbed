@@ -16,7 +16,7 @@ import { isTv } from "./tv";
  *   Backspace when not typing) act like browser Back: an open overlay closes first; at the
  *   app's first page nothing happens.
  * - Focus is never lost: when the focused element leaves the page (a re-rendered or
- *   virtualized list), its nearest neighbour gets focus, or <main>; never <body>.
+ *   virtualized list), its nearest neighbor gets focus, or <main>; never <body>.
  */
 
 type Dir = "left" | "right" | "up" | "down";
@@ -58,7 +58,7 @@ function focusInto(el: HTMLElement, center = false) {
 /** Distance from `o` to `r` going `dir`, or Infinity when `r` isn't that way. */
 function score(dir: Dir, o: DOMRect, r: DOMRect): number {
   const horizontal = dir === "left" || dir === "right";
-  // Past the origin's centre line and its far edge in that direction.
+  // Past the origin's center line and its far edge in that direction.
   const ahead =
     dir === "right" ? r.left >= o.left + o.width / 2 && r.right > o.right
     : dir === "left" ? r.right <= o.right - o.width / 2 && r.left < o.left
@@ -66,7 +66,7 @@ function score(dir: Dir, o: DOMRect, r: DOMRect): number {
     : r.bottom <= o.bottom - o.height / 2 && r.top < o.top;
   if (!ahead) return Infinity;
   const primary = Math.max(0, dir === "right" ? r.left - o.right : dir === "left" ? o.left - r.right : dir === "down" ? r.top - o.bottom : o.top - r.bottom);
-  // Across: 0 while the two overlap, then the gap; the centre offset breaks ties.
+  // Across: 0 while the two overlap, then the gap; the center offset breaks ties.
   const [a0, a1, b0, b1] = horizontal ? [o.top, o.bottom, r.top, r.bottom] : [o.left, o.right, r.left, r.right];
   const gap = Math.max(0, b0 - a1, a0 - b1);
   const offset = Math.abs((a0 + a1) / 2 - (b0 + b1) / 2);

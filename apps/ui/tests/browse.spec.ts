@@ -19,7 +19,7 @@ async function libraryId(page: Page, name: string) {
 /** Each card's main link (the caption link and the Play overlay are hidden from AT). */
 const cards = (page: Page) => page.locator("main a[href^='/item/'][title]");
 
-/** Open a card as a keyboard or remote user does (a click at its centre hits Play). */
+/** Open a card as a keyboard or remote user does (a click at its center hits Play). */
 async function open(page: Page, index = 0) {
   await cards(page).nth(index).focus();
   await page.keyboard.press("Enter");

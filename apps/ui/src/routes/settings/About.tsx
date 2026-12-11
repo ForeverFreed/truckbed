@@ -26,7 +26,7 @@ import { RestartButton } from "./Restart";
 import s from "./Ops.module.css";
 
 /**
- * Server → About: what's running, Restart, settings Export/Import, credits and licences, and
+ * Server → About: what's running, Restart, settings Export/Import, credits and licenses, and
  * who changed which setting when (the settings audit log).
  */
 
@@ -91,7 +91,7 @@ export default function About() {
   );
 }
 
-/** TMDB's attribution (its API terms ask for the logo and this notice), and the licences. */
+/** TMDB's attribution (its API terms ask for the logo and this notice), and the licenses. */
 function Credits() {
   const { t } = useTranslation();
   return (

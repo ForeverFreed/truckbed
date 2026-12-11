@@ -148,14 +148,14 @@ test("activity page renders scans and playback", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Playing now" })).toBeVisible();
 });
 
-test("About credits TMDB and links to licence files that exist", async ({ page }) => {
+test("About credits TMDB and links to license files that exist", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/about");
-  const credits = page.getByRole("region", { name: "Credits and licences" });
+  const credits = page.getByRole("region", { name: "Credits and licenses" });
   await expect(credits.getByText("not endorsed, certified, or otherwise approved by TMDB")).toBeVisible();
   const logo = credits.getByRole("img", { name: "TMDB" });
   await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
-  // The notices are written by the build (Vite and dev/scripts/notices.sh), the font licences
+  // The notices are written by the build (Vite and dev/scripts/notices.sh), the font licenses
   // come from public/: a link to a file the build didn't produce would be a 404.
   const files = await credits.locator('a[href^="/licenses/"]').evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
   expect(files).toHaveLength(4);
@@ -216,7 +216,7 @@ test("Server and Activity live in the profile menu, not the sidebar", async ({ p
   await expect(page).toHaveURL(/\/admin\/activity$/);
 });
 
-test("subtitle colour and edges save and show in the preview", async ({ page }, info) => {
+test("subtitle color and edges save and show in the preview", async ({ page }, info) => {
   // An account of its own: other tests rewrite the viewers' preferences in parallel.
   await signIn(page);
   const username = `subtitles-${info.project.name}`;

@@ -58,7 +58,7 @@
   font: var(--text-h3);
 }
 
-/* A labelled bar per row; the number beside it carries the value (never the bar alone). */
+/* A labeled bar per row; the number beside it carries the value (never the bar alone). */
 .bars {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Colours of the web UI (apps/ui/src/styles/tokens.css): the page background, the accent,
+    <!-- Colors of the web UI (apps/ui/src/styles/tokens.css): the page background, the accent,
          and what the tab bar is drawn with (the first raised surface, secondary text, the press ink). -->
     <color name="background">#0E0F11</color>
     <color name="accent">#E8A23A</color>

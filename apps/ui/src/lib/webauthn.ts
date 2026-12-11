@@ -11,7 +11,7 @@ export function webauthnAvailable(): boolean {
   return typeof window.PublicKeyCredential === "function" && window.isSecureContext;
 }
 
-/** The user closed or cancelled the browser's passkey prompt (or it timed out): not an error to show. */
+/** The user closed or canceled the browser's passkey prompt (or it timed out): not an error to show. */
 export class PasskeyCancelled extends Error {}
 
 function toBase64Url(buffer: ArrayBuffer | ArrayBufferView): string {

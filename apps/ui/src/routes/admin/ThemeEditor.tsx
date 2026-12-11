@@ -28,14 +28,14 @@ import "@/i18n/themes";
 
 /**
  * The theme configurator (Server → Appearance → a custom theme, DESIGN.md §4.2): a name and
- * the sixteen colours, a picture of the app in those colours that follows every change, and a
- * list of the text that is hard to read in them. Colours only: type, shapes and motion are the
+ * the sixteen colors, a picture of the app in those colors that follows every change, and a
+ * list of the text that is hard to read in them. Colors only: type, shapes and motion are the
  * app's.
  */
 
 const MAX_NAME = 64;
 const LIST = "/admin/appearance";
-/** What the picture carries as `data-theme`: no built-in theme has this name, so only the draft colours it. */
+/** What the picture carries as `data-theme`: no built-in theme has this name, so only the draft colors it. */
 const PREVIEW = "preview";
 
 const LABEL = {
@@ -57,7 +57,7 @@ const LABEL = {
   info: "admin.appearance.color.info",
 } as const satisfies Record<ColorName, string>;
 
-/** The colours in the groups the form shows them in. */
+/** The colors in the groups the form shows them in. */
 const GROUPS = [
   { title: "admin.appearance.group.surfaces", colors: ["bg", "surface1", "surface2", "surface3", "border"] },
   { title: "admin.appearance.group.text", colors: ["text1", "text2", "text3"] },
@@ -110,7 +110,7 @@ function EditorForm({ theme, themes }: { theme: Theme | null; themes: Theme[] })
   const [name, setName] = useState(theme?.name ?? "");
   const [from, setFrom] = useState(themes[0]?.id ?? "");
   const [draft, setDraft] = useState(initial);
-  // What the picture shows: the draft, with a colour still being typed left as it was.
+  // What the picture shows: the draft, with a color still being typed left as it was.
   const [shown, setShown] = useState(initial);
   const [errors, setErrors] = useState<{ name?: string; colors?: boolean; form?: string }>({});
   const [done, setDone] = useState(false);
@@ -260,7 +260,7 @@ function EditorForm({ theme, themes }: { theme: Theme | null; themes: Theme[] })
   );
 }
 
-/** A picture of the app in a set of colours: nothing in it can be used. */
+/** A picture of the app in a set of colors: nothing in it can be used. */
 function Preview({ colors }: { colors: ThemeColors }) {
   const { t } = useTranslation();
   return (

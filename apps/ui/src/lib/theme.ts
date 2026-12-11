@@ -6,7 +6,7 @@ import { platform } from "@/platform";
  * Wears a theme (DESIGN.md §4.2). The server says which theme the viewer sees (`GET
  * /appearance`): one theme, or a dark and a light one that follow the device. A built-in
  * theme is a block in `styles/themes.css` picked by `data-theme` on <html>; a custom theme's
- * colours are set as custom properties on <html>. `data-scheme` says whether the theme is dark
+ * colors are set as custom properties on <html>. `data-scheme` says whether the theme is dark
  * or light. The last answer is kept in localStorage, so the next visit paints in it at once.
  */
 
@@ -15,7 +15,7 @@ const KEY = "truckbed.theme";
 /** What it takes to wear a theme. */
 export type ThemeLook = Pick<Theme, "id" | "scheme" | "colors">;
 
-/** The colour token each of a theme's colours sets, in the order the configurator shows them. */
+/** The color token each of a theme's colors sets, in the order the configurator shows them. */
 export const COLOR_TOKENS: Record<keyof ThemeColors, string> = {
   bg: "--bg",
   surface1: "--surface-1",
@@ -44,7 +44,7 @@ function channels(hex: string): string {
   return `${n >> 16} ${(n >> 8) & 255} ${n & 255}`;
 }
 
-/** A custom theme's colours as the custom properties that carry them. */
+/** A custom theme's colors as the custom properties that carry them. */
 function colorVars(colors: ThemeColors): Record<string, string> {
   const vars: Record<string, string> = { [BG_RGB]: channels(colors.bg) };
   for (const name of COLOR_NAMES) vars[COLOR_TOKENS[name]] = colors[name];
