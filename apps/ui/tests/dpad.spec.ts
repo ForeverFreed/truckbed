@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
+import { signIn } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -8,13 +9,6 @@ import { settled } from "./wait";
  * presents itself as an LG webOS TV (playwright.config.ts), so 10-foot mode switches on by
  * itself, and everything here is driven by arrow keys, Enter and the remotes' Back keys.
  */
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 /** What has focus: tag, href, the region it's in, and where it is. */
 const focused = (page: Page) =>

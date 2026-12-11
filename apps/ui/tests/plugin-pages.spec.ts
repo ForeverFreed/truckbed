@@ -1,6 +1,7 @@
 import { expect, test, type Frame, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { WCAG_TAGS } from "./axe";
+import { signIn } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
@@ -13,13 +14,6 @@ import { idle, settled } from "./wait";
 const ID = "fakepages";
 const OTHER = "fakeother";
 const SHOTS = "/state/screens/plugin-pages";
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 const isPhone = (page: Page) => page.viewportSize()!.width < 900;
 

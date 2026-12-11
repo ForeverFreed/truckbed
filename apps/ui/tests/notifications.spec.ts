@@ -1,7 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { WCAG_TAGS } from "./axe";
-import { settled } from "./wait";
+import { audit, signIn } from "./fixtures";
 
 /**
  * Server → Notifications (DESIGN.md §11): adding a destination with its events, Send test,
@@ -22,13 +20,6 @@ const DESTINATIONS = "/api/v1/notifications/destinations";
 
 type Destination = { id: number; name: string; enabled: boolean; secretSet: boolean; events: string[]; kind: string };
 
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.status(), "admin sign-in").toBe(200);
-}
-
 /** A name no other tier, repeat or earlier run has used. */
 const unique = (info: TestInfo, base: string) => `${base} ${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
 
@@ -47,15 +38,9 @@ async function removeAll(page: Page, prefix: string) {
   }
 }
 
-/** No accessibility violations, nothing wider than the screen, and a screenshot for review. */
-async function audit(page: Page, name: string, info: TestInfo) {
-  await settled(page);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow, `${name}: page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
-  const result = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  const violations = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
-  expect(violations, `${name}: axe`).toEqual([]);
-  await page.screenshot({ path: `${SHOTS}/pw-${info.project.name}-${name}.png`, fullPage: true });
+/** `audit`, with the whole page saved for review next to the other screens'. */
+async function auditScreen(page: Page, name: string, info: TestInfo) {
+  await audit(page, name, { path: `${SHOTS}/pw-${info.project.name}-${name}.png`, fullPage: true });
 }
 
 const row = (page: Page, name: string) => page.locator("main li").filter({ has: page.getByRole("heading", { name, exact: true }) });
@@ -91,7 +76,7 @@ test("a destination is added with its events, tested, edited without its secret,
     await dialog.getByRole("button", { name: "Add destination" }).click();
     await expect(dialog.getByText("Enter the URL.")).toBeVisible();
     await dialog.getByLabel("URL", { exact: true }).fill(`${BASE}/health`);
-    await audit(page, "admin-notifications-add", info);
+    await auditScreen(page, "admin-notifications-add", info);
     await dialog.getByRole("button", { name: "Add destination" }).click();
     await expect(dialog).toBeHidden();
 
@@ -113,7 +98,7 @@ test("a destination is added with its events, tested, edited without its secret,
     await item.getByRole("button", { name: `Send a test to ${name}` }).click();
     await expect(result(item)).toHaveText(`Test sent to ${name}. Check that it arrived.`);
     await page.unroute("**/api/v1/notifications/destinations/*/test");
-    await audit(page, "admin-notifications", info);
+    await auditScreen(page, "admin-notifications", info);
 
     // Edit: the URL isn't shown, and left empty it stays.
     await item.getByRole("button", { name: `Edit ${name}` }).click();
@@ -165,7 +150,7 @@ test("each kind asks for what it needs", async ({ page }, info) => {
     await dialog.getByLabel("Chat id").fill("-1001234567890");
     await dialog.getByRole("button", { name: "Add destination" }).click();
     await expect(dialog.getByRole("alert")).toContainText("The server didn't accept this: a bot token looks like");
-    await audit(page, "admin-notifications-telegram", info);
+    await auditScreen(page, "admin-notifications-telegram", info);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
     expect((await destinations(page)).some((d) => d.name === name), "nothing was added").toBe(false);

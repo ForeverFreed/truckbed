@@ -1,18 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
+import { signIn, signInAs } from "./fixtures";
 
 /**
  * The power-user layer (DESIGN.md §10): the command palette, global
  * shortcuts and the cheat sheet. Keyboard features, so they run on the desktop tiers.
  */
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 async function libraryPath(page: Page, name: string) {
   const libs = (await (await page.request.get("/api/v1/libraries")).json()) as { id: number; name: string }[];
@@ -133,18 +127,7 @@ test("global shortcuts: ?, G then L, / and none while typing", async ({ page }) 
   await expect(page).toHaveURL(/\/search$/);
 });
 
-/** A user of its own per tier: these tests change watch state and smart views. */
-async function signInAs(page: Page, name: string) {
-  const admin = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(admin.ok()).toBeTruthy();
-  const created = await page.request.post("/api/v1/users", { data: { username: name, password: process.env.E2E_PASSWORD } });
-  expect([201, 409]).toContain(created.status());
-  const res = await page.request.post("/api/v1/auth/login", { data: { username: name, password: process.env.E2E_PASSWORD, client: "playwright" } });
-  expect(res.ok()).toBeTruthy();
-}
-
+// These tests sign in as a user of their own per tier: they change watch state and smart views.
 test("multi-select: X, Shift+click, bulk mark watched, Esc", async ({ page }, info) => {
   await signInAs(page, `select-${info.project.name}`);
   await page.goto(await libraryPath(page, "Catalog"));

@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, request, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
+import { signIn } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -54,11 +55,6 @@ class Admin {
     for (const id of this.roles) expect([204, 404], `delete role ${id}`).toContain((await this.api.delete(`/api/v1/roles/${id}`)).status());
     await this.api.dispose();
   }
-}
-
-async function signIn(page: Page, username = process.env.E2E_USER) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), `sign in as ${username}`).toBe(200);
 }
 
 /** The signed-in user's saved language fields. */

@@ -1,6 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, request, test, type APIRequestContext, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { WCAG_TAGS } from "./axe";
+import { audit, signIn } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
@@ -108,11 +107,6 @@ class Admin {
   }
 }
 
-async function signIn(page: Page, username = process.env.E2E_USER) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), `sign in as ${username}`).toBe(200);
-}
-
 /** Every 403 the page's own requests get, as "GET /api/v1/users". */
 function forbidden(page: Page): string[] {
   const seen: string[] = [];
@@ -149,17 +143,9 @@ async function openAccountPlaces(page: Page): Promise<Locator> {
 }
 const place = (page: Page, where: Locator, name: string) => where.getByRole(isPhone(page) ? "link" : "menuitem", { name });
 
-/** The open dialog at this tier: no accessibility violations, nothing wider than the screen, and a screenshot for review. */
+/** The open dialog at this tier: `audit`, with a screenshot for review next to the account screens'. */
 async function auditDialog(page: Page, name: string, info: TestInfo) {
-  await settled(page);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow, `${name}: page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
-  const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(
-    axe.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`),
-    `${name}: axe`,
-  ).toEqual([]);
-  await page.screenshot({ path: `/state/screens/account/${name}-${info.project.name}.png` });
+  await audit(page, name, { path: `/state/screens/account/${name}-${info.project.name}.png`, fullPage: false });
 }
 
 test("the role form and the user form's role and library fields, at every tier", async ({ page }, info) => {

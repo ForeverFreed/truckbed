@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
@@ -10,13 +11,6 @@ import { idle, settled } from "./wait";
  * a row is the component whose first element is a shelf's <section>, the grid is
  * `[data-nav-group=grid]`, a card is the element holding the card link.
  */
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 /** Runs in the page before any script: the hook, and render counts by kind on `window.__renders`. */
 function installHook() {

@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, request, test, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { fakeLog, installDirectShell } from "./fakePlayer";
+import { signInAs } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
@@ -21,16 +22,6 @@ const isPhone = (page: Page) => page.viewportSize()!.width < 900;
 const unique = (info: TestInfo, base: string) => `${base}-${info.project.name}-${info.repeatEachIndex}-${Date.now().toString(36)}`;
 
 type Entry = { item: { id: number; title: string } };
-
-/** Signs the page in as an account of its own (made on first use). */
-async function signInAs(page: Page, username: string) {
-  const admin = await page.request.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: PASSWORD, client: "playwright" } });
-  expect(admin.status(), "admin sign-in").toBe(200);
-  const created = await page.request.post("/api/v1/users", { data: { username, password: PASSWORD } });
-  expect([201, 409], `create ${username}`).toContain(created.status());
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), `sign in as ${username}`).toBe(200);
-}
 
 /** A sample title's id (dev/scripts/gen-media.sh). */
 async function itemId(page: Page, title: string, kind?: string): Promise<number> {

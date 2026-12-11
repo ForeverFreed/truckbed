@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { signIn } from "./fixtures";
 
 /**
  * Branding (DESIGN.md §5.1, §11.1): the app shell, the signed-out pages and the browser tab show
@@ -8,7 +9,6 @@ import { expect, test, type Page, type Route } from "@playwright/test";
  * uploads real ones).
  */
 
-const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const NAME = "Riverside Media";
 /** A 64 × 16 PNG: a logo four times as wide as it is tall. */
 const PNG =
@@ -27,11 +27,6 @@ async function fakeBrand(page: Page, state: { logo: boolean }) {
     (url) => url.pathname === "/api/v1/system/logo",
     (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from(PNG, "base64") }),
   );
-}
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), "sign in").toBe(200);
 }
 
 /** The logo's box: as tall as `height`, its shape kept (never stretched), no wider than `maxWidth`. */

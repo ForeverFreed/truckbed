@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { audit, signIn, trackErrors } from "./plugins";
+import { signIn } from "./fixtures";
+import { auditPlugin, trackPluginErrors } from "./plugins";
 
 /**
  * Server → Plugins (DESIGN.md §11.2) with the server's answers replaced, at every tier: plugins
@@ -68,14 +69,14 @@ const crowded = (allowScripts = false) => ({
 });
 
 test("plugins turned off say how to turn them on", async ({ page }, info) => {
-  const errors = trackErrors(page);
+  const errors = trackPluginErrors(page);
   await signIn(page);
   await page.route("**/api/v1/plugins", (route) => route.fulfill({ json: { enabled: false, directory: null, plugins: [], broken: [] } }));
   await page.goto("/admin/plugins");
   await expect(page.getByRole("heading", { name: "Plugins are turned off" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Install plugin" })).toHaveCount(0);
   await expect(page.getByText("Run plugins", { exact: true })).toBeVisible();
-  await audit(page, "plugins-disabled", info.project.name);
+  await auditPlugin(page, "plugins-disabled", info.project.name);
   expect(errors).toEqual([]);
 });
 
@@ -89,19 +90,19 @@ async function crowdedPlugins(page: Page, allowScripts = false) {
 // One screen per test: each has its own audit (axe and a full-page screenshot of 24 rows),
 // and three of them in one test left no room in the test's time limit on a small machine.
 test("a crowded plugins list fits every screen", async ({ page }, info) => {
-  const errors = trackErrors(page);
+  const errors = trackPluginErrors(page);
   await crowdedPlugins(page);
   await page.goto("/admin/plugins");
   await expect(page.getByRole("list", { name: "Installed plugins" }).getByRole("listitem")).toHaveCount(24);
   await expect(page.getByRole("heading", { name: "Files that couldn't be loaded" })).toBeVisible();
   await expect(page.getByText("Needs approval").first()).toBeVisible();
   await expect(page.getByText("Needs settings").first()).toBeVisible();
-  await audit(page, "plugins-crowded", info.project.name);
+  await auditPlugin(page, "plugins-crowded", info.project.name);
   expect(errors).toEqual([]);
 });
 
 test("approving a plugin marks what's new since it was approved", async ({ page }, info) => {
-  const errors = trackErrors(page);
+  const errors = trackPluginErrors(page);
   await crowdedPlugins(page);
   await page.goto("/admin/plugins");
   await page.getByRole("button", { name: "Review and approve" }).first().click();
@@ -128,7 +129,7 @@ test("approving a plugin marks what's new since it was approved", async ({ page 
   await expect(dialog).toContainText("Its scripts run with full access");
   await expect(dialog).toContainText("Fake plugin 2's scripts run inside the app for everyone who signs in");
   await expect(dialog).toContainText("Scripts are turned off on this server, so these won't be loaded until you turn on “Allow plugin scripts” in Plugin settings.");
-  await audit(page, "plugins-review", info.project.name);
+  await auditPlugin(page, "plugins-review", info.project.name);
   // The way to the setting closes the dialog and points at the setting on this page.
   await dialog.getByRole("link", { name: "Open Plugin settings" }).click();
   await expect(dialog).toBeHidden();
@@ -138,7 +139,7 @@ test("approving a plugin marks what's new since it was approved", async ({ page 
 });
 
 test("with plugin scripts allowed, the warning stays and the setting isn't mentioned", async ({ page }) => {
-  const errors = trackErrors(page);
+  const errors = trackPluginErrors(page);
   await crowdedPlugins(page, true);
   await page.goto("/admin/plugins");
   await page.getByRole("button", { name: "Review and approve" }).first().click();
@@ -152,7 +153,7 @@ test("with plugin scripts allowed, the warning stays and the setting isn't menti
 });
 
 test("a plugin page with long names fits every screen", async ({ page }, info) => {
-  const errors = trackErrors(page);
+  const errors = trackPluginErrors(page);
   await crowdedPlugins(page);
   await page.goto("/admin/plugins/fake_0");
   await expect(page.getByRole("heading", { level: 1, name: LONG })).toBeVisible();
@@ -162,12 +163,12 @@ test("a plugin page with long names fits every screen", async ({ page }, info) =
   await expect(page.getByText("Its scripts run with full access")).toBeVisible();
   await expect(page.getByText("Every day · Last started 2 minutes ago")).toBeVisible();
   await expect(page.getByText("Only when started here · Hasn't run yet")).toBeVisible();
-  await audit(page, "plugin-long", info.project.name);
+  await auditPlugin(page, "plugin-long", info.project.name);
   expect(errors).toEqual([]);
 });
 
 test("plugin problems are said in plain words and link to the plugin", async ({ page }) => {
-  const errors = trackErrors(page);
+  const errors = trackPluginErrors(page);
   await signIn(page);
   await page.route("**/api/v1/system/problems", (route) =>
     route.fulfill({

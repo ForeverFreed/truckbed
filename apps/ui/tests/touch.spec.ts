@@ -1,17 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
  * Touch (DESIGN.md §12.2) on a phone (the xs tier: touch, coarse pointer): pull-to-refresh,
  * press feedback, long-press menus as bottom sheets, and 44×44 touch targets on the main screens.
  */
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 type Point = { x: number; y: number };
 

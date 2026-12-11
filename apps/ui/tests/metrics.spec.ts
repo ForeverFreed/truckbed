@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { components } from "@truckbed/api-client";
 import { WCAG_TAGS } from "./axe";
+import { signIn } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -20,13 +21,6 @@ type Point = components["schemas"]["MetricPoint"];
 const SHOTS = "/state/screens/e2e";
 const GB = 1024 ** 3;
 const isPhone = (page: Page) => page.viewportSize()!.width < 900;
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.status(), "admin sign-in").toBe(200);
-}
 
 async function axe(page: Page, what: string) {
   const result = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();

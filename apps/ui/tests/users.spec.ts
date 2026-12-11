@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
+import { signIn } from "./fixtures";
 
 /**
  * Server → Users administration (DESIGN.md §11): when each account was last active, the filter
@@ -40,11 +41,6 @@ class Admin {
     for (const id of this.made) expect([204, 404], `delete user ${id}`).toContain((await this.api.delete(`/api/v1/users/${id}`)).status());
     await this.api.dispose();
   }
-}
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username: process.env.E2E_USER, password: PASSWORD, client: "playwright" } });
-  expect(res.status(), "sign in").toBe(200);
 }
 
 /** A user's row on the Users page, by username (the meta line starts "@name · "). */

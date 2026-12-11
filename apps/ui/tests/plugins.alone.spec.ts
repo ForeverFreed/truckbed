@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContextOptions, type Page, type Route } from "@playwright/test";
-import { audit, signIn, trackErrors } from "./plugins";
+import { signIn } from "./fixtures";
+import { auditPlugin, trackPluginErrors } from "./plugins";
 import { settled } from "./wait";
 
 /**
@@ -33,11 +34,11 @@ async function everyTier(browser: Browser, name: string, path: string, ready: (p
   for (const [tier, options] of TIERS) {
     const context = await browser.newContext({ ...options, baseURL: process.env.E2E_BASE ?? "http://127.0.0.1:8431", locale: "en-US", colorScheme: "dark", reducedMotion: "reduce" });
     const page = await context.newPage();
-    const errors = trackErrors(page);
+    const errors = trackPluginErrors(page);
     await signIn(page);
     await page.goto(path);
     await ready(page);
-    await audit(page, name, tier);
+    await auditPlugin(page, name, tier);
     expect(errors, `${name} (${tier})`).toEqual([]);
     await context.close();
   }
@@ -49,7 +50,7 @@ const PROBE_DEFAULTS = { url: null, token: null, count: null };
 
 test("plugins: install, approve, settings, tasks, turn off, remove", async ({ page, browser }) => {
   test.setTimeout(300_000);
-  const errors = trackErrors(page);
+  const errors = trackPluginErrors(page);
   await signIn(page);
   const view = async () => (await (await page.request.get("/api/v1/plugins")).json()) as PluginView;
   const probe = async () => (await view()).plugins.find((p) => p.id === "probe");

@@ -1,7 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { WCAG_TAGS } from "./axe";
-import { settled } from "./wait";
+import { audit, signIn, trackErrors } from "./fixtures";
 
 /**
  * Every main screen at every layout tier (DESIGN.md §3, §19): no accessibility violations
@@ -13,31 +11,11 @@ const SHOTS = "/state/screens/e2e";
 /** The account screens, also kept apart for review (DESIGN.md §19). */
 const ACCOUNT_SHOTS = "/state/screens/account";
 
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
-
-function trackErrors(page: Page) {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => {
-    if (m.type() === "error" && !/401/.test(m.text())) errors.push(m.text());
-  });
-  return errors;
-}
-
-async function audit(page: Page, name: string, project: string, account = false) {
-  await settled(page);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow, `${name}: page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
-  const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  const violations = axe.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
-  expect(violations, `${name}: axe`).toEqual([]);
-  await page.screenshot({ path: `${SHOTS}/pw-${project}-${name}.png`, fullPage: false });
-  if (account) await page.screenshot({ path: `${ACCOUNT_SHOTS}/${name}-${project}.png`, fullPage: true });
+/** `audit`, with this file's screenshots: the viewport, and the whole page of an account screen. */
+async function auditScreen(page: Page, name: string, project: string, account = false) {
+  const shots = [{ path: `${SHOTS}/pw-${project}-${name}.png`, fullPage: false }];
+  if (account) shots.push({ path: `${ACCOUNT_SHOTS}/${name}-${project}.png`, fullPage: true });
+  await audit(page, name, ...shots);
 }
 
 test("sign-in screen", async ({ page }, info) => {
@@ -47,7 +25,7 @@ test("sign-in screen", async ({ page }, info) => {
   // The other ways in: a passkey (127.0.0.1 is a secure context) and a code (on by default).
   await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in with a code" })).toBeVisible();
-  await audit(page, "login", info.project.name, true);
+  await auditScreen(page, "login", info.project.name, true);
   // Wrong password: plain-language error, focus stays usable.
   await page.getByLabel("Username or email").fill("nobody");
   await page.getByLabel("Password").fill("wrong-password");
@@ -71,7 +49,7 @@ for (const screen of PUBLIC_SCREENS) {
     const errors = trackErrors(page);
     await page.goto(screen.path);
     await screen.ready(page);
-    await audit(page, screen.name, info.project.name, true);
+    await auditScreen(page, screen.name, info.project.name, true);
     expect(errors.filter((e) => !/40[34]/.test(e))).toEqual([]);
   });
 }
@@ -115,7 +93,7 @@ for (const screen of SCREENS) {
     await signIn(page);
     await page.goto(screen.path);
     await screen.ready(page);
-    await audit(page, screen.name, info.project.name, screen.account);
+    await auditScreen(page, screen.name, info.project.name, screen.account);
     expect(errors).toEqual([]);
   });
 }

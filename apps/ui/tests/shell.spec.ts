@@ -1,17 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./fixtures";
 
 /**
  * App shell and navigation behaviour (DESIGN.md §5): Back closes overlays
  * first, scroll comes back on Back, the sidebar remembers its state, search lives in the URL.
  * Runs at every tier; tests that need a sidebar or a long page skip where they don't apply.
  */
-
-async function signIn(page: Page) {
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
-}
 
 /** The 260-title Catalog library (gen-media many/). */
 async function catalogPath(page: Page) {

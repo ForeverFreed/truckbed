@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { signInAs } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -14,16 +15,9 @@ import { settled } from "./wait";
  * masked.
  */
 
+/** This tier's own account, signed in, with no plugin extensions. */
 async function signInFresh(page: Page, tier: string) {
-  const admin = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(admin.ok()).toBeTruthy();
-  const name = `pixels-${tier}`;
-  const created = await page.request.post("/api/v1/users", { data: { username: name, password: process.env.E2E_PASSWORD } });
-  expect([201, 409]).toContain(created.status());
-  const res = await page.request.post("/api/v1/auth/login", { data: { username: name, password: process.env.E2E_PASSWORD, client: "playwright" } });
-  expect(res.ok()).toBeTruthy();
+  await signInAs(page, `pixels-${tier}`);
   await page.route("**/api/v1/ui/extensions", (route) => route.fulfill({ json: { plugins: [] } }));
 }
 

@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ACCOUNT_SHOTS, adminApi, BASE, createUser, expectSignedIn, freshPage, PASSWORD } from "./accounts";
+import { signIn } from "./fixtures";
 
 /**
  * Account flows end to end (docs/architecture.md, "Accounts and sign-in"): invite → sign-up,
@@ -12,11 +13,6 @@ import { ACCOUNT_SHOTS, adminApi, BASE, createUser, expectSignedIn, freshPage, P
 
 /** The tiers share one server: one tier runs the account flows. */
 const lgOnly = (project: string) => test.skip(project !== "lg", "the tiers share one server: one tier runs the account flows");
-
-async function signInWithApi(page: Page, username: string) {
-  const res = await page.request.post("/api/v1/auth/login", { data: { username, password: PASSWORD, client: "playwright" } });
-  expect(res.status()).toBe(200);
-}
 
 // ---- RFC 6238 ---------------------------------------------------------------------------
 
@@ -88,7 +84,7 @@ test("authenticator app: set up, then sign in with a code and with a recovery co
   const api = await adminApi();
   await createUser(api, "totp-e2e");
   await api.dispose();
-  await signInWithApi(page, "totp-e2e");
+  await signIn(page, "totp-e2e", PASSWORD);
   await page.goto("/settings/security");
   await page.getByRole("button", { name: "Set up authenticator app" }).click();
   const confirm = page.getByRole("dialog");
@@ -163,7 +159,7 @@ test("quick connect: a code shown signed out, approved from Devices", async ({ b
   await tv.page.screenshot({ path: `${ACCOUNT_SHOTS}/quick-connect-code-lg.png` });
 
   const phone = await freshPage(browser);
-  await signInWithApi(phone.page, "qc-e2e");
+  await signIn(phone.page, "qc-e2e", PASSWORD);
   await phone.page.goto("/settings/devices");
   // Case and the dash don't matter.
   await phone.page.getByLabel("Code", { exact: true }).fill(`${code.slice(0, 3).toLowerCase()}-${code.slice(3)}`);
@@ -189,7 +185,7 @@ test("passkeys: add one on the Security page, then sign in with it", async ({ br
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true },
   });
-  await signInWithApi(page, "passkey-e2e");
+  await signIn(page, "passkey-e2e", PASSWORD);
   await page.goto("/settings/security");
   await page.getByRole("button", { name: "Add passkey" }).click();
   const dialog = page.getByRole("dialog");
@@ -221,7 +217,7 @@ test("two-step setup required: the app waits for a second step", async ({ page }
   const api = await adminApi();
   await createUser(api, `forced-${info.project.name}`);
   await api.dispose();
-  await signInWithApi(page, `forced-${info.project.name}`);
+  await signIn(page, `forced-${info.project.name}`, PASSWORD);
   await page.route("**/api/v1/auth/me", async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), mfaSetupRequired: true } });

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { saveBar, signIn } from "./settings";
+import { signIn } from "./fixtures";
+import { saveBar } from "./settings";
 
 /**
  * Settings areas and admin operations (DESIGN.md §11, §6.5): the explicit
