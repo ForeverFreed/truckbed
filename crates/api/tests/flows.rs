@@ -253,15 +253,39 @@ async fn setup_then_login_and_throttling() {
     );
 }
 
-#[tokio::test]
-async fn libraries_browse_stream_and_watch_state() {
-    let h = Harness::new().await;
-    let admin = h.admin().await;
-
+/// A movie library holding one fake film, "Heat (1995)", scanned. Returns the library's
+/// and the film's ids.
+async fn heat_library(h: &Harness, admin: &str) -> (i64, i64) {
     let movie_dir = h.media.path().join("Heat (1995)");
     std::fs::create_dir_all(&movie_dir).unwrap();
     std::fs::write(movie_dir.join("Heat (1995).mkv"), b"0123456789abcdef").unwrap();
 
+    let created = h
+        .post(
+            "/api/v1/libraries",
+            Some(admin),
+            json!({"name": "Movies", "kind": "movies", "paths": [h.media.path().to_string_lossy()]}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json());
+    let lib = created.json()["id"].as_i64().unwrap();
+    // Run the scan inline instead of waiting for the queued one.
+    h.state.library.scan(lib, false).await.unwrap();
+    let page = h
+        .get(
+            &format!("/api/v1/libraries/{lib}/items?sort=title"),
+            Some(admin),
+        )
+        .await
+        .json_ok();
+    let item = page["items"][0]["id"].as_i64().unwrap();
+    (lib, item)
+}
+
+#[tokio::test]
+async fn a_library_folder_that_does_not_exist_is_refused() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
     let bad = h
         .post(
             "/api/v1/libraries",
@@ -270,18 +294,13 @@ async fn libraries_browse_stream_and_watch_state() {
         )
         .await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+}
 
-    let created = h
-        .post(
-            "/api/v1/libraries",
-            Some(&admin),
-            json!({"name": "Movies", "kind": "movies", "paths": [h.media.path().to_string_lossy()]}),
-        )
-        .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json());
-    let lib = created.json()["id"].as_i64().unwrap();
-    // Run the scan inline instead of waiting for the queued one.
-    h.state.library.scan(lib, false).await.unwrap();
+#[tokio::test]
+async fn a_scanned_movie_is_listed_with_its_file() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (lib, item) = heat_library(&h, &admin).await;
 
     let page = h
         .get(
@@ -291,7 +310,7 @@ async fn libraries_browse_stream_and_watch_state() {
         .await
         .json_ok();
     assert_eq!(page["total"], 1);
-    let item = page["items"][0]["id"].as_i64().unwrap();
+    assert_eq!(page["items"][0]["id"], item);
     assert_eq!(page["items"][0]["title"], "Heat");
     assert_eq!(page["items"][0]["year"], 1995);
 
@@ -302,6 +321,13 @@ async fn libraries_browse_stream_and_watch_state() {
     assert_eq!(detail["kind"], "movie");
     assert_eq!(detail["files"][0]["fileName"], "Heat (1995).mkv");
     assert!(detail["files"][0]["path"].is_string(), "admins see paths");
+}
+
+#[tokio::test]
+async fn direct_streams_answer_ranges_and_refuse_a_sign_in_token_in_the_query() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (_, item) = heat_library(&h, &admin).await;
 
     // Direct play with a range request.
     let partial = h
@@ -321,8 +347,14 @@ async fn libraries_browse_stream_and_watch_state() {
         .get(&format!("/api/v1/items/{item}/stream?token={admin}"), None)
         .await;
     assert_eq!(via_query.status, StatusCode::UNAUTHORIZED);
+}
 
-    // Watch state.
+#[tokio::test]
+async fn progress_resumes_and_played_finishes_a_movie() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (_, item) = heat_library(&h, &admin).await;
+
     let progress = h
         .post(
             &format!("/api/v1/items/{item}/progress"),
@@ -349,6 +381,14 @@ async fn libraries_browse_stream_and_watch_state() {
     );
     let latest = h.get("/api/v1/items/latest", Some(&admin)).await.json_ok();
     assert_eq!(latest[0]["userData"]["played"], true);
+}
+
+#[tokio::test]
+async fn search_is_a_case_insensitive_literal_substring() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (_, item) = heat_library(&h, &admin).await;
+
     let found = h.get("/api/v1/search?q=eA", Some(&admin)).await.json_ok();
     assert_eq!(found[0]["id"], item, "search is case-insensitive substring");
     assert_eq!(
@@ -358,6 +398,24 @@ async fn libraries_browse_stream_and_watch_state() {
         json!([]),
         "wildcards match literally"
     );
+}
+
+#[tokio::test]
+async fn library_access_decides_what_a_user_sees() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (lib, item) = heat_library(&h, &admin).await;
+    // The admin's watch state, which the other user doesn't share.
+    let played = h
+        .send(
+            Method::POST,
+            &format!("/api/v1/items/{item}/played"),
+            Some(&admin),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(played.json_ok()["played"], true);
 
     // A user without access to this library sees nothing and gets 404s, not 403s.
     let created = h
@@ -556,73 +614,138 @@ async fn images_are_resized_and_cached() {
 }
 
 /// Real ffprobe/ffmpeg on `dev/truckbed gen-media` output, which `TRUCKBED_SAMPLE_MEDIA` points at.
-#[tokio::test]
-#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
-async fn hls_playback_end_to_end() {
-    let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
-        .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
-    let h = Harness::builder().ffprobe("ffprobe").build().await;
-    let admin = h.admin().await;
-    let movies = std::path::Path::new(&media).join("movies");
-    let created = h
-        .post(
-            "/api/v1/libraries",
-            Some(&admin),
-            json!({"name": "Movies", "kind": "movies", "paths": [movies.to_string_lossy()]}),
-        )
-        .await;
-    let lib = created.json_at(StatusCode::CREATED)["id"].as_i64().unwrap();
-    h.state.library.scan(lib, false).await.unwrap();
-    // The background worker would do this after a scan.
-    let prober = truckbed_library::Prober::new("ffprobe");
-    for item in
-        truckbed_db::items::list_by_kind(&h.state.db, lib, truckbed_core::model::ItemKind::Movie)
-            .await
-            .unwrap()
-    {
-        for f in truckbed_db::items::files_for_item(&h.state.db, item.id)
-            .await
-            .unwrap()
-        {
-            let kf = prober
-                .keyframes(std::path::Path::new(&f.path), Duration::from_secs(60))
-                .await
-                .unwrap();
-            truckbed_db::items::set_keyframes(&h.state.db, f.id, &kf)
-                .await
-                .unwrap();
-        }
-    }
-    let page = h
-        .get(
-            &format!("/api/v1/libraries/{lib}/items?sort=title"),
-            Some(&admin),
+/// The sample movies (`TRUCKBED_SAMPLE_MEDIA`) in a library, scanned and with their keyframe
+/// index, an admin, and a second user ("guest") who can see every library.
+struct Samples {
+    h: Harness,
+    admin: String,
+    guest: String,
+    page: Value,
+}
+
+impl Samples {
+    async fn new() -> Self {
+        let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
+            .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
+        let h = Harness::builder().ffprobe("ffprobe").build().await;
+        let admin = h.admin().await;
+        let movies = std::path::Path::new(&media).join("movies");
+        let created = h
+            .post(
+                "/api/v1/libraries",
+                Some(&admin),
+                json!({"name": "Movies", "kind": "movies", "paths": [movies.to_string_lossy()]}),
+            )
+            .await;
+        let lib = created.json_at(StatusCode::CREATED)["id"].as_i64().unwrap();
+        h.state.library.scan(lib, false).await.unwrap();
+        // The background worker would do this after a scan.
+        let prober = truckbed_library::Prober::new("ffprobe");
+        for item in truckbed_db::items::list_by_kind(
+            &h.state.db,
+            lib,
+            truckbed_core::model::ItemKind::Movie,
         )
         .await
-        .json_ok();
-    let find = |title: &str| {
-        page["items"]
+        .unwrap()
+        {
+            for f in truckbed_db::items::files_for_item(&h.state.db, item.id)
+                .await
+                .unwrap()
+            {
+                let kf = prober
+                    .keyframes(std::path::Path::new(&f.path), Duration::from_secs(60))
+                    .await
+                    .unwrap();
+                truckbed_db::items::set_keyframes(&h.state.db, f.id, &kf)
+                    .await
+                    .unwrap();
+            }
+        }
+        let page = h
+            .get(
+                &format!("/api/v1/libraries/{lib}/items?sort=title"),
+                Some(&admin),
+            )
+            .await
+            .json_ok();
+        let r = h
+            .post(
+                "/api/v1/users",
+                Some(&admin),
+                json!({"username": "guest", "password": "guest password", "allLibraries": true}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+        let guest = h.login("guest", "guest password").await.json_ok()["token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        Self {
+            h,
+            admin,
+            guest,
+            page,
+        }
+    }
+
+    /// The id of the sample movie called `title`.
+    fn find(&self, title: &str) -> i64 {
+        self.page["items"]
             .as_array()
             .unwrap()
             .iter()
             .find(|i| i["title"] == title)
-            .unwrap()["id"]
+            .unwrap_or_else(|| panic!("no sample movie {title:?}: {}", self.page))["id"]
             .as_i64()
             .unwrap()
-    };
-    let browser = json!({
+    }
+
+    /// Starts playing `item` for `token` with the request body `body`.
+    async fn play(&self, item: i64, token: &str, body: Value) -> Value {
+        self.h
+            .post(&format!("/api/v1/items/{item}/playback"), Some(token), body)
+            .await
+            .json_ok()
+    }
+}
+
+/// A browser that plays HLS with H.264 in MP4 or WebM.
+fn browser_caps() -> Value {
+    json!({
         "containers": ["mp4", "webm"],
         "videoCodecs": ["h264"],
         "audioCodecs": ["aac", "mp3", "opus", "flac"],
         "hls": true
-    });
+    })
+}
+
+/// A player that plays the MKV samples as they are, without HLS.
+fn mkv_caps() -> Value {
+    json!({"containers": ["mkv"], "videoCodecs": ["h264"], "audioCodecs": ["aac"], "hls": false})
+}
+
+/// A player that draws ASS and PGS subtitles itself.
+fn native_subtitle_caps() -> Value {
+    json!({
+        "containers": ["mp4"], "videoCodecs": ["h264"], "audioCodecs": ["aac"], "hls": true,
+        "subtitleFormats": ["ass", "pgs"]
+    })
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_remux_serves_playlists_and_segments_from_keyframes() {
+    let s = Samples::new().await;
+    let (h, admin) = (&s.h, &s.admin);
+    let browser = browser_caps();
 
     // MKV with H.264 + AAC: remuxed, video untouched.
-    let one = find("Test Pattern One");
+    let one = s.find("Test Pattern One");
     let r = h
         .post(
             &format!("/api/v1/items/{one}/playback"),
-            Some(&admin),
+            Some(admin),
             json!({"capabilities": browser}),
         )
         .await;
@@ -634,7 +757,7 @@ async fn hls_playback_end_to_end() {
     let session = info["sessionId"].as_str().unwrap().to_owned();
     let url = info["url"].as_str().unwrap().to_owned();
 
-    let master = h.get(&url, Some(&admin)).await;
+    let master = h.get(&url, Some(admin)).await;
     assert_eq!(master.status, StatusCode::OK);
     assert_eq!(
         master.headers[header::CONTENT_TYPE],
@@ -651,12 +774,12 @@ async fn hls_playback_end_to_end() {
         variant.trim_end_matches("index.m3u8")
     );
     let media =
-        String::from_utf8(h.get(&format!("{base}index.m3u8"), Some(&admin)).await.body).unwrap();
+        String::from_utf8(h.get(&format!("{base}index.m3u8"), Some(admin)).await.body).unwrap();
     assert!(media.contains("#EXT-X-MAP:URI=\"init.mp4\""));
     assert!(media.ends_with("#EXT-X-ENDLIST\n"));
-    let init = h.get(&format!("{base}init.mp4"), Some(&admin)).await;
+    let init = h.get(&format!("{base}init.mp4"), Some(admin)).await;
     assert_eq!(init.status, StatusCode::OK);
-    let seg = h.get(&format!("{base}1.m4s"), Some(&admin)).await;
+    let seg = h.get(&format!("{base}1.m4s"), Some(admin)).await;
     assert_eq!(seg.status, StatusCode::OK);
     assert_eq!(seg.headers[header::CONTENT_TYPE], "video/mp4");
     let tracks = truckbed_transcode::mp4::parse_init(&init.body);
@@ -666,39 +789,54 @@ async fn hls_playback_end_to_end() {
         "segment 1 starts at the second keyframe: {start}"
     );
     assert_eq!(
-        h.get(&format!("{base}9999.m4s"), Some(&admin)).await.status,
+        h.get(&format!("{base}9999.m4s"), Some(admin)).await.status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
         h.get(
             &format!("/api/v1/playback/{session}/other/index.m3u8"),
-            Some(&admin)
+            Some(admin)
         )
         .await
         .status,
         StatusCode::NOT_FOUND
     );
+    h.state.transcoder.stop_all().await;
+}
 
-    // Other users can't see it; admins can list it.
-    h.post(
-        "/api/v1/users",
-        Some(&admin),
-        json!({"username": "guest", "password": "guest password", "allLibraries": true}),
-    )
-    .await;
-    let guest = h.login("guest", "guest password").await.json_ok()["token"]
-        .as_str()
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_sessions_are_private_listed_for_admins_and_stoppable() {
+    let s = Samples::new().await;
+    let (h, admin, guest) = (&s.h, &s.admin, &s.guest);
+    let browser = browser_caps();
+    let one = s.find("Test Pattern One");
+    let info = s.play(one, admin, json!({"capabilities": browser})).await;
+    assert_eq!(info["mode"], "remux");
+    let session = info["sessionId"].as_str().unwrap().to_owned();
+    let url = info["url"].as_str().unwrap().to_owned();
+    // The player fetches the copy's playlist, so the list shows that rendition.
+    let master = String::from_utf8(h.get(&url, Some(admin)).await.body).unwrap();
+    let variant = master
+        .lines()
+        .find(|l| l.ends_with("index.m3u8"))
         .unwrap()
         .to_owned();
+    let index = h
+        .get(
+            &format!("/api/v1/playback/{session}/{variant}"),
+            Some(admin),
+        )
+        .await;
+    assert_eq!(index.status, StatusCode::OK);
+
+    // Other users can't see it; admins can list it.
+    assert_eq!(h.get(&url, Some(guest)).await.status, StatusCode::NOT_FOUND);
     assert_eq!(
-        h.get(&url, Some(&guest)).await.status,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        h.get("/api/v1/playback", Some(&guest)).await.status,
+        h.get("/api/v1/playback", Some(guest)).await.status,
         StatusCode::FORBIDDEN
     );
-    let list = h.get("/api/v1/playback", Some(&admin)).await.json_ok();
+    let list = h.get("/api/v1/playback", Some(admin)).await.json_ok();
     assert_eq!(list[0]["id"], session.as_str());
     assert_eq!(list[0]["mode"], "remux");
 
@@ -706,23 +844,29 @@ async fn hls_playback_end_to_end() {
         .send(
             Method::DELETE,
             &format!("/api/v1/playback/{session}"),
-            Some(&admin),
+            Some(admin),
             None,
             &[],
         )
         .await;
     assert_eq!(stop.status, StatusCode::NO_CONTENT);
-    assert_eq!(
-        h.get(&url, Some(&admin)).await.status,
-        StatusCode::NOT_FOUND
-    );
+    assert_eq!(h.get(&url, Some(admin)).await.status, StatusCode::NOT_FOUND);
+    h.state.transcoder.stop_all().await;
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_legacy_codec_is_transcoded_from_mid_file() {
+    let s = Samples::new().await;
+    let (h, guest) = (&s.h, &s.guest);
+    let browser = browser_caps();
 
     // MPEG-4 Part 2 in AVI: transcoded, starting mid-file.
-    let legacy = find("Legacy Codec Test");
+    let legacy = s.find("Legacy Codec Test");
     let info = h
         .post(
             &format!("/api/v1/items/{legacy}/playback"),
-            Some(&guest),
+            Some(guest),
             json!({"capabilities": browser, "startMs": 12_500}),
         )
         .await
@@ -731,15 +875,24 @@ async fn hls_playback_end_to_end() {
     assert_eq!(info["video"]["codec"], "h264");
     assert_eq!(info["encoder"], "software");
     let url = info["url"].as_str().unwrap();
-    let master = String::from_utf8(h.get(url, Some(&guest)).await.body).unwrap();
+    let master = String::from_utf8(h.get(url, Some(guest)).await.body).unwrap();
     assert!(master.contains("CODECS=\"avc1."), "{master}");
+    h.state.transcoder.stop_all().await;
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn direct_play_is_a_session_kept_by_reports_and_ended_by_a_replacement_or_a_stop() {
+    let s = Samples::new().await;
+    let (h, admin, guest) = (&s.h, &s.admin, &s.guest);
+    let one = s.find("Test Pattern One");
 
     // Direct play stays direct.
-    let mp4 = json!({"containers": ["mkv"], "videoCodecs": ["h264"], "audioCodecs": ["aac"], "hls": false});
+    let mp4 = mkv_caps();
     let info = h
         .post(
             &format!("/api/v1/items/{one}/playback"),
-            Some(&guest),
+            Some(guest),
             json!({"capabilities": mp4}),
         )
         .await
@@ -753,7 +906,7 @@ async fn hls_playback_end_to_end() {
     let direct = info["sessionId"].as_str().unwrap().to_owned();
     assert!(direct_url.ends_with(&format!("&session={direct}")));
     let mut bus = h.state.bus.subscribe();
-    let list = h.get("/api/v1/playback", Some(&admin)).await.json_ok();
+    let list = h.get("/api/v1/playback", Some(admin)).await.json_ok();
     let row = list
         .as_array()
         .unwrap()
@@ -772,7 +925,7 @@ async fn hls_playback_end_to_end() {
     let report = async |session: &str, state: &str| {
         h.post(
             &format!("/api/v1/items/{one}/progress"),
-            Some(&guest),
+            Some(guest),
             json!({"positionMs": 4_000, "sessionId": session, "state": state}),
         )
         .await
@@ -782,19 +935,16 @@ async fn hls_playback_end_to_end() {
     assert_eq!(report(&direct, "paused").await["sessionEnded"], false);
     assert_eq!(report(&direct, "playing").await["sessionEnded"], false);
     let own = h
-        .get(&format!("/api/v1/playback/{direct}"), Some(&guest))
+        .get(&format!("/api/v1/playback/{direct}"), Some(guest))
         .await
         .json_ok();
     assert_eq!(own["mode"], "direct");
-    assert_eq!(
-        h.get(&direct_url, Some(&guest)).await.status,
-        StatusCode::OK
-    );
+    assert_eq!(h.get(&direct_url, Some(guest)).await.status, StatusCode::OK);
     // A change of track that stays direct carries the playback on under a new session.
     let again = h
         .post(
             &format!("/api/v1/items/{one}/playback"),
-            Some(&guest),
+            Some(guest),
             json!({"capabilities": mp4, "replacesSession": direct}),
         )
         .await
@@ -802,7 +952,7 @@ async fn hls_playback_end_to_end() {
     let carried = again["sessionId"].as_str().unwrap().to_owned();
     assert_ne!(carried, direct);
     assert_eq!(
-        h.get(&direct_url, Some(&guest)).await.status,
+        h.get(&direct_url, Some(guest)).await.status,
         StatusCode::NOT_FOUND,
         "the replaced session's URL"
     );
@@ -817,14 +967,14 @@ async fn hls_playback_end_to_end() {
         .send(
             Method::DELETE,
             &format!("/api/v1/playback/{carried}"),
-            Some(&admin),
+            Some(admin),
             None,
             &[],
         )
         .await;
     assert_eq!(stop.status, StatusCode::NO_CONTENT);
     assert_eq!(
-        h.get(again["url"].as_str().unwrap(), Some(&guest))
+        h.get(again["url"].as_str().unwrap(), Some(guest))
             .await
             .status,
         StatusCode::NOT_FOUND
@@ -856,13 +1006,22 @@ async fn hls_playback_end_to_end() {
         ],
         "one playback: paused, resumed, stopped; the replacement is neither a stop nor a start"
     );
+    h.state.transcoder.stop_all().await;
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn adaptive_playback_of_a_direct_file_is_repackaged_with_lower_renditions() {
+    let s = Samples::new().await;
+    let (h, guest) = (&s.h, &s.guest);
+    let one = s.find("Test Pattern One");
 
     // Unless the player asks for qualities to switch between: then it's repackaged, with
     // lower renditions under the copy.
     let adaptive = h
         .post(
             &format!("/api/v1/items/{one}/playback"),
-            Some(&guest),
+            Some(guest),
             json!({"capabilities": {"containers": ["mkv"], "videoCodecs": ["h264"], "audioCodecs": ["aac"]}, "adaptive": true}),
         )
         .await.json_ok();
@@ -870,7 +1029,7 @@ async fn hls_playback_end_to_end() {
     assert_eq!(adaptive["reasons"], json!(["adaptive_requested"]));
     let session = adaptive["sessionId"].as_str().unwrap().to_owned();
     let master = String::from_utf8(
-        h.get(adaptive["url"].as_str().unwrap(), Some(&guest))
+        h.get(adaptive["url"].as_str().unwrap(), Some(guest))
             .await
             .body,
     )
@@ -880,12 +1039,24 @@ async fn hls_playback_end_to_end() {
         .send(
             Method::DELETE,
             &format!("/api/v1/playback/{session}"),
-            Some(&guest),
+            Some(guest),
             None,
             &[],
         )
         .await;
     assert_eq!(stop.status, StatusCode::NO_CONTENT);
+    h.state.transcoder.stop_all().await;
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn text_subtitles_are_listed_with_playback_and_served_as_webvtt() {
+    let s = Samples::new().await;
+    let (h, guest) = (&s.h, &s.guest);
+    let one = s.find("Test Pattern One");
+    let mp4 = mkv_caps();
+    let info = s.play(one, guest, json!({"capabilities": mp4})).await;
+    assert_eq!(info["mode"], "direct");
 
     // Subtitles: listed with the playback info, text ones as WebVTT.
     let subs = &info["subtitles"];
@@ -900,7 +1071,7 @@ async fn hls_playback_end_to_end() {
     assert!(keys[1].starts_with('x'));
     assert_eq!(subs[1]["language"], "spa");
     for track in subs.as_array().unwrap() {
-        let r = h.get(track["url"].as_str().unwrap(), Some(&guest)).await;
+        let r = h.get(track["url"].as_str().unwrap(), Some(guest)).await;
         assert_eq!(r.status, StatusCode::OK);
         assert!(
             r.headers[header::CONTENT_TYPE]
@@ -914,7 +1085,7 @@ async fn hls_playback_end_to_end() {
     let missing = h
         .get(
             &format!("/api/v1/items/{one}/files/{file_id}/subtitles/s0.vtt"),
-            Some(&guest),
+            Some(guest),
         )
         .await;
     assert_eq!(
@@ -922,13 +1093,22 @@ async fn hls_playback_end_to_end() {
         StatusCode::NOT_FOUND,
         "a video stream isn't a subtitle"
     );
+    h.state.transcoder.stop_all().await;
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn image_subtitles_have_no_webvtt_and_are_burned_in_on_request() {
+    let s = Samples::new().await;
+    let (h, guest) = (&s.h, &s.guest);
+    let browser = browser_caps();
 
     // Image subtitles: no WebVTT, burned in on request.
-    let st = find("Subtitle Test");
+    let st = s.find("Subtitle Test");
     let info = h
         .post(
             &format!("/api/v1/items/{st}/playback"),
-            Some(&guest),
+            Some(guest),
             json!({"capabilities": browser}),
         )
         .await
@@ -945,7 +1125,7 @@ async fn hls_playback_end_to_end() {
                 "/api/v1/items/{st}/files/{file_id}/subtitles/{}.vtt",
                 pgs["key"].as_str().unwrap()
             ),
-            Some(&guest),
+            Some(guest),
         )
         .await;
     assert_eq!(image_vtt.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -957,7 +1137,7 @@ async fn hls_playback_end_to_end() {
         let info = h
             .post(
                 &format!("/api/v1/items/{st}/playback"),
-                Some(&guest),
+                Some(guest),
                 json!({"capabilities": browser, "burnSubtitle": key, "subtitleOffsetMs": 1500}),
             )
             .await
@@ -970,13 +1150,13 @@ async fn hls_playback_end_to_end() {
                 .unwrap()
                 .contains(&json!("subtitle_burn_in"))
         );
-        let master = h.get(info["url"].as_str().unwrap(), Some(&guest)).await;
+        let master = h.get(info["url"].as_str().unwrap(), Some(guest)).await;
         assert_eq!(master.status, StatusCode::OK, "{key}");
     }
     let out_of_range = h
         .post(
             &format!("/api/v1/items/{st}/playback"),
-            Some(&guest),
+            Some(guest),
             json!({"capabilities": browser, "burnSubtitle": pgs["key"], "subtitleOffsetMs": 700_000}),
         )
         .await;
@@ -985,33 +1165,44 @@ async fn hls_playback_end_to_end() {
         let r = h
             .post(
                 &format!("/api/v1/items/{st}/playback"),
-                Some(&guest),
+                Some(guest),
                 json!({"capabilities": browser, "burnSubtitle": bad}),
             )
             .await;
         assert!(r.status.is_client_error(), "{bad}: {}", r.status);
     }
+    h.state.transcoder.stop_all().await;
+}
 
-    // A player that draws ASS and PGS itself gets the originals, not burn-in.
-    let native = json!({
-        "containers": ["mp4"], "videoCodecs": ["h264"], "audioCodecs": ["aac"], "hls": true,
-        "subtitleFormats": ["ass", "pgs"]
-    });
-    let info = h
-        .post(
-            &format!("/api/v1/items/{st}/playback"),
-            Some(&guest),
+/// Starts "Subtitle Test" for the guest on a player that draws ASS and PGS itself, with a
+/// stream token. Returns the playback info and the PGS and ASS tracks' original URLs.
+async fn native_subtitle_playback(s: &Samples) -> (Value, String, String) {
+    let st = s.find("Subtitle Test");
+    let native = native_subtitle_caps();
+    let info = s
+        .play(
+            st,
+            &s.guest,
             json!({"capabilities": native, "streamToken": true}),
         )
-        .await
-        .json_ok();
-    let token = info["streamToken"].as_str().unwrap().to_owned();
-    let session = info["sessionId"].as_str().unwrap().to_owned();
+        .await;
     let subs = info["subtitles"].as_array().unwrap().clone();
     let pgs = subs.iter().find(|s| s["format"] == "image").unwrap();
     let ass = subs.iter().find(|s| s["codec"] == "ass").unwrap();
     let pgs_url = pgs["nativeUrl"].as_str().unwrap().to_owned();
     let ass_url = ass["nativeUrl"].as_str().unwrap().to_owned();
+    (info, pgs_url, ass_url)
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_player_that_draws_subtitles_gets_the_originals() {
+    let s = Samples::new().await;
+    let (h, guest) = (&s.h, &s.guest);
+
+    // A player that draws ASS and PGS itself gets the originals, not burn-in.
+    let (info, pgs_url, ass_url) = native_subtitle_playback(&s).await;
+    let subs = info["subtitles"].as_array().unwrap().clone();
     assert!(
         pgs_url.ends_with(".sup") && ass_url.ends_with(".ass"),
         "{subs:?}"
@@ -1021,13 +1212,13 @@ async fn hls_playback_end_to_end() {
             .filter(|s| s["codec"] == "subrip")
             .all(|s| s["nativeUrl"].is_null())
     );
-    let sup = h.get(&pgs_url, Some(&guest)).await;
+    let sup = h.get(&pgs_url, Some(guest)).await;
     assert_eq!(sup.status, StatusCode::OK);
     assert!(
         sup.body.starts_with(b"PG"),
         "a .sup starts with a PG segment header"
     );
-    let ass_file = h.get(&ass_url, Some(&guest)).await;
+    let ass_file = h.get(&ass_url, Some(guest)).await;
     assert_eq!(ass_file.status, StatusCode::OK);
     assert!(
         String::from_utf8(ass_file.body)
@@ -1037,9 +1228,26 @@ async fn hls_playback_end_to_end() {
     // Originals only in their own format.
     let wrong = pgs_url.replace(".sup", ".ass");
     assert_eq!(
-        h.get(&wrong, Some(&guest)).await.status,
+        h.get(&wrong, Some(guest)).await.status,
         StatusCode::NOT_FOUND
     );
+    h.state.transcoder.stop_all().await;
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_stream_token_opens_only_its_own_playback_until_it_ends() {
+    let s = Samples::new().await;
+    let (h, guest) = (&s.h, &s.guest);
+    let one = s.find("Test Pattern One");
+    let st = s.find("Subtitle Test");
+    let direct = s
+        .play(one, guest, json!({"capabilities": mkv_caps()}))
+        .await;
+    let file_id = direct["fileId"].as_i64().unwrap();
+    let (info, pgs_url, _) = native_subtitle_playback(&s).await;
+    let token = info["streamToken"].as_str().unwrap().to_owned();
+    let session = info["sessionId"].as_str().unwrap().to_owned();
 
     // Stream tokens: no cookie or header, only `?st=`, and only this playback's URLs.
     let master = h
@@ -1102,7 +1310,7 @@ async fn hls_playback_end_to_end() {
     h.send(
         Method::DELETE,
         &format!("/api/v1/playback/{session}"),
-        Some(&guest),
+        Some(guest),
         None,
         &[],
     )
@@ -1113,11 +1321,22 @@ async fn hls_playback_end_to_end() {
             .status,
         StatusCode::UNAUTHORIZED
     );
+    h.state.transcoder.stop_all().await;
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_direct_play_stream_token_covers_its_file_and_is_issued_only_on_request() {
+    let s = Samples::new().await;
+    let (h, guest) = (&s.h, &s.guest);
+    let one = s.find("Test Pattern One");
+    let mp4 = mkv_caps();
+
     // Direct play: the token covers the file it was issued for.
     let info = h
         .post(
             &format!("/api/v1/items/{one}/playback"),
-            Some(&guest),
+            Some(guest),
             json!({"capabilities": mp4, "streamToken": true}),
         )
         .await
@@ -1135,7 +1354,7 @@ async fn hls_playback_end_to_end() {
     let info = h
         .post(
             &format!("/api/v1/items/{one}/playback"),
-            Some(&guest),
+            Some(guest),
             json!({"capabilities": mp4}),
         )
         .await
@@ -1922,14 +2141,12 @@ async fn library_filters_similar_and_bad_params() {
     );
 }
 
-#[tokio::test]
-async fn devices_logs_problems_bulk_and_live_events() {
-    use truckbed_events::logs::LogLevel;
-    let h = Harness::new().await;
-    let admin = h.admin().await;
+/// A user "sam", signed in on two devices ("Phone" and "TV"). Returns sam's id and the
+/// two tokens.
+async fn sam_on_two_devices(h: &Harness, admin: &str) -> (i64, String, String) {
     h.post(
         "/api/v1/users",
-        Some(&admin),
+        Some(admin),
         json!({"username": "sam", "password": "sam password 1", "allLibraries": true}),
     )
     .await;
@@ -1948,6 +2165,23 @@ async fn devices_logs_problems_bulk_and_live_events() {
         .as_str()
         .unwrap()
         .to_owned();
+    let users = h.get("/api/v1/users", Some(admin)).await.json_ok();
+    let sam = users
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["username"] == "sam")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    (sam, phone, tv)
+}
+
+#[tokio::test]
+async fn devices_are_listed_and_signed_out() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (sam, phone, tv) = sam_on_two_devices(&h, &admin).await;
 
     // Devices: yours, the current one marked; sign out one, then (admin) all.
     let mine = h.get("/api/v1/me/sessions", Some(&tv)).await.json_ok();
@@ -1985,15 +2219,6 @@ async fn devices_logs_problems_bulk_and_live_events() {
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "someone else's session");
-    let users = h.get("/api/v1/users", Some(&admin)).await.json_ok();
-    let sam = users
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|u| u["username"] == "sam")
-        .unwrap()["id"]
-        .as_i64()
-        .unwrap();
     let listed = h
         .get(&format!("/api/v1/users/{sam}/sessions"), Some(&admin))
         .await
@@ -2005,6 +2230,13 @@ async fn devices_logs_problems_bulk_and_live_events() {
             .status,
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn live_events_carry_only_your_own_and_end_when_you_are_signed_out() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (sam, _phone, tv) = sam_on_two_devices(&h, &admin).await;
 
     // Live events: the user sees their own watch state, not other users'.
     let req = Request::builder()
@@ -2067,6 +2299,13 @@ async fn devices_logs_problems_bulk_and_live_events() {
         h.get("/api/v1/events", Some(&tv)).await.status,
         StatusCode::UNAUTHORIZED
     );
+}
+
+#[tokio::test]
+async fn logs_are_filtered_by_level_and_text() {
+    use truckbed_events::logs::LogLevel;
+    let h = Harness::new().await;
+    let admin = h.admin().await;
 
     // Logs: filtered by level and text; admins only.
     h.state
@@ -2102,6 +2341,13 @@ async fn devices_logs_problems_bulk_and_live_events() {
             .iter()
             .all(|l| l["seq"].as_u64().unwrap() > seq)
     );
+}
+
+#[tokio::test]
+async fn problems_name_a_missing_library_folder_and_logged_errors() {
+    use truckbed_events::logs::LogLevel;
+    let h = Harness::new().await;
+    let admin = h.admin().await;
 
     // Problems: a library folder that disappeared, and errors in the log.
     assert_eq!(
@@ -2138,27 +2384,30 @@ async fn devices_logs_problems_bulk_and_live_events() {
     assert_eq!(problems[0]["params"]["library"], "Films");
     assert_eq!(problems[1]["code"], "errors_logged");
     assert_eq!(problems[1]["params"]["count"], "1");
+}
 
-    // Bulk: carries on past failures and reports them.
-    let library: i64 = sqlx::query_scalar("SELECT id FROM libraries WHERE name = 'Films'")
-        .fetch_one(h.state.db.pool())
-        .await
-        .unwrap();
-
-    // Files the last scan couldn't handle: a warning until a clean scan. (Wait for the scan
-    // that creating the library queued, so it doesn't overwrite the count.)
-    wait_for(
-        "the new library's first scan",
-        Duration::from_secs(5),
-        async || {
-            let lib = truckbed_db::libraries::get(&h.state.db, library).await;
-            match lib.unwrap().unwrap().last_scan_at {
-                Some(_) => Ok(()),
-                None => Err("not scanned yet".into()),
-            }
-        },
+/// A movie library "Films" over an empty folder, created without a scan, so the test's own
+/// rows stay. Returns its id and the folder.
+async fn films_library(h: &Harness) -> (i64, tempfile::TempDir) {
+    let folder = tempfile::tempdir().unwrap();
+    let library = truckbed_db::libraries::create(
+        &h.state.db,
+        "Films",
+        truckbed_core::model::LibraryKind::Movies,
+        &[folder.path().to_string_lossy().into_owned()],
     )
-    .await;
+    .await
+    .unwrap();
+    (library, folder)
+}
+
+#[tokio::test]
+async fn scan_failures_are_a_warning_until_a_clean_scan() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (library, _folder) = films_library(&h).await;
+
+    // Files the last scan couldn't handle: a warning until a clean scan.
     truckbed_db::libraries::set_scanned(&h.state.db, library, 2)
         .await
         .unwrap();
@@ -2187,6 +2436,13 @@ async fn devices_logs_problems_bulk_and_live_events() {
         !problems.to_string().contains("scan_failures"),
         "{problems}"
     );
+}
+
+#[tokio::test]
+async fn bulk_actions_carry_on_past_failures_and_report_them() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (library, _folder) = films_library(&h).await;
 
     let movie: i64 = sqlx::query_scalar("INSERT INTO items (library_id, kind, identity, title, sort_title, created_at, updated_at) VALUES (?, 'movie', 'm', 'Movie', 'movie', 0, 0) RETURNING id")
         .bind(library)
@@ -2229,13 +2485,17 @@ async fn devices_logs_problems_bulk_and_live_events() {
         .status,
         StatusCode::BAD_REQUEST
     );
+}
 
-    // Active sessions now name the user and title (none running here).
+#[tokio::test]
+async fn the_playback_list_is_empty_when_nothing_plays() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    // Active sessions name the user and title (none running here).
     assert_eq!(
         h.get("/api/v1/playback", Some(&admin)).await.json_ok(),
         json!([])
     );
-    h.state.transcoder.stop_all().await;
 }
 
 #[tokio::test]

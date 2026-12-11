@@ -41,8 +41,25 @@ const MAX_CONSECUTIVE_TRAPS: u32 = 3;
 /// Events waiting for one plugin; beyond this they're dropped (with a warning).
 const EVENT_QUEUE: usize = 256;
 
-/// A plugin's settings as the server stores them (before defaults and checks).
+/// A plugin's settings as the server stores them (before defaults and checks). It may block
+/// (the server's reads its config file): the host calls it through [`read_settings`].
 pub type SettingsSource = Arc<dyn Fn(&str) -> Map<String, Value> + Send + Sync>;
+
+/// Asks `source` for plugin `id`'s settings on a blocking thread, so a slow read doesn't
+/// hold up the async workers. A panic in `source` is passed on to the caller; the only
+/// error is the runtime shutting down mid-read.
+pub async fn read_settings(
+    source: &SettingsSource,
+    id: &str,
+) -> Result<Map<String, Value>, String> {
+    let source = source.clone();
+    let id = id.to_owned();
+    match tokio::task::spawn_blocking(move || source(&id)).await {
+        Ok(settings) => Ok(settings),
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        Err(e) => Err(format!("cannot read its settings: {e}")),
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum PluginError {
@@ -332,7 +349,7 @@ impl PluginHost {
         let Some(plugin) = self.loaded(id) else {
             return;
         };
-        let resolved = self.inner.resolve_settings(&plugin.manifest);
+        let resolved = self.inner.resolve_settings(&plugin.manifest).await;
         plugin.status.lock().expect("status lock").settings = resolved;
         *plugin.sandbox.lock().await = None;
     }
@@ -657,7 +674,7 @@ impl Inner {
         let manifest_json = serde_json::to_string(&manifest).expect("manifest serializes");
         let row = db::upsert(&self.db, &manifest.id, &manifest.version, &manifest_json).await?;
         let granted: Capabilities = serde_json::from_str(&row.granted).unwrap_or_default();
-        let settings = self.resolve_settings(&manifest);
+        let settings = self.resolve_settings(&manifest).await;
         let capabilities = manifest.capabilities.clone();
         #[cfg(feature = "test-hosts")]
         let capabilities = Capabilities {
@@ -699,8 +716,8 @@ impl Inner {
         Ok(loaded)
     }
 
-    fn resolve_settings(&self, manifest: &Manifest) -> Result<Value, String> {
-        let raw = (self.settings)(&manifest.id);
+    async fn resolve_settings(&self, manifest: &Manifest) -> Result<Value, String> {
+        let raw = read_settings(&self.settings, &manifest.id).await?;
         settings::resolve(manifest.settings.as_ref(), &raw)
             .map_err(|e| format!("invalid settings: {e}"))
     }
@@ -1039,5 +1056,38 @@ mod tests {
             error: String::new(),
         };
         assert_eq!(event_kind(&stopped), "plugin_stopped");
+    }
+
+    /// A source that blocks until a task on the same runtime has run: called on the
+    /// runtime's only thread it would wait out its timeout instead.
+    #[tokio::test]
+    async fn settings_are_read_off_the_async_thread() {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let rx = Mutex::new(rx);
+        let source: SettingsSource = Arc::new(move |id| {
+            let ran = rx
+                .lock()
+                .expect("receiver lock")
+                .recv_timeout(Duration::from_secs(10))
+                .is_ok();
+            let mut settings = Map::new();
+            settings.insert("id".into(), id.into());
+            settings.insert("other_tasks_ran".into(), ran.into());
+            settings
+        });
+        tokio::spawn(async move { tx.send(()) });
+        let settings = read_settings(&source, "probe").await.expect("read");
+        assert_eq!(settings["id"], "probe");
+        assert_eq!(
+            settings["other_tasks_ran"], true,
+            "the runtime kept running other tasks while the source read"
+        );
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "the source failed")]
+    async fn a_panic_in_the_settings_source_reaches_the_caller() {
+        let source: SettingsSource = Arc::new(|_| panic!("the source failed"));
+        let _ = read_settings(&source, "probe").await;
     }
 }

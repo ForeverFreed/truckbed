@@ -715,7 +715,7 @@ pub(crate) async fn stored_passkeys(
 pub struct PasskeyFinishRequest {
     pub ceremony: String,
     /// The `PublicKeyCredential` from the browser, binary fields as base64url.
-    #[schema(value_type = Object)]
+    #[schema(value_type = HashMap<String, Value>)]
     pub credential: Value,
     pub device_name: Option<String>,
 }

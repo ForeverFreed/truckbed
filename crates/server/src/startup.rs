@@ -190,6 +190,7 @@ pub async fn start(
         encoder,
         fallback,
     )
+    .await
     .context("cannot prepare the transcode folder")?;
     match tokio::process::Command::new(&transcoding.ffmpeg_path)
         .arg("-version")
@@ -304,30 +305,19 @@ pub async fn start(
 }
 
 /// Reads a plugin's `[plugin.<id>]` settings from the config file each time the plugin host
-/// asks (when the plugin starts or its settings change). The host asks from async code, so
-/// the file is read with [`tokio::task::block_in_place`] wherever that is allowed (a
-/// multi-threaded runtime), which moves the worker's other tasks elsewhere meanwhile.
+/// asks (when the plugin starts or its settings change). The read blocks: the host makes it
+/// on a blocking thread ([`truckbed_plugin_host::read_settings`]).
 fn plugin_settings_source(
     registry: Arc<truckbed_settings::SettingsRegistry>,
     config_file: PathBuf,
 ) -> truckbed_plugin_host::SettingsSource {
     Arc::new(move |id| {
-        let read = || {
-            registry
-                .table(Some(&config_file), "plugin", id)
-                .unwrap_or_else(|e| {
-                    tracing::warn!(plugin = id, "cannot read the plugin's settings: {e}");
-                    Default::default()
-                })
-        };
-        match tokio::runtime::Handle::try_current() {
-            Ok(runtime)
-                if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread =>
-            {
-                tokio::task::block_in_place(read)
-            }
-            _ => read(),
-        }
+        registry
+            .table(Some(&config_file), "plugin", id)
+            .unwrap_or_else(|e| {
+                tracing::warn!(plugin = id, "cannot read the plugin's settings: {e}");
+                Default::default()
+            })
     })
 }
 
@@ -633,27 +623,36 @@ mod tests {
         assert!(info.encode_codecs[0].off);
     }
 
-    fn read_plugin_settings() {
+    fn plugin_settings_file() -> (tempfile::TempDir, truckbed_plugin_host::SettingsSource) {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("truckbed.toml");
         std::fs::write(&file, "[plugin.probe]\ngreeting = \"hi\"\n").unwrap();
         let source = plugin_settings_source(Arc::new(crate::config::registry()), file);
-        assert_eq!(source("probe")["greeting"], "hi");
-        assert!(source("other").is_empty());
+        (dir, source)
+    }
+
+    /// The way the plugin host asks for a plugin's settings.
+    async fn read_plugin_settings() {
+        let (_dir, source) = plugin_settings_file();
+        let read = |id| truckbed_plugin_host::read_settings(&source, id);
+        assert_eq!(read("probe").await.unwrap()["greeting"], "hi");
+        assert!(read("other").await.unwrap().is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn plugin_settings_are_read_on_a_multi_threaded_runtime() {
-        read_plugin_settings();
+        read_plugin_settings().await;
     }
 
     #[tokio::test]
     async fn plugin_settings_are_read_on_a_single_threaded_runtime() {
-        read_plugin_settings();
+        read_plugin_settings().await;
     }
 
     #[test]
     fn plugin_settings_are_read_outside_a_runtime() {
-        read_plugin_settings();
+        let (_dir, source) = plugin_settings_file();
+        assert_eq!(source("probe")["greeting"], "hi");
+        assert!(source("other").is_empty());
     }
 }

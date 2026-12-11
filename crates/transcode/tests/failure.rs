@@ -50,7 +50,7 @@ fn spec() -> SessionSpec {
     }
 }
 
-fn manager(
+async fn manager(
     work: &std::path::Path,
     ffmpeg: &str,
 ) -> (TranscodeManager, Arc<Mutex<Vec<TranscodeFailure>>>) {
@@ -65,6 +65,7 @@ fn manager(
             preset: "ultrafast".into(),
         }),
     )
+    .await
     .unwrap();
     let failures = Arc::new(Mutex::new(Vec::new()));
     let seen = failures.clone();
@@ -81,7 +82,8 @@ async fn a_failed_conversion_is_reported_once() {
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/failing-ffmpeg.sh"
         ),
-    );
+    )
+    .await;
     let session = m.create(spec()).await.unwrap();
     // The player waits for the first segment and is told it failed.
     let first = session.init_segment().await;
@@ -105,7 +107,7 @@ async fn a_failed_conversion_is_reported_once() {
 #[tokio::test]
 async fn an_encoder_that_cant_start_is_reported() {
     let work = tempfile::tempdir().unwrap();
-    let (m, failures) = manager(work.path(), "/nonexistent/ffmpeg");
+    let (m, failures) = manager(work.path(), "/nonexistent/ffmpeg").await;
     let err = m
         .create(spec())
         .await
@@ -133,7 +135,8 @@ async fn a_conversion_that_runs_is_not_reported() {
     let (m, failures) = manager(
         work.path(),
         concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/idle-ffmpeg.sh"),
-    );
+    )
+    .await;
     let session = m.create(spec()).await.unwrap();
     m.stop(&session.id).await;
     assert!(failures.lock().unwrap().is_empty());

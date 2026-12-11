@@ -103,14 +103,13 @@ export async function pollQuickConnect(secret: string, signal: AbortSignal): Pro
 }
 
 // ---- passkeys (sign-in) ----------------------------------------------------------------
-// (The schema types the credential as an empty object; it's the browser's credential JSON.)
 
 export function startPasskeySignIn(mfaToken: string | null) {
   return call(api.POST("/api/v1/auth/passkey/start", { body: { mfaToken } }));
 }
 
 export function finishPasskeySignIn(ceremony: string, credential: Record<string, unknown>, deviceName: string) {
-  return call(api.POST("/api/v1/auth/passkey/finish", { body: { ceremony, credential: credential as never, deviceName } }));
+  return call(api.POST("/api/v1/auth/passkey/finish", { body: { ceremony, credential, deviceName } }));
 }
 
 // ---- my security -----------------------------------------------------------------------
@@ -182,7 +181,7 @@ export function startPasskeyRegistration(password: string) {
 }
 
 export function finishPasskeyRegistration(ceremony: string, credential: Record<string, unknown>, name: string) {
-  return call(api.POST("/api/v1/me/passkeys/finish", { body: { ceremony, credential: credential as never, name } }));
+  return call(api.POST("/api/v1/me/passkeys/finish", { body: { ceremony, credential, name } }));
 }
 
 // ---- admin -----------------------------------------------------------------------------

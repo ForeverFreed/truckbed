@@ -389,6 +389,11 @@ pub struct ScanReport {
 
 /// Writes a plan for library `library_id`. `seen` collects the paths of every file in the
 /// plan, for [`remove_missing`].
+///
+/// Each movie, and each series with its seasons and episodes, is written in one transaction.
+/// What a title adds to `report` and `seen`, and its `item_added` events, follow its commit.
+/// An error stops the scan there: the titles before it stay written, and nothing of the title
+/// that failed is.
 pub async fn apply(
     db: &Db,
     bus: &EventBus,
@@ -398,11 +403,9 @@ pub async fn apply(
     report: &mut ScanReport,
 ) -> Result<(), DbError> {
     for movie in &plan.movies {
-        let id = upsert(
-            db,
-            bus,
-            report,
-            ScannedItem {
+        let mut title = Title::begin(db).await?;
+        let id = title
+            .upsert(ScannedItem {
                 library_id,
                 parent_id: None,
                 kind: ItemKind::Movie,
@@ -412,21 +415,19 @@ pub async fn apply(
                 index_number: None,
                 index_number_end: None,
                 path: Some(&movie.path),
-            },
-        )
-        .await?;
-        store_ids(db, id, &movie.ids).await?;
+            })
+            .await?;
+        title.store_ids(id, &movie.ids).await?;
         for file in &movie.files {
-            store_file(db, id, file, seen, report).await?;
+            title.store_file(id, file).await?;
         }
+        title.commit(bus, seen, report).await?;
     }
 
     for series in &plan.series {
-        let series_id = upsert(
-            db,
-            bus,
-            report,
-            ScannedItem {
+        let mut title = Title::begin(db).await?;
+        let series_id = title
+            .upsert(ScannedItem {
                 library_id,
                 parent_id: None,
                 kind: ItemKind::Series,
@@ -436,42 +437,34 @@ pub async fn apply(
                 index_number: None,
                 index_number_end: None,
                 path: series.path.as_deref(),
-            },
-        )
-        .await?;
-        store_ids(db, series_id, &series.ids).await?;
+            })
+            .await?;
+        title.store_ids(series_id, &series.ids).await?;
         for season in series.seasons.values() {
             let identity = format!("season:{}:{}", series.identity, season.number);
-            let title = if season.number == 0 {
+            let name = if season.number == 0 {
                 "Specials".to_owned()
             } else {
                 format!("Season {}", season.number)
             };
-            let season_id = upsert(
-                db,
-                bus,
-                report,
-                ScannedItem {
+            let season_id = title
+                .upsert(ScannedItem {
                     library_id,
                     parent_id: Some(series_id),
                     kind: ItemKind::Season,
                     identity: &identity,
-                    title: &title,
+                    title: &name,
                     year: None,
                     index_number: Some(season.number),
                     index_number_end: None,
                     path: season.path.as_deref(),
-                },
-            )
-            .await?;
+                })
+                .await?;
             for episode in &season.episodes {
                 let identity = format!("episode:{}", path_string(&episode.file.path));
                 let dir = episode.file.path.parent().map(path_string);
-                let episode_id = upsert(
-                    db,
-                    bus,
-                    report,
-                    ScannedItem {
+                let episode_id = title
+                    .upsert(ScannedItem {
                         library_id,
                         parent_id: Some(season_id),
                         kind: ItemKind::Episode,
@@ -481,69 +474,105 @@ pub async fn apply(
                         index_number: episode.number,
                         index_number_end: episode.number_end,
                         path: dir.as_deref(),
-                    },
-                )
-                .await?;
-                store_file(db, episode_id, &episode.file, seen, report).await?;
+                    })
+                    .await?;
+                title.store_file(episode_id, &episode.file).await?;
             }
         }
+        title.commit(bus, seen, report).await?;
     }
     Ok(())
 }
 
-async fn upsert(
-    db: &Db,
-    bus: &EventBus,
-    report: &mut ScanReport,
-    item: ScannedItem<'_>,
-) -> Result<i64, DbError> {
-    let (id, created) = items::upsert_scanned(db, &item).await?;
-    if created {
-        report.added += 1;
-        report.new_items.push(id);
-        bus.publish(Event::ItemAdded {
-            item_id: id,
-            library_id: item.library_id,
-            kind: item.kind,
-        });
-    }
-    Ok(id)
+/// One title's writes in progress, and what they will add to the scan's report, its seen
+/// paths and its events once they are committed.
+struct Title {
+    batch: items::ScanBatch,
+    added: Vec<Event>,
+    new_items: Vec<i64>,
+    changed_files: Vec<i64>,
+    updated: u64,
+    seen: Vec<String>,
 }
 
-async fn store_ids(db: &Db, item_id: i64, ids: &NameIds) -> Result<(), DbError> {
-    for (provider, value) in [
-        ("tmdb", &ids.tmdb),
-        ("imdb", &ids.imdb),
-        ("tvdb", &ids.tvdb),
-    ] {
-        if let Some(value) = value {
-            items::set_external_id(db, item_id, provider, value).await?;
+impl Title {
+    async fn begin(db: &Db) -> Result<Self, DbError> {
+        Ok(Self {
+            batch: items::ScanBatch::begin(db).await?,
+            added: Vec::new(),
+            new_items: Vec::new(),
+            changed_files: Vec::new(),
+            updated: 0,
+            seen: Vec::new(),
+        })
+    }
+
+    async fn upsert(&mut self, item: ScannedItem<'_>) -> Result<i64, DbError> {
+        let (id, created) = self.batch.upsert_scanned(&item).await?;
+        if created {
+            self.new_items.push(id);
+            self.added.push(Event::ItemAdded {
+                item_id: id,
+                library_id: item.library_id,
+                kind: item.kind,
+            });
         }
+        Ok(id)
     }
-    Ok(())
-}
 
-async fn store_file(
-    db: &Db,
-    item_id: i64,
-    file: &FoundFile,
-    seen: &mut HashSet<String>,
-    report: &mut ScanReport,
-) -> Result<(), DbError> {
-    let path = path_string(&file.path);
-    let size = i64::try_from(file.size).unwrap_or(i64::MAX);
-    let (file_id, change) = items::upsert_file(db, item_id, &path, size, file.mtime_ms).await?;
-    match change {
-        FileChange::Added => report.changed_files.push(file_id),
-        FileChange::Modified => {
-            report.updated += 1;
-            report.changed_files.push(file_id);
+    async fn store_ids(&mut self, item_id: i64, ids: &NameIds) -> Result<(), DbError> {
+        for (provider, value) in [
+            ("tmdb", &ids.tmdb),
+            ("imdb", &ids.imdb),
+            ("tvdb", &ids.tvdb),
+        ] {
+            if let Some(value) = value {
+                self.batch.set_external_id(item_id, provider, value).await?;
+            }
         }
-        FileChange::Unchanged => {}
+        Ok(())
     }
-    items::set_external_subtitles(db, file_id, &file.subtitles).await?;
-    seen.insert(path);
-    Ok(())
+
+    async fn store_file(&mut self, item_id: i64, file: &FoundFile) -> Result<(), DbError> {
+        let path = path_string(&file.path);
+        let size = i64::try_from(file.size).unwrap_or(i64::MAX);
+        let (file_id, change) = self
+            .batch
+            .upsert_file(item_id, &path, size, file.mtime_ms)
+            .await?;
+        match change {
+            FileChange::Added => self.changed_files.push(file_id),
+            FileChange::Modified => {
+                self.updated += 1;
+                self.changed_files.push(file_id);
+            }
+            FileChange::Unchanged => {}
+        }
+        self.batch
+            .set_external_subtitles(file_id, &file.subtitles)
+            .await?;
+        self.seen.push(path);
+        Ok(())
+    }
+
+    /// Commits the title, then counts it and announces its new items.
+    async fn commit(
+        self,
+        bus: &EventBus,
+        seen: &mut HashSet<String>,
+        report: &mut ScanReport,
+    ) -> Result<(), DbError> {
+        self.batch.commit().await?;
+        report.added += self.new_items.len() as u64;
+        report.new_items.extend(self.new_items);
+        report.updated += self.updated;
+        report.changed_files.extend(self.changed_files);
+        seen.extend(self.seen);
+        for event in self.added {
+            bus.publish(event);
+        }
+        Ok(())
+    }
 }
 
 /// Deletes files that are gone from disk, then items left without files.
@@ -740,5 +769,122 @@ mod tests {
             "{:?}",
             walk.errors
         );
+    }
+
+    /// A database that refuses to store a file whose path names "Broken", standing in for
+    /// any write that fails partway through a title. Returns it with a library to scan into.
+    async fn refusing_db(kind: LibraryKind, root: &str) -> (Db, i64) {
+        let db = Db::in_memory().await.unwrap();
+        let library = truckbed_db::libraries::create(&db, "Library", kind, &[root.into()])
+            .await
+            .unwrap();
+        truckbed_db::sqlx::query(
+            "CREATE TRIGGER refuse_broken BEFORE INSERT ON media_files
+             WHEN NEW.path LIKE '%Broken%' BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        (db, library)
+    }
+
+    async fn stored_titles(db: &Db) -> Vec<String> {
+        truckbed_db::sqlx::query_scalar("SELECT title FROM items ORDER BY id")
+            .fetch_all(db.pool())
+            .await
+            .unwrap()
+    }
+
+    fn added_items(rx: &mut truckbed_events::Receiver) -> Vec<i64> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|e| match *e {
+                Event::ItemAdded { item_id, .. } => Some(item_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_movie_is_written_whole_or_not_at_all() {
+        let (db, library) = refusing_db(LibraryKind::Movies, "/m").await;
+        let bus = EventBus::default();
+        let mut rx = bus.subscribe();
+        let alpha = "/m/Alpha (2001)/Alpha.mkv";
+        let plan = plan(
+            LibraryKind::Movies,
+            Path::new("/m"),
+            vec![
+                file(alpha),
+                file("/m/Broken (2002)/Broken.mkv"),
+                file("/m/Gamma (2003)/Gamma.mkv"),
+            ],
+        );
+        let order: Vec<_> = plan.movies.iter().map(|m| m.title.as_str()).collect();
+        assert_eq!(order, ["Alpha", "Broken", "Gamma"], "the plan's order");
+
+        let mut seen = HashSet::new();
+        let mut report = ScanReport::default();
+        let e = apply(&db, &bus, library, &plan, &mut seen, &mut report)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("refused"), "{e}");
+
+        assert_eq!(
+            stored_titles(&db).await,
+            ["Alpha"],
+            "the title before the failure stays, and nothing of the one that failed"
+        );
+        assert_eq!(report.added, 1);
+        assert_eq!(report.new_items.len(), 1);
+        assert_eq!(report.changed_files.len(), 1);
+        assert_eq!(seen, HashSet::from([path_string(Path::new(alpha))]));
+        assert_eq!(
+            added_items(&mut rx),
+            report.new_items,
+            "only committed items are announced"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_series_is_written_whole_or_not_at_all() {
+        let (db, library) = refusing_db(LibraryKind::Shows, "/tv").await;
+        let bus = EventBus::default();
+        let mut rx = bus.subscribe();
+        let plan = plan(
+            LibraryKind::Shows,
+            Path::new("/tv"),
+            vec![
+                file("/tv/Show/Season 01/Show - S01E01.mkv"),
+                file("/tv/Show/Season 01/Show - S01E02 - Broken.mkv"),
+            ],
+        );
+        assert_eq!(plan.series.len(), 1);
+
+        let mut seen = HashSet::new();
+        let mut report = ScanReport::default();
+        let e = apply(&db, &bus, library, &plan, &mut seen, &mut report)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("refused"), "{e}");
+        assert_eq!(stored_titles(&db).await, Vec::<String>::new());
+        assert_eq!(report, ScanReport::default());
+        assert!(seen.is_empty());
+        assert_eq!(added_items(&mut rx), Vec::<i64>::new());
+
+        // Without the refusal the whole series is written, and announced, in one go.
+        truckbed_db::sqlx::query("DROP TRIGGER refuse_broken")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        apply(&db, &bus, library, &plan, &mut seen, &mut report)
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_titles(&db).await,
+            ["Show", "Season 1", "Episode 1", "Broken"]
+        );
+        assert_eq!(report.added, 4);
+        assert_eq!(report.changed_files.len(), 2);
+        assert_eq!(added_items(&mut rx), report.new_items);
     }
 }

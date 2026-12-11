@@ -1961,9 +1961,24 @@ pub struct BulkResult {
 }
 
 /// A request body that is a file sent as it is (`format: binary`), e.g. an image or a plugin.
-#[derive(ToSchema)]
-#[schema(value_type = String, format = Binary)]
 pub struct BinaryBody(#[allow(dead_code)] Vec<u8>);
+
+/// `format: binary` with no `type`: the bytes aren't a JSON string, so a client generator
+/// types them as any value (a `Blob` in the browser) rather than as `string`.
+impl utoipa::PartialSchema for BinaryBody {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, SchemaType};
+        ObjectBuilder::new()
+            .schema_type(SchemaType::AnyValue)
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Binary)))
+            .description(Some(
+                "A request body that is a file sent as it is (`format: binary`), e.g. an image or a plugin.",
+            ))
+            .into()
+    }
+}
+
+impl ToSchema for BinaryBody {}
 
 /// A notification destination (Server → Notifications). Its secret (the webhook URL, bot
 /// token or access token) is never sent back: `secretSet` says whether it has one.

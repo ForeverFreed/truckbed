@@ -2616,7 +2616,7 @@ export interface components {
          * Format: binary
          * @description A request body that is a file sent as it is (`format: binary`), e.g. an image or a plugin.
          */
-        BinaryBody: string;
+        BinaryBody: unknown;
         BrokenPluginDto: {
             error: string;
             file: string;
@@ -3992,13 +3992,17 @@ export interface components {
         PasskeyFinishRequest: {
             ceremony: string;
             /** @description The `PublicKeyCredential` from the browser, binary fields as base64url. */
-            credential: Record<string, never>;
+            credential: {
+                [key: string]: unknown;
+            };
             deviceName?: string | null;
         };
         PasskeyRegisterFinish: {
             ceremony: string;
             /** @description The browser's `PublicKeyCredential`, binary fields as base64url. */
-            credential: Record<string, never>;
+            credential: {
+                [key: string]: unknown;
+            };
             /** @description What to call it, e.g. "Phone". */
             name?: string | null;
         };
