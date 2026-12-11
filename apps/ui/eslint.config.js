@@ -7,7 +7,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "storybook-static", "node_modules", "src/hls-light.d.ts"] },
+  { ignores: ["dist", "node_modules", "src/hls-light.d.ts"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -51,7 +51,7 @@ export default tseslint.config(
     rules: { "no-restricted-globals": "off" },
   },
   {
-    files: ["src/**/*.stories.tsx", "tests/**", "scripts/**", "*.config.{js,ts}", ".storybook/**"],
+    files: ["tests/**", "scripts/**", "*.config.{js,ts}"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { "i18next/no-literal-string": "off" },
   },
