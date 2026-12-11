@@ -415,10 +415,13 @@ pub struct AuthSettings {
 pub enum RequireMfa {
     /// Nobody: it's optional.
     #[default]
+    #[schemars(title = "Optional")]
     Off,
     /// Everyone whose role manages the server.
+    #[schemars(title = "Required for admins")]
     Admins,
     /// Everyone.
+    #[schemars(title = "Required for everyone")]
     Everyone,
 }
 
@@ -490,10 +493,13 @@ pub struct EmailSettings {
 pub enum SmtpSecurity {
     /// STARTTLS (usually port 587).
     #[default]
+    #[schemars(title = "STARTTLS")]
     Starttls,
     /// TLS (usually port 465).
+    #[schemars(title = "TLS")]
     Tls,
     /// None: only for a mail relay on the same machine or network.
+    #[schemars(title = "None")]
     None,
 }
 
@@ -920,8 +926,10 @@ pub struct LoggingSettings {
 #[serde(rename_all = "lowercase")]
 pub enum LogFormat {
     /// Easy to read; coloured in a terminal.
+    #[schemars(title = "Readable")]
     Pretty,
     /// One JSON object per line.
+    #[schemars(title = "JSON")]
     Json,
 }
 
@@ -1011,7 +1019,11 @@ pub struct TranscodingSettings {
     ///
     /// Which AMD or Intel card to use when there are several. Empty: the first one found.
     /// Of several NVIDIA cards, the first is always used.
-    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#graphics-card-device"))]
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-docs" = "settings.md#graphics-card-device",
+        "x-picker" = "graphics-card"
+    ))]
     pub vaapi_device: Option<String>,
     /// Decode on the graphics card
     ///
@@ -1115,12 +1127,16 @@ pub struct TranscodingSettings {
 #[serde(rename_all = "lowercase")]
 pub enum HardwareAcceleration {
     /// Use a graphics card if one works, otherwise the processor.
+    #[schemars(title = "Automatic")]
     Auto,
     /// Always use the processor.
+    #[schemars(title = "Processor only")]
     None,
     /// VAAPI: AMD and Intel graphics cards on Linux. Falls back to the processor.
+    #[schemars(title = "VAAPI (AMD and Intel)")]
     Vaapi,
     /// NVENC: NVIDIA graphics cards. Falls back to the processor.
+    #[schemars(title = "NVENC (NVIDIA)")]
     Nvenc,
 }
 
@@ -1128,14 +1144,23 @@ pub enum HardwareAcceleration {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SoftwarePreset {
+    #[schemars(title = "Ultrafast")]
     Ultrafast,
+    #[schemars(title = "Superfast")]
     Superfast,
+    #[schemars(title = "Very fast")]
     Veryfast,
+    #[schemars(title = "Faster")]
     Faster,
+    #[schemars(title = "Fast")]
     Fast,
+    #[schemars(title = "Medium")]
     Medium,
+    #[schemars(title = "Slow")]
     Slow,
+    #[schemars(title = "Slower")]
     Slower,
+    #[schemars(title = "Very slow")]
     Veryslow,
 }
 

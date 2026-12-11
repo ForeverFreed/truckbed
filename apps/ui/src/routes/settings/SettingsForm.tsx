@@ -495,7 +495,7 @@ function SettingRow({
         error={error}
       >
         {(p) => {
-          if (f.key === "vaapi_device") {
+          if (schema["x-picker"] === "graphics-card") {
             const nodes = [...new Set([...renderNodes, ...(typeof value === "string" && value ? [value] : [])])];
             return (
               <div className={s.input}>
@@ -511,7 +511,7 @@ function SettingRow({
             );
           }
           if (choices) {
-            const options = choices.map((c) => ({ value: c.value, label: c.value, description: c.description }));
+            const options = choices.map((c) => ({ value: c.value, label: c.label, description: c.description }));
             if (isNullable(schema)) options.unshift({ value: UNSET, label: t("settings.notSet"), description: undefined });
             return (
               <div className={s.input}>
@@ -588,7 +588,7 @@ function SettingRow({
         {f.fromEnv ? (
           <Badge tone="info">{t("settings.setBy", { env: schema["x-env"] ?? "" })}</Badge>
         ) : (
-          card ? <CodecDefault /> : <span>{t("settings.default", { value: f.secret ? t("settings.notSet") : formatValue(def, t) })}</span>
+          card ? <CodecDefault /> : <span>{t("settings.default", { value: f.secret ? t("settings.notSet") : (choices?.find((c) => c.value === def)?.label ?? formatValue(def, t)) })}</span>
         )}
         {f.restart && <span>{t("settings.appliesAfterRestart")}</span>}
         {f.rescan && <span>{t("settings.appliesAfterRefresh")}</span>}

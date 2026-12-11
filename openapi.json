@@ -3,6 +3,9 @@
   "info": {
     "title": "TruckBed API",
     "description": "HTTP API of the TruckBed media server. Generated from the server code.",
+    "contact": {
+      "name": "The TruckBed contributors"
+    },
     "license": {
       "name": "GPL-3.0-or-later",
       "identifier": "GPL-3.0-or-later"

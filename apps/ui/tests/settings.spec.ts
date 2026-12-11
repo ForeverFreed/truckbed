@@ -328,6 +328,18 @@ test("a server failure points at the server log only for someone who can read it
   await expect(page.getByText("The server ran into a problem. Try again in a moment, or check the server log.", { exact: true })).toBeVisible();
 });
 
+test("enum settings show their options' titles, and the graphics card device is picked from a list", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/transcoding");
+  const card = page.locator("#setting-transcoding\\.hardware_acceleration");
+  await expect(card).toContainText("Default: Automatic");
+  await expect(card.getByRole("combobox")).toHaveText(/Automatic/);
+  await card.getByRole("combobox").click();
+  await expect(page.getByRole("option", { name: /VAAPI \(AMD and Intel\)/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#setting-transcoding\\.vaapi_device").getByRole("combobox")).toHaveText(/Automatic \(first one found\)/);
+});
+
 test("non-admins have no Server area", async ({ page }, info) => {
   await signIn(page, `viewer-${info.project.name}`);
   await page.goto("/settings/display");
