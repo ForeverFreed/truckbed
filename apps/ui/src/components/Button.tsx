@@ -68,6 +68,7 @@ const ICON_SIZE = { sm: s.iconSm, md: s.iconMd, lg: s.iconLg };
 
 /**
  * Icon-only button: always has an accessible label and a tooltip (DESIGN.md §4.10).
+ * `tooltip={false}` is only for the exceptions §4.10 lists.
  */
 export function IconButton({
   icon,
