@@ -249,10 +249,10 @@ mod tests {
         let noon = get(&db, day).await.unwrap().unwrap();
         assert_eq!(noon.name, "Noon");
         assert_eq!(noon.colors, colors("#ffffff", "#000000"), "colors kept");
-        let grey = colors("#eeeeee", "#111111");
-        assert!(update(&db, day, None, Some(&grey)).await.unwrap());
+        let gray = colors("#eeeeee", "#111111");
+        assert!(update(&db, day, None, Some(&gray)).await.unwrap());
         let noon = get(&db, day).await.unwrap().unwrap();
-        assert_eq!((noon.name.as_str(), &noon.colors), ("Noon", &grey));
+        assert_eq!((noon.name.as_str(), &noon.colors), ("Noon", &gray));
         assert!(!update(&db, day + 100, Some("x"), None).await.unwrap());
 
         assert!(delete(&db, day).await.unwrap());

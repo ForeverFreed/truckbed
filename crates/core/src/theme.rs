@@ -467,8 +467,8 @@ mod tests {
         assert!((contrast("#000000", "#ffffff").unwrap() - 21.0).abs() < 1e-9);
         assert!((contrast("#ffffff", "#ffffff").unwrap() - 1.0).abs() < 1e-9);
         // WCAG's own example: #767676 on white is the lightest gray that passes 4.5:1.
-        let grey = contrast("#767676", "#FFFFFF").unwrap();
-        assert!((4.5..4.6).contains(&grey), "{grey}");
+        let gray = contrast("#767676", "#FFFFFF").unwrap();
+        assert!((4.5..4.6).contains(&gray), "{gray}");
         assert_eq!(contrast("#fff", "#000000"), None);
         assert_eq!(contrast("red", "#000000"), None);
     }

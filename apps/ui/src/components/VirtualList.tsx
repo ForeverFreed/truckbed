@@ -89,10 +89,10 @@ export function VirtualList<T>({
     const rows = virtualizer.measurementsCache;
     const row = rows[from];
     if (!row) return from;
-    const centre = row.start + row.size / 2 + dy;
+    const center = row.start + row.size / 2 + dy;
     let to = from;
-    if (dy > 0) while (to + 1 < rows.length && rows[to + 1]!.start < centre) to += 1;
-    else while (to > 0 && rows[to - 1]!.end > centre) to -= 1;
+    if (dy > 0) while (to + 1 < rows.length && rows[to + 1]!.start < center) to += 1;
+    else while (to > 0 && rows[to - 1]!.end > center) to -= 1;
     return to;
   };
 

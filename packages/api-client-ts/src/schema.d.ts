@@ -3410,7 +3410,7 @@ export interface components {
              * Format: int64
              * @description Files whose tracks are known (or that couldn't be read).
              */
-            analysed: number;
+            analyzed: number;
             /**
              * Format: int64
              * @description Files in every library.
@@ -3426,7 +3426,7 @@ export interface components {
             state: components["schemas"]["IndexState"];
         };
         /** @enum {string} */
-        IndexPhase: "analysing" | "keyframes";
+        IndexPhase: "analyzing" | "keyframes";
         /** @enum {string} */
         IndexState: "running" | "paused" | "done";
         InviteCreated: {

@@ -1653,14 +1653,14 @@ pub async fn set_probe(db: &Db, file_id: i64, probe: &ProbeResult) -> Result<()>
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IndexProgress {
     pub files: u64,
-    pub analysed: u64,
+    pub analyzed: u64,
     pub keyframes: u64,
 }
 
 /// Counts for [`IndexProgress`], matching [`files_needing_probe`] and
 /// [`files_needing_keyframes`].
 pub async fn index_progress(db: &Db) -> Result<IndexProgress> {
-    let (files, analysed, keyframes): (i64, i64, i64) = sqlx::query_as(
+    let (files, analyzed, keyframes): (i64, i64, i64) = sqlx::query_as(
         "SELECT COUNT(*),
                 COALESCE(SUM(NOT (probed_at IS NULL
                                   OR (probe_metadata_at IS NULL AND probe_error IS NULL))), 0),
@@ -1672,7 +1672,7 @@ pub async fn index_progress(db: &Db) -> Result<IndexProgress> {
     .await?;
     Ok(IndexProgress {
         files: files.max(0) as u64,
-        analysed: analysed.max(0) as u64,
+        analyzed: analyzed.max(0) as u64,
         keyframes: keyframes.max(0) as u64,
     })
 }

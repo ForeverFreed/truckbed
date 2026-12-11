@@ -78,7 +78,7 @@ pub enum Phase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IndexPhase {
     /// Tracks, duration and chapters of each file (ffprobe).
-    Analysing,
+    Analyzing,
     /// The keyframes of each video: a read of the whole file.
     Keyframes,
 }
@@ -511,20 +511,20 @@ impl LibraryManager {
         let db = &self.inner.db;
         let generation = self.inner.index_generation.load(Ordering::SeqCst);
         let libs = libraries::list(db).await?;
-        let mut analysed = false;
+        let mut analyzed = false;
         for lib in &libs {
             if self.index_is_paused() {
                 return Ok(true);
             }
             let files = items::files_needing_probe(db, lib.id).await?;
             if !files.is_empty() {
-                self.set_index_phase(Some(IndexPhase::Analysing));
+                self.set_index_phase(Some(IndexPhase::Analyzing));
                 self.probe_files(files, true).await?;
-                analysed = true;
+                analyzed = true;
             }
         }
-        if analysed || !self.inner.options.extract_keyframes {
-            return Ok(analysed);
+        if analyzed || !self.inner.options.extract_keyframes {
+            return Ok(analyzed);
         }
         for lib in &libs {
             for file in items::files_needing_keyframes(db, lib.id).await? {

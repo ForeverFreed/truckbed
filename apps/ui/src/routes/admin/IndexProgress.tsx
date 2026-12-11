@@ -24,7 +24,7 @@ export function IndexProgress({ index }: { index: LibraryActivity["index"] }) {
     done: t("admin.index.stateDone"),
   };
   const rows = [
-    { id: "analysed", label: t("admin.index.analysed"), done: index.analysed },
+    { id: "analyzed", label: t("admin.index.analyzed"), done: index.analyzed },
     ...(index.keyframes == null ? [] : [{ id: "keyframes", label: t("admin.index.keyframes"), done: index.keyframes }]),
   ];
   return (

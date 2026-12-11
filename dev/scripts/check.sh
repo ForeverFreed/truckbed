@@ -56,6 +56,9 @@ quick_part() {
     fi
     echo "Rust $rust, Node $node"
 
+    step "spelling (US English in docs, comments and copy)"
+    dev/scripts/check-spelling.sh
+
     step "rustfmt"
     cargo fmt --all --check
 
@@ -71,8 +74,8 @@ quick_part() {
     cargo deny check licenses bans sources
     cargo deny --manifest-path plugin-api/Cargo.toml check licenses bans sources
     # about.toml (the license notices) lists the same licenses as deny.toml.
-    licences() { sed -n "/^$2 = \\[/,/^\\]/p" "$1" | grep -o '"[^"]*"' | sort; }
-    if ! diff <(licences deny.toml allow) <(licences about.toml accepted); then
+    licenses() { sed -n "/^$2 = \\[/,/^\\]/p" "$1" | grep -o '"[^"]*"' | sort; }
+    if ! diff <(licenses deny.toml allow) <(licenses about.toml accepted); then
         echo "about.toml's accepted list differs from deny.toml's allow list." >&2
         exit 1
     fi

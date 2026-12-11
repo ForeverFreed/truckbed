@@ -10410,10 +10410,10 @@
         "required": [
           "state",
           "files",
-          "analysed"
+          "analyzed"
         ],
         "properties": {
-          "analysed": {
+          "analyzed": {
             "type": "integer",
             "format": "int64",
             "description": "Files whose tracks are known (or that couldn't be read).",
@@ -10453,7 +10453,7 @@
       "IndexPhase": {
         "type": "string",
         "enum": [
-          "analysing",
+          "analyzing",
           "keyframes"
         ]
       },

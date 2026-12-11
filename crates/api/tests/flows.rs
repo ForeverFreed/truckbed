@@ -1445,7 +1445,7 @@ async fn scans_are_quick_and_the_index_can_be_paused() {
     assert_eq!(index["state"], "paused");
     assert_eq!(index["phase"], Value::Null);
     assert_eq!(index["files"], files);
-    assert_eq!(index["analysed"], 0);
+    assert_eq!(index["analyzed"], 0);
     assert_eq!(
         index["keyframes"],
         Value::Null,
@@ -1469,7 +1469,7 @@ async fn scans_are_quick_and_the_index_can_be_paused() {
         )
         .await;
     assert_eq!(played.status, StatusCode::OK, "{:?}", played.json());
-    assert_eq!(activity().await["analysed"], 1);
+    assert_eq!(activity().await["analyzed"], 1);
 
     // Resumed, it reads the rest and says when it's done.
     let resumed = h
@@ -1486,7 +1486,7 @@ async fn scans_are_quick_and_the_index_can_be_paused() {
         }
     })
     .await;
-    assert_eq!(index["analysed"], files);
+    assert_eq!(index["analyzed"], files);
 }
 
 #[tokio::test]

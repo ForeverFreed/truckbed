@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "vite";
 
-const LICENCE_FILE = /^(licen[sc]e|copying|notice)/i;
+const LICENSE_FILE = /^(licen[sc]e|copying|notice)/i;
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** The folder of the npm package a module belongs to, or null for the app's own code. */
@@ -40,7 +40,7 @@ export function thirdPartyNotices(): Plugin {
           // A package without a license can't be shipped: stop the build rather than leave it out.
           if (typeof pkg.license !== "string") this.error(`${pkg.name}: no license in its package.json`);
           const texts = readdirSync(dir)
-            .filter((file) => LICENCE_FILE.test(file))
+            .filter((file) => LICENSE_FILE.test(file))
             .sort()
             .map((file) => readFileSync(join(dir, file), "utf8").trim());
           const repository = typeof pkg.repository === "string" ? pkg.repository : (pkg.repository?.url ?? "");

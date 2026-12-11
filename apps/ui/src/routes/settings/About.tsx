@@ -34,11 +34,11 @@ const EXPORT_URL = "/api/v1/settings/export";
 const TMDB_URL = "https://www.themoviedb.org/";
 const SOURCE_URL = "https://github.com/ForeverFreed/truckbed";
 /** Written into the UI build: by Vite (`scripts/third-party-notices.ts`), by `dev/scripts/notices.sh`, and from `public/licenses/`. */
-const LICENCE_FILES = [
-  { key: "licencesUi", href: "/licenses/third-party-ui.html" },
-  { key: "licencesServer", href: "/licenses/third-party-server.html" },
-  { key: "licenceAtkinson", href: "/licenses/OFL-atkinson-hyperlegible-next.txt" },
-  { key: "licenceJetBrainsMono", href: "/licenses/OFL-jetbrains-mono.txt" },
+const LICENSE_FILES = [
+  { key: "licensesUi", href: "/licenses/third-party-ui.html" },
+  { key: "licensesServer", href: "/licenses/third-party-server.html" },
+  { key: "licenseAtkinson", href: "/licenses/OFL-atkinson-hyperlegible-next.txt" },
+  { key: "licenseJetBrainsMono", href: "/licenses/OFL-jetbrains-mono.txt" },
 ] as const;
 
 type Row = { key: string; entry: SettingsAuditEntry; section: string; field: string; from: unknown; to: unknown };
@@ -102,14 +102,14 @@ function Credits() {
         </a>
         <p className={shared.mutedSmall}>{t("admin.about.tmdbNotice")}</p>
       </div>
-      <p className={shared.mutedSmall}>{t("admin.about.licence")}</p>
+      <p className={shared.mutedSmall}>{t("admin.about.license")}</p>
       <ul className={s.creditLinks}>
         <li>
           <a href={SOURCE_URL} target="_blank" rel="noreferrer">
             {t("admin.about.source")}
           </a>
         </li>
-        {LICENCE_FILES.map((f) => (
+        {LICENSE_FILES.map((f) => (
           <li key={f.key}>
             <a href={f.href} target="_blank" rel="noreferrer">
               {t(`admin.about.${f.key}`)}

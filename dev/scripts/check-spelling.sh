@@ -80,29 +80,13 @@ EXCLUDE=(
     ':!*.lock' ':!pnpm-lock.yaml' ':!dev/scripts/check-spelling.sh'
 )
 
-# Hits that are names, not prose (grep -E on `path:line:text`). A British spelling that is part
-# of an identifier or a contract can't change without breaking its users.
-ALLOWED=(
-    # Rust code (before any `//` comment): the field `analysed` of the library index's progress
-    # (also a JSON key), the enum variant `Analysing` (also the JSON value "analysing"), the
-    # function `finalise` and test variables named `grey`.
-    '^crates/[^:]+\.rs:[0-9]+:([^/]|/[^/])*\b(analysed|Analysing|finalise|grey)\b'
-    # The same JSON key and value in the generated contract files.
-    '^(openapi\.json|packages/api-client-ts/src/schema\.d\.ts):[0-9]+:.*\b(analysed|analysing)\b'
-    # `licences()`: a function in the check script.
-    '^dev/scripts/check\.sh:[0-9]+:.*\blicences( |\(\))'
-    # The roadmap entry that names the old spellings.
-    '^docs/roadmap\.md:[0-9]+:.*DOC-045'
-)
-
 regex="$(awk 'NF { printf "%s%s", sep, $1; sep = "|" }' <<<"$PAIRS")"
 declare -A US
 while read -r british us; do
     [[ -n "$british" ]] && US[$british]="$us"
 done <<<"$PAIRS"
 
-allowed="$(IFS='|'; echo "${ALLOWED[*]}")"
-hits="$(git grep -InwiE "$regex" -- . "${EXCLUDE[@]}" | grep -vE "$allowed" || true)"
+hits="$(git grep -InwiE "$regex" -- . "${EXCLUDE[@]}" || true)"
 
 if [[ -z "$hits" ]]; then
     echo "spelling: no British spellings"
@@ -120,5 +104,5 @@ while IFS= read -r hit; do
         echo "$where:$line: write \"${US[$key]:-?}\" instead of \"$word\""
     done < <(grep -oiwE "$regex" <<<"$text")
 done <<<"$hits"
-echo "spelling: $(grep -c . <<<"$hits") line(s) use British spellings (US English everywhere, DOC-045)" >&2
+echo "spelling: $(grep -c . <<<"$hits") line(s) use British spellings (the repository uses US English)" >&2
 exit 1

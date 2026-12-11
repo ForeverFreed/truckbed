@@ -418,12 +418,6 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **TS-014** (`apps/ui/src/player/hls.ts`). A fatal hls.js network error is reported at once, after hls.js's own retries; the player screen then retries through its reconnect flow. An extra `startLoad()` in `attachHls` would delay the "Retrying, 1 of 3" message (DESIGN.md §8) by hls.js's retry time. Decide whether that extra retry is wanted.
 - **TS-043** (`apps/ui/src/api/playback.ts`). `reportProgress` and `stopPlayback` call `fetch` without `call()`, and `waitForRestart` (`api/live.ts`) and `playerEvents.ts` fetch `/health` themselves, so their failures skip the shared error and reachability handling. Route them through `call()` or one health helper, keeping `keepalive` where the page is closing.
 - **TS-044** (`apps/ui/src/api/themes.ts`). `useSetLogo` and `pluginPages.ts` still upload with a `body: ""` workaround instead of `binaryBody`, and `lib/webauthn.ts` casts the WebAuthn options through `unknown`. Use `binaryBody`, and type the options in the Rust schema.
-- **TS-027** (`apps/ui/package.json`). `storybook` and `@storybook/react-vite` are installed, `tsconfig.json` includes `.storybook`, and `eslint.config.js` has stories and `storybook-static` entries, but there is no `.storybook` folder and no stories. Remove the dependencies and config until Storybook is set up.
-- **TS-029** (`packages/api-client-ts/package.json`). The api-client package type-checks with `typescript` ^5.9 while `apps/ui` uses the TypeScript 6 alias (and the native 7 package), so two compiler majors check the same source. Use one TypeScript version for both, e.g. a pnpm catalog entry.
-- **TS-030** (`apps/ui/eslint.config.js`). Only the non-type-aware `tseslint.configs.recommended` preset runs, so `no-floating-promises`, `no-misused-promises`, `no-unnecessary-condition` and similar never run. Enable `recommendedTypeChecked` with `projectService` for `src/**` and fix or disable what it reports.
-
-**Polish**
-- **TS-028** (`apps/ui/package.json`). `@types/babel__core` describes Babel 7, but the project installs `@babel/core` 8, which ships its own types, and nothing imports Babel types. Drop the dependency and confirm the type check still passes.
 
 ### Web UI screens (components, CSS, copy, accessibility)
 
@@ -434,28 +428,23 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-033** (`apps/ui/src/routes/Player.tsx`). `PlayerView` (about 800 lines) still holds session start, the progress reports, the ended-session handling, keys and subtitle timing; the menus, overlays, engine and reconnect handling are their own modules. A reports hook needs an Effect Event across the hook boundary, which `react-hooks/rules-of-hooks` refuses: find a shape that passes the lint without mirrored refs, then extract the session and report logic.
 
 **Polish**
-- **UI-026** (`apps/ui/eslint.config.js`). The UI has no formatter and no duplicate-import lint rule, so misplaced declarations, repeated imports and mis-indented blocks come back. Add both.
+- **UI-026** (`apps/ui/eslint.config.js`). The UI has no formatter, so mis-indented blocks and uneven wrapping come back. Choose one (and its line width: the code wraps at about 170 columns today), reformat once, and run its check in the UI lint.
 
 ### Tests, build and CI
 
 **Smaller**
-- **TB-042** (`apps/ui/tests/pixels.spec.ts`). "pixels: player chrome, paused" masks the `<video>`, which fills the player, so every tier's `player-paused` baseline is one flat mask color and the test can't fail on a change to the controls. Mask nothing behind the controls (a paused, blank picture is the same every run) or compare the top bar and the controls as element screenshots.
 - **TB-006** (`crates/plugin-host/tests/common/mod.rs`). The `TRUCKBED_TEST_PLUGINS` loader is written once per crate (`plugin-host/tests/common`, `api/tests/plugins.rs`, `metadata/src/tests.rs`, `server/src/lib.rs`). One copy needs a test-support crate: decide whether that is worth a crate.
-- **TB-018** (`apps/ui/playwright.config.ts`). The Playwright config has no `forbidOnly`, so a stray `test.only` silently narrows the CI run, and `eslint.config.js` has no `eslint-plugin-playwright` rules for `tests/**`. Add `forbidOnly` for a full run (`E2E_FULL_RUN`, which the config already reads) and the plugin's recommended config.
-- **TB-020** (`apps/ui/tests/ui.spec.ts`). `signIn` is written separately in ten spec files under `apps/ui/tests` (plus `signInFresh`, `signInAs`, `signInWithApi`), and `audit`/`trackErrors`, `setUp` and `openPlayer` are each written twice. Move them into a shared fixtures module, as `wait.ts` and `axe.ts` already do for their helpers.
 - **TB-027** (`apps/ui/scripts/check-budget.mjs`). The header of `check-budget.mjs` still calls the account JS class "PROPOSED, pending a decision" although the script reports it like the others; settle the open question in `docs/roadmap.md` and drop the wording.
-- **TB-028** (`apps/ui/package.json`). `storybook` and `@storybook/react-vite` are dev dependencies of the UI, but there is no `.storybook` folder and no stories; `eslint.config.js` and `tsconfig.json` still name `.storybook`. Remove the two packages and those references until stories exist.
 - **TB-036** (`.github/workflows/ci.yml`). The `image` job sets no SBOM, provenance or signature, and there is no release workflow. Turn on provenance and SBOM and add a release workflow, once the tag scheme and signing are decided. Its `docker/metadata-action` tags and labels haven't run yet: check them on the first tag push.
 - **TB-037** (`docker/Dockerfile`). The server stage of `docker/Dockerfile` copies `crates` and then runs `cargo build` with no cache mounts, so any source change recompiles every dependency, under emulation for arm64. Add `--mount=type=cache` for the cargo registry and `target`, or cross-compile arm64.
 
 **Tooling to consider**
-- An unused-code check in `dev/truckbed check` (knip for the UI, cargo-machete for crate dependencies), so dead exports and dependencies fail the check instead of waiting for a review.
+- `cargo-machete` in the quick check, so an unused crate dependency fails the check instead of waiting for a review (knip already does this for the UI). It needs the tool on the host and in both Dockerfiles.
 
 ### Documentation
 
 **Smaller**
 - **DOC-004** (`README.md`). The repo has no CHANGELOG.md. Start one (Keep a Changelog format) at the first tagged release.
-- **DOC-045** (`DESIGN.md`). Spelling is mixed across the docs: DESIGN.md uses both color/colour, behavior/behaviour and center/centre, and README.md says "license" in the text under a "License" heading. Pick US or British English for docs and UI copy and enforce it with a spell checker.
 
 ### Not reviewed yet
 

@@ -733,7 +733,7 @@ impl Playbacks {
 
     /// Counts an ended playback's last stretch and writes its entry's final state: if it
     /// has one, or has now played long enough for one.
-    fn finalise(&self, mut playback: Playback) {
+    fn finalize(&self, mut playback: Playback) {
         let now = self.now();
         playback.record.count_to(now, playback.state);
         if playback.record.saved_at.is_some() || playback.record.played >= self.history_min() {
@@ -891,7 +891,7 @@ impl Playbacks {
 /// entry and publishes `playback_stopped`. Every way a playback ends goes through here.
 pub fn finish(state: &crate::AppState, playback: Playback) {
     let stopped = playback.stopped();
-    state.playbacks.finalise(playback);
+    state.playbacks.finalize(playback);
     state.bus.publish(stopped);
 }
 
@@ -1415,18 +1415,18 @@ mod tests {
         all.start(new("b", 7, PlayMode::Transcode), Some("a"));
         all.skip_ahead(Duration::from_secs(5));
         let ended = all.end("b").unwrap();
-        all.finalise(ended);
+        all.finalize(ended);
         assert_eq!(writes(&all), [(key, 85, true)]);
 
         // A playback that ends under the threshold leaves nothing; with 0, everything counts.
-        all.finalise(all.end("short").unwrap());
+        all.finalize(all.end("short").unwrap());
         assert!(writes(&all).is_empty());
         all.set_policy(PlaybackPolicy {
             history_min_seconds: 0,
             ..PlaybackPolicy::default()
         });
         all.start(new("zero", 9, PlayMode::Direct), None);
-        all.finalise(all.end("zero").unwrap());
+        all.finalize(all.end("zero").unwrap());
         assert!(matches!(writes(&all).as_slice(), [(_, 0, true)]));
     }
 

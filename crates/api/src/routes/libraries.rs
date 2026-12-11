@@ -243,7 +243,7 @@ async fn index_now(state: &AppState) -> ApiResult<IndexActivity> {
     let status = state.library.index_status();
     let progress = truckbed_db::items::index_progress(&state.db).await?;
     let keyframes = status.keyframes.then_some(progress.keyframes);
-    let left = progress.files - progress.analysed.min(progress.files)
+    let left = progress.files - progress.analyzed.min(progress.files)
         + keyframes.map_or(0, |k| progress.files - k.min(progress.files));
     Ok(IndexActivity {
         state: if status.paused {
@@ -254,11 +254,11 @@ async fn index_now(state: &AppState) -> ApiResult<IndexActivity> {
             IndexState::Running
         },
         phase: status.phase.map(|p| match p {
-            WorkerPhase::Analysing => IndexPhase::Analysing,
+            WorkerPhase::Analyzing => IndexPhase::Analyzing,
             WorkerPhase::Keyframes => IndexPhase::Keyframes,
         }),
         files: progress.files,
-        analysed: progress.analysed,
+        analyzed: progress.analyzed,
         keyframes,
     })
 }

@@ -555,7 +555,7 @@ pub struct IndexActivity {
     /// Files in every library.
     pub files: u64,
     /// Files whose tracks are known (or that couldn't be read).
-    pub analysed: u64,
+    pub analyzed: u64,
     /// Files indexed for seeking. `None`: that index is turned off
     /// (`library.extract_keyframes`).
     pub keyframes: Option<u64>,
@@ -576,7 +576,7 @@ pub enum IndexState {
 #[serde(rename_all = "lowercase")]
 pub enum IndexPhase {
     /// Tracks, duration and chapters.
-    Analysing,
+    Analyzing,
     /// Keyframes, for seeking and quality switching: a read of each whole file.
     Keyframes,
 }
