@@ -488,9 +488,9 @@ pub struct LibrarySettings {
     /// Minutes between automatic scans of every library. 0 turns them off.
     #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#watch-folders-for-changes"))]
     pub scan_interval_minutes: u64,
-    /// Files analysed at once
+    /// Files analyzed at once
     ///
-    /// How many files the library index analyses in parallel. Raise it for fast local
+    /// How many files the library index analyzes in parallel. Raise it for fast local
     /// disks, lower it for slow network shares.
     #[schemars(extend("x-restart" = true, "x-advanced" = true), range(min = 1, max = 32))]
     pub probe_concurrency: u32,
@@ -506,7 +506,7 @@ pub struct LibrarySettings {
     pub extract_keyframes: bool,
     /// ffprobe program
     ///
-    /// The ffprobe program used to analyse files: a name on the PATH or a full path.
+    /// The ffprobe program used to analyze files: a name on the PATH or a full path.
     #[schemars(extend("x-restart" = true, "x-advanced" = true))]
     pub ffprobe_path: String,
 }
@@ -802,7 +802,7 @@ pub struct LoggingSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum LogFormat {
-    /// Easy to read; coloured in a terminal.
+    /// Easy to read; colored in a terminal.
     #[schemars(title = "Readable")]
     Pretty,
     /// One JSON object per line.

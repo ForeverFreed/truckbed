@@ -56,7 +56,7 @@ pub async fn get_library(
     )))
 }
 
-/// Checks a library's folders and normalises them: absolute, existing, each listed once, and
+/// Checks a library's folders and normalizes them: absolute, existing, each listed once, and
 /// without trailing separators (a root such as `/` or `C:\` stays whole). Reads the disk, so
 /// handlers call it through [`checked_paths`].
 fn validate_paths(paths: &[String]) -> ApiResult<Vec<String>> {

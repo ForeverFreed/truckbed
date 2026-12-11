@@ -47,7 +47,7 @@ pub struct Track {
     /// `vide`, `soun`, `subt`, ...
     pub handler: [u8; 4],
     pub timescale: u32,
-    /// RFC 6381 codec string (`avc1.640028`, `mp4a.40.2`, ...), when recognised.
+    /// RFC 6381 codec string (`avc1.640028`, `mp4a.40.2`, ...), when recognized.
     pub codec: Option<String>,
 }
 

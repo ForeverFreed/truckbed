@@ -10,8 +10,8 @@
 // knows. Events travel as JSON with a kind name, so new events and new event fields never
 // change these types.
 //
-// Licence: MIT OR Apache-2.0 (plugin-api/LICENSE-MIT, plugin-api/LICENSE-APACHE), so plugins
-// may use any licence. The server itself is GPL-3.0-or-later.
+// License: MIT OR Apache-2.0 (plugin-api/LICENSE-MIT, plugin-api/LICENSE-APACHE), so plugins
+// may use any license. The server itself is GPL-3.0-or-later.
 
 package truckbed:plugin@1.1.0;
 

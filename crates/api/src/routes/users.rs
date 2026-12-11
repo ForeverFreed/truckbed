@@ -582,7 +582,7 @@ pub async fn update_me(
 const AVATAR_PX: u32 = 256;
 
 /// Decodes an uploaded picture (PNG, JPEG or WebP; the content decides, not the header),
-/// turns it upright, crops it to the centre square and re-encodes it as a small JPEG. The
+/// turns it upright, crops it to the center square and re-encodes it as a small JPEG. The
 /// original never reaches the disk, so its metadata (location, camera) doesn't either.
 fn avatar_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
     let img = crate::images::decode_upload(data)?;

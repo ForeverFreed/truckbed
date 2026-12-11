@@ -295,7 +295,7 @@ async fn install_approve_configure_and_remove_a_plugin() {
             Method::PUT,
             "/api/v1/plugins/probe/settings",
             Some(&admin),
-            Some(json!({"colour": "red"})),
+            Some(json!({"color": "red"})),
             &[],
         )
         .await;

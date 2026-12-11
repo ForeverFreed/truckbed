@@ -2251,7 +2251,7 @@ export interface paths {
         delete: operations["delete_theme"];
         options?: never;
         head?: never;
-        /** Changes a custom theme's name, colours or both. Everyone wearing it sees the change. */
+        /** Changes a custom theme's name, colors or both. Everyone wearing it sees the change. */
         patch: operations["update_theme"];
         trace?: never;
     };
@@ -2627,7 +2627,7 @@ export interface components {
          */
         BuiltinRole: "admin" | "default";
         /**
-         * @description The themes every server has. Their colours are part of the web UI.
+         * @description The themes every server has. Their colors are part of the web UI.
          * @enum {string}
          */
         BuiltinTheme: "dark" | "light" | "graphite" | "midnight" | "paper" | "fjord" | "forest" | "aurora" | "ember" | "starfield";
@@ -3230,7 +3230,7 @@ export interface components {
             count: number;
             /**
              * @description The heading. Genres that differ only in the case of ASCII letters are one section,
-             *     spelt as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over
+             *     spelled as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over
              *     `sci-fi`). `null`: the titles without a genre, always the last section.
              */
             genre?: string | null;
@@ -3386,7 +3386,7 @@ export interface components {
         ImageKind: "poster" | "backdrop" | "thumb" | "logo";
         ImageRef: {
             /**
-             * @description `#rrggbb` average colour, to fill the box while the image loads (absent until the
+             * @description `#rrggbb` average color, to fill the box while the image loads (absent until the
              *     server has computed it).
              */
             color?: string | null;
@@ -4777,7 +4777,7 @@ export interface components {
          */
         StreamKind: "video" | "audio" | "subtitle" | "attachment" | "data";
         /**
-         * @description Subtitle text colours: the usual caption palette, each readable on the dark box.
+         * @description Subtitle text colors: the usual caption palette, each readable on the dark box.
          * @enum {string}
          */
         SubtitleColor: "white" | "yellow" | "cyan" | "green";
@@ -4881,7 +4881,7 @@ export interface components {
              */
             theme: string;
         };
-        /** @description A custom theme's colours, each `#rrggbb`. They are the colour tokens of the web UI. */
+        /** @description A custom theme's colors, each `#rrggbb`. They are the color tokens of the web UI. */
         ThemeColors: {
             /** @description The accent: primary buttons, focus, progress, selection. */
             accent: string;
@@ -4914,7 +4914,7 @@ export interface components {
             warning: string;
         };
         /**
-         * @description A theme. A built-in theme's colours are part of the web UI; a custom theme carries its
+         * @description A theme. A built-in theme's colors are part of the web UI; a custom theme carries its
          *     own.
          */
         ThemeDto: {
@@ -5219,7 +5219,7 @@ export interface components {
              */
             subtitleBackground: boolean;
             /**
-             * @description Colour of subtitle text.
+             * @description Color of subtitle text.
              * @default white
              */
             subtitleColor: components["schemas"]["SubtitleColor"];
@@ -10605,7 +10605,7 @@ export interface operations {
                     "application/json": components["schemas"]["ThemeDto"];
                 };
             };
-            /** @description A bad name or colour, or main text that can't be read on its background */
+            /** @description A bad name or color, or main text that can't be read on its background */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10703,7 +10703,7 @@ export interface operations {
                     "application/json": components["schemas"]["ThemeDto"];
                 };
             };
-            /** @description A bad name or colour, or main text that can't be read on its background */
+            /** @description A bad name or color, or main text that can't be read on its background */
             400: {
                 headers: {
                     [name: string]: unknown;

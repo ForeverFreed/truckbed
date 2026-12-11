@@ -5,7 +5,7 @@
 //!   (and counted), so whatever causes notifications is never held up.
 //! * **Worker:** up to [`CONCURRENCY`] deliveries at once, one per destination at a time, so
 //!   a destination that's down and retrying doesn't hold up the others.
-//! * **Retries:** after a network error, a `429` (its `Retry-After` honoured, up to
+//! * **Retries:** after a network error, a `429` (its `Retry-After` honored, up to
 //!   [`Options::retry_after_cap`]) or a `5xx`, after each delay in [`Options::backoff`].
 //!   Any other answer is final.
 //! * **Burst guard:** the same title and text to the same destination is sent once per
@@ -47,7 +47,7 @@ pub const STOP_GRACE: Duration = Duration::from_secs(3);
 pub struct Options {
     /// The waits between attempts: one retry per entry.
     pub backoff: Vec<Duration>,
-    /// The longest `Retry-After` honoured.
+    /// The longest `Retry-After` honored.
     pub retry_after_cap: Duration,
     /// Identical notifications to one destination are sent once per this window.
     pub burst_window: Duration,

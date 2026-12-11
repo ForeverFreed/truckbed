@@ -404,7 +404,7 @@ async fn abr_switching_every_segment_stays_on_the_timeline() {
 }
 
 /// Share of bright pixels (luma > 200) in the lower-middle band of a segment's frame 1.5 s in.
-/// The subtitle test clip is a dark plain colour, so only burned-in subtitles are bright.
+/// The subtitle test clip is a dark plain color, so only burned-in subtitles are bright.
 fn bright_share(init: &Path, segment: &Path) -> f64 {
     bright_share_at(init, segment, 1.5)
 }

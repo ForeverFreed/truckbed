@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 const PASSWORD: &str = "a good password 1";
 
-/// A custom theme's colours: `ground` behind everything, `text` on it.
+/// A custom theme's colors: `ground` behind everything, `text` on it.
 fn colors(ground: &str, text: &str) -> Value {
     json!({
         "bg": ground, "surface1": ground, "surface2": ground, "surface3": ground,
@@ -138,7 +138,7 @@ async fn the_catalog_lists_the_built_in_themes_then_custom_ones() {
         themes[11],
         json!({"id": zebra, "name": "Zebra", "builtin": false, "scheme": "light",
                "animated": false, "colors": colors("#ffffff", "#000000")}),
-        "light because its background is; colours stored in lower case"
+        "light because its background is; colors stored in lower case"
     );
     assert_eq!(catalog["allowed"].as_array().unwrap().len(), 12);
 
@@ -180,13 +180,9 @@ async fn custom_themes_are_validated_changed_and_deleted() {
     let mut extra = colors("#101010", "#f0f0f0");
     extra["glow"] = json!("#ffffff");
     let r = post(json!({"name": "Extra", "colors": extra})).await;
-    assert!(
-        r.status.is_client_error(),
-        "an unknown colour: {}",
-        r.text()
-    );
+    assert!(r.status.is_client_error(), "an unknown color: {}", r.text());
 
-    // A new name keeps the colours; new colours keep the name.
+    // A new name keeps the colors; new colors keep the name.
     let renamed = h
         .patch(&url, Some(&admin), json!({"name": "Ours"}))
         .await
@@ -284,7 +280,7 @@ async fn the_servers_theme_is_what_signed_out_pages_wear() {
     assert_eq!(
         signed_out["themes"][0]["colors"],
         colors("#000000", "#ffffff"),
-        "a custom theme comes with its colours"
+        "a custom theme comes with its colors"
     );
 
     // A pair: both themes are sent.

@@ -70,7 +70,7 @@ pub async fn problems(
             }
         }
         // What the last scan couldn't read or look up (the next clean scan clears it), and
-        // files the index couldn't analyse (until they change).
+        // files the index couldn't analyze (until they change).
         let failures = lib.last_scan_failures
             + truckbed_db::items::probe_error_count(&state.db, lib.id)
                 .await

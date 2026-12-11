@@ -211,7 +211,7 @@
         },
         "ffprobe_path": {
           "default": "ffprobe",
-          "description": "The ffprobe program used to analyse files: a name on the PATH or a full path.",
+          "description": "The ffprobe program used to analyze files: a name on the PATH or a full path.",
           "title": "ffprobe program",
           "type": "string",
           "x-advanced": true,
@@ -221,11 +221,11 @@
         },
         "probe_concurrency": {
           "default": 2,
-          "description": "How many files the library index analyses in parallel. Raise it for fast local disks, lower it for slow network shares.",
+          "description": "How many files the library index analyzes in parallel. Raise it for fast local disks, lower it for slow network shares.",
           "format": "uint32",
           "maximum": 32,
           "minimum": 1,
-          "title": "Files analysed at once",
+          "title": "Files analyzed at once",
           "type": "integer",
           "x-advanced": true,
           "x-category": "libraries",
@@ -268,7 +268,7 @@
           "oneOf": [
             {
               "const": "pretty",
-              "description": "Easy to read; coloured in a terminal.",
+              "description": "Easy to read; colored in a terminal.",
               "title": "Readable",
               "type": "string"
             },

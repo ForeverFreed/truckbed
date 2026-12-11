@@ -7023,7 +7023,7 @@
             }
           },
           "400": {
-            "description": "A bad name or colour, or main text that can't be read on its background",
+            "description": "A bad name or color, or main text that can't be read on its background",
             "content": {
               "application/json": {
                 "schema": {
@@ -7110,7 +7110,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Changes a custom theme's name, colours or both. Everyone wearing it sees the change.",
+        "summary": "Changes a custom theme's name, colors or both. Everyone wearing it sees the change.",
         "operationId": "update_theme",
         "parameters": [
           {
@@ -7144,7 +7144,7 @@
             }
           },
           "400": {
-            "description": "A bad name or colour, or main text that can't be read on its background",
+            "description": "A bad name or color, or main text that can't be read on its background",
             "content": {
               "application/json": {
                 "schema": {
@@ -8310,7 +8310,7 @@
       },
       "BuiltinTheme": {
         "type": "string",
-        "description": "The themes every server has. Their colours are part of the web UI.",
+        "description": "The themes every server has. Their colors are part of the web UI.",
         "enum": [
           "dark",
           "light",
@@ -10028,7 +10028,7 @@
               "string",
               "null"
             ],
-            "description": "The heading. Genres that differ only in the case of ASCII letters are one section,\nspelt as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over\n`sci-fi`). `null`: the titles without a genre, always the last section."
+            "description": "The heading. Genres that differ only in the case of ASCII letters are one section,\nspelled as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over\n`sci-fi`). `null`: the titles without a genre, always the last section."
           }
         }
       },
@@ -10380,7 +10380,7 @@
               "string",
               "null"
             ],
-            "description": "`#rrggbb` average colour, to fill the box while the image loads (absent until the\nserver has computed it)."
+            "description": "`#rrggbb` average color, to fill the box while the image loads (absent until the\nserver has computed it)."
           },
           "kind": {
             "$ref": "#/components/schemas/ImageKind"
@@ -13848,7 +13848,7 @@
       },
       "SubtitleColor": {
         "type": "string",
-        "description": "Subtitle text colours: the usual caption palette, each readable on the dark box.",
+        "description": "Subtitle text colors: the usual caption palette, each readable on the dark box.",
         "enum": [
           "white",
           "yellow",
@@ -14106,7 +14106,7 @@
       },
       "ThemeColors": {
         "type": "object",
-        "description": "A custom theme's colours, each `#rrggbb`. They are the colour tokens of the web UI.",
+        "description": "A custom theme's colors, each `#rrggbb`. They are the color tokens of the web UI.",
         "required": [
           "bg",
           "surface1",
@@ -14192,7 +14192,7 @@
       },
       "ThemeDto": {
         "type": "object",
-        "description": "A theme. A built-in theme's colours are part of the web UI; a custom theme carries its\nown.",
+        "description": "A theme. A built-in theme's colors are part of the web UI; a custom theme carries its\nown.",
         "required": [
           "id",
           "name",
@@ -14212,7 +14212,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ThemeColors",
-                "description": "A custom theme's colours; `null` for a built-in theme."
+                "description": "A custom theme's colors; `null` for a built-in theme."
               },
               {
                 "type": "null"
@@ -14586,7 +14586,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ThemeColors",
-                "description": "Replaces every colour."
+                "description": "Replaces every color."
               },
               {
                 "type": "null"
@@ -14925,7 +14925,7 @@
           },
           "subtitleColor": {
             "$ref": "#/components/schemas/SubtitleColor",
-            "description": "Colour of subtitle text.",
+            "description": "Color of subtitle text.",
             "default": "white"
           },
           "subtitleEdge": {

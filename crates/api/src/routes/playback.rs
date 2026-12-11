@@ -154,7 +154,7 @@ pub async fn start_playback(
         None => files.into_iter().next(),
     }
     .ok_or_else(|| ApiError::not_found("file"))?;
-    // The library index may not have reached this file (or is paused): analyse it now.
+    // The library index may not have reached this file (or is paused): analyze it now.
     let file = if file.probed_at.is_none() {
         state.library.analyse_now(&file).await?;
         items::files_for_item(&state.db, id)
@@ -169,7 +169,7 @@ pub async fn start_playback(
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "not_analysed",
-            "this file couldn't be analysed, so it can't be played",
+            "this file couldn't be analyzed, so it can't be played",
         ));
     }
     let streams = items::streams(&state.db, file.id).await?;

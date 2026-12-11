@@ -552,7 +552,7 @@ async fn images_are_resized_and_cached() {
     let tag = summary["images"][0]["tag"].as_i64().unwrap();
     assert!(
         summary["images"][0].get("color").is_none(),
-        "no colour until computed"
+        "no color until computed"
     );
     truckbed_db::items::set_image_color(
         &h.state.db,
@@ -1399,7 +1399,7 @@ impl truckbed_settings::SettingsSection for Demo {
 }
 
 /// A scan only finds files (titles show at once); the index reads them beside it, can be
-/// paused and resumed by an admin, and playback analyses a file the index hasn't reached.
+/// paused and resumed by an admin, and playback analyzes a file the index hasn't reached.
 #[tokio::test]
 #[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn scans_are_quick_and_the_index_can_be_paused() {
@@ -1452,7 +1452,7 @@ async fn scans_are_quick_and_the_index_can_be_paused() {
         "this server doesn't index keyframes"
     );
 
-    // Playing one analyses just that file.
+    // Playing one analyzes just that file.
     let item = page["items"]
         .as_array()
         .unwrap()
