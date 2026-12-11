@@ -12,7 +12,7 @@
     "@capacitor/cli": "9.1.0",
     "@truckbed/api-client": "workspace:*",
     "@types/node": "^26.6.11",
-    "typescript": "^5.9.3"
+    "@typescript/native": "catalog:"
   },
   "type": "module",
   "scripts": {
