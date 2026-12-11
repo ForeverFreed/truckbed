@@ -97,6 +97,10 @@ test("My settings → Playback: own default languages save, and the role's are n
     // This mode needs a subtitle language, and says so until it has one.
     await mode.getByRole("radio", { name: "Only when the audio isn't in the subtitle language" }).click();
     await expect(mode.getByText("Choose a subtitle language below, or no subtitles show.")).toBeVisible();
+    // An option's description is read with that option.
+    await expect(mode.getByRole("radio", { name: "Only when the audio isn't in the subtitle language" })).toHaveAccessibleDescription(
+      "Choose a subtitle language below, or no subtitles show.",
+    );
     await choose(page, "Subtitle language", "English");
     await expect(mode.getByText("Choose a subtitle language below, or no subtitles show.")).toHaveCount(0);
     await expect.poll(() => ownLanguages(page)).toEqual({ audioLanguage: "jpn", subtitleLanguage: "eng", subtitleMode: "audio_differs" });
