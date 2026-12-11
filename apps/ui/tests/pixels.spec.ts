@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signInAs } from "./fixtures";
+import { signIn, signInAs } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -11,8 +11,8 @@ import { settled } from "./wait";
  * Deterministic: a fresh account per tier (no history, default preferences, not an admin, so
  * nothing from other tests' activity shows), no plugin extensions (an installed plugin's pages
  * would add sidebar entries; tests/plugins.alone.spec.ts installs the probe after the tiers),
- * explicit sort orders, animations off, fonts loaded, and dates, clocks and the video picture
- * masked.
+ * explicit sort orders, animations off, fonts loaded, dates, clocks and the playback position
+ * masked, and the video picture hidden.
  */
 
 /** This tier's own account, signed in, with no plugin extensions. */
@@ -88,10 +88,7 @@ test("pixels: settings page", async ({ page }, info) => {
 
 test("pixels: player chrome, paused", async ({ page }) => {
   // The player has no shell (no admin indicators), so the e2e admin is fine here.
-  const res = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, client: "playwright" },
-  });
-  expect(res.ok()).toBeTruthy();
+  await signIn(page);
   const { movie } = await ids(page);
   await page.goto(`/play/${movie}?t=0`);
   await expect(page.getByRole("slider", { name: "Seek" })).toBeVisible();
@@ -105,6 +102,15 @@ test("pixels: player chrome, paused", async ({ page }) => {
     v.muted = !v.muted;
   });
   await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
-  // The picture, the clock and the position (buffering differs run to run) are masked.
-  await shot(page, "player-paused", [page.locator("video"), page.getByRole("slider", { name: "Seek" }), page.getByText(/\d:\d\d \//)]);
+  // The top bar and the controls, each on its own, so a change to them is a large part of what
+  // is compared. The picture behind them is hidden (whether a frame shows yet differs run to
+  // run), and the clock and the position (buffering differs too) are masked.
+  const seek = page.getByRole("slider", { name: "Seek" });
+  const top = page.locator("div").filter({ has: page.getByRole("heading", { level: 1 }) }).filter({ has: page.getByRole("button", { name: "Back", exact: true }) });
+  const controls = page.locator("div").filter({ has: seek }).filter({ has: page.getByRole("button", { name: "Play", exact: true }) });
+  const options = { animations: "disabled", caret: "hide", style: "video { visibility: hidden; }" } as const;
+  await settle(page);
+  // The innermost of the nested matches is the last in document order.
+  await expect(top.last()).toHaveScreenshot("player-top.png", options);
+  await expect(controls.last()).toHaveScreenshot("player-controls.png", { ...options, mask: [seek, page.getByText(/\d:\d\d \//)] });
 });
