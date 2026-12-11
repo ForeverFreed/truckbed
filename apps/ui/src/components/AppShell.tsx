@@ -53,6 +53,8 @@ const inLibraries = (path: string) =>
 /** The phone Profile tab covers both settings areas (DESIGN.md §5.1: overflow goes in Profile). */
 const inSettings = (path: string) => path.startsWith("/settings") || path.startsWith("/admin");
 
+const SIDEBAR_KEY = "truckbed.sidebar";
+
 /**
  * The app shell (DESIGN.md §5.1). `lg`+: persistent sidebar, collapsible to icons
  * (remembered). `md`: sidebar collapsed to icons by default. Below `md`: a bottom tab bar,
@@ -60,8 +62,6 @@ const inSettings = (path: string) => path.startsWith("/settings") || path.starts
  * Top bar: breadcrumb (on phones a back link to the page above), server problems
  * (`manage_settings`), active sessions (`manage_users`), search, profile. Nothing else.
  */
-const SIDEBAR_KEY = "truckbed.sidebar";
-
 export function AppShell({ children }: { children: ReactNode }) {
   // Loaded once for the session: library views, cards and the details page all read them.
   usePreferences();
@@ -308,11 +308,13 @@ function SessionsIndicator() {
   if (sessions.length === 0) return null;
   const label = t("nav.watchingNow", { count: sessions.length });
   return (
-    <Link to="/admin/activity" className={s.sessions} title={label}>
-      <span className={s.liveDot} aria-hidden="true" />
-      <span aria-hidden="true">{sessions.length}</span>
-      <span className="visually-hidden">{label}</span>
-    </Link>
+    <Tooltip content={label}>
+      <Link to="/admin/activity" className={s.sessions}>
+        <span className={s.liveDot} aria-hidden="true" />
+        <span aria-hidden="true">{sessions.length}</span>
+        <span className="visually-hidden">{label}</span>
+      </Link>
+    </Tooltip>
   );
 }
 

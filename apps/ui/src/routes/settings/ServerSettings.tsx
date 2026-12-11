@@ -5,12 +5,12 @@ import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Facts } from "@/components/Facts";
+import { TestEmailButton } from "@/components/TestEmail";
+import { Page } from "@/components/Page";
 import { useCan, usePermissions } from "@/lib/session";
 import { isServerPage, serverEntries, serverPages } from "@/lib/settingsEntries";
-import { TestEmailButton } from "@/routes/admin/TestEmail";
 import shared from "@/styles/shared.module.css";
 import { RefreshMetadataNotice, RestartNotice } from "./Restart";
-import { ServerPage } from "./ServerPage";
 import { SettingsArea, type AreaPage } from "./SettingsArea";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Settings.module.css";
@@ -30,11 +30,11 @@ const NotificationsPage = lazy(() => import("@/routes/admin/Notifications"));
 
 /**
  * The Server area (DESIGN.md §11): one page per settings category, plus the pages that manage
- * things (themes, libraries, users, roles, plugins, notification destinations) and the operations pages (activity, statistics,
- * metrics, logs, about).
- * It shows the pages the user's permissions open (`serverPages`), each with the parts they
- * cover; a known page the role doesn't open says so. Categories the UI doesn't know yet get a
- * page of their own from the schema.
+ * things (themes, libraries, users, roles, plugins, notification destinations) and the
+ * operations pages (activity, statistics, metrics, logs, about). It shows the pages the user's
+ * permissions open (`serverPages`), each with the parts they cover; a known page the role
+ * doesn't open says so. Categories the UI doesn't know yet get a page of their own from the
+ * schema.
  */
 export default function ServerSettings() {
   const { t } = useTranslation();
@@ -43,9 +43,9 @@ export default function ServerSettings() {
   const settings = useSettings(manageSettings);
   /** A page that is its settings form and nothing else. */
   const settingsPage = (id: string, title: string) => (
-    <ServerPage title={title}>
+    <Page title={title}>
       <CategorySettings category={id} />
-    </ServerPage>
+    </Page>
   );
   const known: Record<string, Pick<AreaPage, "icon" | "content" | "subpages">> = {
     general: { icon: SlidersHorizontal, content: settingsPage("general", t("server.general")) },
@@ -68,9 +68,9 @@ export default function ServerSettings() {
           <CategorySettings category="users" title={t("server.userSettings")} sectionActions={{ email: <TestEmailButton /> }} />
         </AdminUsers>
       ) : (
-        <ServerPage title={t("server.users")}>
+        <Page title={t("server.users")}>
           <CategorySettings category="users" sectionActions={{ email: <TestEmailButton /> }} />
-        </ServerPage>
+        </Page>
       ),
     },
     roles: { icon: ShieldCheck, content: <AdminRoles /> },
@@ -78,7 +78,9 @@ export default function ServerSettings() {
     playback: { icon: MonitorPlay, content: settingsPage("playback", t("server.playback")) },
     networking: { icon: Network, content: settingsPage("networking", t("server.networking")) },
     // The plugins and their settings; `/admin/plugins/:id` is a plugin's own page.
-    plugins: can("manage_plugins") ? { icon: Puzzle, content: <PluginsPage />, subpages: true } : { icon: Puzzle, content: settingsPage("plugins", t("server.plugins")) },
+    plugins: can("manage_plugins")
+      ? { icon: Puzzle, content: <PluginsPage />, subpages: true }
+      : { icon: Puzzle, content: settingsPage("plugins", t("server.plugins")) },
     // Where the server tells its owner what happens: destinations and their events.
     notifications: { icon: Bell, content: <NotificationsPage /> },
     activity: { icon: Activity, content: <ActivityPage /> },
@@ -125,7 +127,7 @@ function TranscodingPage() {
   const { t } = useTranslation();
   const hardware = useHardware();
   return (
-    <ServerPage title={t("server.transcoding")}>
+    <Page title={t("server.transcoding")}>
       {hardware.data && <HardwarePanel info={hardware.data} />}
       <SettingsForm
         category="transcoding"
@@ -133,7 +135,7 @@ function TranscodingPage() {
         renderNodes={hardware.data?.renderNodes ?? []}
         hardware={hardware.data ?? (hardware.isPending ? "loading" : undefined)}
       />
-    </ServerPage>
+    </Page>
   );
 }
 

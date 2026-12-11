@@ -9,6 +9,7 @@ import { useLogs } from "@/api/queries";
 import { Button } from "@/components/Button";
 import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { Page } from "@/components/Page";
 import { Select } from "@/components/Select";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
@@ -17,15 +18,8 @@ import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/format";
 import { useDraft } from "@/lib/useDraft";
 import shared from "@/styles/shared.module.css";
-import { ServerPage } from "./ServerPage";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Ops.module.css";
-
-/**
- * Server → Logs (DESIGN.md §10): a live tail of the server log. Mono, virtualized, level
- * filter and text search in the URL (`?level=`, `?text=`), Pause (keeps collecting), Download,
- * click a line to copy it. Follows new lines only while you're at the bottom.
- */
 
 const LEVELS: LogLevel[] = ["trace", "debug", "info", "warn", "error"];
 const RANK: Record<LogLevel, number> = { trace: 0, debug: 1, info: 2, warn: 3, error: 4 };
@@ -40,6 +34,11 @@ function clock(ms: number) {
 }
 const lineText = (l: LogLine) => `${new Date(l.at).toISOString()} ${l.level.toUpperCase().padEnd(5)} ${l.target}: ${l.message}`;
 
+/**
+ * Server → Logs (DESIGN.md §10): a live tail of the server log. Mono, virtualized, level
+ * filter and text search in the URL (`?level=`, `?text=`), Pause (keeps collecting), Download,
+ * click a line to copy it. Follows new lines only while you're at the bottom.
+ */
 export default function Logs() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
@@ -74,7 +73,7 @@ export default function Logs() {
     );
 
   return (
-    <ServerPage title={t("server.logs")}>
+    <Page title={t("server.logs")}>
       <div className={s.toolbar}>
         <div className={s.levelPicker}>
           <Select
@@ -109,7 +108,7 @@ export default function Logs() {
         onClear={() => setParams(new URLSearchParams(), { replace: true })}
       />
       <SettingsForm category="logs" page="logs" title={t("logs.settings")} />
-    </ServerPage>
+    </Page>
   );
 }
 

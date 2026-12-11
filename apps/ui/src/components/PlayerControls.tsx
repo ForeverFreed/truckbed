@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n";
 import { formatClock } from "@/lib/format";
 import { chapterAt, neighborChapterStartSec, type ChapterMarker } from "@/lib/playerMedia";
 import { platform } from "@/platform";
@@ -89,7 +90,7 @@ export const togglePlay = (player: Player | null) => {
   else player?.pause();
 };
 
-/** Quick starts and short seeks don't flash a spinner (DESIGN.md loading rules). */
+/** Quick starts and short seeks don't flash a spinner (DESIGN.md §6.10). */
 const LOADING_DELAY_MS = 300;
 
 /**
@@ -212,7 +213,7 @@ export function PlayerControls(props: {
               <div className={s.volumeSlider}>
                 <Slider
                   label={t("player.volume")}
-                  valueText={`${Math.round((s0.muted ? 0 : s0.volume) * 100)}%`}
+                  valueText={t("player.volumePercent", { percent: Math.round((s0.muted ? 0 : s0.volume) * 100) })}
                   value={s0.muted ? 0 : s0.volume}
                   max={1}
                   step={0.05}
@@ -269,7 +270,7 @@ function stepVolume(volume: number, step: number): number {
 
 /** Seek position for screen readers, with the chapter title when the file has one. */
 function joinChapter(position: string, chapter: string | null | undefined): string {
-  return chapter ? `${position}, ${chapter}` : position;
+  return chapter ? i18n.t("player.positionInChapter", { position, chapter }) : position;
 }
 
 /**

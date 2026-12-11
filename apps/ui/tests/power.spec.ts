@@ -76,6 +76,14 @@ test("the palette reaches settings and actions, with their shortcuts shown", asy
   const axe = await new AxeBuilder({ page }).include("[role=dialog]").exclude("[role=dialog] kbd").withTags(WCAG_TAGS).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
+  // "Nothing matches" is said in a status region that is there before it has anything to say.
+  const status = palette.locator("p[role=status]");
+  await expect(status).toHaveCount(1);
+  await expect(status).toBeEmpty();
+  await palette.getByRole("combobox").pressSequentially("zzqxw", { delay: 30 });
+  await expect(status).toHaveText("Nothing matches \u201czzqxw\u201d");
+  await palette.getByRole("combobox").fill("");
+
   await palette.getByRole("combobox").pressSequentially("letter edges", { delay: 30 });
   await palette.getByRole("option", { name: /Letter edges/ }).click();
   await expect(page).toHaveURL(/\/settings\/subtitles\?field=subtitle-edge$/);
@@ -171,6 +179,31 @@ test("multi-select: X, Shift+click, bulk mark watched, Esc", async ({ page }, in
   await expect(bar).toBeHidden();
 });
 
+test("a bulk action that partly fails says so in the selection bar's status region", async ({ page }, info) => {
+  await signInAs(page, `partial-${info.project.name}`);
+  await page.goto(await libraryPath(page, "Catalog"));
+  const cards = page.locator("main a[href^='/item/'][aria-keyshortcuts]");
+  await expect(cards.first()).toBeVisible();
+  const ids = await Promise.all([0, 1].map(async (i) => Number((await cards.nth(i).getAttribute("href"))!.split("/").pop())));
+  // The server's answer is made up here: one title done, one failed.
+  await page.route("**/api/v1/items/bulk/played", (route) =>
+    route.fulfill({ json: { succeeded: [ids[0]], failed: [{ id: ids[1], code: "not_found", message: "gone" }] } }),
+  );
+  await cards.first().focus();
+  await page.keyboard.press("x");
+  const bar = page.getByRole("region", { name: "Selection" });
+  await cards.nth(1).click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText("2 selected");
+  const status = bar.locator("p[role=status]");
+  await expect(status).toHaveCount(1);
+  await expect(status).toBeEmpty();
+  await bar.getByRole("button", { name: "Mark watched" }).click();
+  await expect(status).toContainText("Done for 1 of 2. 1 failed and stay selected.");
+  await expect(bar).toContainText("1 selected");
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeHidden();
+});
+
 test("more filters narrow the library and save as a smart view in the sidebar", async ({ page }, info) => {
   await signInAs(page, `views-${info.project.name}`);
   const movies = await libraryPath(page, "Movies");
@@ -187,9 +220,25 @@ test("more filters narrow the library and save as a smart view in the sidebar", 
 
   await page.getByRole("button", { name: "Save view" }).click();
   const dialog = page.getByRole("dialog", { name: "Save this view" });
-  await dialog.getByRole("textbox", { name: "Name" }).fill("Patterns");
-  await dialog.getByRole("button", { name: "Save view" }).click();
+  // Enter pressed again while the save is under way doesn't save a second view.
+  let creates = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/me/views", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    creates += 1;
+    await held;
+    await route.fallback();
+  });
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await name.fill("Patterns");
+  await name.press("Enter");
+  await expect.poll(() => creates).toBe(1);
+  await name.press("Enter");
+  release();
   await expect(page.getByRole("heading", { level: 1, name: "Patterns" })).toBeVisible();
+  expect(creates).toBe(1);
+  await page.unroute("**/api/v1/me/views");
   const link = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Patterns" });
   await expect(link).toHaveAttribute("aria-current", "page");
 
@@ -225,6 +274,8 @@ test("the shortcut sheet lists the selection keys, and only keys that work while
   await page.goto("/");
   await ready(page);
   await page.keyboard.press("Shift+?");
+  // A dialog without a description isn't described by its title a second time.
+  await expect(sheet).toHaveAccessibleDescription("");
   await expect(selection.locator("kbd")).toHaveText(["X", "Ctrl+A", "Esc"]);
   await expect(menuKeys).toHaveText([".", "Shift", "F10"]);
   await page.keyboard.press("Escape");

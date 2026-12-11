@@ -1,6 +1,6 @@
 .content {
   z-index: var(--z-dropdown);
-  min-inline-size: 200px;
+  min-inline-size: var(--menu-min-w);
   max-block-size: var(--radix-dropdown-menu-content-available-height, 70vh);
   overflow-y: auto;
   padding: var(--space-1);

@@ -14,7 +14,7 @@
   left: 50%;
   display: flex;
   flex-direction: column;
-  inline-size: min(640px, calc(100vw - var(--space-6)));
+  inline-size: min(var(--palette-w), calc(100vw - var(--space-6)));
   max-block-size: 72vh;
   border-radius: var(--radius-lg);
   background: var(--surface-3);

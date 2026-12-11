@@ -222,7 +222,7 @@ test("a role with one library, no file details and no permissions: only that lib
     await expect(page.getByRole("option", { name: /^(Resolution|Video codec|HDR|Size)$/ }), "More filters offers file-detail fields").toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.goto(`${library}?view=list`);
-    const table = page.getByRole("table", { name: "Titles" });
+    const table = page.getByRole("grid", { name: "Titles" });
     await expect(table.getByRole("columnheader", { name: /Title/ })).toBeVisible();
     await expect(table.getByRole("columnheader", { name: /Resolution|Codec|Size|HDR/ }), "the list shows file-detail columns").toHaveCount(0);
 

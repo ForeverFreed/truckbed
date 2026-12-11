@@ -32,18 +32,11 @@ import {
   type SettingField,
 } from "@/lib/settingsSchema";
 import shared from "@/styles/shared.module.css";
-
-/** A list of strings (e.g. trusted proxies), edited one per line. */
-const isList = (f: FieldSchema) => typesOf(f).includes("array");
 import { CodecDefault, codecList, CodecSwitches, isCodecSetting } from "./CodecSwitches";
 import s from "./Settings.module.css";
 
-/**
- * Server settings for one page, generated from the schema (DESIGN.md §11, §6.5): every field
- * of every section in the page's category. Common options first, the rest in a collapsed
- * Advanced section (remembered per page). Explicit save from a sticky bar; leaving with
- * unsaved changes asks first.
- */
+/** A list of strings (e.g. trusted proxies), edited one per line. */
+const isList = (f: FieldSchema) => typesOf(f).includes("array");
 
 type Draft = Record<string, unknown>;
 /** The transcoding hardware report, for the codec switches; `"loading"` while it's on its way. */
@@ -54,6 +47,12 @@ const UNSET = "__unset__";
 /** Saves one section's values with `If-Match: version`; what the server answers afterwards. */
 export type SaveSection = (section: string, values: Record<string, unknown>, version: string) => Promise<{ versions: Record<string, string>; restartRequired?: boolean }>;
 
+/**
+ * Server settings for one page, generated from the schema (DESIGN.md §11, §6.5): every field
+ * of every section in the page's category. Common options first, the rest in a collapsed
+ * Advanced section (remembered per page). Explicit save from a sticky bar; leaving with
+ * unsaved changes asks first.
+ */
 export function SettingsForm({
   category,
   page,
@@ -496,7 +495,7 @@ function SettingRow({
         error={error}
       >
         {(p) => {
-          if (f.key === "vaapi_device") {
+          if (schema["x-picker"] === "graphics-card") {
             const nodes = [...new Set([...renderNodes, ...(typeof value === "string" && value ? [value] : [])])];
             return (
               <div className={s.input}>
@@ -512,7 +511,7 @@ function SettingRow({
             );
           }
           if (choices) {
-            const options = choices.map((c) => ({ value: c.value, label: c.value, description: c.description }));
+            const options = choices.map((c) => ({ value: c.value, label: c.label, description: c.description }));
             if (isNullable(schema)) options.unshift({ value: UNSET, label: t("settings.notSet"), description: undefined });
             return (
               <div className={s.input}>
@@ -589,7 +588,7 @@ function SettingRow({
         {f.fromEnv ? (
           <Badge tone="info">{t("settings.setBy", { env: schema["x-env"] ?? "" })}</Badge>
         ) : (
-          card ? <CodecDefault /> : <span>{t("settings.default", { value: f.secret ? t("settings.notSet") : formatValue(def, t) })}</span>
+          card ? <CodecDefault /> : <span>{t("settings.default", { value: f.secret ? t("settings.notSet") : (choices?.find((c) => c.value === def)?.label ?? formatValue(def, t)) })}</span>
         )}
         {f.restart && <span>{t("settings.appliesAfterRestart")}</span>}
         {f.rescan && <span>{t("settings.appliesAfterRefresh")}</span>}

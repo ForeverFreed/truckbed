@@ -88,10 +88,15 @@
   background: var(--surface-3);
 }
 
-/* Only inside confirmation dialogs (DESIGN.md §6.1). */
+/* Only inside confirmation dialogs (DESIGN.md §6.1). Hover fills with --danger-text, lighter
+   in a dark theme and darker in a light one, as --accent-hover is for the accent. */
 .dangerSolid {
   background: var(--danger);
-  color: var(--on-accent);
+  color: var(--on-danger);
+}
+
+.dangerSolid:hover:not(:disabled) {
+  background: var(--danger-text);
 }
 
 /* Icon over video or artwork. */
@@ -129,15 +134,6 @@
   border-radius: var(--radius-full);
 }
 
-.srOnly {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 .iconButton {
   position: relative;
   display: inline-flex;
@@ -165,17 +161,17 @@
   color: var(--accent);
 }
 
-.icon-sm {
+.iconSm {
   inline-size: var(--control-sm);
   block-size: var(--control-sm);
 }
 
-.icon-md {
+.iconMd {
   inline-size: var(--control-md);
   block-size: var(--control-md);
 }
 
-.icon-lg {
+.iconLg {
   inline-size: var(--control-lg);
   block-size: var(--control-lg);
 }

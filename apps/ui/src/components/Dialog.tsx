@@ -4,8 +4,7 @@ import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useBackToClose } from "@/lib/useBackToClose";
 import { cx } from "@/lib/cx";
-import { Button } from "./Button";
-import { IconButton } from "./Button";
+import { Button, IconButton } from "./Button";
 import { InDialog, usePortalContainer } from "./portal";
 import s from "./Dialog.module.css";
 
@@ -49,6 +48,8 @@ export function Dialog({
         <D.Overlay className={s.overlay} />
         <D.Content
           className={cx(s.content, wide && s.wide)}
+          // Without a description the title alone names it; Radix wants that said explicitly.
+          {...(description ? {} : { "aria-describedby": undefined })}
           onOpenAutoFocus={() => {
             opener.current = document.activeElement as HTMLElement | null;
           }}
@@ -66,11 +67,7 @@ export function Dialog({
               <IconButton icon={X} label={t("common.close")} size="sm" tooltip={false} />
             </D.Close>
           </div>
-          {description ? (
-            <D.Description className={s.description}>{description}</D.Description>
-          ) : (
-            <D.Description className={s.srOnly}>{title}</D.Description>
-          )}
+          {description && <D.Description className={s.description}>{description}</D.Description>}
           <InDialog.Provider value={true}>
             {children && <div className={s.body}>{children}</div>}
             {footer && <div className={s.footer}>{footer}</div>}

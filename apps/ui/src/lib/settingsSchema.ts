@@ -10,7 +10,8 @@ export type FieldSchema = {
   description?: string;
   type?: string | string[];
   default?: unknown;
-  oneOf?: { const?: unknown; description?: string }[];
+  /** An enum's options; `title` is what the UI calls one (the value otherwise). */
+  oneOf?: { const?: unknown; title?: string; description?: string }[];
   enum?: unknown[];
   minimum?: number;
   maximum?: number;
@@ -21,6 +22,8 @@ export type FieldSchema = {
   "x-secret"?: boolean;
   "x-docs"?: string;
   "x-env"?: string;
+  /** A control that picks from what the server finds: `graphics-card` lists its graphics cards. */
+  "x-picker"?: string;
 };
 type SectionSchema = { title?: string; "x-category"?: string; properties?: Record<string, FieldSchema> };
 
@@ -55,10 +58,11 @@ export const typesOf = (f: FieldSchema) => (Array.isArray(f.type) ? f.type : f.t
 export const isNullable = (f: FieldSchema) => typesOf(f).includes("null");
 export const isNumeric = (f: FieldSchema) => typesOf(f).some((t) => t === "integer" || t === "number");
 
-export function choicesOf(f: FieldSchema): { value: string; description?: string }[] | null {
+/** An enum setting's options, each with its label (the schema's title, else the value). */
+export function choicesOf(f: FieldSchema): { value: string; label: string; description?: string }[] | null {
   if (f.oneOf?.length && f.oneOf.every((o) => typeof o.const === "string"))
-    return f.oneOf.map((o) => ({ value: o.const as string, description: o.description }));
-  if (f.enum?.every((v) => typeof v === "string")) return (f.enum as string[]).map((value) => ({ value }));
+    return f.oneOf.map((o) => ({ value: o.const as string, label: o.title ?? (o.const as string), description: o.description }));
+  if (f.enum?.every((v) => typeof v === "string")) return (f.enum as string[]).map((value) => ({ value, label: value }));
   return null;
 }
 

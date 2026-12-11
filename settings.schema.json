@@ -38,16 +38,19 @@
             {
               "const": "off",
               "description": "Nobody: it's optional.",
+              "title": "Optional",
               "type": "string"
             },
             {
               "const": "admins",
               "description": "Everyone whose role manages the server.",
+              "title": "Required for admins",
               "type": "string"
             },
             {
               "const": "everyone",
               "description": "Everyone.",
+              "title": "Required for everyone",
               "type": "string"
             }
           ],
@@ -156,16 +159,19 @@
             {
               "const": "starttls",
               "description": "STARTTLS (usually port 587).",
+              "title": "STARTTLS",
               "type": "string"
             },
             {
               "const": "tls",
               "description": "TLS (usually port 465).",
+              "title": "TLS",
               "type": "string"
             },
             {
               "const": "none",
               "description": "None: only for a mail relay on the same machine or network.",
+              "title": "None",
               "type": "string"
             }
           ],
@@ -263,11 +269,13 @@
             {
               "const": "pretty",
               "description": "Easy to read; coloured in a terminal.",
+              "title": "Readable",
               "type": "string"
             },
             {
               "const": "json",
               "description": "One JSON object per line.",
+              "title": "JSON",
               "type": "string"
             }
           ],
@@ -653,21 +661,25 @@
             {
               "const": "auto",
               "description": "Use a graphics card if one works, otherwise the processor.",
+              "title": "Automatic",
               "type": "string"
             },
             {
               "const": "none",
               "description": "Always use the processor.",
+              "title": "Processor only",
               "type": "string"
             },
             {
               "const": "vaapi",
               "description": "VAAPI: AMD and Intel graphics cards on Linux. Falls back to the processor.",
+              "title": "VAAPI (AMD and Intel)",
               "type": "string"
             },
             {
               "const": "nvenc",
               "description": "NVENC: NVIDIA graphics cards. Falls back to the processor.",
+              "title": "NVENC (NVIDIA)",
               "type": "string"
             }
           ],
@@ -781,19 +793,54 @@
         "software_preset": {
           "default": "veryfast",
           "description": "Faster presets use less processor time; slower ones give smaller, sharper video.",
-          "enum": [
-            "ultrafast",
-            "superfast",
-            "veryfast",
-            "faster",
-            "fast",
-            "medium",
-            "slow",
-            "slower",
-            "veryslow"
+          "oneOf": [
+            {
+              "const": "ultrafast",
+              "title": "Ultrafast",
+              "type": "string"
+            },
+            {
+              "const": "superfast",
+              "title": "Superfast",
+              "type": "string"
+            },
+            {
+              "const": "veryfast",
+              "title": "Very fast",
+              "type": "string"
+            },
+            {
+              "const": "faster",
+              "title": "Faster",
+              "type": "string"
+            },
+            {
+              "const": "fast",
+              "title": "Fast",
+              "type": "string"
+            },
+            {
+              "const": "medium",
+              "title": "Medium",
+              "type": "string"
+            },
+            {
+              "const": "slow",
+              "title": "Slow",
+              "type": "string"
+            },
+            {
+              "const": "slower",
+              "title": "Slower",
+              "type": "string"
+            },
+            {
+              "const": "veryslow",
+              "title": "Very slow",
+              "type": "string"
+            }
           ],
           "title": "Processor encoding speed",
-          "type": "string",
           "x-advanced": true,
           "x-category": "transcoding",
           "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#processor-encoding-speed",
@@ -837,6 +884,7 @@
           "x-category": "transcoding",
           "x-docs": "https://github.com/ForeverFreed/truckbed/blob/main/docs/settings.md#graphics-card-device",
           "x-env": "TRUCKBED__TRANSCODING__VAAPI_DEVICE",
+          "x-picker": "graphics-card",
           "x-restart": true
         }
       },

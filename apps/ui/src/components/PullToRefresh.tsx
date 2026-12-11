@@ -3,12 +3,13 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/lib/cx";
+import { tokenPx } from "@/lib/tokens";
 import shared from "@/styles/shared.module.css";
 import { Icon } from "./Icon";
 import s from "./PullToRefresh.module.css";
 
 /** How far a finger has to pull, from the token (DESIGN.md §12.2). */
-const distance = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--pull-distance")) || 64;
+const distance = () => tokenPx("--pull-distance", 64);
 
 /**
  * Pull-to-refresh (DESIGN.md §12.2) for list pages (home, a library, search): pulling down

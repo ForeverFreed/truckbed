@@ -73,6 +73,11 @@ test("search finds a setting and focuses it", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/transcoding\?field=transcoding\.segment_seconds/);
   // An advanced setting: the Advanced section opened for it.
   await expect(page.getByLabel("Segment length")).toBeFocused();
+  // The setting is marked by a layer behind it that fades in: only its opacity changes (DESIGN.md §4.7).
+  const setting = page.locator("#setting-transcoding\\.segment_seconds");
+  await expect(setting).toHaveAttribute("data-highlight", "");
+  const layer = () => setting.evaluate((el) => `${getComputedStyle(el, "::before").content} ${getComputedStyle(el, "::before").opacity}`);
+  await expect.poll(layer).toBe('"" 1');
   await page.goto("/admin/general?q=zzzz-nothing");
   await expect(page.getByText("No settings match “zzzz-nothing”")).toBeVisible();
 });
@@ -173,6 +178,9 @@ test("you can change your display name and profile picture", async ({ page }, in
   await nameField.fill("   ");
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByText("Enter a name.")).toBeVisible();
+  // The field takes no more than the server accepts (64 characters).
+  await nameField.fill("x".repeat(80));
+  await expect(nameField).toHaveValue("x".repeat(64));
   await nameField.fill(`Viewer ${info.project.name}`);
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
@@ -290,6 +298,46 @@ test("metadata settings say existing titles need a refresh", async ({ page }) =>
   const language = page.locator("#setting-metadata\\.language");
   await expect(language).toContainText("Existing titles change after a metadata refresh");
   await expect(page.locator("#setting-library\\.scan_interval_minutes")).not.toContainText("metadata refresh");
+});
+
+test("a preferences page says when your preferences can't load, with Try again", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/v1/me/preferences", (route) =>
+    route.request().method() === "GET" ? route.fulfill({ status: 404, json: { code: "not_found", message: "test" } }) : route.fallback(),
+  );
+  await page.goto("/settings/playback");
+  await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("a server failure points at the server log only for someone who can read it", async ({ page }, info) => {
+  await page.route("**/api/v1/me", (route) =>
+    route.request().method() === "PATCH" ? route.fulfill({ status: 500, json: { code: "internal", message: "test" } }) : route.fallback(),
+  );
+  const tryName = async () => {
+    await page.goto("/settings/profile");
+    const nameField = page.getByLabel("Display name", { exact: true });
+    await expect(nameField).toHaveValue(/.+/);
+    await nameField.fill(`Failing ${info.project.name}`);
+    await page.getByRole("button", { name: "Save name" }).click();
+  };
+  await signIn(page, `viewer-${info.project.name}`);
+  await tryName();
+  await expect(page.getByText("The server ran into a problem. Try again in a moment.", { exact: true })).toBeVisible();
+  await signIn(page);
+  await tryName();
+  await expect(page.getByText("The server ran into a problem. Try again in a moment, or check the server log.", { exact: true })).toBeVisible();
+});
+
+test("enum settings show their options' titles, and the graphics card device is picked from a list", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/transcoding");
+  const card = page.locator("#setting-transcoding\\.hardware_acceleration");
+  await expect(card).toContainText("Default: Automatic");
+  await expect(card.getByRole("combobox")).toHaveText(/Automatic/);
+  await card.getByRole("combobox").click();
+  await expect(page.getByRole("option", { name: /VAAPI \(AMD and Intel\)/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#setting-transcoding\\.vaapi_device").getByRole("combobox")).toHaveText(/Automatic \(first one found\)/);
 });
 
 test("non-admins have no Server area", async ({ page }, info) => {

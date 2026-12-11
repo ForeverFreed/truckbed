@@ -1,6 +1,5 @@
 import { Tabs as T } from "radix-ui";
 import type { ReactNode } from "react";
-import { NavLink } from "react-router";
 import s from "./Tabs.module.css";
 
 /** In-page tabs (Radix: arrow keys move between tabs). The selected value belongs in the URL (§5.2). */
@@ -41,22 +40,5 @@ export function TabPanel({ value, children }: { value: string; children: ReactNo
     <T.Content value={value} className={s.panel} tabIndex={undefined}>
       {children}
     </T.Content>
-  );
-}
-
-/** Tabs that are links (sections with their own URL). */
-export function NavTabs({ tabs, label }: { tabs: { to: string; label: ReactNode; end?: boolean }[]; label: string }) {
-  return (
-    <nav aria-label={label}>
-      <ul className={s.list}>
-        {tabs.map((tab) => (
-          <li key={tab.to}>
-            <NavLink to={tab.to} end={tab.end} className={s.tab}>
-              {tab.label}
-            </NavLink>
-          </li>
-        ))}
-      </ul>
-    </nav>
   );
 }

@@ -142,7 +142,7 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
                   </div>
                   <p className={shared.mutedSmall}>
                     {joinMeta([
-                      `@${u.username}`,
+                      t("admin.users.handle", { username: u.username }),
                       u.email,
                       twoStep ? twoStepText(t, u) : t("admin.users.twoStepOff"),
                       u.allLibraries ? t("admin.users.allLibraries") : t("admin.users.libraryCount", { count: u.libraryIds.length }),

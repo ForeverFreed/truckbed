@@ -34,17 +34,11 @@ import { myEntries, myPages, serverEntries, serverPages } from "@/lib/settingsEn
 import { matches } from "@/lib/settingsSchema";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
 import { useBackToClose } from "@/lib/useBackToClose";
+import shared from "@/styles/shared.module.css";
 import s from "./CommandPalette.module.css";
 import { Icon } from "./Icon";
 import { usePortalContainer } from "./portal";
 import { toast } from "./Toast";
-
-/**
- * The command palette (DESIGN.md §10, `Ctrl/⌘+K`): titles, pages, settings and actions in one
- * list, with each one's shortcut beside it and recent choices first. Arrow keys move, Enter
- * chooses, Esc or browser Back closes (§5.2). A lazy chunk: nobody pays for it until they
- * open it.
- */
 
 type Group = "recent" | "titles" | "goTo" | "actions" | "settings";
 
@@ -92,6 +86,12 @@ function remember(c: Command, kind?: ItemSummary["kind"]) {
 
 const titleIcon = (kind?: ItemSummary["kind"]) => (kind === "movie" ? Film : Tv);
 
+/**
+ * The command palette (DESIGN.md §10, `Ctrl/⌘+K`): titles, pages, settings and actions in one
+ * list, with each one's shortcut beside it and recent choices first. Arrow keys move, Enter
+ * chooses, Esc or browser Back closes (§5.2). A lazy chunk: nobody pays for it until they
+ * open it.
+ */
 export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -168,7 +168,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
             id: "do:refresh-all",
             label: t("palette.refreshAll"),
             icon: RefreshCw,
-            action: () => void toastResult(refreshAll.mutateAsync(), t("palette.scanQueued")),
+            action: () => void toastResult(refreshAll.mutateAsync(), t("refresh.started")),
           },
         ]
       : []),
@@ -339,11 +339,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
               ))}
             </ul>
             {searchingTitles && <p className={s.status}>{t("palette.searching")}</p>}
-            {q && flat.length === 0 && !searchingTitles && (
-              <p className={s.status} role="status">
-                {t("palette.noResults", { query: q })}
-              </p>
-            )}
+            <p className={cx(s.status, shared.live)} role="status">
+              {q && flat.length === 0 && !searchingTitles ? t("palette.noResults", { query: q }) : ""}
+            </p>
           </div>
           <p className={s.footer} aria-hidden="true">
             {t("palette.hint")}

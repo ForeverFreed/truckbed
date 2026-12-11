@@ -60,7 +60,7 @@
   --text-small: 400 0.8125rem/1.125rem var(--font-ui);
   --text-micro: 600 0.6875rem/0.875rem var(--font-ui);
   --text-mono: 400 0.8125rem/1.125rem var(--font-mono);
-  /* A code read across a room (quick connect, DESIGN.md §11): display size, in mono. */
+  /* A code read across a room (quick connect, DESIGN.md §11.1): display size, in mono. */
   --text-code-display: 600 2.5rem/3rem var(--font-mono);
   /* Subtitles over video: scales with the viewport so they read the same on any screen. */
   --text-cue: 400 clamp(1rem, 2.6vw, 2.75rem) / 1.3 var(--font-ui);
@@ -110,6 +110,11 @@
   --dur-slow: 320ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* Loops: what repeats while something loads, at a steady pace. */
+  --loop-spin: 0.8s;
+  --loop-spin-slow: 0.9s;
+  --loop-pulse: 1.6s;
+  --loop-sweep: 2s;
 
   /* §4.8 Z-index */
   /* Behind its parent's content, inside an `isolation: isolate` box (hero backdrops). */
@@ -129,7 +134,7 @@
   --icon-md: 20px;
   --icon-lg: 24px;
 
-  /* §4.11 Sizes: controls, hit areas, layout */
+  /* §4.9.1 Sizes: controls, hit areas, layout */
   --control-sm: 32px;
   --control-md: 40px;
   --control-lg: 48px;
@@ -173,6 +178,26 @@
   --safe-left: var(--shell-safe-left, env(safe-area-inset-left, 0px));
   --dialog-w: 480px;
   --dialog-w-wide: 720px;
+  /* Floating layers' widths: a menu's least, a popover panel, a toast, the command palette. */
+  --menu-min-w: 200px;
+  --popover-w: 360px;
+  --toast-w: 400px;
+  --palette-w: 640px;
+  /* The details page's artwork (DESIGN.md §7.4): a poster, a landscape still, an episode's still. */
+  --detail-poster-w: 240px;
+  --detail-thumb-w: 360px;
+  --episode-thumb-w: 220px;
+  /* The narrowest column of a layout that wraps into columns (the shortcut sheet's groups). */
+  --column-min: 260px;
+  /* Form controls of a set width: a select in a row of them, a narrower one, a value field's
+     widest, a key combination's column, a one-time code field. */
+  --select-w: 168px;
+  --select-w-sm: 160px;
+  --value-max-w: 320px;
+  --keys-min-w: 112px;
+  --code-field-w: 200px;
+  /* A QR code's picture (two-step setup). */
+  --qr-size: 200px;
   /* A theme's card in a theme picker, and the picture of the theme on it (DESIGN.md §4.2). */
   --theme-card-min: 168px;
   --theme-swatch-h: 96px;
@@ -198,6 +223,13 @@ html[data-offline] {
 @media (max-width: 899px) {
   :root {
     --edge-bottom: calc(var(--tabbar-h) + var(--safe-bottom));
+    --detail-poster-w: 160px;
+  }
+}
+
+@media (max-width: 599px) {
+  :root {
+    --episode-thumb-w: 128px;
   }
 }
 
@@ -244,6 +276,21 @@ html[data-tv] {
   --overscan-y: 5vh;
   --dialog-w: 720px;
   --dialog-w-wide: 1080px;
+  --measure-wide: 1140px;
+  --menu-min-w: 300px;
+  --popover-w: 540px;
+  --toast-w: 600px;
+  --palette-w: 960px;
+  --detail-poster-w: 360px;
+  --detail-thumb-w: 540px;
+  --episode-thumb-w: 330px;
+  --column-min: 390px;
+  --select-w: 252px;
+  --select-w-sm: 240px;
+  --value-max-w: 480px;
+  --keys-min-w: 168px;
+  --code-field-w: 300px;
+  --qr-size: 300px;
   --theme-card-min: 252px;
   --theme-swatch-h: 144px;
 }

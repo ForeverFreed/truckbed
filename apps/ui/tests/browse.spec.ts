@@ -58,8 +58,10 @@ test("list view sorts by header and is remembered for the library", async ({ pag
   await page.goto(`/library/${id}`);
   await page.getByRole("button", { name: "List" }).click();
   await expect(page).toHaveURL(/view=list/);
-  const table = page.getByRole("table", { name: "Titles" });
+  // A grid: its rows can be selected, and say so.
+  const table = page.getByRole("grid", { name: "Titles" });
   await expect(table).toBeVisible();
+  await expect(table).toHaveAttribute("aria-multiselectable", "true");
   // Virtualized: far fewer rows in the DOM than the 260 titles.
   const rows = table.locator("[role=row][aria-rowindex]");
   await expect(rows.first()).toBeVisible();
@@ -67,6 +69,13 @@ test("list view sorts by header and is remembered for the library", async ({ pag
   await table.getByRole("button", { name: "Year" }).click();
   await expect(page).toHaveURL(/sort=release_date/);
   await expect(table.getByRole("columnheader", { name: /Year/ })).toHaveAttribute("aria-sort", "descending");
+  // A column's width stops at the most its resize slider says it can take (touch screens have no handles).
+  if (!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches))) {
+    const resize = table.getByRole("slider", { name: /Year/ });
+    await resize.focus();
+    for (let i = 0; i < 32; i++) await page.keyboard.press("Shift+ArrowRight");
+    await expect(resize).toHaveAttribute("aria-valuenow", String(await resize.getAttribute("aria-valuemax")));
+  }
   // Leaving and coming back without URL state restores the remembered view.
   await page.goto("/");
   await page.goto(`/library/${id}`);
@@ -103,6 +112,32 @@ test("W on a focused card toggles watched, with Undo", async ({ page }) => {
   // Undo puts it back.
   await page.getByRole("button", { name: "Undo" }).first().click();
   await expect.poll(played).toBe(before);
+});
+
+test("a full stack of toasts keeps every Undo, and the next one waits for a place", async ({ page }) => {
+  // The marks are answered here, so the shared server's watched state doesn't change.
+  await page.route(/\/api\/v1\/items\/\d+\/played$/, (route) => route.fulfill({ status: 204 }));
+  const id = await libraryId(page, "Movies");
+  await page.goto(`/library/${id}?sort=release_date`);
+  const all = cards(page);
+  await expect(all.nth(3)).toBeVisible();
+  const toasts = page.getByRole("region", { name: /Notifications/ }).getByRole("listitem");
+  const toastOf = async (i: number) => {
+    const title = (await all.nth(i).getAttribute("title"))!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return toasts.filter({ hasText: new RegExp(`Marked .${title}. (un)?watched`) });
+  };
+  for (let i = 0; i < 4; i++) {
+    await all.nth(i).focus();
+    await page.keyboard.press("w");
+    if (i < 3) await expect(await toastOf(i)).toBeVisible();
+  }
+  // Three shown, each with its Undo; the fourth waits instead of pushing out the first.
+  await expect(toasts).toHaveCount(3);
+  await expect(await toastOf(0)).toBeVisible();
+  await expect(await toastOf(3)).toHaveCount(0);
+  await (await toastOf(1)).getByRole("button", { name: "Dismiss" }).click();
+  await expect(await toastOf(3)).toBeVisible();
+  await expect(toasts).toHaveCount(3);
 });
 
 test("a watched mark shows on the card at once, and goes back when the server says no", async ({ page }) => {
@@ -145,7 +180,7 @@ test("a watched mark shows on the card at once, and goes back when the server sa
   await expect(check).toHaveCount(before ? 1 : 0);
   // The mark is done when its refetch is: then it says it failed.
   releaseGrid();
-  await expect(page.getByText("The server ran into a problem. Try again, or check the server log.").first()).toBeVisible();
+  await expect(page.getByText("The server ran into a problem. Try again in a moment.", { exact: true }).first()).toBeVisible();
   await expect(check).toHaveCount(before ? 1 : 0);
 });
 

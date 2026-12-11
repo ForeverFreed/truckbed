@@ -33,26 +33,26 @@ export default function ShortcutSheet({ onClose }: { onClose: () => void }) {
       title: t("shortcuts.items"),
       rows: [
         { keys: [[t("shortcuts.arrows")]], label: t("shortcuts.move") },
-        { keys: [["Enter"]], label: t("shortcuts.open") },
+        { keys: [[t("shortcuts.keyEnter")]], label: t("shortcuts.open") },
         { keys: [["W"]], label: t("shortcuts.watched"), single: true },
         // `.` follows the preference; Shift+F10 always works.
-        { keys: singleKeys ? [["."], ["Shift", "F10"]] : [["Shift", "F10"]], label: t("shortcuts.menu") },
+        { keys: singleKeys ? [["."], [t("shortcuts.keyShift"), "F10"]] : [[t("shortcuts.keyShift"), "F10"]], label: t("shortcuts.menu") },
       ],
     },
     {
       title: t("shortcuts.selection"),
       rows: [
         { keys: [["X"]], label: t("shortcuts.select"), single: true },
-        { keys: [[isMac ? "\u2318A" : "Ctrl+A"]], label: t("shortcuts.selectAll") },
-        { keys: [["Esc"]], label: t("shortcuts.clearSelection") },
+        { keys: [[isMac ? "\u2318A" : t("shortcuts.keyCtrl", { key: "A" })]], label: t("shortcuts.selectAll") },
+        { keys: [[t("shortcuts.keyEsc")]], label: t("shortcuts.clearSelection") },
       ],
     },
     {
       title: t("shortcuts.player"),
       rows: [
-        { keys: [["Space"], ["K"]], label: t("shortcuts.playPause") },
+        { keys: [[t("shortcuts.keySpace")], ["K"]], label: t("shortcuts.playPause") },
         { keys: [["←/→"]], label: t("shortcuts.skip") },
-        { keys: [["Shift", "←/→"]], label: t("shortcuts.chapter") },
+        { keys: [[t("shortcuts.keyShift"), "←/→"]], label: t("shortcuts.chapter") },
         { keys: [["↑/↓"]], label: t("shortcuts.volume") },
         { keys: [["M"]], label: t("shortcuts.mute") },
         { keys: [["F"]], label: t("shortcuts.fullscreen") },
@@ -61,7 +61,7 @@ export default function ShortcutSheet({ onClose }: { onClose: () => void }) {
         { keys: [["N"]], label: t("shortcuts.next") },
         { keys: [["I"]], label: t("shortcuts.info") },
         { keys: [["0–9"]], label: t("shortcuts.jump") },
-        { keys: [["Esc"]], label: t("shortcuts.exit") },
+        { keys: [[t("shortcuts.keyEsc")]], label: t("shortcuts.exit") },
       ],
     },
   ];

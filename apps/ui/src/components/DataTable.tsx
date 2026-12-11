@@ -9,22 +9,8 @@ import { Icon } from "./Icon";
 import { Menu, MenuCheckboxItem, MenuLabel } from "./Menu";
 import { Skeleton } from "./Skeleton";
 import s from "./DataTable.module.css";
+import { tokenPx } from "@/lib/tokens";
 import { isTv } from "@/lib/tv";
-
-/**
- * The shared list/table (DESIGN.md §6.4): sticky header, sortable columns (click a header;
- * an arrow shows the direction), resizable columns (drag or arrow keys on the edge handle),
- * toggleable columns (menu, remembered by the caller), right-aligned tabular numbers, mono
- * technical values. Rows are virtualized against the window, so it scales to any count;
- * `rowAt` may return `undefined` for rows still loading (drawn as skeletons).
- *
- * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads; `X` or the box
- * selects a row, and while anything is selected a click, Enter or Space selects instead of
- * opening (Shift: a range).
- *
- * With `headingAt` some rows head a group (a library grouped by genre): drawn across the
- * table, never focused; Up and Down step over them.
- */
 
 export type TableSelection<T> = {
   /** Anything selected: clicks select rather than open. */
@@ -50,7 +36,8 @@ export type Column<T> = {
   render: (row: T) => ReactNode;
 };
 
-const ROW_HEIGHT = 48;
+/** The widest a column can be dragged or keyed to, in px. */
+const MAX_WIDTH = 1200;
 
 /** Column widths are per device (screens differ), so they live in localStorage. */
 function loadWidths(key: string): Record<string, number> {
@@ -62,6 +49,20 @@ function loadWidths(key: string): Record<string, number> {
   }
 }
 
+/**
+ * The shared list/table (DESIGN.md §6.4): sticky header, sortable columns (click a header;
+ * an arrow shows the direction), resizable columns (drag or arrow keys on the edge handle),
+ * toggleable columns (menu, remembered by the caller), right-aligned tabular numbers, mono
+ * technical values. Rows are virtualized against the window, so it scales to any count;
+ * `rowAt` may return `undefined` for rows still loading (drawn as skeletons).
+ *
+ * With `selection` (multi-select, DESIGN.md §10) a checkbox column leads; `X` or the box
+ * selects a row, and while anything is selected a click, Enter or Space selects instead of
+ * opening (Shift: a range). It is then an ARIA grid, whose rows can say they're selected.
+ *
+ * With `headingAt` some rows head a group (a library grouped by genre): drawn across the
+ * table, never focused; Up and Down step over them.
+ */
 export function DataTable<T>({
   label,
   columns,
@@ -107,6 +108,8 @@ export function DataTable<T>({
   // Default widths are for 1× type; 10-foot mode's text is 1.5× (DESIGN.md §12.4). Widths a
   // user dragged are remembered per device, so they're already the TV's.
   const scale = isTv() ? 1.5 : 1;
+  // A row is as tall as a large control (`--control-lg`), which 10-foot mode makes taller.
+  const rowHeight = tokenPx("--control-lg", 48);
   const widthOf = (c: Column<T>) => Math.max((c.minWidth ?? 60) * scale, widths[c.id] ?? c.width * scale);
   const shown = visible.map((id) => columns.find((c) => c.id === id)).filter((c): c is Column<T> => Boolean(c));
   // The title column (first) takes spare room; the last track holds the columns menu.
@@ -132,7 +135,7 @@ export function DataTable<T>({
 
   const virtualizer = useWindowVirtualizer({
     count,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 10,
     scrollMargin: offsetTop,
     onChange: (v) => {
@@ -148,6 +151,8 @@ export function DataTable<T>({
       return next;
     });
 
+  const cell = selection ? "gridcell" : "cell";
+
   const toggle = (id: string, on: boolean) => {
     if (on) {
       // Keep the declared column order.
@@ -157,7 +162,13 @@ export function DataTable<T>({
   };
 
   return (
-    <div className={s.table} role="table" aria-label={label} aria-rowcount={count + 1}>
+    <div
+      className={s.table}
+      role={selection ? "grid" : "table"}
+      aria-multiselectable={selection ? true : undefined}
+      aria-label={label}
+      aria-rowcount={count + 1}
+    >
       {/* The header sits outside the horizontal scroller so it can stick to the page;
           it follows the body's horizontal scroll. */}
       <div className={s.header} role="rowgroup">
@@ -204,13 +215,13 @@ export function DataTable<T>({
             const style = {
               gridTemplateColumns: template,
               transform: `translateY(${v.start - virtualizer.options.scrollMargin}px)`,
-              blockSize: ROW_HEIGHT,
+              blockSize: rowHeight,
             };
             const heading = headingAt?.(v.index);
             if (heading !== undefined)
               return (
                 <div key={`h${v.index}`} className={cx(s.row, s.groupRow)} style={style} role="row" aria-rowindex={v.index + 2}>
-                  <div role="cell" className={s.groupCell}>
+                  <div role={cell} className={s.groupCell}>
                     {heading}
                   </div>
                 </div>
@@ -251,7 +262,7 @@ export function DataTable<T>({
                 }}
               >
                 {selection && (
-                  <div role="cell" className={s.cell}>
+                  <div role={cell} className={s.cell}>
                     {/* The row itself is the control (X, Enter, click); this box only shows the state. */}
                     <span
                       className={cx(s.selectBox, selected && s.selectBoxOn)}
@@ -266,12 +277,12 @@ export function DataTable<T>({
                   </div>
                 )}
                 {shown.map((c) => (
-                  <div key={c.id} role="cell" className={cx(s.cell, c.align === "end" && s.end, c.mono && s.mono)}>
+                  <div key={c.id} role={cell} className={cx(s.cell, c.align === "end" && s.end, c.mono && s.mono)}>
                     {c.render(row)}
                   </div>
                 ))}
                 {/* Under the header's columns menu. */}
-                <div role="cell" />
+                <div role={cell} />
               </div>
             );
           })}
@@ -309,6 +320,8 @@ function HeaderCell<T>({
   const ariaSort = active ? (sort.order === "asc" ? "ascending" : "descending") : column.sortField ? "none" : undefined;
   const start = useRef<{ x: number; w: number } | null>(null);
   const rtl = () => document.documentElement.dir === "rtl";
+  const min = column.minWidth ?? 60;
+  const resize = (w: number) => onResize(Math.min(MAX_WIDTH, Math.max(min, w)));
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -318,7 +331,7 @@ function HeaderCell<T>({
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!start.current) return;
     const dx = (e.clientX - start.current.x) * (rtl() ? -1 : 1);
-    onResize(Math.max(column.minWidth ?? 60, start.current.w + dx));
+    resize(start.current.w + dx);
   };
   const onPointerUp = () => {
     start.current = null;
@@ -340,8 +353,8 @@ function HeaderCell<T>({
         role="slider"
         aria-orientation="horizontal"
         aria-label={t("table.resize", { column: column.label })}
-        aria-valuemin={column.minWidth ?? 60}
-        aria-valuemax={1200}
+        aria-valuemin={min}
+        aria-valuemax={MAX_WIDTH}
         aria-valuenow={width}
         tabIndex={0}
         onPointerDown={onPointerDown}
@@ -351,8 +364,8 @@ function HeaderCell<T>({
         onKeyDown={(e) => {
           const step = e.shiftKey ? 40 : 10;
           const dir = rtl() ? -1 : 1;
-          if (e.key === "ArrowRight") onResize(width + step * dir);
-          else if (e.key === "ArrowLeft") onResize(Math.max(column.minWidth ?? 60, width - step * dir));
+          if (e.key === "ArrowRight") resize(width + step * dir);
+          else if (e.key === "ArrowLeft") resize(width - step * dir);
           else return;
           e.preventDefault();
         }}

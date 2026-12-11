@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
-import { ChevronLeft, CircleAlert, Play } from "lucide-react";
+import { CircleAlert, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { hasCode, isApiError } from "@/api/client";
 import { usePlugin, usePluginMutations, usePluginSettings, useSavePluginSettings, type Plugin, type PluginSettingsView, type PluginTask } from "@/api/plugins";
 import { Button } from "@/components/Button";
@@ -11,14 +11,13 @@ import { Icon } from "@/components/Icon";
 import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState, NotFound } from "@/components/States";
+import { SubpageBack, SubpageSkeleton } from "@/components/Subpage";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { formatBytes, formatDate } from "@/lib/format";
 import { humanize, isNullable, isNumeric, typesOf, choicesOf, type FieldSchema, type SettingField } from "@/lib/settingsSchema";
 import { settle } from "@/lib/settle";
-import { useMediaQuery } from "@/lib/useMediaQuery";
 import { SchemaForm } from "@/routes/settings/SettingsForm";
-import st from "@/routes/settings/Settings.module.css";
 import shared from "@/styles/shared.module.css";
 import { CapabilityList, PluginControls, PluginProblem, providesList, ScriptsWarning, StateBadge } from "./PluginParts";
 import s from "./Plugins.module.css";
@@ -32,14 +31,7 @@ import "@/i18n/admin";
 export default function PluginDetail({ id }: { id: string }) {
   const { t } = useTranslation();
   const plugin = usePlugin(id);
-  // Phones have the same link in the top bar (the settings area sets it).
-  const phone = !useMediaQuery("(min-width: 900px)");
-  const back = phone ? null : (
-    <Link to="/admin/plugins" className={`${st.backLink} ${st.subpageBack}`}>
-      <Icon icon={ChevronLeft} size="sm" className={st.backIcon} />
-      {t("admin.plugins.backToList")}
-    </Link>
-  );
+  const back = <SubpageBack to="/admin/plugins" label={t("admin.plugins.backToList")} />;
   if (plugin.error && !plugin.data)
     return (
       <>
@@ -55,11 +47,7 @@ export default function PluginDetail({ id }: { id: string }) {
     return (
       <>
         {back}
-        <Delayed>
-          <div className={st.subpageLoading}>
-            <SkeletonText lines={6} />
-          </div>
-        </Delayed>
+        <SubpageSkeleton />
       </>
     );
   return (

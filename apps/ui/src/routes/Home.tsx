@@ -1,20 +1,17 @@
 import type { Library } from "@truckbed/api-client";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 import { useLatest, useLibraries, useResume } from "@/api/queries";
-import { Button } from "@/components/Button";
 import { MediaCard, ResumeCard } from "@/components/MediaCard";
+import { NoLibraries } from "@/components/NoLibraries";
 import { Page } from "@/components/Page";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton } from "@/components/Skeleton";
-import { EmptyState, ErrorState } from "@/components/States";
-import { useCan } from "@/lib/session";
+import { ErrorState } from "@/components/States";
 import s from "./Home.module.css";
 
 export function Home() {
   const { t } = useTranslation();
-  const addsLibraries = useCan("manage_libraries");
   const libraries = useLibraries();
   const resume = useResume();
 
@@ -35,24 +32,13 @@ export function Home() {
   if (libraries.data.length === 0)
     return (
       <Page title={t("nav.home")}>
-        <EmptyState
-          title={t("home.noLibrariesTitle")}
-          action={
-            addsLibraries && (
-              <Button asChild variant="primary">
-                <Link to="/admin/libraries?add=1">{t("home.addLibrary")}</Link>
-              </Button>
-            )
-          }
-        >
-          {addsLibraries ? t("home.noLibrariesAdmin") : t("home.noLibrariesUser")}
-        </EmptyState>
+        <NoLibraries />
       </Page>
     );
 
   return (
     <Page title={t("nav.home")} hideTitle wide>
-      <h1 className={s.srOnly}>{t("nav.home")}</h1>
+      <h1 className="visually-hidden">{t("nav.home")}</h1>
       <PullToRefresh />
       <div className={s.rows}>
         {/* Rows with nothing in them are hidden, never shown empty (DESIGN.md §6.3). */}

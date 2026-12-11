@@ -9,9 +9,8 @@ import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { DataTable, type Column } from "@/components/DataTable";
 import { Dialog } from "@/components/Dialog";
-import d from "@/components/Dialog.module.css";
 import { Field, Form, FormError, TextArea } from "@/components/Field";
-import { Section } from "@/components/Page";
+import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { SpokenLabel } from "@/components/SpokenLabel";
 import { EmptyState, ErrorState } from "@/components/States";
@@ -24,7 +23,6 @@ import { settle } from "@/lib/settle";
 import { IndexProgress } from "@/routes/admin/IndexProgress";
 import { ScanProgress } from "@/routes/admin/ScanProgress";
 import shared from "@/styles/shared.module.css";
-import { ServerPage } from "./ServerPage";
 import s from "./Ops.module.css";
 
 /**
@@ -207,7 +205,7 @@ export default function Activity() {
   ];
 
   return (
-    <ServerPage
+    <Page
       title={t("server.activity")}
       actions={
         seesLibraryWork &&
@@ -278,7 +276,7 @@ export default function Activity() {
       )}
       {stopping && <StopDialog session={stopping} onClose={() => setStopping(null)} />}
       {messaging && <MessageDialog to={messaging} watching={sessions.data?.length ?? 0} onClose={() => setMessaging(null)} />}
-    </ServerPage>
+    </Page>
   );
 }
 
@@ -317,6 +315,7 @@ function MessageField({
 /** Stop a playback, optionally with a message its viewer sees with the "stopped" notice. */
 function StopDialog({ session, onClose }: { session: ActiveSession; onClose: () => void }) {
   const { t } = useTranslation();
+  const formId = useId();
   const stop = useStopSession();
   const [text, setText] = useState("");
   const [checked, setChecked] = useState(false);
@@ -336,18 +335,20 @@ function StopDialog({ session, onClose }: { session: ActiveSession; onClose: () 
       onOpenChange={(o) => !o && onClose()}
       title={t("activity.stopTitle", { title: titleOf(session), user: session.username ?? "" })}
       description={t("activity.stopConsequence")}
-    >
-      <Form onSubmit={submit}>
-        <MessageField label={t("admin.activity.stopMessage")} helper={t("admin.activity.stopMessageHelp", { max: MESSAGE_MAX })} value={text} onChange={setText} problem={problem} optional />
-        <FormError>{stop.error ? (isApiError(stop.error, 404) ? t("admin.activity.playbackEnded") : errorText(stop.error)) : null}</FormError>
-        <div className={d.actions}>
+      footer={
+        <>
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="dangerSolid" loading={stop.isPending}>
+          <Button type="submit" form={formId} variant="dangerSolid" loading={stop.isPending}>
             {t("activity.stop")}
           </Button>
-        </div>
+        </>
+      }
+    >
+      <Form id={formId} onSubmit={submit}>
+        <MessageField label={t("admin.activity.stopMessage")} helper={t("admin.activity.stopMessageHelp", { max: MESSAGE_MAX })} value={text} onChange={setText} problem={problem} optional />
+        <FormError>{stop.error ? (isApiError(stop.error, 404) ? t("admin.activity.playbackEnded") : errorText(stop.error)) : null}</FormError>
       </Form>
     </Dialog>
   );
@@ -356,6 +357,7 @@ function StopDialog({ session, onClose }: { session: ActiveSession; onClose: () 
 /** A message to one playback's viewer, or to everyone watching; it shows over their picture. */
 function MessageDialog({ to, watching, onClose }: { to: ActiveSession | "everyone"; watching: number; onClose: () => void }) {
   const { t } = useTranslation();
+  const formId = useId();
   const one = useSendMessage();
   const all = useMessageEveryone();
   const [text, setText] = useState("");
@@ -383,18 +385,25 @@ function MessageDialog({ to, watching, onClose }: { to: ActiveSession | "everyon
     to === "everyone" ? t("admin.activity.messageEveryone") : to.username ? t("admin.activity.messageTitle", { user: to.username }) : t("admin.activity.messageTitleNoUser");
   const description = to === "everyone" ? t("admin.activity.messageEveryoneBody", { count: watching }) : t("admin.activity.messageBody", { title: titleOf(to) });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={title} description={description}>
-      <Form onSubmit={submit}>
-        <MessageField label={t("activity.message")} helper={t("admin.activity.messageHelp", { max: MESSAGE_MAX })} value={text} onChange={setText} problem={problem} />
-        <FormError>{error ? (isApiError(error, 404) ? t("admin.activity.playbackEnded") : errorText(error)) : null}</FormError>
-        <div className={d.actions}>
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={title}
+      description={description}
+      footer={
+        <>
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" loading={busy}>
+          <Button type="submit" form={formId} variant="primary" loading={busy}>
             {t("admin.activity.send")}
           </Button>
-        </div>
+        </>
+      }
+    >
+      <Form id={formId} onSubmit={submit}>
+        <MessageField label={t("activity.message")} helper={t("admin.activity.messageHelp", { max: MESSAGE_MAX })} value={text} onChange={setText} problem={problem} />
+        <FormError>{error ? (isApiError(error, 404) ? t("admin.activity.playbackEnded") : errorText(error)) : null}</FormError>
       </Form>
     </Dialog>
   );

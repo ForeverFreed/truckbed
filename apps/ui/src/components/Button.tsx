@@ -57,15 +57,18 @@ export function Button({
       {children !== undefined && <span className={s.label}>{children}</span>}
       {loading && (
         <span className={cx(s.spinner, shared.spin)} role="status">
-          <span className={s.srOnly}>{t("common.working")}</span>
+          <span className="visually-hidden">{t("common.working")}</span>
         </span>
       )}
     </button>
   );
 }
 
+const ICON_SIZE = { sm: s.iconSm, md: s.iconMd, lg: s.iconLg };
+
 /**
  * Icon-only button: always has an accessible label and a tooltip (DESIGN.md §4.10).
+ * `tooltip={false}` is only for the exceptions §4.10 lists.
  */
 export function IconButton({
   icon,
@@ -89,7 +92,7 @@ export function IconButton({
       type="button"
       aria-label={label}
       aria-pressed={pressed}
-      className={cx(s.iconButton, s[variant], s[`icon-${size}`], className)}
+      className={cx(s.iconButton, s[variant], ICON_SIZE[size], className)}
       {...rest}
     >
       <Icon icon={icon} size={size === "lg" ? "lg" : "md"} />

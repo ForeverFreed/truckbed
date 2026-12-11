@@ -177,22 +177,6 @@
   background: var(--surface-3);
 }
 
-
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-5);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-
-.fieldMeta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 /* The invite link, shown once after creating an invite. */
 .inviteResult {
   display: flex;

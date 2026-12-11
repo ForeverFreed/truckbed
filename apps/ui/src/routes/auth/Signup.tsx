@@ -8,16 +8,16 @@ import { Button } from "@/components/Button";
 import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
+import { browserName } from "@/lib/browserName";
 import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
-import { browserName } from "@/routes/Login";
 import s from "@/routes/Auth.module.css";
 import shared from "@/styles/shared.module.css";
 import { AuthPage } from "./AuthPage";
 import "@/i18n/account";
 
 /**
- * Create an account (DESIGN.md §11, signed-out pages): with an invite link (`?invite=`), or by
+ * Create an account (DESIGN.md §11.1): with an invite link (`?invite=`), or by
  * anyone when the server has open sign-up. Signs in at once, or asks to confirm the email
  * address first when the server requires it.
  */

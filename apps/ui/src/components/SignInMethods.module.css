@@ -1,10 +1,10 @@
-/* My settings → Security (DESIGN.md §11): two-step sign-in and passkeys. */
+/* The ways to add a second sign-in step (SignInMethods.tsx, DESIGN.md §11): two-step sign-in and passkeys. */
 
 .stack {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-inline-size: 720px;
+  max-inline-size: var(--dialog-w-wide);
 }
 
 .status,
@@ -101,8 +101,8 @@
 
 .qrImage {
   display: block;
-  inline-size: 200px;
-  block-size: 200px;
+  inline-size: var(--qr-size);
+  block-size: var(--qr-size);
 }
 
 .inline {
@@ -113,7 +113,7 @@
 
 .inline > :first-child {
   flex: 1 1 140px;
-  max-inline-size: 200px;
+  max-inline-size: var(--code-field-w);
 }
 
 .codes {

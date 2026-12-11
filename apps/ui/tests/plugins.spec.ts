@@ -180,7 +180,11 @@ test("plugin problems are said in plain words and link to the plugin", async ({ 
     }),
   );
   await page.goto("/admin/general");
-  await page.getByRole("button", { name: "4 server problems" }).click();
+  // An icon-and-count button: its name is also its tooltip.
+  const trigger = page.getByRole("button", { name: "4 server problems" });
+  await trigger.focus();
+  await expect(page.getByRole("tooltip", { name: "4 server problems" })).toBeVisible();
+  await trigger.click();
   const panel = page.getByRole("dialog", { name: "Server problems" });
   await expect(panel).toContainText("Probe crashed 3 times in a row, so it was turned off.");
   await expect(panel).toContainText("Webhook asks for more than you approved");

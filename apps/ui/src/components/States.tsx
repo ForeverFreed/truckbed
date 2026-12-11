@@ -1,20 +1,19 @@
 import { useIsFetching, useIsMutating } from "@tanstack/react-query";
 import { CloudOff, Lock, SearchX } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useServerReachable } from "@/api/connection";
 import { errorDetail, errorText } from "@/lib/errors";
 import { cx } from "@/lib/cx";
+import { InPage, usePageTitle } from "@/lib/pageTitle";
 import { Button } from "./Button";
 import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import s from "./States.module.css";
 
-/**
- * The states every view handles (DESIGN.md §9). Loading is a layout-shaped skeleton
- * (`Skeleton`, `Delayed`); these cover empty, error, not found, no access and offline.
- */
+// The states every view handles (DESIGN.md §9). Loading is a layout-shaped skeleton
+// (`Skeleton`, `Delayed`); these cover empty, error, not found, no access and offline.
 
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
@@ -27,8 +26,22 @@ export function EmptyState({ title, children, action }: { title: string; childre
 }
 
 /**
+ * Names the page (browser tab, top bar) for a state shown instead of one, so the last page's
+ * title doesn't stay. Inside a `Page`, the page's own title stands.
+ */
+function PageTitle({ title }: { title: string }) {
+  return useContext(InPage) ? null : <SetTitle title={title} />;
+}
+
+function SetTitle({ title }: { title: string }) {
+  usePageTitle(title);
+  return null;
+}
+
+/**
  * A recoverable error where the content would be: plain words, Retry, and the technical
- * reason behind "Details" (§9). `page` fills the content area; the shell stays usable.
+ * reason behind "Details" (§9). `page` fills the content area and names the page; the shell
+ * stays usable.
  */
 export function ErrorState({
   error,
@@ -47,6 +60,7 @@ export function ErrorState({
   const detail = errorDetail(error);
   return (
     <div className={cx(s.state, page && s.page)} role="alert">
+      {page && <PageTitle title={title ?? t("states.errorTitle")} />}
       <h2 className={s.title}>{title ?? errorText(error)}</h2>
       {title && <p className={s.body}>{errorText(error)}</p>}
       {children}
@@ -69,10 +83,12 @@ export function ErrorState({
 /** "This item no longer exists" (§9), with a way home. */
 export function NotFound({ title, body }: { title?: string; body?: string }) {
   const { t } = useTranslation();
+  const heading = title ?? t("states.notFoundTitle");
   return (
     <div className={cx(s.state, s.page)}>
+      <PageTitle title={heading} />
       <Icon icon={SearchX} size="lg" className={s.icon} />
-      <h2 className={s.title}>{title ?? t("states.notFoundTitle")}</h2>
+      <h2 className={s.title}>{heading}</h2>
       <p className={s.body}>{body ?? t("states.notFoundBody")}</p>
       <div className={s.actions}>
         <Button asChild variant="secondary">
@@ -88,6 +104,7 @@ export function PermissionDenied() {
   const { t } = useTranslation();
   return (
     <div className={cx(s.state, s.page)}>
+      <PageTitle title={t("states.noAccessTitle")} />
       <Icon icon={Lock} size="lg" className={s.icon} />
       <h2 className={s.title}>{t("states.noAccessTitle")}</h2>
       <div className={s.actions}>

@@ -8,7 +8,9 @@ import s from "./Toast.module.css";
 
 /**
  * Toasts (DESIGN.md §6.8): only for the result of the user's own action. 5 s, or 8 s with an
- * action (Undo) or for errors; hovering or focusing pauses the timer (Radix). Max 3 shown.
+ * action (Undo) or for errors; hovering or focusing pauses the timer (Radix). Max 3 shown: a
+ * new one replaces the oldest without an action, and while all three have one it waits for a
+ * free place, so an Undo is never dropped.
  */
 type ToastData = {
   id: number;
@@ -18,18 +20,35 @@ type ToastData = {
   action?: { label: string; onClick: () => void };
 };
 
+const MAX_SHOWN = 3;
 let toasts: ToastData[] = [];
+/** Toasts waiting for a place while every shown one has an action. */
+let waiting: ToastData[] = [];
 let nextId = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
 export function toast(t: Omit<ToastData, "id">) {
-  toasts = [...toasts, { ...t, id: nextId++ }].slice(-3);
+  const item = { ...t, id: nextId++ };
+  if (toasts.length >= MAX_SHOWN) {
+    const plain = toasts.find((x) => !x.action);
+    if (!plain) {
+      waiting = [...waiting, item];
+      return;
+    }
+    toasts = toasts.filter((x) => x !== plain);
+  }
+  toasts = [...toasts, item];
   emit();
 }
 
 function dismiss(id: number) {
   toasts = toasts.filter((t) => t.id !== id);
+  const [next, ...rest] = waiting;
+  if (next) {
+    toasts = [...toasts, next];
+    waiting = rest;
+  }
   emit();
 }
 

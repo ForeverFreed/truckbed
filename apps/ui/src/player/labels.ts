@@ -12,14 +12,14 @@ function sameText(a: string | null | undefined, b: string): boolean {
 export function subtitleLabel(track: SubtitleTrack): string {
   const name = languageName(track.language);
   const commentary = i18n.t("tech.commentary");
-  const base = track.title && !sameText(track.title, name) && !(track.isCommentary && sameText(track.title, commentary)) ? `${name} – ${track.title}` : name;
+  const base = track.title && !sameText(track.title, name) && !(track.isCommentary && sameText(track.title, commentary)) ? i18n.t("player.trackTitled", { language: name, title: track.title }) : name;
   const tags = joinMeta([
     track.isForced && i18n.t("player.forced"),
     track.isHearingImpaired && i18n.t("tech.sdh"),
     track.isCommentary && i18n.t("tech.commentary"),
     track.format === "image" && i18n.t("player.imageSubtitle"),
   ]);
-  return tags ? `${base} (${tags})` : base;
+  return tags ? i18n.t("player.trackTagged", { track: base, tags }) : base;
 }
 
 /** An audio track as the audio menu names it. */

@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { ContextMenu as CM, DropdownMenu as DM } from "radix-ui";
+import { DropdownMenu as DM } from "radix-ui";
 import { cloneElement, createContext, useContext, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -266,32 +266,4 @@ export function MenuRadioItem({ value, children }: { value: string; children: Re
       <span className={s.text}>{children}</span>
     </DM.RadioItem>
   );
-}
-
-/** Right-click / long-press menu around `children`. Pair it with a visible ⋯ button (§2.3). */
-export function ContextMenu({ children, content }: { children: ReactElement; content: ReactNode }) {
-  const container = usePortalContainer();
-  return (
-    <CM.Root>
-      <CM.Trigger asChild>{children}</CM.Trigger>
-      <CM.Portal container={container}>
-        <CM.Content className={s.content} collisionPadding={8}>
-          {content}
-        </CM.Content>
-      </CM.Portal>
-    </CM.Root>
-  );
-}
-
-export function ContextMenuItem({ children, onSelect, shortcut, danger, disabled }: ItemProps) {
-  return (
-    <CM.Item className={cx(s.item, danger && s.danger)} onSelect={onSelect} disabled={disabled}>
-      <span className={s.text}>{children}</span>
-      {shortcut && <kbd className={s.shortcut}>{shortcut}</kbd>}
-    </CM.Item>
-  );
-}
-
-export function ContextMenuSeparator() {
-  return <CM.Separator className={s.separator} />;
 }

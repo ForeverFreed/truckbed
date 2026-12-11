@@ -44,7 +44,7 @@
 }
 
 .matchSelect {
-  inline-size: 160px;
+  inline-size: var(--select-w-sm);
 }
 
 .empty {
@@ -69,19 +69,19 @@
 }
 
 .fieldSelect {
-  inline-size: 168px;
+  inline-size: var(--select-w);
 }
 
 .opSelect {
-  inline-size: 168px;
+  inline-size: var(--select-w);
 }
 
 .value {
   display: flex;
-  flex: 1 1 160px;
+  flex: 1 1 var(--select-w-sm);
   align-items: center;
   gap: var(--space-2);
-  max-inline-size: 320px;
+  max-inline-size: var(--value-max-w);
 }
 
 .unit {

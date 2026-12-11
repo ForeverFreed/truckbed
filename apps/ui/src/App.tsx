@@ -9,8 +9,8 @@ import { signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
-import { TooltipProvider } from "@/components/Tooltip";
 import { useBrandSync } from "@/lib/branding";
+import { setReadsServerLog } from "@/lib/errors";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
 import { useCanAny, usePlaylistsOn, UserContext } from "@/lib/session";
@@ -34,7 +34,7 @@ const PluginPage = lazy(() => import("./routes/PluginPage"));
 const Player = lazy(() => import("./routes/Player"));
 const MySettings = lazy(() => import("./routes/settings/MySettings"));
 const ServerSettings = lazy(() => import("./routes/settings/ServerSettings"));
-// Signed-out pages besides sign-in (DESIGN.md §11): each its own small chunk.
+// Signed-out pages besides sign-in (DESIGN.md §11.1): each its own small chunk.
 const Signup = lazy(() => import("./routes/auth/Signup"));
 const ForgotPassword = lazy(() => import("./routes/auth/ForgotPassword"));
 const ResetPassword = lazy(() => import("./routes/auth/ResetPassword"));
@@ -56,16 +56,14 @@ const queryClient = new QueryClient({
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <BrowserRouter>
-          <TopProgress />
-          <HistoryTrail />
-          <Boot />
-        </BrowserRouter>
-        <Suspense fallback={null}>
-          <Toaster />
-        </Suspense>
-      </TooltipProvider>
+      <BrowserRouter>
+        <TopProgress />
+        <HistoryTrail />
+        <Boot />
+      </BrowserRouter>
+      <Suspense fallback={null}>
+        <Toaster />
+      </Suspense>
     </QueryClientProvider>
   );
 }
@@ -185,6 +183,11 @@ function Centered({ children }: { children?: ReactNode }) {
 }
 
 function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]> }) {
+  const readsLog = user.permissions.includes("manage_settings");
+  useEffect(() => {
+    setReadsServerLog(readsLog);
+    return () => setReadsServerLog(false);
+  }, [readsLog]);
   return (
     <UserContext.Provider value={user}>
       <Routes>

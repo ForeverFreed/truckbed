@@ -184,7 +184,7 @@ samp {
   }
 }
 
-/* Read by screen readers, not shown. The one global utility class (DESIGN.md §15). */
+/* Read by screen readers, not shown. The one global utility class (DESIGN.md §13). */
 .visually-hidden {
   position: absolute;
   inline-size: 1px;

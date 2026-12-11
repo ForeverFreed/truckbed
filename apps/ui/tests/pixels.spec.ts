@@ -67,7 +67,7 @@ test("pixels: library grid and list", async ({ page }, info) => {
   await shot(page, "library-grid");
   await page.goto(`/library/${catalog}?view=list&sort=title&order=asc`);
   await expect(page.getByRole("row").nth(1)).toBeVisible();
-  await shot(page, "library-list", [page.getByRole("cell").filter({ hasText: DATES })]);
+  await shot(page, "library-list", [page.getByRole("gridcell").filter({ hasText: DATES })]);
 });
 
 test("pixels: details", async ({ page }, info) => {

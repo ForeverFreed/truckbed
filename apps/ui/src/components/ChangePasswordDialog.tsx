@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "@/api/client";
 import { useChangePassword } from "@/api/queries";
@@ -7,12 +7,12 @@ import { settle } from "@/lib/settle";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Field, Form, FormError, TextInput } from "./Field";
-import s from "./ProfileMenu.module.css";
 import { toast } from "./Toast";
 
 /** Change your own password: a short focused form (DESIGN.md §6.7). */
 export default function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
+  const formId = useId();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -52,8 +52,22 @@ export default function ChangePasswordDialog({ open, onOpenChange }: { open: boo
   };
 
   return (
-    <Dialog open={open} onOpenChange={close} title={t("profile.changePassword")}>
-      <Form onSubmit={submit}>
+    <Dialog
+      open={open}
+      onOpenChange={close}
+      title={t("profile.changePassword")}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => close(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form={formId} variant="primary" loading={change.isPending}>
+            {t("profile.changePassword")}
+          </Button>
+        </>
+      }
+    >
+      <Form id={formId} onSubmit={submit}>
         <Field label={t("profile.currentPassword")} error={errors.current}>
           {(p) => (
             <TextInput {...p} type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
@@ -66,14 +80,6 @@ export default function ChangePasswordDialog({ open, onOpenChange }: { open: boo
           {(p) => <TextInput {...p} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}
         </Field>
         <FormError>{errors.form}</FormError>
-        <div className={s.actions}>
-          <Button variant="ghost" onClick={() => close(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button type="submit" variant="primary" loading={change.isPending}>
-            {t("profile.changePassword")}
-          </Button>
-        </div>
       </Form>
     </Dialog>
   );

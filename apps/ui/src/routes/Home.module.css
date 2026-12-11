@@ -26,7 +26,7 @@
 
 .skeletonCards {
   display: grid;
-  grid-auto-columns: clamp(var(--poster-min), 14vw, 200px);
+  grid-auto-columns: clamp(var(--poster-min), 14vw, var(--poster-max));
   grid-auto-flow: column;
   gap: var(--space-4);
 }
@@ -34,13 +34,4 @@
 .skeletonPoster {
   padding-block-start: 150%;
   border-radius: var(--radius-md);
-}
-
-.srOnly {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }

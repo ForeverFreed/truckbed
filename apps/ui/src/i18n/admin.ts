@@ -217,6 +217,7 @@ export const enAdmin = {
       selected: "Selected:",
     },
     users: {
+      handle: "@{{username}}",
       create: "Create user",
       createdToast: "Created {{name}}",
       saved: "Saved {{name}}",
@@ -465,7 +466,7 @@ export const enAdmin = {
       email: "Email it to",
       emailHelp: "Needs email set up. Signing up with this address confirms it.",
       note: "Note",
-      noteHelp: "For you, and quoted in the email, e.g. \u201cfor Sam\u201d.",
+      noteHelp: "For you, and quoted in the email, for example \u201cfor Sam\u201d.",
       maxUses: "Accounts it can create",
       maxUsesHelp: "1 to 100.",
       days: "Works for (days)",

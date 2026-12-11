@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { createContext, useEffect, useSyncExternalStore } from "react";
 import { i18n } from "@/i18n";
 
 /**
@@ -6,6 +6,9 @@ import { i18n } from "@/i18n";
  * DESIGN.md §5.1). Pages set them through `Page`, `usePageTitle` or `usePageBack`.
  */
 export type Crumb = { label: string; to: string };
+
+/** Inside a `Page`, which names the page itself: a state shown there leaves the title alone. */
+export const InPage = createContext(false);
 
 let current: { title: string; crumbs: Crumb[] } = { title: "", crumbs: [] };
 /** Where the phone top bar's back link leads: a page, or `history` for the page the viewer came from. */

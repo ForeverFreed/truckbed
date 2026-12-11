@@ -6,7 +6,7 @@ const TooltipImpl = lazy(() => import("./TooltipImpl").then((m) => ({ default: m
 
 /**
  * Plain-text tooltip (DESIGN.md §6.6): after 500 ms of hover, immediately on keyboard focus.
- * Never interactive. `TooltipProvider` is mounted once in the app root.
+ * Never interactive. Each tooltip carries its own Radix provider (`TooltipImpl`).
  */
 export function Tooltip({ content, children, side = "top" }: { content: ReactNode; children: ReactElement; side?: "top" | "bottom" | "left" | "right" }) {
   return (
@@ -16,9 +16,4 @@ export function Tooltip({ content, children, side = "top" }: { content: ReactNod
       </TooltipImpl>
     </Suspense>
   );
-}
-
-/** Kept for the app root's structure; each tooltip brings its own Radix provider (TooltipImpl). */
-export function TooltipProvider({ children }: { children: ReactNode }) {
-  return <>{children}</>;
 }

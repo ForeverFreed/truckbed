@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/Dialog";
 import { Facts } from "@/components/Facts";
 import { FormError } from "@/components/Field";
 import { Icon } from "@/components/Icon";
-import { Section } from "@/components/Page";
+import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
@@ -23,7 +23,6 @@ import "@/i18n/admin";
 import tmdbLogo from "@/assets/tmdb.svg?no-inline";
 import shared from "@/styles/shared.module.css";
 import { RestartButton } from "./Restart";
-import { ServerPage } from "./ServerPage";
 import s from "./Ops.module.css";
 
 /**
@@ -49,7 +48,7 @@ export default function About() {
   const info = useSystemInfo();
   const settings = useSettings();
   return (
-    <ServerPage title={t("server.about")}>
+    <Page title={t("server.about")}>
       <section className={s.panel} aria-labelledby="about-server">
         <h2 id="about-server" className={s.panelTitle}>
           {info.data?.name ?? t("app.name")}
@@ -88,7 +87,7 @@ export default function About() {
       </Section>
       <Credits />
       <History view={settings.data} />
-    </ServerPage>
+    </Page>
   );
 }
 

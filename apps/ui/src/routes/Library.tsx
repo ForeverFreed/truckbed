@@ -1,4 +1,4 @@
-import type { FilterGroup, GenreSection, GroupBy, ItemSummary, LibraryFilters, LibraryFilterOptions, Resolution, SmartView, SortField } from "@truckbed/api-client";
+import type { FilterGroup, GenreSection, GroupBy, ItemSummary, LibraryFilters, LibraryFilterOptions, SmartView, SortField } from "@truckbed/api-client";
 import { useQueries } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, BookmarkPlus, Check, Ellipsis, LayoutGrid, List, Search, X } from "lucide-react";
@@ -31,7 +31,7 @@ import { EmptyState, ErrorState, NotFound } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
-import { codecName, formatBytes, formatDate, formatNumber, formatRuntime, hdrLabel } from "@/lib/format";
+import { codecName, formatBytes, formatDate, formatNumber, formatRuntime, hdrLabel, resolutionName } from "@/lib/format";
 import {
   activeFilterCount,
   ADDED_DAYS,
@@ -56,6 +56,7 @@ import { useFileDetails } from "@/lib/session";
 import { createSelection, SelectionContext, useSelectedCount, useSelecting, type Selection } from "@/lib/selection";
 import { settle } from "@/lib/settle";
 import { isTyping, useShortcutsEnabled } from "@/lib/shortcuts";
+import { tokenPx } from "@/lib/tokens";
 import { useDraft } from "@/lib/useDraft";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { isWatched } from "@/lib/useWatchedToggle";
@@ -191,7 +192,12 @@ function LibraryPage({ id }: { id: number }) {
   const [input, setInput] = useDraft(view.q, (q) => setUrl({ q }), { delay: 300, trim: true });
 
   if (libraries.error && !libraries.data) return <ErrorState error={libraries.error} onRetry={() => void libraries.refetch()} page />;
-  if (!libraries.data || (!prefs.data && !prefs.error)) return null;
+  if (!libraries.data || (!prefs.data && !prefs.error))
+    return (
+      <Page title={library?.name ?? ""}>
+        <GridSkeleton />
+      </Page>
+    );
   if (!library) return <NotFound title={t("library.notFound")} body={t("library.notFoundBody")} />;
 
   const sortLabels: Record<SortField, string> = {
@@ -370,7 +376,6 @@ function FilterBar({
   const codecs = [...new Set([...(options?.videoCodecs ?? []), ...filters.codecs])];
   const active = activeFilterCount(filters) + (rules > 0 ? 1 : 0);
   const toggleIn = <T,>(list: T[], v: T, on: boolean) => (on ? [...list, v] : list.filter((x) => x !== v));
-  const resLabel: Record<Resolution, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
 
   return (
     <div className={s.chips} role="group" aria-label={t("library.filters")}>
@@ -383,7 +388,7 @@ function FilterBar({
       {resolutions.length > 1 &&
         resolutions.map((r) => (
           <Chip key={r} pressed={filters.resolutions.includes(r)} onPressedChange={(on) => onChange({ resolutions: toggleIn(filters.resolutions, r, on) })}>
-            {resLabel[r]}
+            {resolutionName(r)}
           </Chip>
         ))}
       {(options?.hdr || filters.hdr != null) && (
@@ -566,6 +571,19 @@ function FlatItems(props: ItemsProps) {
   return <ItemsBody {...props} total={total} pages={pages} />;
 }
 
+/** The library's posters while they load, after the first 300 ms (§6.10). */
+function GridSkeleton() {
+  return (
+    <Delayed>
+      <div className={grid.posters} aria-hidden="true">
+        {Array.from({ length: 18 }, (_, i) => (
+          <Skeleton key={i} className={grid.skeletonPoster} />
+        ))}
+      </div>
+    </Delayed>
+  );
+}
+
 /** A view grouped by genre (DESIGN.md §10): a heading per genre, then each genre's titles. */
 function GroupedItems(props: ItemsProps) {
   const sections = useGenreSections(props.libraryId, props.view);
@@ -592,16 +610,7 @@ function ItemsBody({
   // A fresh selection per view: this component is keyed by the view's query.
   const [selection] = useState(createSelection);
   useSelectionKeys(selection, libraryId, view);
-  if (total === null)
-    return (
-      <Delayed>
-        <div className={grid.posters} aria-hidden="true">
-          {Array.from({ length: 18 }, (_, i) => (
-            <Skeleton key={i} className={grid.skeletonPoster} />
-          ))}
-        </div>
-      </Delayed>
-    );
+  if (total === null) return <GridSkeleton />;
   if (total === 0)
     return activeFilterCount(view.filters) > 0 || filterRuleCount(view.filter) > 0 || view.q ? (
       <EmptyState title={view.q ? t("library.noMatches", { query: view.q }) : t("library.noFilterMatches")} />
@@ -665,8 +674,7 @@ function useSelectionKeys(selection: Selection, libraryId: number, view: Library
   }, [selection, libraryId, view]);
 }
 
-const GAP = 16;
-/** Title + subtitle lines under each poster (MediaCard). */
+/** Title + subtitle lines under each poster (MediaCard), at 1rem type. */
 const CAPTION = 52;
 /** A group's heading row in the grid, at 1rem type. */
 const HEADING = 56;
@@ -721,9 +729,13 @@ function PosterGrid({ pages }: { pages: ViewPages }) {
     return () => ro.disconnect();
   }, []);
 
-  const min = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--poster-min")) || 140;
-  const cols = Math.max(2, Math.floor((width + GAP) / (min + GAP)));
-  const cardWidth = width > 0 ? (width - GAP * (cols - 1)) / cols : min;
+  // The same tokens as the CSS: the cards' least width, the gap between them (Library.module.css
+  // `.row`) and between rows (Grid.module.css `.posters`).
+  const min = tokenPx("--poster-min", 140);
+  const gap = tokenPx("--space-4", 16);
+  const rowGap = tokenPx("--space-5", 24);
+  const cols = Math.max(2, Math.floor((width + gap) / (min + gap)));
+  const cardWidth = width > 0 ? (width - gap * (cols - 1)) / cols : min;
   // The caption and headings are in rem: 10-foot mode's bigger type makes them taller.
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
   const rowHeight = Math.round(cardWidth * 1.5 + CAPTION * rem);
@@ -737,7 +749,7 @@ function PosterGrid({ pages }: { pages: ViewPages }) {
 
   const virtualizer = useWindowVirtualizer({
     count: rowCount,
-    estimateSize: (r) => ("heading" in rowAt(r) ? headingHeight : rowHeight + GAP + 8),
+    estimateSize: (r) => ("heading" in rowAt(r) ? headingHeight : rowHeight + rowGap),
     overscan: 3,
     scrollMargin: offsetTop,
     onChange: (v) => {
@@ -811,14 +823,13 @@ function ItemTable({
   // Re-render the visible rows when the selection changes.
   const selecting = useSelectedCount(selection) > 0;
   const fileDetails = useFileDetails();
-  const resLabel: Record<Resolution, string> = { uhd: "4K", fhd: "1080p", hd: "720p", sd: "SD" };
   const every: Column<ItemSummary>[] = [
     { id: "title", label: t("library.colTitle"), width: 320, minWidth: 160, sortField: "title", required: true, render: (r) => <span className={s.cellTitle}>{r.title}</span> },
     { id: "year", label: t("library.colYear"), width: 80, align: "end", sortField: "release_date", render: (r) => r.year ?? "" },
     { id: "runtime", label: t("library.colRuntime"), width: 96, align: "end", sortField: "runtime", render: (r) => formatRuntime(r.runtimeMs) },
     { id: "rating", label: t("library.colRating"), width: 80, align: "end", sortField: "rating", render: (r) => (r.communityRating ? r.communityRating.toFixed(1) : "") },
-    { id: "resolution", label: t("library.colResolution"), width: 104, sortField: "resolution", render: (r) => (r.media.resolution ? resLabel[r.media.resolution] : "") },
-    { id: "codec", label: t("library.colCodec"), width: 96, mono: true, render: (r) => r.media.videoCodec ?? "" },
+    { id: "resolution", label: t("library.colResolution"), width: 104, sortField: "resolution", render: (r) => (r.media.resolution ? resolutionName(r.media.resolution) : "") },
+    { id: "codec", label: t("library.colCodec"), width: 96, mono: true, render: (r) => codecName(r.media.videoCodec) },
     { id: "hdr", label: t("library.colHdr"), width: 96, render: (r) => hdrLabel(r.media.hdr) },
     { id: "size", label: t("library.colSize"), width: 104, align: "end", sortField: "size", render: (r) => (r.media.size ? formatBytes(r.media.size) : "") },
     { id: "added", label: t("library.colAdded"), width: 128, sortField: "date_added", render: (r) => formatDate(r.createdAt) },

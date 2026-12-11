@@ -1,0 +1,27 @@
+/* A page below a page (Subpage.tsx): its way back to the list sits above the page header,
+   and its skeleton keeps the page's gutter. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--hit-min);
+  margin-block-start: var(--space-3);
+  margin-block-end: calc(var(--space-5) * -1);
+  margin-inline-start: var(--page-gutter);
+  color: var(--text-2);
+  font: var(--text-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--text-1);
+}
+
+[dir="rtl"] .backIcon {
+  transform: scaleX(-1);
+}
+
+.loading {
+  padding: var(--space-5) var(--page-gutter);
+}

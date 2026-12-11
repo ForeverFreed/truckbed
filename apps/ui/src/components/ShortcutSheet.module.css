@@ -4,7 +4,7 @@
 
 .groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(var(--column-min), 1fr));
   gap: var(--space-5);
 }
 
@@ -39,7 +39,7 @@
   flex: none;
   flex-wrap: wrap;
   gap: var(--space-1);
-  min-inline-size: 112px;
+  min-inline-size: var(--keys-min-w);
 }
 
 .combo {

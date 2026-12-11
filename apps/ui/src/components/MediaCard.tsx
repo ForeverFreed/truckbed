@@ -7,7 +7,7 @@ import { usePreferences, useRefreshItem } from "@/api/queries";
 import { i18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
-import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta } from "@/lib/format";
+import { episodeLabel, formatRemaining, formatRuntime, hdrLabel, joinMeta, resolutionName } from "@/lib/format";
 import { useCan, useFileDetails, usePlaylistsOn } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
@@ -56,7 +56,7 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
       return (
         <span className={s.count}>
           <span aria-hidden="true">{item.unplayedCount}</span>
-          <span className={s.srOnly}>{t("media.unwatched", { count: item.unplayedCount })}</span>
+          <span className="visually-hidden">{t("media.unwatched", { count: item.unplayedCount })}</span>
         </span>
       );
     if (item.childCount === 0) return null;
@@ -64,7 +64,7 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
   return (
     <span className={s.check}>
       <Icon icon={Check} size="sm" />
-      <span className={s.srOnly}>{t("media.watched")}</span>
+      <span className="visually-hidden">{t("media.watched")}</span>
     </span>
   );
 }
@@ -72,7 +72,7 @@ function WatchOverlay({ item }: { item: ItemSummary }) {
 /** Optional 4K / HDR badges, bottom left (DESIGN.md §6.2: only when the user enables them and their role shows file details). */
 function TechBadges({ item }: { item: ItemSummary }) {
   const { media } = item;
-  const res = media.resolution === "uhd" ? "4K" : null;
+  const res = media.resolution === "uhd" ? resolutionName("uhd") : null;
   const hdr = media.hdr ? hdrLabel(media.hdr) : null;
   if (!res && !hdr) return null;
   return (
@@ -108,7 +108,7 @@ const LONG_OK_MS = 600;
  * tooltip) and one secondary line. Overlays: watched/unplayed (top right), progress, and
  * optional 4K/HDR badges. Hover or focus scales it and shows Play (centre) and ⋯ (top
  * right). Touch: tap opens, long-press opens the menu. Keys on a focused card: `W` toggles
- * watched; `.`, the context-menu key or Shift+F10 open the menu (DESIGN.md §10).
+ * watched; `.`, the context-menu key or Shift+F10 open the menu (§6.2).
  *
  * Inside a selectable list (`SelectionContext`), `X`, the corner checkbox or the menu's
  * "Select" pick the card; while anything is selected, clicking (Shift: a range), tapping or
@@ -241,7 +241,7 @@ export function MediaCard({
             ref={linkRef}
             aria-keyshortcuts={shortcuts ? (list ? "W X . Shift+F10" : "W . Shift+F10") : "Shift+F10"}
           >
-            <span className={s.srOnly}>{label}</span>
+            <span className="visually-hidden">{label}</span>
             <span className={s.art} aria-hidden="true">
               <Artwork item={item} kind={imageKind} shape={shape} width={width} />
             </span>

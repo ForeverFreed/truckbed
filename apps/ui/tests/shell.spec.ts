@@ -23,6 +23,41 @@ async function catalogPath(page: Page) {
 
 const isPhone = (page: Page) => page.viewportSize()!.width < 900;
 
+test("a missing library or page names itself in the browser tab", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/library/999999");
+  await expect(page.getByRole("heading", { name: "This library no longer exists" })).toBeVisible();
+  await expect(page).toHaveTitle(/^This library no longer exists/);
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("heading", { name: "There's nothing here" })).toBeVisible();
+  await expect(page).toHaveTitle(/^There's nothing here/);
+});
+
+test("a library is a page while your preferences load, not a blank screen", async ({ page }) => {
+  await signIn(page);
+  // The preferences answer only once the page has been looked at.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/me/preferences", async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.fallback();
+  });
+  await page.goto(await catalogPath(page));
+  await expect(page.getByRole("heading", { level: 1, name: "Catalog" })).toBeVisible();
+  release();
+  await expect(page.locator("main a[href^='/item/']").first()).toBeVisible();
+});
+
+test("with no libraries, the Libraries page offers to add one to someone who can", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/v1/libraries", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+  await page.goto("/libraries");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "No libraries yet" })).toBeVisible();
+  await expect(main.getByText("Add a folder of movies or shows to get started.")).toBeVisible();
+  await expect(main.getByRole("link", { name: "Add library" })).toHaveAttribute("href", "/admin/libraries?add=1");
+});
+
 test("Back closes a dialog before leaving the page", async ({ page }) => {
   await signIn(page);
   await page.goto("/");
@@ -189,9 +224,14 @@ test("search query lives in the URL", async ({ page }) => {
   await signIn(page);
   await page.goto("/search");
   const box = page.getByRole("searchbox", { name: "Search titles" });
+  // The results count is a live region that is there before the first query, so it's announced.
+  const count = page.locator("main p[aria-live=polite]");
+  await expect(count).toHaveCount(1);
+  await expect(count).toBeEmpty();
   await box.fill("winter");
   await expect(page).toHaveURL(/q=winter/);
   await expect(page.getByRole("link", { name: /Winter Atlas/ })).toBeVisible();
+  await expect(count).toHaveText(/^\d+ results?$/);
   await page.reload();
   await expect(box).toHaveValue("winter");
   await expect(page.getByRole("link", { name: /Winter Atlas/ })).toBeVisible();
@@ -281,7 +321,7 @@ const setSafeArea = (page: Page, top: number, bottom: number) =>
 test("a list's header sticks right below the top bar, whatever the bar keeps clear of", async ({ page }, info) => {
   await signIn(page);
   await page.goto(`${await catalogPath(page)}?view=list&sort=title&order=asc`);
-  const head = page.getByRole("table").getByRole("rowgroup").first();
+  const head = page.getByRole("grid").getByRole("rowgroup").first();
   await expect(head).toBeVisible();
   // TVs have an overscan margin above the bar instead of a safe-area inset.
   if (info.project.name !== "tv") await setSafeArea(page, 24, 0);
@@ -298,7 +338,7 @@ test("a list's header sticks right below the top bar, whatever the bar keeps cle
 test("offline: the banner sticks under the top bar, with the list's header under it", async ({ page }, info) => {
   await signIn(page);
   await page.goto(`${await catalogPath(page)}?view=list&sort=title&order=asc`);
-  const head = page.getByRole("table").getByRole("rowgroup").first();
+  const head = page.getByRole("grid").getByRole("rowgroup").first();
   await expect(head).toBeVisible();
   if (info.project.name !== "tv") await setSafeArea(page, 24, 0);
   // The server stops answering: the health probe would otherwise bring the page back online.

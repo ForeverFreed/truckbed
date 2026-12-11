@@ -1,4 +1,4 @@
-import type { MediaStream } from "@truckbed/api-client";
+import type { MediaStream, Resolution } from "@truckbed/api-client";
 import { i18n } from "@/i18n";
 import { intlLanguageTag } from "./languages";
 
@@ -203,13 +203,28 @@ export function channelsLabel(s: Pick<MediaStream, "channels" | "channelLayout">
 
 export function resolutionLabel(width: number | null | undefined, height: number | null | undefined): string {
   if (!width || !height) return "";
-  if (width >= 3800 || height >= 2100) return "4K";
-  if (width >= 2500 || height >= 1400) return "1440p";
-  if (width >= 1900 || height >= 1000) return "1080p";
-  if (width >= 1200 || height >= 700) return "720p";
-  if (height >= 560) return "576p";
-  if (height >= 470) return "480p";
-  return `${height}p`;
+  if (width >= 3800 || height >= 2100) return i18n.t("format.res4k");
+  const p = (h: number) => i18n.t("format.resHeight", { height: h });
+  if (width >= 2500 || height >= 1400) return p(1440);
+  if (width >= 1900 || height >= 1000) return p(1080);
+  if (width >= 1200 || height >= 700) return p(720);
+  if (height >= 560) return p(576);
+  if (height >= 470) return p(480);
+  return p(height);
+}
+
+/** A library's resolution class (a filter chip, a list column): 4K, 1080p, 720p or SD. */
+export function resolutionName(r: Resolution): string {
+  switch (r) {
+    case "uhd":
+      return i18n.t("format.res4k");
+    case "fhd":
+      return i18n.t("format.resHeight", { height: 1080 });
+    case "hd":
+      return i18n.t("format.resHeight", { height: 720 });
+    case "sd":
+      return i18n.t("format.resSd");
+  }
 }
 
 export function hdrLabel(hdr: string | null | undefined): string {

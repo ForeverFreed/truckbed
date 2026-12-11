@@ -91,7 +91,7 @@
 
 .progressOn {
   opacity: 1;
-  animation: progress 2s var(--ease-out) infinite;
+  animation: progress var(--loop-sweep) var(--ease-out) infinite;
 }
 
 @keyframes progress {
