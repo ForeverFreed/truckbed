@@ -1,6 +1,6 @@
 # cargo-deny (https://embarkstudios.github.io/cargo-deny/), run by `dev/truckbed check`:
 # every crate in the server's build, and in the plugin SDK and example plugins, carries a
-# licence that can ship in a GPL-3.0-or-later binary, and comes from crates.io. Advisories
+# license that can ship in a GPL-3.0-or-later binary, and comes from crates.io. Advisories
 # aren't checked there: they need the network and change without the repo changing. CI looks
 # them up weekly instead.
 
@@ -9,7 +9,7 @@ all-features = true
 
 [licenses]
 # Each of these is compatible with GPL-3.0-or-later (https://www.gnu.org/licenses/license-list.html).
-# A crate with a new licence fails the check until the licence is read and added here.
+# A crate with a new license fails the check until the license is read and added here.
 allow = [
     "0BSD",
     "Apache-2.0",
@@ -35,7 +35,7 @@ confidence-threshold = 0.9
 unused-allowed-license = "allow"
 
 [bans]
-# Two versions of one crate are common in a tree this size; the check is about licences.
+# Two versions of one crate are common in a tree this size; the check is about licenses.
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true

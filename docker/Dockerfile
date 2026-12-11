@@ -18,7 +18,7 @@ RUN pnpm --filter @truckbed/ui build
 # ---- build tools --------------------------------------------------------------------------
 FROM rust:1.100-trixie AS tools
 WORKDIR /src
-# cargo-about collects the licence texts of the server's crates (dev/scripts/notices.sh). A release
+# cargo-about collects the license texts of the server's crates (dev/scripts/notices.sh). A release
 # binary, pinned by checksum; dev/Dockerfile installs the same one.
 ARG CARGO_ABOUT=0.9.3
 RUN case "$(dpkg --print-architecture)" in \
@@ -70,7 +70,7 @@ COPY crates crates
 COPY plugin-api/wit plugin-api/wit
 COPY dev/scripts/notices.sh dev/scripts/third-party-server.hbs dev/scripts/
 COPY --from=ui /src/apps/ui/dist apps/ui/dist
-# The crates' licence notices go into the UI build before the binary embeds it.
+# The crates' license notices go into the UI build before the binary embeds it.
 RUN dev/scripts/notices.sh \
     && cargo build --release --locked -p truckbed-server --features embed-ui \
     && cp target/release/truckbed-server /usr/local/bin/truckbed-server

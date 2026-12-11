@@ -4,7 +4,7 @@
 #                     .node-version, packageManager). For each commit. Runs on the host
 #                     (dev/truckbed check quick) and in the dev container alike.
 #   check.sh image    the dev image part: the tests that run the real ffmpeg and ffprobe, the
-#                     licence notices and the browser tests. Runs only in the dev container
+#                     license notices and the browser tests. Runs only in the dev container
 #                     (dev/truckbed check image), and builds everything it uses itself.
 #   check.sh          both parts, one after the other, in the dev container.
 # The full check, what must pass before a push, is `dev/truckbed check`: the quick check on the
@@ -67,10 +67,10 @@ quick_part() {
     step "clippy (Windows target, x86_64-pc-windows-gnu)"
     cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
 
-    step "dependency licences and sources (deny.toml)"
+    step "dependency licenses and sources (deny.toml)"
     cargo deny check licenses bans sources
     cargo deny --manifest-path plugin-api/Cargo.toml check licenses bans sources
-    # about.toml (the licence notices) lists the same licences as deny.toml.
+    # about.toml (the license notices) lists the same licenses as deny.toml.
     licences() { sed -n "/^$2 = \\[/,/^\\]/p" "$1" | grep -o '"[^"]*"' | sort; }
     if ! diff <(licences deny.toml allow) <(licences about.toml accepted); then
         echo "about.toml's accepted list differs from deny.toml's allow list." >&2
@@ -123,7 +123,7 @@ image_part() {
         cargo test --workspace --locked --tests -- --ignored \
         --skip vaapi_transcodes_on_the_gpu --skip nvenc_transcodes_on_the_gpu --skip wikidata_live
 
-    step "UI build + third-party licence notices (the server's crates)"
+    step "UI build + third-party license notices (the server's crates)"
     pnpm install --frozen-lockfile
     pnpm --filter @truckbed/ui build
     dev/scripts/notices.sh
@@ -135,7 +135,7 @@ image_part() {
 case "$mode" in
     quick)
         quick_part
-        skipped "tests that need real tools, third-party licence notices, UI end-to-end (the dev image part: dev/truckbed check image, or the specs your change touches: dev/truckbed ui-e2e tests/<spec>.ts)"
+        skipped "tests that need real tools, third-party license notices, UI end-to-end (the dev image part: dev/truckbed check image, or the specs your change touches: dev/truckbed ui-e2e tests/<spec>.ts)"
         step "quick check passed (the full check runs before a push and in CI)"
         ;;
     image)
