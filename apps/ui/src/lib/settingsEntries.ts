@@ -99,7 +99,7 @@ export const serverPages = (t: TFunction, view: SettingsView | undefined, can: C
     logs: t("server.logs"),
     about: t("server.about"),
   };
-  const known = (Object.keys(SERVER_PAGES) as ServerPageId[]).filter((id) => SERVER_PAGES[id].some(can)).map((id) => ({ id: id as string, label: labels[id] }));
+  const known = (Object.keys(SERVER_PAGES) as ServerPageId[]).filter((id) => SERVER_PAGES[id].some(can)).map((id) => ({ id, label: labels[id] }));
   return [...known, ...(can("manage_settings") ? extraCategories(view, isServerPage).map((c) => ({ id: c.id, label: c.title })) : [])];
 };
 

@@ -189,7 +189,7 @@ function History({ view }: { view: SettingsView | undefined }) {
     if (v === MASK || f?.secret) return t("about.changedSecret");
     if (v === null || v === undefined) return t("about.defaultValue");
     if (typeof v === "boolean") return v ? t("settings.on") : t("settings.off");
-    return typeof v === "object" ? JSON.stringify(v) : String(v);
+    return typeof v === "string" || typeof v === "number" ? String(v) : JSON.stringify(v);
   };
   const what = (row: Row) => {
     const f = fieldOf(row.section, row.field);

@@ -50,21 +50,21 @@ export function createReachability(options: {
 
   return {
     reachable: () => reachable,
-    subscribe(l: () => void) {
+    subscribe: (l: () => void) => {
       listeners.add(l);
       return () => void listeners.delete(l);
     },
     /** A request failed at the network level. */
-    reportUnreachable() {
+    reportUnreachable: () => {
       set(false);
       if (!timer) later();
     },
     /** A request got an answer. */
-    reportReachable() {
+    reportReachable: () => {
       set(true);
     },
     /** Ask now (the browser says it's back online), instead of at the waiting ask. */
-    probeNow() {
+    probeNow: () => {
       cancel();
       void probe();
     },

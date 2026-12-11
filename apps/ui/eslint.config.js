@@ -16,6 +16,12 @@ export default tseslint.config(
     rules: { "no-duplicate-imports": "error" },
   },
   {
+    // Type-aware rules for the app's own source.
+    files: ["src/**/*.{ts,tsx}"],
+    extends: [tseslint.configs.recommendedTypeChecked],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+  },
+  {
     files: ["src/**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },
     plugins: { "react-hooks": reactHooks, "jsx-a11y": jsxA11y, i18next },
@@ -54,6 +60,11 @@ export default tseslint.config(
     // The API layer is the one place that talks to the network.
     files: ["src/api/**"],
     rules: { "no-restricted-globals": "off" },
+  },
+  {
+    // Keeps the router's own push and replace to put them back, and calls them with `.call(nav)`.
+    files: ["src/lib/useBackToClose.ts"],
+    rules: { "@typescript-eslint/unbound-method": "off" },
   },
   {
     files: ["tests/**", "scripts/**", "*.config.{js,ts}"],

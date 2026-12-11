@@ -17,7 +17,7 @@ export type Selection = {
   /** Replace the selection (select all; keep only what failed). */
   set(ids: Iterable<number>): void;
   clear(): void;
-  subscribe(listener: () => void): () => void;
+  subscribe: (listener: () => void) => () => void;
 };
 
 export function createSelection(): Selection {

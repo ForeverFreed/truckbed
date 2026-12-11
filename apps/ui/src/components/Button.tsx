@@ -38,7 +38,7 @@ export function Button({
   const classes = cx(s.button, s[variant], s[size], loading && s.loading, className);
   if (asChild) {
     return (
-      <Slot.Root className={classes} {...(rest as ComponentProps<typeof Slot.Root>)}>
+      <Slot.Root className={classes} {...rest}>
         {children}
       </Slot.Root>
     );

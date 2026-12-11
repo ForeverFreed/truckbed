@@ -81,10 +81,10 @@ const SIDES = ["top", "right", "bottom", "left"] as const;
  * event. Nothing happens without a shell that reports insets.
  */
 export function initShellSafeArea() {
-  const read = shell?.safeArea;
+  const read = shell?.safeArea?.bind(shell);
   if (!read) return;
   const apply = () => {
-    const insets = read.call(shell);
+    const insets = read();
     for (const side of SIDES) {
       const px = Number(insets?.[side]);
       if (Number.isFinite(px) && px >= 0) document.documentElement.style.setProperty(`--shell-safe-${side}`, `${px}px`);

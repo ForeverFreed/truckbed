@@ -81,7 +81,7 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
       if (!first) void qc.refetchQueries({ queryKey: keys.me, exact: true });
     });
     source.addEventListener("server", (e) => {
-      const ev = parse<ServerEvent>(e as MessageEvent);
+      const ev = parse<ServerEvent>(e);
       if (!ev) return;
       switch (ev.type) {
         // Watch state is per user: whoever manages users gets everyone's events, but only theirs show here.
@@ -150,12 +150,12 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
     });
     if (libraries)
       source.addEventListener("activity", (e) => {
-        const a = parse<LibraryActivity>(e as MessageEvent);
+        const a = parse<LibraryActivity>(e);
         if (a) qc.setQueryData(keys.activity, a);
       });
     if (users)
       source.addEventListener("sessions", (e) => {
-        const s = parse<ActiveSession[]>(e as MessageEvent);
+        const s = parse<ActiveSession[]>(e);
         if (s) qc.setQueryData(keys.sessions, s);
       });
     return () => {
@@ -188,7 +188,7 @@ export function useLogStream(onLine: (line: LogLine) => void, onReconnect: () =>
     });
     source.addEventListener("lagged", () => reconnected());
     source.addEventListener("log", (e) => {
-      const parsed = parse<LogLine>(e as MessageEvent);
+      const parsed = parse<LogLine>(e);
       if (parsed) line(parsed);
     });
     return () => source.close();

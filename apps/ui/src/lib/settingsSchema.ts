@@ -62,7 +62,7 @@ export const isNumeric = (f: FieldSchema) => typesOf(f).some((t) => t === "integ
 export function choicesOf(f: FieldSchema): { value: string; label: string; description?: string }[] | null {
   if (f.oneOf?.length && f.oneOf.every((o) => typeof o.const === "string"))
     return f.oneOf.map((o) => ({ value: o.const as string, label: o.title ?? (o.const as string), description: o.description }));
-  if (f.enum?.every((v) => typeof v === "string")) return (f.enum as string[]).map((value) => ({ value, label: value }));
+  if (f.enum?.every((v) => typeof v === "string")) return f.enum.map((value) => ({ value, label: value }));
   return null;
 }
 

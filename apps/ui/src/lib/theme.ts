@@ -56,7 +56,7 @@ function colorVars(colors: ThemeColors): Record<string, string> {
  * previews; the page wears its theme through `setAppearance`.
  */
 export function themeProps(theme: ThemeLook): { "data-theme": string; "data-scheme": string; style?: CSSProperties } {
-  return { "data-theme": theme.id, "data-scheme": theme.scheme, style: theme.colors ? (colorVars(theme.colors) as CSSProperties) : undefined };
+  return { "data-theme": theme.id, "data-scheme": theme.scheme, style: theme.colors ? colorVars(theme.colors) : undefined };
 }
 
 /** The theme of an answer that shows now: with a pair, the one for the device's setting. */
