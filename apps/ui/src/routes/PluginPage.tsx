@@ -1,8 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router";
-import type { PluginUiExtensions } from "@/api/extensions";
-import { useUiExtensions } from "@/api/extensions";
+import { useUiExtensions, type PluginUiExtensions } from "@/api/extensions";
 import { isApiError } from "@/api/client";
 import { usePluginDocument } from "@/api/pluginPages";
 import { Page } from "@/components/Page";

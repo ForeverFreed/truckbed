@@ -12,6 +12,10 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // One import per module: a type next to values from the same module is an inline `type`.
+    rules: { "no-duplicate-imports": "error" },
+  },
+  {
     files: ["src/**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },
     plugins: { "react-hooks": reactHooks, "jsx-a11y": jsxA11y, i18next },
