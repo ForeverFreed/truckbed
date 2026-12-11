@@ -2,7 +2,7 @@
 # machine (the real-tool tests, the browser tests, the license notices) and for running any tool
 # sandboxed. The quick check runs on the host toolchain. dev/truckbed shows how this image is run.
 # The Rust and Node versions match rust-toolchain.toml and .node-version (check.sh compares them).
-FROM node:24-trixie AS node
+FROM node:25-trixie AS node
 
 FROM rust:1.100-trixie
 
