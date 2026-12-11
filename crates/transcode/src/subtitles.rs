@@ -5,7 +5,7 @@
 //! * text subtitles (SRT, ASS/SSA, WebVTT, mov_text; embedded or external files) are served
 //!   as WebVTT side files that the player shows itself. They're on the source timeline, so
 //!   they line up with direct play and HLS alike;
-//! * styled ASS/SSA can instead be burned in, keeping fonts, colours and positioning;
+//! * styled ASS/SSA can instead be burned in, keeping fonts, colors and positioning;
 //! * image subtitles (PGS, VobSub, DVB) can only be burned in;
 //! * except for players that draw a format themselves (`ClientCapabilities::subtitle_formats`):
 //!   they get the original ASS/SSA (`.ass`) or PGS (`.sup`) track instead.

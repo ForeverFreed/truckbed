@@ -13,7 +13,7 @@ pub struct Library {
     pub paths: Vec<String>,
     pub created_at: i64,
     pub last_scan_at: Option<i64>,
-    /// Files the last scan couldn't read, analyse or look up.
+    /// Files the last scan couldn't read, analyze or look up.
     pub last_scan_failures: u64,
 }
 

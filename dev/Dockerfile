@@ -1,5 +1,5 @@
 # The TruckBed dev image: Rust + Node/pnpm + ffmpeg + headless Chromium, for what depends on the
-# machine (the real-tool tests, the browser tests, the licence notices) and for running any tool
+# machine (the real-tool tests, the browser tests, the license notices) and for running any tool
 # sandboxed. The quick check runs on the host toolchain. dev/truckbed shows how this image is run.
 # The Rust and Node versions match rust-toolchain.toml and .node-version (check.sh compares them).
 FROM node:24-trixie AS node
@@ -18,7 +18,7 @@ RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack 
 # used when a GPU is passed in (TRUCKBED_DEV_VAAPI=1). The X/GTK/NSS libraries are what headless Chromium
 # needs: the UI's Chromium 85 smoke test (dev/scripts/chromium85.sh) and Playwright. The MinGW-w64
 # C compiler is for check.sh's Windows-target clippy: some build scripts compile C even for a check
-# (only its win32-threads flavour: the gcc-mingw-w64-x86-64 package adds a second ~200 MB one).
+# (only its win32-threads flavor: the gcc-mingw-w64-x86-64 package adds a second ~200 MB one).
 RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4 \
     && apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg jq unzip \
@@ -36,7 +36,7 @@ RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4 \
 # Windows build.
 RUN rustup component add rustfmt clippy && rustup target add wasm32-wasip2 x86_64-pc-windows-gnu
 
-# cargo-deny checks dependency licences (deny.toml). A release binary, pinned by checksum.
+# cargo-deny checks dependency licenses (deny.toml). A release binary, pinned by checksum.
 ARG CARGO_DENY=0.22.3
 RUN case "$(dpkg --print-architecture)" in \
         amd64) triple=x86_64-unknown-linux-musl sum=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c ;; \
@@ -50,7 +50,7 @@ RUN case "$(dpkg --print-architecture)" in \
         "cargo-deny-${CARGO_DENY}-${triple}/cargo-deny" \
     && rm /tmp/cargo-deny.tar.gz
 
-# cargo-about collects the licence texts of the server's crates (dev/scripts/notices.sh). A release
+# cargo-about collects the license texts of the server's crates (dev/scripts/notices.sh). A release
 # binary, pinned by checksum; docker/Dockerfile installs the same one.
 ARG CARGO_ABOUT=0.9.3
 RUN case "$(dpkg --print-architecture)" in \

@@ -2,18 +2,18 @@
 
 Decisions that are already made, so code and reviews don't relitigate them. Each entry gives the current state: where a later decision amended an earlier one, they're merged. Decisions that no longer hold are listed under [Superseded](#superseded).
 
-Entries are grouped by topic. The date is when the decision was made or last amended. To change a decision, edit its entry (and every doc that states the old behaviour) in the same commit as the code.
+Entries are grouped by topic. The date is when the decision was made or last amended. To change a decision, edit its entry (and every doc that states the old behavior) in the same commit as the code.
 
 For how the pieces fit together, see [`architecture.md`](architecture.md); for status and what's next, [`roadmap.md`](roadmap.md).
 
-## Project and licence
+## Project and license
 
-### Licence
+### License
 
 *2026-11-29, amended 2026-12-02*
 
 - **Decision:** the server and UI are GPL-3.0-or-later. The plugin interface and SDK (`plugin-api/`) are MIT OR Apache-2.0.
-- **Why:** plugins can then use any licence. They are separate WebAssembly components that talk to the server only through the WIT interface, never linked into it.
+- **Why:** plugins can then use any license. They are separate WebAssembly components that talk to the server only through the WIT interface, never linked into it.
 
 ### Ground-up design and clean room
 
@@ -53,7 +53,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Spikes:** `spikes/c2-desktop` stays (it's still used for WebKitGTK re-checks). The mobile and UI-stack spikes are in the git tag `archive/spikes`, not on `main`; their verdicts are recorded here.
 - **The planning log** was split into [`architecture.md`](architecture.md), this file and [`roadmap.md`](roadmap.md). The full work log is kept in the git tag `archive/plan-worklog`, not on `main`.
 - **Bundled TMDB key**, **trusted proxies** and **server event keys:** see their own entries below.
-- **Contributions** need nothing signed: opening a pull request licenses the change under the licence of the part it touches (GPL-3.0-or-later; MIT OR Apache-2.0 in `plugin-api/`). A pull request needs no issue or discussion first, for fixes and features alike: the project is too young for that much process. AI-assisted contributions are welcome when reviewed by their author and disclosed ([`CONTRIBUTING.md`](../CONTRIBUTING.md)).
+- **Contributions** need nothing signed: opening a pull request licenses the change under the license of the part it touches (GPL-3.0-or-later; MIT OR Apache-2.0 in `plugin-api/`). A pull request needs no issue or discussion first, for fixes and features alike: the project is too young for that much process. AI-assisted contributions are welcome when reviewed by their author and disclosed ([`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 - **Community:** the Contributor Covenant 2.1 is the code of conduct. Questions go to GitHub Discussions, bugs and feature requests to Issues. Security and conduct reports go through GitHub's private report form, so no email address is published.
 
 ## Server
@@ -203,7 +203,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Sort by release date** replaces sort by year: `release_date` for `year` in the API, where an old client's `sort=year` gets the usual 400. Stored smart views and remembered library views are converted (migration 0020), and the web UI reads an old `?sort=year` link as release date.
 - A title with only a year sorts as that year's 1 January; one with neither sorts last.
 - **Group by genre**: a section per genre in alphabetical order, the chosen sort and filters inside each, a title under each of its genres, and titles without a genre in a last "No genre" section. Smart views and remembered library views keep the grouping.
-- Genres that differ only in the case of ASCII letters are one section, spelt as the variant that sorts first byte by byte (capitals first: "Sci-Fi" over "sci-fi").
+- Genres that differ only in the case of ASCII letters are one section, spelled as the variant that sorts first byte by byte (capitals first: "Sci-Fi" over "sci-fi").
 - The server pages the sections: `GET /libraries/{id}/items/genres` gives the headings and counts, and the items list takes `genre` or `noGenre` for one section's titles, so a client never loads a whole library to group it.
 - **Continue watching** is set for the whole server: `playback.continue_watching_count` (1–100, default 20) and `playback.continue_watching_weeks` (0–520, default 0, no limit), applied without a restart. A client's `limit` can ask for fewer titles, never more.
 - **Rejected:** per-account Continue watching settings, and a default that hides older titles.
@@ -242,7 +242,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-11-29*
 
-- **Decision:** backend order is software (libx264, the reference) → VAAPI (AMD and Intel on Linux) → NVENC → QSV as an Intel-specific optimisation. AMF and VideoToolbox are community-supported until the project has hardware for them.
+- **Decision:** backend order is software (libx264, the reference) → VAAPI (AMD and Intel on Linux) → NVENC → QSV as an Intel-specific optimization. AMF and VideoToolbox are community-supported until the project has hardware for them.
 - **Consequences:** CI encodes in software only, so every hardware backend has a scripted manual test in `dev/hwtest`.
 - **VAAPI on another machine** is tested the way NVENC is: `dev/hwtest vaapi <ssh host>` builds the tests in the dev container and runs them on the machine with the card, in a container with the release image's ffmpeg and Mesa, so the result says what the image does on that card.
 - **NVENC floor:** Pascal (6th-generation NVENC): H.264 and 8/10-bit HEVC encode, no HEVC B-frames, no AV1. Ladders target H.264 or HEVC, and AV1 sources decode on the CPU. Segment alignment is tested there with a fixed GOP and forced IDR frames.
@@ -253,7 +253,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** the Transcoding page has a switch per codec for hardware decoding and one for hardware encoding. Every codec the startup probe found is on by default.
 - **Stored as what is off:** the settings list the codecs turned off, so a new GPU or a new codec starts on and a config file moves between machines.
-- **A codec the GPU can't do** is listed greyed out with the reason, not hidden.
+- **A codec the GPU can't do** is listed grayed out with the reason, not hidden.
 - **Decoding off** for a codec decodes it on the CPU and still encodes on the GPU.
 - **Encoding** has a switch for each codec the server encodes to, which is H.264 only. Off, video is converted by the software encoder, which also decodes on the CPU.
 - **Consequences:** the settings take codec names from one list (`VideoCodec`) that the backends' tables are written in, and refuse any other name. The hardware report lists every codec in it with what the card can do, so the page draws the switches without knowing the backends. With encoding off, the report still describes the card and says HDR is tone-mapped on the processor.
@@ -263,11 +263,11 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-04*
 
 - **Decision:** a library scan only walks the folders, stores titles and fetches metadata and artwork. Reading the files (ffprobe, then the keyframe index) is the *full library index*: a second worker that runs at the same time, for as long as it takes.
-- **Why:** on a real library the scan used to analyse every file before fetching any metadata, so a new library stayed a wall of bare file names for hours. Titles and posters need nothing from inside the files.
+- **Why:** on a real library the scan used to analyze every file before fetching any metadata, so a new library stayed a wall of bare file names for hours. Titles and posters need nothing from inside the files.
 - **The owner controls the index:** Pause and Resume on the Activity page. A pause kills the read in flight (that file is read again later), holds across restarts, and doesn't stop scans, metadata or playback. Pause and stop are one control, because progress is kept per file.
-- **Playback doesn't wait for it:** a file that hasn't been analysed is analysed when someone plays it. Until its keyframes are indexed it plays as before the index existed (converted where repackaging would need them).
-- **Order:** files waiting to be analysed always go before the next keyframe read, so a scan's new files show their tracks soon even while the slow pass is running.
-- **Consequences:** `library_scan_finished` fires before the files are read. Files that can't be analysed are counted with the library's scan problems from their stored error, not by the scan.
+- **Playback doesn't wait for it:** a file that hasn't been analyzed is analyzed when someone plays it. Until its keyframes are indexed it plays as before the index existed (converted where repackaging would need them).
+- **Order:** files waiting to be analyzed always go before the next keyframe read, so a scan's new files show their tracks soon even while the slow pass is running.
+- **Consequences:** `library_scan_finished` fires before the files are read. Files that can't be analyzed are counted with the library's scan problems from their stored error, not by the scan.
 
 ### NVENC through ffmpeg's CUDA support
 
@@ -275,10 +275,10 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** the NVENC backend uses stock ffmpeg: NVDEC through `-hwaccel cuda`, `scale_cuda`, `h264_nvenc`. No patched ffmpeg and no NVIDIA SDK at build time: Debian's ffmpeg, which the release image ships, runs it.
 - **What a card decodes is found by trying.** The driver has no list ffmpeg can read, and ffmpeg silently decodes on the CPU when the card can't, which breaks a GPU filter graph. At startup a short clip of each codec is encoded in software and decoded on the card.
-- **Keyframes:** `h264_nvenc` honours forced keyframes, including `-force_key_frames source`, once `-forced-idr 1` makes them IDR frames. The segment-alignment tests pass on a fixed grid and under a remux, so NVENC needs no fixed-GOP special case.
+- **Keyframes:** `h264_nvenc` honors forced keyframes, including `-force_key_frames source`, once `-forced-idr 1` makes them IDR frames. The segment-alignment tests pass on a fixed grid and under a remux, so NVENC needs no fixed-GOP special case.
 - **The driver's compiled-code cache is the server's job.** The driver compiles the CUDA filters for the card when a job starts (about 4 s on the test card) unless it can keep the result. Every ffmpeg run gets `CUDA_CACHE_PATH` pointing into the cache directory, and the startup tests fill it, so jobs start in under a second.
 - **Tone mapping runs on the card through OpenCL** (`tonemap_opencl`, an OpenCL device picked by vendor so another GPU's isn't used). Stock ffmpeg has no CUDA tone-mapping filter and can't map CUDA frames to OpenCL, so frames are scaled on the card, downloaded, tone-mapped and handed to the encoder from system memory: about 3× the CPU chain's speed at 1080p. Where the startup test of it fails, the CPU chain is used and capped as on AMD.
-- **Judging tone mapping needs real HDR levels.** The filter adapts to each scene's brightness, so an SDR pattern merely tagged as PQ (10,000-nit colour bars) came out nearly black. The sample clip is converted to PQ with white at 203 nits, and the GPU test checks the tone-mapped brightness.
+- **Judging tone mapping needs real HDR levels.** The filter adapts to each scene's brightness, so an SDR pattern merely tagged as PQ (10,000-nit color bars) came out nearly black. The sample clip is converted to PQ with white at 203 nits, and the GPU test checks the tone-mapped brightness.
 - **A file the GPU refuses is decoded on the CPU, not converted in software.** A job that fails before its first segment is retried with the same backend decoding on the CPU (VAAPI too), and only then in software: 4:2:2 video in a codec the card otherwise decodes is the usual case.
 - **`auto` prefers NVENC** when the NVIDIA driver's device is visible, then VAAPI: VAAPI doesn't work on NVIDIA's driver.
 - **Tested on a Quadro P1000** with `dev/hwtest nvenc <ssh host>`: the tests are built in the dev container and run on the machine with the card in a small container with no network and a read-only root.
@@ -449,14 +449,14 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-06*
 
-- **Decision:** the UI has ten built-in themes, from the look it started with to animated ones, with dark, light and grey variants, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
+- **Decision:** the UI has ten built-in themes, from the look it started with to animated ones, with dark, light and gray variants, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
 - **The ten:** TruckBed Dark (the look so far), Light, Graphite, Midnight, Paper, Fjord and Forest are still; Aurora, Ember and Starfield are animated.
 - **Motion:** an animated theme moves the background behind the page and nothing else: cards, panels and text stay still. It may animate more than opacity and transform. On TVs and with reduced motion it falls back to a still variant.
-- **Custom themes** change colours only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with `manage_settings` makes them; they are server-wide and can be offered to roles like built-in ones.
+- **Custom themes** change colors only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with `manage_settings` makes them; they are server-wide and can be offered to roles like built-in ones.
 - **Match device:** the server's theme, and a user's, is either one theme or a pair, one dark and one light, that follows the device's light or dark setting.
 - **Per role:** whether its users choose their own theme, and which themes they may pick. The server's theme is what everyone else sees, signed-out pages included.
 - **Stored in the database, not `truckbed.toml`:** the server's theme names custom themes, which are database rows, and changes without a restart.
-- **Rejected:** requiring animated themes to run on Chromium 85 TVs; themes limited to colours, fonts and shapes; users making private themes; radius and font choices in the configurator; animation on controls or page transitions.
+- **Rejected:** requiring animated themes to run on Chromium 85 TVs; themes limited to colors, fonts and shapes; users making private themes; radius and font choices in the configurator; animation on controls or page transitions.
 - **Consequences:** `DESIGN.md` §4.2 describes themes and §4.7 names the animated backdrop as its one exception. Pixel baselines are kept for the default theme; `apps/ui/scripts/check-themes.mjs` holds every built-in theme to the contrast rules.
 
 ### Size budgets are report-only
@@ -492,7 +492,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-02*
 
-- **Decision:** the player screen talks to its engine only through `Player` (`apps/ui/src/player/`), and device-specific behaviour goes through `Platform` (`apps/ui/src/platform/`). hls.js is the first `Player`; native engines (Media3, AVPlayer, AVPlay, webOS video, possibly mpv) plug in through the shell.
+- **Decision:** the player screen talks to its engine only through `Player` (`apps/ui/src/player/`), and device-specific behavior goes through `Platform` (`apps/ui/src/platform/`). hls.js is the first `Player`; native engines (Media3, AVPlayer, AVPlay, webOS video, possibly mpv) plug in through the shell.
 - **Bridge:** a shell injects `window.truckbedShell` before the UI loads. `version` is the bridge's major; the UI ignores a bridge older than `MIN_BRIDGE_VERSION` with a console warning rather than half-using it, and accepts the current major and newer ones (what a newer major should get is still open). An optional member is used only when it has the documented type; one that doesn't is left out with a warning, and the browser's behavior is used instead.
 - **Optional members:** every other member is optional and detected one by one (a missing one falls back to the browser), so additions keep the major version. `apps/ui/src/platform/bridge.ts` documents them.
 - **Shape:** `Player` is media-element-shaped with methods for every action (no setters), so bridges forward calls naturally and React Compiler can treat state objects as immutable.
@@ -503,7 +503,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** the Android and iOS shell uses Capacitor, with Media3 (Android) or AVPlayer (iOS) under a transparent WebView.
 - **Why:** both Capacitor and Tauri 2 passed everything an Android emulator could show. Capacitor won narrowly: a smaller APK (2.5 vs 10.9 MB per ABI), less memory, no Rust in the Android build, and no per-origin capability list for servers chosen at run time.
-- **Consequences:** the Android app is built on it ([Android shell](#android-shell)). Real-phone behaviour and all of iOS are untested ([roadmap](roadmap.md#desktop-and-mobile-apps)).
+- **Consequences:** the Android app is built on it ([Android shell](#android-shell)). Real-phone behavior and all of iOS are untested ([roadmap](roadmap.md#desktop-and-mobile-apps)).
 
 ### Android shell
 
@@ -557,7 +557,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 ### Quick check per commit, full check per push
 
-- **Decision:** a commit needs `dev/truckbed check quick` (everything except the real-tool tests, the licence notices and the browser tests; it runs on the host) plus the browser specs the change touches. The full `dev/truckbed check` (the quick check, then `check image` in the dev image) runs before a push, and CI runs the same two parts.
+- **Decision:** a commit needs `dev/truckbed check quick` (everything except the real-tool tests, the license notices and the browser tests; it runs on the host) plus the browser specs the change touches. The full `dev/truckbed check` (the quick check, then `check image` in the dev image) runs before a push, and CI runs the same two parts.
 - **Why:** the browser suite is most of the full check's time whatever changed, and commits are pushed in batches, so running it per commit bought little.
 - **Consequences:** a regression only the browser tests or the real-tool tests see can sit in local commits until the push. Find it then and fix it in a new commit.
 
@@ -573,14 +573,14 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Rejected:** making the baselines and real-tool tests independent of the host (a fight with every distribution's font stack and ffmpeg version); keeping all of CI in the dev image (the host path would go untested); the Android SDK on the host.
 - **Consequences:** the full check and the browser specs still need Docker. Host and image build into separate folders, since a host-built binary links the host's libc. The Rust version is stated in `rust-toolchain.toml` and in the `FROM rust:` lines of the two Dockerfiles, and the quick check fails when they differ, so a Dependabot bump of the base images needs the pin file bumped in the same pull request. The same holds for Node and `.node-version`.
 
-### Dependency licences and advisories
+### Dependency licenses and advisories
 
 *2026-12-03*
 
-- **Decision:** `dev/truckbed check` runs cargo-deny's licence, source and wildcard checks (`deny.toml`) on the server workspace and on `plugin-api`. A crate with a licence that isn't on the allow-list fails the check until someone reads the licence and adds it. Known vulnerabilities (RustSec) are looked up by a separate CI job: weekly, on version tags and on demand.
-- **Why:** the licence answer depends only on `Cargo.lock`, so it belongs in the check. The advisory answer changes without the repo changing and needs the network, so in the check it would fail commits that touched nothing.
-- **Current state:** every licence in the tree is GPL-3.0-or-later compatible (the list is in `deny.toml`). The npm packages shipped in the UI are MIT, ISC, 0BSD or Apache-2.0, plus the two fonts under the SIL Open Font License; an allow-list check for those *(planned)*.
-- **Notices:** the licence texts of what ships are collected at build time, not committed: the UI build writes the npm packages' (`apps/ui/scripts/third-party-notices.ts`, which stops the build on a package with no licence), and `dev/scripts/notices.sh` writes the crates' with cargo-about (`about.toml`). Both land in the UI build, so the binary embeds them, and Server → About links to them. A committed copy would go stale with every dependency update.
+- **Decision:** `dev/truckbed check` runs cargo-deny's license, source and wildcard checks (`deny.toml`) on the server workspace and on `plugin-api`. A crate with a license that isn't on the allow-list fails the check until someone reads the license and adds it. Known vulnerabilities (RustSec) are looked up by a separate CI job: weekly, on version tags and on demand.
+- **Why:** the license answer depends only on `Cargo.lock`, so it belongs in the check. The advisory answer changes without the repo changing and needs the network, so in the check it would fail commits that touched nothing.
+- **Current state:** every license in the tree is GPL-3.0-or-later compatible (the list is in `deny.toml`). The npm packages shipped in the UI are MIT, ISC, 0BSD or Apache-2.0, plus the two fonts under the SIL Open Font License; an allow-list check for those *(planned)*.
+- **Notices:** the license texts of what ships are collected at build time, not committed: the UI build writes the npm packages' (`apps/ui/scripts/third-party-notices.ts`, which stops the build on a package with no license), and `dev/scripts/notices.sh` writes the crates' with cargo-about (`about.toml`). Both land in the UI build, so the binary embeds them, and Server → About links to them. A committed copy would go stale with every dependency update.
 
 ### Image name
 

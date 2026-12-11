@@ -1,8 +1,8 @@
-//! Themes: the built-in ones, custom themes' colours, and which theme someone sees.
+//! Themes: the built-in ones, custom themes' colors, and which theme someone sees.
 //!
-//! A theme is named by a [`ThemeId`]. The built-in themes' colours live in the web UI; the
+//! A theme is named by a [`ThemeId`]. The built-in themes' colors live in the web UI; the
 //! server knows their names, whether each is dark or light, and which are animated. A
-//! custom theme is a set of colours ([`ThemeColors`]) kept by the server.
+//! custom theme is a set of colors ([`ThemeColors`]) kept by the server.
 
 use std::str::FromStr;
 
@@ -236,7 +236,7 @@ impl ThemePolicy {
     }
 }
 
-/// A custom theme's colours, each `#rrggbb`. They are the colour tokens of the web UI.
+/// A custom theme's colors, each `#rrggbb`. They are the color tokens of the web UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThemeColors {
@@ -276,7 +276,7 @@ pub struct ThemeColors {
 pub const MIN_TEXT_CONTRAST: f64 = 3.0;
 
 impl ThemeColors {
-    /// Every colour with its field name, in declaration order.
+    /// Every color with its field name, in declaration order.
     pub fn fields(&self) -> [(&'static str, &str); 16] {
         [
             ("bg", &self.bg),
@@ -298,13 +298,13 @@ impl ThemeColors {
         ]
     }
 
-    /// Every colour is `#rrggbb`, and the main text can be read on the background and on
+    /// Every color is `#rrggbb`, and the main text can be read on the background and on
     /// every surface ([`MIN_TEXT_CONTRAST`]).
     pub fn validate(&self) -> Result<(), String> {
         for (name, value) in self.fields() {
             if Rgb::parse(value).is_none() {
                 return Err(format!(
-                    "`{name}` must be a colour written as #rrggbb, not `{value}`"
+                    "`{name}` must be a color written as #rrggbb, not `{value}`"
                 ));
             }
         }
@@ -319,7 +319,7 @@ impl ThemeColors {
         Ok(())
     }
 
-    /// The colours with their letters in lower case, as they are stored.
+    /// The colors with their letters in lower case, as they are stored.
     pub fn normalized(mut self) -> Self {
         for value in [
             &mut self.bg,
@@ -353,10 +353,10 @@ impl ThemeColors {
     }
 }
 
-/// The luminance at which black and white contrast equally with a colour.
+/// The luminance at which black and white contrast equally with a color.
 const LUMINANCE_MIDPOINT: f64 = 0.179;
 
-/// An sRGB colour.
+/// An sRGB color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -385,7 +385,7 @@ impl Rgb {
     }
 }
 
-/// The WCAG 2 contrast ratio of two `#rrggbb` colours, 1 to 21; `None` when either isn't one.
+/// The WCAG 2 contrast ratio of two `#rrggbb` colors, 1 to 21; `None` when either isn't one.
 pub fn contrast(a: &str, b: &str) -> Option<f64> {
     let (a, b) = (Rgb::parse(a)?.luminance(), Rgb::parse(b)?.luminance());
     let (lighter, darker) = if a > b { (a, b) } else { (b, a) };
@@ -396,7 +396,7 @@ pub fn contrast(a: &str, b: &str) -> Option<f64> {
 mod tests {
     use super::*;
 
-    /// The default theme's colours, as a custom theme would carry them.
+    /// The default theme's colors, as a custom theme would carry them.
     pub(crate) fn dark() -> ThemeColors {
         ThemeColors {
             bg: "#0e0f11".into(),
@@ -466,7 +466,7 @@ mod tests {
     fn contrast_matches_wcag() {
         assert!((contrast("#000000", "#ffffff").unwrap() - 21.0).abs() < 1e-9);
         assert!((contrast("#ffffff", "#ffffff").unwrap() - 1.0).abs() < 1e-9);
-        // WCAG's own example: #767676 on white is the lightest grey that passes 4.5:1.
+        // WCAG's own example: #767676 on white is the lightest gray that passes 4.5:1.
         let grey = contrast("#767676", "#FFFFFF").unwrap();
         assert!((4.5..4.6).contains(&grey), "{grey}");
         assert_eq!(contrast("#fff", "#000000"), None);

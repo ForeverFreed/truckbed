@@ -40,7 +40,7 @@ impl TryFrom<ThemeRow> for CustomTheme {
 
     fn try_from(row: ThemeRow) -> Result<Self> {
         let colors = serde_json::from_str(&row.colors)
-            .map_err(|e| DbError::Corrupt(format!("theme {}'s colours: {e}", row.id)))?;
+            .map_err(|e| DbError::Corrupt(format!("theme {}'s colors: {e}", row.id)))?;
         Ok(Self {
             id: row.id,
             name: row.name,
@@ -114,7 +114,7 @@ pub async fn create(db: &Db, name: &str, colors: &ThemeColors) -> Result<i64> {
     id.ok_or_else(|| Refusal::TooManyThemes.into())
 }
 
-/// Changes a custom theme's name, colours or both; `false` when there is no such theme.
+/// Changes a custom theme's name, colors or both; `false` when there is no such theme.
 pub async fn update(
     db: &Db,
     id: i64,
@@ -248,7 +248,7 @@ mod tests {
         assert!(update(&db, day, Some("Noon"), None).await.unwrap());
         let noon = get(&db, day).await.unwrap().unwrap();
         assert_eq!(noon.name, "Noon");
-        assert_eq!(noon.colors, colors("#ffffff", "#000000"), "colours kept");
+        assert_eq!(noon.colors, colors("#ffffff", "#000000"), "colors kept");
         let grey = colors("#eeeeee", "#111111");
         assert!(update(&db, day, None, Some(&grey)).await.unwrap());
         let noon = get(&db, day).await.unwrap().unwrap();

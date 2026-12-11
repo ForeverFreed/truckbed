@@ -777,7 +777,7 @@ impl MetadataService {
     }
 }
 
-/// Computes placeholder colours (DESIGN.md §7.1) for every image that lacks one. Runs at
+/// Computes placeholder colors (DESIGN.md §7.1) for every image that lacks one. Runs at
 /// startup and after each metadata refresh; cheap when there's nothing to do.
 pub async fn fill_image_colors(db: &Db) -> Result<u64, MetadataError> {
     let mut done = 0;
@@ -799,7 +799,7 @@ pub async fn fill_image_colors(db: &Db) -> Result<u64, MetadataError> {
     }
 }
 
-/// Mean colour of an image as `#rrggbb` (decoded at a small size; alpha-weighted).
+/// Mean color of an image as `#rrggbb` (decoded at a small size; alpha-weighted).
 pub fn average_color(path: &std::path::Path) -> Option<String> {
     let img = image::ImageReader::open(path)
         .ok()?
@@ -827,7 +827,7 @@ impl MetadataRefresher for MetadataService {
     async fn refresh(&self, item_ids: &[i64], progress: &truckbed_library::Progress) -> u64 {
         let failed = self.refresh_all(item_ids, progress).await;
         if let Err(e) = fill_image_colors(&self.db).await {
-            tracing::warn!("computing image colours failed: {e}");
+            tracing::warn!("computing image colors failed: {e}");
         }
         failed
     }

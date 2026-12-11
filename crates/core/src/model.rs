@@ -247,12 +247,12 @@ string_enum! {
 }
 
 string_enum! {
-    /// The themes every server has. Their colours are part of the web UI.
+    /// The themes every server has. Their colors are part of the web UI.
     BuiltinTheme {
         /// TruckBed Dark, the default.
         Dark => "dark",
         Light => "light",
-        /// Mid grey.
+        /// Mid gray.
         Graphite => "graphite",
         /// True black.
         Midnight => "midnight",
@@ -262,7 +262,7 @@ string_enum! {
         Fjord => "fjord",
         /// Green dark.
         Forest => "forest",
-        /// Animated: slow drifting bands of colour.
+        /// Animated: slow drifting bands of color.
         Aurora => "aurora",
         /// Animated: a warm glow that breathes.
         Ember => "ember",

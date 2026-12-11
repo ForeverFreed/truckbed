@@ -297,7 +297,7 @@ container only. Numbers are from single 8 s windows; treat ±5 points as noise.
 ## Untested
 
 - Windows WebView2 (deferred by the owner) and macOS.
-- Real HDR output on an HDR display (no HDR display; KWin's colour-management protocol is present).
+- Real HDR output on an HDR display (no HDR display; KWin's color-management protocol is present).
 - X11/Xwayland sessions, NVIDIA/Intel GPUs, software decoding only (no VA-API).
 - A real HDR10/Dolby Vision master; real TrueHD 7.1/Atmos (ffmpeg's TrueHD encoder is 5.1 max);
   bitstream passthrough to a receiver.

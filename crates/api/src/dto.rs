@@ -248,7 +248,7 @@ pub struct UpdateRoleRequest {
 
 // ---- themes -------------------------------------------------------------------------------
 
-/// A theme. A built-in theme's colours are part of the web UI; a custom theme carries its
+/// A theme. A built-in theme's colors are part of the web UI; a custom theme carries its
 /// own.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -264,7 +264,7 @@ pub struct ThemeDto {
     pub scheme: ColorScheme,
     /// The background behind the page moves. On TVs and with reduced motion it stays still.
     pub animated: bool,
-    /// A custom theme's colours; `null` for a built-in theme.
+    /// A custom theme's colors; `null` for a built-in theme.
     pub colors: Option<ThemeColors>,
 }
 
@@ -343,7 +343,7 @@ pub struct CreateThemeRequest {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateThemeRequest {
     pub name: Option<String>,
-    /// Replaces every colour.
+    /// Replaces every color.
     pub colors: Option<ThemeColors>,
 }
 
@@ -611,7 +611,7 @@ pub struct ImageRef {
     pub kind: ImageKind,
     /// Changes whenever the image changes; pass it as `?tag=` for long-lived caching.
     pub tag: i64,
-    /// `#rrggbb` average colour, to fill the box while the image loads (absent until the
+    /// `#rrggbb` average color, to fill the box while the image loads (absent until the
     /// server has computed it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
@@ -737,7 +737,7 @@ pub fn image_refs(images: [(ImageKind, Option<i64>, Option<String>); 4]) -> Vec<
             tag.map(|tag| ImageRef {
                 kind,
                 tag,
-                // "" marks an image whose colour couldn't be computed.
+                // "" marks an image whose color couldn't be computed.
                 color: color.filter(|c| !c.is_empty()),
             })
         })
@@ -910,7 +910,7 @@ pub struct LibraryFilterOptions {
 #[serde(rename_all = "camelCase")]
 pub struct GenreSectionDto {
     /// The heading. Genres that differ only in the case of ASCII letters are one section,
-    /// spelt as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over
+    /// spelled as the variant that sorts first byte by byte (capitals first: `Sci-Fi` over
     /// `sci-fi`). `null`: the titles without a genre, always the last section.
     pub genre: Option<String>,
     /// Titles in it. A title with several genres is in each of their sections.
@@ -1317,7 +1317,7 @@ pub struct UserPreferences {
     pub subtitle_size: SubtitleSize,
     /// Dark box behind subtitles.
     pub subtitle_background: bool,
-    /// Colour of subtitle text.
+    /// Color of subtitle text.
     pub subtitle_color: SubtitleColor,
     /// Edge around subtitle letters, for contrast without (or with) the box.
     pub subtitle_edge: SubtitleEdge,
@@ -1417,7 +1417,7 @@ pub enum SubtitleSize {
     Large,
 }
 
-/// Subtitle text colours: the usual caption palette, each readable on the dark box.
+/// Subtitle text colors: the usual caption palette, each readable on the dark box.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SubtitleColor {

@@ -423,7 +423,7 @@ How every kind is delivered:
 
 - Nothing waits for a notification: they queue (at most 256; when full, the oldest goes) and
   are sent in the background, one at a time per destination.
-- A network error, a `429` (its `Retry-After` honoured, up to a minute) or a `5xx` is tried
+- A network error, a `429` (its `Retry-After` honored, up to a minute) or a `5xx` is tried
   again after 2, 10 and 30 seconds. Any other answer is final.
 - The same title and text go to a destination at most once in 5 minutes, so a sign-in attack
   or a flapping folder doesn't flood it.

@@ -207,7 +207,7 @@ pub async fn list_themes(
 #[utoipa::path(post, path = "/themes", tag = "settings", request_body = CreateThemeRequest,
     responses(
         (status = 201, body = ThemeDto),
-        (status = 400, description = "A bad name or colour, or main text that can't be read on its background", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "A bad name or color, or main text that can't be read on its background", body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken (`conflict`), or the server has as many custom themes as it keeps (`theme_limit`)", body = truckbed_core::ApiErrorBody),
     ))]
@@ -227,12 +227,12 @@ pub async fn create_theme(
     Ok((StatusCode::CREATED, Json(theme.into())))
 }
 
-/// Changes a custom theme's name, colours or both. Everyone wearing it sees the change.
+/// Changes a custom theme's name, colors or both. Everyone wearing it sees the change.
 #[utoipa::path(patch, path = "/themes/{id}", tag = "settings", request_body = UpdateThemeRequest,
     params(("id" = String, Path, description = "A custom theme's id, e.g. `custom-3`")),
     responses(
         (status = 200, body = ThemeDto),
-        (status = 400, description = "A bad name or colour, or main text that can't be read on its background", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "A bad name or color, or main text that can't be read on its background", body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken, or the theme is built in", body = truckbed_core::ApiErrorBody),

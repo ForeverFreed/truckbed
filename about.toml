@@ -1,6 +1,6 @@
-# cargo-about (https://embarkstudios.github.io/cargo-about/) collects the licence texts of every
-# crate in the server binary (dev/scripts/notices.sh). It needs the licences it may meet listed
-# here; keep the list the same as `allow` in deny.toml, which is where a licence is judged.
+# cargo-about (https://embarkstudios.github.io/cargo-about/) collects the license texts of every
+# crate in the server binary (dev/scripts/notices.sh). It needs the licenses it may meet listed
+# here; keep the list the same as `allow` in deny.toml, which is where a license is judged.
 accepted = [
     "0BSD",
     "Apache-2.0",

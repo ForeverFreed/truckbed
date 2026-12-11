@@ -473,7 +473,7 @@ pub struct ItemSummary {
     pub backdrop_tag: Option<i64>,
     pub thumb_tag: Option<i64>,
     pub logo_tag: Option<i64>,
-    /// `#rrggbb` placeholder colours of the poster/backdrop/thumb (DESIGN.md §7.1).
+    /// `#rrggbb` placeholder colors of the poster/backdrop/thumb (DESIGN.md §7.1).
     pub poster_color: Option<String>,
     pub backdrop_color: Option<String>,
     pub thumb_color: Option<String>,
@@ -654,7 +654,7 @@ fn played_condition(played: bool) -> &'static str {
 }
 
 impl FilterExpr {
-    /// Pushes the expression as one parenthesised SQL condition on the summary columns.
+    /// Pushes the expression as one parenthesized SQL condition on the summary columns.
     fn push(&self, qb: &mut QueryBuilder<Sqlite>) {
         match self {
             FilterExpr::All(parts) | FilterExpr::Any(parts) if parts.is_empty() => {
@@ -1003,7 +1003,7 @@ pub struct GenreCount {
 
 /// The genre sections of a library view (its search and filters; `genre`, the sort and the
 /// paging ignored): one per genre, alphabetical, then the titles without a genre if there
-/// are any. Genres that differ only in case are one section, spelt as the variant that sorts
+/// are any. Genres that differ only in case are one section, spelled as the variant that sorts
 /// first byte by byte (capitals before small letters: "Sci-Fi" over "sci-fi"). A title with
 /// several genres counts in each. Also returns the number of titles in the view.
 pub async fn genre_sections(
@@ -1293,7 +1293,7 @@ pub struct Image {
     pub path: String,
     pub source: String,
     pub updated_at: i64,
-    /// `#rrggbb` placeholder colour, once computed.
+    /// `#rrggbb` placeholder color, once computed.
     pub color: Option<String>,
 }
 
@@ -1340,7 +1340,7 @@ pub async fn images(db: &Db, item_id: i64) -> Result<Vec<Image>> {
         .collect()
 }
 
-/// Images whose placeholder colour hasn't been computed yet: `(item_id, kind, path)`.
+/// Images whose placeholder color hasn't been computed yet: `(item_id, kind, path)`.
 pub async fn images_without_color(db: &Db, limit: i64) -> Result<Vec<(i64, ImageKind, String)>> {
     let rows: Vec<(i64, String, String)> = sqlx::query_as(
         "SELECT item_id, kind, path FROM item_images WHERE color IS NULL ORDER BY item_id LIMIT ?",
@@ -1353,7 +1353,7 @@ pub async fn images_without_color(db: &Db, limit: i64) -> Result<Vec<(i64, Image
         .collect()
 }
 
-/// Stores an image's placeholder colour. An empty string marks an image that couldn't be
+/// Stores an image's placeholder color. An empty string marks an image that couldn't be
 /// read, so it isn't retried on every pass.
 pub async fn set_image_color(db: &Db, item_id: i64, kind: ImageKind, color: &str) -> Result<()> {
     sqlx::query("UPDATE item_images SET color = ? WHERE item_id = ? AND kind = ?")
@@ -1648,7 +1648,7 @@ pub async fn set_probe(db: &Db, file_id: i64, probe: &ProbeResult) -> Result<()>
     Ok(())
 }
 
-/// How far the library index is: files in all, files analysed (or that couldn't be), and
+/// How far the library index is: files in all, files analyzed (or that couldn't be), and
 /// files whose keyframes are indexed (or never will be: the analysis failed).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IndexProgress {
@@ -1677,7 +1677,7 @@ pub async fn index_progress(db: &Db) -> Result<IndexProgress> {
     })
 }
 
-/// Files of a library that couldn't be analysed.
+/// Files of a library that couldn't be analyzed.
 pub async fn probe_error_count(db: &Db, library_id: i64) -> Result<u64> {
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM media_files
@@ -2663,7 +2663,7 @@ mod tests {
                 section(Some("Sci-Fi"), 2),
                 section(None, 1),
             ],
-            "one section per genre whatever its case, spelt capitals first; no genre last"
+            "one section per genre whatever its case, spelled capitals first; no genre last"
         );
         // The view's filters apply; its genre and paging don't.
         let unwatched = ListQuery {

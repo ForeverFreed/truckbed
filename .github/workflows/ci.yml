@@ -7,7 +7,7 @@ name: CI
 #   shows up without a push;
 # - the quick check (lints, Rust tests, codegen drift, the UI build) runs on x86_64 and aarch64,
 #   on the runner's own toolchain; the dev image part (the tests that run the real ffmpeg, the
-#   licence notices, the browser tests) runs on x86_64 only, since it exercises the UI and the
+#   license notices, the browser tests) runs on x86_64 only, since it exercises the UI and the
 #   tools, not the architecture;
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only

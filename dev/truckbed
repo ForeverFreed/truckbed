@@ -3,15 +3,15 @@
 # pinned by rust-toolchain.toml, .node-version and packageManager); everything else runs in the
 # dev container, whose image (dev/Dockerfile) adds ffmpeg and headless Chromium.
 #   dev/truckbed image               -> build the dev image
-#   dev/truckbed check quick         -> on the host: fmt, clippy, licences, plugins, tests, codegen drift,
+#   dev/truckbed check quick         -> on the host: fmt, clippy, licenses, plugins, tests, codegen drift,
 #                                       UI typecheck/lint/build/budget (no Docker)
-#   dev/truckbed check image         -> in the container: the real-tool tests, the licence notices and the
+#   dev/truckbed check image         -> in the container: the real-tool tests, the license notices and the
 #                                       browser tests, building all it uses itself
 #   dev/truckbed check               -> everything CI runs: the quick check on the host, then the image part
 #   dev/truckbed ui-e2e [args]       -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built);
 #                                       Playwright arguments narrow it, e.g. tests/player.spec.ts
 #   dev/truckbed codegen             -> regenerate openapi.json, settings.schema.json and the TS API client
-#   dev/truckbed ui                  -> build the web UI (apps/ui/dist), with the third-party licence notices
+#   dev/truckbed ui                  -> build the web UI (apps/ui/dist), with the third-party license notices
 #   dev/truckbed server [args]       -> run truckbed-server on 127.0.0.1:8420, serving apps/ui/dist
 #   dev/truckbed ui-dev              -> Vite dev server on 127.0.0.1:5173 (proxies /api to the server)
 #   dev/truckbed gen-media           -> generate sample clips into dev/state/media

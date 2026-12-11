@@ -6,7 +6,7 @@
 //! * The index worker reads the files themselves, at the same time and for as long as it
 //!   takes: first every file's tracks (ffprobe), then every video's keyframes (a read of the
 //!   whole file). The owner can pause it; a pause stops the read in flight and survives a
-//!   restart. Playback analyses a file itself when the index hasn't reached it.
+//!   restart. Playback analyzes a file itself when the index hasn't reached it.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
@@ -124,7 +124,7 @@ struct Inner {
     index_phase: RwLock<Option<IndexPhase>>,
     /// Wakes the index worker when there may be new files.
     index_wake: Notify,
-    /// Counts those wake-ups, so the slow keyframe pass notices new files to analyse first.
+    /// Counts those wake-ups, so the slow keyframe pass notices new files to analyze first.
     index_generation: AtomicU64,
 }
 
@@ -505,7 +505,7 @@ impl LibraryManager {
         }
     }
 
-    /// Does the next piece of index work: every file waiting to be analysed, or else the
+    /// Does the next piece of index work: every file waiting to be analyzed, or else the
     /// keyframes of the videos. `false`: nothing is left. A pause ends it early.
     async fn index_pass(&self) -> Result<bool, DbError> {
         let db = &self.inner.db;
@@ -528,7 +528,7 @@ impl LibraryManager {
         }
         for lib in &libs {
             for file in items::files_needing_keyframes(db, lib.id).await? {
-                // Files a scan just found are analysed first: that's quick, and titles
+                // Files a scan just found are analyzed first: that's quick, and titles
                 // can't show their tracks before it.
                 if self.index_is_paused()
                     || self.inner.index_generation.load(Ordering::SeqCst) != generation
@@ -542,7 +542,7 @@ impl LibraryManager {
         Ok(false)
     }
 
-    /// Analyses files with ffprobe, a few at a time, and stores what it finds (or why it
+    /// Analyzes files with ffprobe, a few at a time, and stores what it finds (or why it
     /// couldn't). `stop_on_pause`: a pause of the index ends it, leaving the rest waiting.
     async fn probe_files(&self, files: Vec<MediaFile>, stop_on_pause: bool) -> Result<(), DbError> {
         let mut results = futures::stream::iter(files)
@@ -579,7 +579,7 @@ impl LibraryManager {
         }
     }
 
-    /// Analyses one file now, whatever the index worker is doing (or if it's paused): for
+    /// Analyzes one file now, whatever the index worker is doing (or if it's paused): for
     /// playing a file it hasn't reached. The file's stored state says how it went.
     pub async fn analyse_now(&self, file: &MediaFile) -> Result<(), DbError> {
         let result = self
@@ -590,7 +590,7 @@ impl LibraryManager {
         self.store_probe(file, result).await
     }
 
-    /// Analyses every file that's waiting, in every library, and returns when done. The
+    /// Analyzes every file that's waiting, in every library, and returns when done. The
     /// index worker does the same in the background; this is for callers that need the
     /// result (tests, tools).
     pub async fn analyse_pending(&self) -> Result<(), DbError> {
@@ -814,7 +814,7 @@ mod tests {
         let again = manager.scan(lib, false).await.unwrap();
         assert_eq!((again.added, again.removed), (0, 0), "rescan is a no-op");
 
-        // Analysing is the index's job; without ffprobe here it records why it couldn't.
+        // Analyzing is the index's job; without ffprobe here it records why it couldn't.
         manager.analyse_pending().await.unwrap();
         assert!(
             items::files_needing_probe(&db, lib)
@@ -829,7 +829,7 @@ mod tests {
         assert_eq!(removed.removed, 1);
     }
 
-    /// The index worker analyses what a scan found without being asked, stops when paused
+    /// The index worker analyzes what a scan found without being asked, stops when paused
     /// (also across a restart) and carries on when resumed.
     #[tokio::test]
     async fn index_runs_beside_scans_and_can_be_paused() {
@@ -865,7 +865,7 @@ mod tests {
                 }
             })
             .await
-            .unwrap_or_else(|_| panic!("files waiting to be analysed never became {want}"));
+            .unwrap_or_else(|_| panic!("files waiting to be analyzed never became {want}"));
         };
 
         let manager = start();

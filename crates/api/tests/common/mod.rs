@@ -489,7 +489,7 @@ pub async fn user(h: &Harness, admin: &str, name: &str, extra: Value) -> (i64, S
     (id, token)
 }
 
-/// A library with one movie whose analysed file plays as it is. Returns `(library, movie)`.
+/// A library with one movie whose analyzed file plays as it is. Returns `(library, movie)`.
 pub async fn movie(h: &Harness, title: &str) -> (i64, i64) {
     let db = h.state.db.pool();
     let lib: i64 = sqlx::query_scalar(

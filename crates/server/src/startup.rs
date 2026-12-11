@@ -60,8 +60,8 @@ pub async fn start(
     tokio::spawn(async move {
         match truckbed_metadata::fill_image_colors(&color_db).await {
             Ok(0) => {}
-            Ok(n) => tracing::info!(images = n, "computed image placeholder colours"),
-            Err(e) => tracing::warn!("computing image colours failed: {e}"),
+            Ok(n) => tracing::info!(images = n, "computed image placeholder colors"),
+            Err(e) => tracing::warn!("computing image colors failed: {e}"),
         }
     });
     let bus = EventBus::default();
@@ -133,7 +133,7 @@ pub async fn start(
         Ok(version) => tracing::info!(%version, "ffprobe found"),
         Err(e) => {
             tracing::error!(
-                "{e}. Media files can't be analysed until ffprobe is installed or library.ffprobe_path is set."
+                "{e}. Media files can't be analyzed until ffprobe is installed or library.ffprobe_path is set."
             );
             problems.push(
                 Problem::new("ffprobe_missing", Severity::Error)
