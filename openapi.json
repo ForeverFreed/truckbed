@@ -1041,6 +1041,45 @@
         }
       }
     },
+    "/api/v1/items/match": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Which of the given titles (by their ids at providers such as TMDB) are in the libraries\nthe user can see: for each, in order, the id of the movie or series, or null. Lets a\nplugin's results leave out titles the library has.",
+        "operationId": "match_items",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/resume": {
       "get": {
         "tags": [
@@ -11209,6 +11248,72 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserDto"
+          }
+        }
+      },
+      "MatchKind": {
+        "type": "string",
+        "description": "What a looked-for title is. Seasons and episodes aren't looked for.",
+        "enum": [
+          "movie",
+          "series"
+        ]
+      },
+      "MatchRequest": {
+        "type": "object",
+        "description": "Titles to look for in the libraries (`POST /items/match`), each by its ids at providers\nsuch as TMDB.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchWanted"
+            },
+            "description": "At most 50."
+          }
+        }
+      },
+      "MatchResult": {
+        "type": "object",
+        "required": [
+          "matches"
+        ],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            },
+            "description": "For each looked-for title, in order: the id of a movie or series of that kind with any\nof its ids, in a library the caller can see (the lowest id when several are), or null."
+          }
+        }
+      },
+      "MatchWanted": {
+        "type": "object",
+        "description": "One title to look for.",
+        "required": [
+          "kind",
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "object",
+            "description": "Provider (1-32 of `a-z`, `0-9` and `_`, such as `tmdb` or `imdb`) to the title's id\nthere (1-64 characters). At most 8. A title with any of them matches.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MatchKind"
           }
         }
       },

@@ -4,6 +4,7 @@ use std::path::{Path as FsPath, PathBuf};
 
 use axum::Json;
 use axum::body::Body;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -17,9 +18,9 @@ use truckbed_db::user_data;
 use crate::dto::{
     BulkFailure, BulkIdsRequest, BulkPlayedRequest, BulkResult, ChildItemDto, ExternalId,
     FilterGroup, GenreSectionDto, GenreSections, HomeParams, ImageParams, ItemDetailDto, ItemIds,
-    ItemPage, ItemSummaryDto, LibraryFilterOptions, ListItemsParams, MediaFileDto, ParentRef,
-    ProgressDto, ProgressRequest, Resolution, SearchParams, SortField, SortOrder, StopReason,
-    StreamParams, UserDataDto, file_details_hidden, summaries,
+    ItemPage, ItemSummaryDto, LibraryFilterOptions, ListItemsParams, MatchKind, MatchRequest,
+    MatchResult, MediaFileDto, ParentRef, ProgressDto, ProgressRequest, Resolution, SearchParams,
+    SortField, SortOrder, StopReason, StreamParams, UserDataDto, file_details_hidden, summaries,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
@@ -413,6 +414,65 @@ pub async fn search(
     )
     .await?;
     Ok(Json(summaries(rows, &current.user)))
+}
+
+/// Most titles one `POST /items/match` looks for.
+const MATCH_MAX_ITEMS: usize = 50;
+/// Most ids of one looked-for title.
+const MATCH_MAX_IDS: usize = 8;
+
+/// A provider name: 1-32 of `a-z`, `0-9` and `_`.
+fn match_provider_ok(provider: &str) -> bool {
+    (1..=32).contains(&provider.len())
+        && provider
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Which of the given titles (by their ids at providers such as TMDB) are in the libraries
+/// the user can see: for each, in order, the id of the movie or series, or null. Lets a
+/// plugin's results leave out titles the library has.
+#[utoipa::path(post, path = "/items/match", tag = "items", request_body = MatchRequest,
+    responses((status = 200, body = MatchResult), (status = 400, body = truckbed_core::ApiErrorBody)))]
+pub async fn match_items(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    req: Result<Json<MatchRequest>, JsonRejection>,
+) -> ApiResult<Json<MatchResult>> {
+    let Json(req) = req.map_err(|e| ApiError::bad_request(e.body_text()))?;
+    if req.items.len() > MATCH_MAX_ITEMS {
+        return Err(ApiError::bad_request(format!(
+            "at most {MATCH_MAX_ITEMS} titles at once"
+        )));
+    }
+    let mut wanted = Vec::with_capacity(req.items.len());
+    for item in req.items {
+        if item.ids.len() > MATCH_MAX_IDS {
+            return Err(ApiError::bad_request(format!(
+                "at most {MATCH_MAX_IDS} ids per title"
+            )));
+        }
+        for (provider, value) in &item.ids {
+            if !match_provider_ok(provider) {
+                return Err(ApiError::bad_request(
+                    "a provider is 1-32 lowercase letters, digits or underscores",
+                ));
+            }
+            if !(1..=64).contains(&value.chars().count()) {
+                return Err(ApiError::bad_request("an id is 1-64 characters"));
+            }
+        }
+        wanted.push(items::ExternalMatch {
+            kind: match item.kind {
+                MatchKind::Movie => ItemKind::Movie,
+                MatchKind::Series => ItemKind::Series,
+            },
+            ids: item.ids.into_iter().collect(),
+        });
+    }
+    let scope = AppState::library_filter(&current.user);
+    let matches = items::match_external(&state.db, scope.as_deref(), &wanted).await?;
+    Ok(Json(MatchResult { matches }))
 }
 
 /// Widths images are scaled to, so the cache holds a handful of variants per image.
