@@ -1,0 +1,41 @@
+{
+  "id": "seerr",
+  "name": "Seerr",
+  "version": "1.0.0",
+  "description": "Adds Seerr's movies and shows to search, with a Request button, and a Requests page with your own requests. Each request is filed as the Seerr user with your TruckBed username, so that user's approval rules and limits apply.",
+  "author": "TruckBed",
+  "homepage": "https://github.com/ForeverFreed/truckbed/tree/main/plugin-api/examples/seerr",
+  "provides": ["routes", "ui"],
+  "capabilities": {
+    "network": ["*"],
+    "storage": false,
+    "events": []
+  },
+  "routes": [
+    { "path": "/search", "methods": ["GET", "POST"] },
+    { "path": "/page", "methods": ["GET"] },
+    { "path": "/requests", "methods": ["GET"] }
+  ],
+  "ui": {
+    "slots": [{ "slot": "search_results", "title": "Seerr", "route": "/search" }],
+    "pages": [{ "id": "requests", "title": "Requests", "route": "/page" }]
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "Seerr address",
+        "description": "Where TruckBed reaches Seerr, e.g. http://seerr:5055.",
+        "default": ""
+      },
+      "api_key": {
+        "type": "string",
+        "title": "API key",
+        "description": "Seerr's API key (Settings, then General, in Seerr).",
+        "x-secret": true,
+        "default": ""
+      }
+    }
+  }
+}

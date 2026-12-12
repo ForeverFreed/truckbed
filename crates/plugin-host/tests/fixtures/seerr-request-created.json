@@ -1,0 +1,19 @@
+{
+  "id": 1,
+  "status": 1,
+  "type": "movie",
+  "is4k": false,
+  "createdAt": "2026-12-12T05:55:37.000Z",
+  "media": {
+    "id": 1,
+    "tmdbId": 438631,
+    "mediaType": "movie",
+    "status": 2,
+    "status4k": 1
+  },
+  "requestedBy": {
+    "id": 2,
+    "displayName": "viewer"
+  },
+  "modifiedBy": null
+}

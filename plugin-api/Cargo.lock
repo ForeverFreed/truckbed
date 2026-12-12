@@ -207,6 +207,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "truckbed-plugin-seerr"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "truckbed-plugin-sdk",
+]
+
+[[package]]
 name = "truckbed-plugin-tvdb"
 version = "1.0.0"
 dependencies = [

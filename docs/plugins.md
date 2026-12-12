@@ -8,13 +8,14 @@ Writing one: see [`plugin-api/`](../plugin-api/README.md) for the interface (`pl
 
 ## Example plugins
 
-Three plugins come with the source, in [`plugin-api/examples`](../plugin-api/examples); build them with `dev/scripts/plugins.sh` (or `dev/truckbed dev/scripts/plugins.sh` in the dev container).
+Four plugins come with the source, in [`plugin-api/examples`](../plugin-api/examples); build them with `dev/scripts/plugins.sh` (or `dev/truckbed dev/scripts/plugins.sh` in the dev container).
 
 | Plugin | What it does | Asks for |
 |---|---|---|
 | **Webhook notifier** (`webhook`) | Sends a message when a movie or show is added, someone finishes a title, a scan finishes or an account is created: JSON for scripts and Home Assistant, or a Discord or Slack-style chat message. Task: "Send a test message". | any host (the URL is yours), those four events |
 | **Wikidata** (`wikidata`) | Finds movies and shows on Wikidata by IMDb/TMDB/TVDB id or by title and year, and fills in ids on other sites, genres, studios or network, release date, running time, and posters and logos from Wikimedia Commons. No account needed. | `www.wikidata.org`, `query.wikidata.org`, Commons image hosts |
 | **TheTVDB** (`tvdb`) | Show, season and episode details from TheTVDB: titles and descriptions in your metadata language, air dates, running times, genres, network, age ratings (country of your choice), posters and episode stills. Needs your own API key (and PIN for user-supported keys) from thetvdb.com. | `api4.thetvdb.com`, `artworks.thetvdb.com`, storage (its sign-in token) |
+| **Seerr** (`seerr`) | Seerr's movies and shows in search, with a Request button, and a Requests page with your own requests and their status. A request is filed as the Seerr account with the same name (or email address) as your TruckBed username, so that account's approval rules and limits apply; with no such account, or several, it's refused. Needs Seerr's address and its API key. Test it against `dev/seerr-test`. | any host (the address is yours), answering requests (`/search`, `/page`, `/requests`), a search section and a page |
 
 ## Installing
 

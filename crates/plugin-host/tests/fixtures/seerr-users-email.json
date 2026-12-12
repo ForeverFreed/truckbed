@@ -1,0 +1,20 @@
+{
+  "pageInfo": {
+    "pages": 1,
+    "pageSize": 1000,
+    "results": 1,
+    "page": 1
+  },
+  "results": [
+    {
+      "id": 6,
+      "email": "email.match@example.com",
+      "username": "Email Match",
+      "plexUsername": null,
+      "jellyfinUsername": null,
+      "displayName": "Email Match",
+      "permissions": 32,
+      "userType": 2
+    }
+  ]
+}

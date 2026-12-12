@@ -120,11 +120,13 @@ image_part() {
     # Regenerated when its version stamp is missing or differs from gen-media.sh's.
     dev/scripts/gen-media.sh --ensure /state/media
     dev/scripts/plugins.sh
-    # These are #[ignore]d, so a plain `cargo test` shows them as ignored instead of passed. Three
-    # stay out, by name: two need a GPU (dev/hwtest runs them), one needs the network.
+    # These are #[ignore]d, so a plain `cargo test` shows them as ignored instead of passed. Four
+    # stay out, by name: two need a GPU (dev/hwtest runs them), one needs the network, one needs
+    # the network and dev/seerr-test.
     TRUCKBED_SAMPLE_MEDIA=/state/media TRUCKBED_TEST_PLUGINS="${CARGO_TARGET_DIR:-target}/plugins/wasm32-wasip2/release" \
         cargo test --workspace --locked --tests -- --ignored \
-        --skip vaapi_transcodes_on_the_gpu --skip nvenc_transcodes_on_the_gpu --skip wikidata_live
+        --skip vaapi_transcodes_on_the_gpu --skip nvenc_transcodes_on_the_gpu --skip wikidata_live \
+        --skip seerr_live
 
     step "UI build + third-party license notices (the server's crates)"
     pnpm install --frozen-lockfile
