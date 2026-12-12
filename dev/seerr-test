@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# A throwaway Seerr (https://github.com/seerr-team/seerr) for testing the Seerr example plugin
+# (plugin-api/examples/seerr). It runs in Docker, published on 127.0.0.1 only, with its state under
+# dev/state/seerr-test.
+#
+#   dev/seerr-test up      start it; the first time, also set it up and seed the test users
+#   dev/seerr-test info    the address, the admin API key's file and the seeded users
+#   dev/seerr-test down    stop it (the state stays)
+#   dev/seerr-test reset   remove the container and the state
+#
+# NO DOWNLOAD SERVICES, EVER. This instance has no Radarr, Sonarr or any other download or indexer
+# service, and must keep it that way: without one, a request in Seerr is a row in its database and
+# can't fetch anything. `up` refuses to go on when Seerr reports one configured. It also has no
+# media server: the first-run setup is done without one (below).
+#
+# Setup without a person or a media server: Seerr signs its owner in through Plex, Jellyfin or Emby
+# and makes the first account the owner. Instead, `up` starts Seerr once (it creates its database
+# and settings.json, with an API key), adds the owner account (id 1, local, admin) straight into the
+# database with the image's own Node modules, marks the setup done through the API with the API key
+# (which acts as account 1), then creates the other accounts through the API.
+#
+# Seerr needs the internet for its own TMDB metadata (search, titles), so nothing in the offline
+# checks uses this instance.
+set -euo pipefail
+
+DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE="$DEV_DIR/state/seerr-test"
+CONFIG="$STATE/config"
+NAME=truckbed-seerr-test
+IMAGE=ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+PORT=5155
+URL="http://127.0.0.1:$PORT"
+API="$URL/api/v1"
+KEY_FILE="$STATE/api-key"
+USERS_FILE="$STATE/users.txt"
+SEEDED="$STATE/seeded"
+
+need() { command -v "$1" >/dev/null || { echo "dev/seerr-test needs $1" >&2; exit 1; }; }
+need docker
+need curl
+need jq
+
+exists() { docker container inspect "$NAME" >/dev/null 2>&1; }
+running() { [[ "$(docker container inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" == true ]]; }
+
+# Waits until Seerr answers its status endpoint; fails after two minutes.
+wait_ready() {
+    local deadline=$((SECONDS + 120))
+    until curl -sf -o /dev/null "$API/status"; do
+        if ! running; then
+            echo "Seerr stopped while starting; its log:" >&2
+            docker logs --tail 40 "$NAME" >&2
+            exit 1
+        fi
+        if ((SECONDS >= deadline)); then
+            echo "Seerr didn't answer $API/status within 120 s; its log:" >&2
+            docker logs --tail 40 "$NAME" >&2
+            exit 1
+        fi
+        sleep 1
+    done
+}
+
+# An API call with the admin key. Prints the body; fails on a status outside 2xx, unless the
+# status is listed in $OK_ALSO.
+api() {
+    local method="$1" path="$2" body="${3:-}" out status
+    out="$(mktemp "$STATE/api.XXXXXX")"
+    status="$(curl -s -o "$out" -w '%{http_code}' -X "$method" \
+        -H "X-Api-Key: $(cat "$KEY_FILE")" -H 'content-type: application/json' \
+        ${body:+-d "$body"} "$API$path")"
+    if [[ "$status" != 2* && " ${OK_ALSO:-} " != *" $status "* ]]; then
+        echo "Seerr answered HTTP $status to $method $path: $(cat "$out")" >&2
+        rm -f "$out"
+        exit 1
+    fi
+    cat "$out"
+    rm -f "$out"
+}
+
+password() { head -c 18 /dev/urandom | base64 | tr '+/' '-_'; }
+
+# Creates a local account (or finds it when it exists) and prints its id.
+user() {
+    local email="$1" username="$2" pass id
+    id="$(api GET "/user?take=1000" | jq -r --arg e "$email" '.results[] | select(.email == $e) | .id')"
+    if [[ -z "$id" ]]; then
+        pass="$(password)"
+        id="$(api POST /user "$(jq -nc --arg e "$email" --arg u "$username" --arg p "$pass" \
+            '{email: $e, username: $u, password: $p}')" | jq -r .id)"
+        printf '%-6s %-28s %-26s %s\n' "$id" "$username" "$email" "$pass" >>"$USERS_FILE"
+    fi
+    echo "$id"
+}
+
+seed() {
+    echo "== first-run setup"
+    jq -r .main.apiKey "$CONFIG/settings.json" >"$KEY_FILE"
+    chmod 600 "$KEY_FILE"
+    [[ -s "$KEY_FILE" ]] || { echo "settings.json has no API key" >&2; exit 1; }
+    local admin_pass
+    admin_pass="$(password)"
+    # The owner: account 1, local, with the admin permission (2). Seerr hashes passwords with
+    # bcrypt, so the hash is made with the image's own bcrypt module.
+    docker exec -w /app -e PASS="$admin_pass" "$NAME" node -e '
+        const sqlite3 = require("sqlite3");
+        const bcrypt = require("bcrypt");
+        const db = new sqlite3.Database("/app/config/db/db.sqlite3");
+        db.run(
+          "INSERT INTO user (id, email, username, password, permissions, avatar, userType) " +
+            "SELECT 1, ?, ?, ?, 2, ?, 2 WHERE NOT EXISTS (SELECT 1 FROM user WHERE id = 1)",
+          ["admin@example.com", "admin", bcrypt.hashSync(process.env.PASS, 12), "/avatarproxy/1"],
+          function (err) {
+            if (err) { console.error(err.message); process.exit(1); }
+            console.log(this.changes ? "owner account created" : "owner account already there");
+          }
+        );'
+    if [[ ! -f "$USERS_FILE" ]]; then
+        printf '%-6s %-28s %-26s %s\n' id username email password >"$USERS_FILE"
+    fi
+    if ! grep -q 'admin@example.com' "$USERS_FILE"; then
+        printf '%-6s %-28s %-26s %s\n' 1 admin admin@example.com "$admin_pass" >>"$USERS_FILE"
+    fi
+    chmod 600 "$USERS_FILE"
+    api POST /settings/initialize >/dev/null
+
+    echo "== test accounts"
+    # A plain account without auto-approve: its requests wait for approval.
+    user viewer@example.com viewer >/dev/null
+    # One request of each kind per week.
+    local limited
+    limited="$(user limited@example.com limited)"
+    api POST "/user/$limited/settings/main" '{"username":"limited","email":"limited@example.com","movieQuotaLimit":1,"movieQuotaDays":7,"tvQuotaLimit":1,"tvQuotaDays":7}' >/dev/null
+    # Two accounts that both match the TruckBed name `twin` (names match ignoring case).
+    user twin@example.com twin >/dev/null
+    user twin.two@example.com Twin >/dev/null
+    # Matched by its email address, for a TruckBed name that is an email address.
+    user email.match@example.com 'Email Match' >/dev/null
+    # No permission to request anything.
+    local noperm
+    noperm="$(user noperm@example.com noperm)"
+    api POST "/user/$noperm/settings/permissions" '{"permissions":0}' >/dev/null
+    touch "$SEEDED"
+}
+
+# Refuses to go on when a download service is configured (see the header).
+no_download_services() {
+    local radarr sonarr
+    radarr="$(api GET /settings/radarr | jq length)"
+    sonarr="$(api GET /settings/sonarr | jq length)"
+    if [[ "$radarr" != 0 || "$sonarr" != 0 ]]; then
+        echo "This Seerr has $radarr Radarr and $sonarr Sonarr servers configured. It must have none:" >&2
+        echo "stop it (dev/seerr-test down) and remove them, or start over (dev/seerr-test reset)." >&2
+        exit 1
+    fi
+}
+
+info() {
+    echo "Seerr:        $URL ($(running && echo running || echo stopped))"
+    echo "API key:      $KEY_FILE (admin, account 1; a throwaway key)"
+    echo "Plugin setup: api_key = the key in that file; url = http://127.0.0.1:$PORT from a server on"
+    echo "              this machine's network (cargo run, TRUCKBED_DEV_HOSTNET=1 dev/truckbed server),"
+    local ip
+    ip="$(docker container inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME" 2>/dev/null || true)"
+    if [[ -n "$ip" ]]; then
+        echo "              http://$ip:5055 from a container on Docker's bridge (dev/truckbed server)"
+    else
+        echo "              its Docker bridge address from a container (shown while it runs)"
+    fi
+    echo "Accounts (sign in to the web UI with the email and password):"
+    sed 's/^/  /' "$USERS_FILE"
+}
+
+case "${1:-}" in
+    up)
+        mkdir -p "$CONFIG"
+        if exists; then
+            running || docker start "$NAME" >/dev/null
+        else
+            echo "== start $NAME"
+            docker run -d --name "$NAME" \
+                --user "$(id -u):$(id -g)" \
+                -p "127.0.0.1:$PORT:5055" \
+                -v "$CONFIG:/app/config" \
+                -e TZ=UTC -e LOG_LEVEL=info \
+                "$IMAGE" >/dev/null
+        fi
+        wait_ready
+        [[ -f "$SEEDED" ]] || seed
+        no_download_services
+        info
+        ;;
+    info)
+        [[ -f "$SEEDED" ]] || { echo "not set up yet: dev/seerr-test up" >&2; exit 1; }
+        info
+        ;;
+    down)
+        if running; then docker stop "$NAME" >/dev/null; fi
+        echo "stopped (state kept in $STATE)"
+        ;;
+    reset)
+        if exists; then docker rm -f "$NAME" >/dev/null; fi
+        rm -rf "$STATE"
+        echo "removed $NAME and $STATE"
+        ;;
+    *)
+        echo "usage: dev/seerr-test up | info | down | reset" >&2
+        exit 2
+        ;;
+esac
