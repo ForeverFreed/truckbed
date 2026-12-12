@@ -409,14 +409,14 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-06*
 
-- **Decision:** Seerr requests in search *(planned)* are built as a plugin, on its routes and the `search_results` slot.
+- **Decision:** Seerr requests in search are built as a plugin, on its routes and the `search_results` slot ([the Seerr plugin](#the-seerr-plugin)).
 - **Rejected:** a built-in integration, and building it in the core first to move it out later.
 
 ### Slot results name the title they are
 
 *2026-12-11*
 
-- **Decision** *(planned)*: a `search_results` item may say which title it is (`match`: movie or series, with ids such as TMDB's). The app asks the server which of them are in libraries the viewer can see and leaves those out of the section, so a title in the library isn't listed twice.
+- **Decision:** a `search_results` item may say which title it is (`match`: movie or series, with ids such as TMDB's). The app asks the server (`POST /items/match`) which of them are in libraries the viewer can see and leaves those out of the section, so a title in the library isn't listed twice.
 - **Why in the app:** a plugin can't see the library, and Seerr only knows what its own media server has. The server's answer follows the viewer's library access.
 - **Fails open:** when the lookup fails, the section shows every result.
 - **Rejected:** a host function for plugins to ask about the library (it grows the plugin interface and can't follow the viewer's library access), and trusting Seerr's own availability.
@@ -425,12 +425,14 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-11*
 
-- **Decision** *(planned)*: `plugin-api/examples/seerr` adds Seerr's results to search with a Request action, and a Requests page with the viewer's own requests and their status.
-- **Whose request:** the Seerr user whose name matches the TruckBed account's username, so that user's quotas and approval rules apply. With no match, or more than one, the request is refused with a message that says so.
+- **Decision:** `plugin-api/examples/seerr` adds Seerr's results to search with a Request action, and a Requests page with the viewer's own requests and their status.
+- **Whose request:** the Seerr user whose name or email address matches the TruckBed account's username, so that user's quotas and approval rules apply. With no match, or more than one, the request is refused with a message that says so.
+- **How:** the plugin sends the admin API key with Seerr's `X-API-User` header. Naming the user in the request's body instead counts against their quota but approves the request as the key's admin.
+- **Names are trusted:** whoever can pick a TruckBed username can request as the Seerr user of that name. A plugin isn't told an account's email address.
 - **Rejected:** filing unmatched accounts' requests under the API key's owner, and filing every request under it (Seerr approves an admin's requests by itself).
-- **Series:** Request asks for all seasons.
+- **Series:** Request asks for all seasons; for a partially available series, Seerr files the missing ones.
 - **One admin API key** and the Seerr address are the plugin's settings; the address is the admin's, so the plugin asks for any host.
-- **Testing:** `dev/seerr-test` *(planned)* runs a throwaway Seerr with no download services attached, so a request there can't fetch anything. The owner's own Seerr isn't used.
+- **Testing:** `dev/seerr-test` runs a throwaway Seerr with no download services attached, so a request there can't fetch anything.
 
 ## UI
 

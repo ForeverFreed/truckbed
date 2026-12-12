@@ -50,7 +50,7 @@ export_plugin!(Hello);
 
 ## Adding to the app
 
-A plugin that provides `ui` names in its manifest what it adds to the app: a slot (a section of results in search), pages, or scripts, each served by one of its routes. There's nothing to export for it beyond `routes`. The manifest's `ui` section, the JSON a slot's route answers, and the trust rules for scripts are in [`docs/plugins.md`](../docs/plugins.md#ui-extensions). The app shows pages and loads scripts; drawing slots is *(planned)*.
+A plugin that provides `ui` names in its manifest what it adds to the app: a slot (a section of results in search), pages, or scripts, each served by one of its routes. There's nothing to export for it beyond `routes`. The manifest's `ui` section, the JSON a slot's route answers, and the trust rules for scripts are in [`docs/plugins.md`](../docs/plugins.md#ui-extensions). The app draws slots, shows pages and loads scripts.
 
 ```json
 "provides": ["routes", "ui"],

@@ -21,7 +21,7 @@ When work changes the status of an area, update this file in the same commit.
 | [TV apps](#tv-apps) | Android TV spike next; webOS and Tizen on hold |
 | [API compatibility](#api-compatibility) | Policy decided; tooling planned |
 | [Later](#later) | Planned |
-| [Planned features](#planned-features) | Planned; ordered by how much existing code each one touches |
+| [Planned features](#planned-features) | Built; each group lists what is still open |
 
 ### Foundations
 
@@ -152,7 +152,7 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 
 ## Planned features
 
-None of this is built, except where a group says so. The groups are ordered by how much existing code each one touches, most first: a group near the top changes things other features rely on, so it lands before work that would have to be redone around it. Each group names what it needs from another.
+Every group is built, except what a group lists as open or leaves to an unbuilt feature (offline downloads in group 1). The groups are in the order they were planned: by how much existing code each one touched, most first.
 
 In each group, **New** is something TruckBed doesn't have, and **Changes** alters something it has. Left out because they exist: Mark unwatched in the card and details menus, an admin setting a user's password, the server path of a file shown to admins only, and sorting by date added and by file size.
 
@@ -317,17 +317,21 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 15. Seerr requests in search
 
-Nothing blocks it: plugin routes and the `search_results` slot are built ([Plugins](#plugins)). It is built as a plugin ([decision](decisions.md#seerr-is-a-plugin)).
+**Built** as a plugin, `plugin-api/examples/seerr` (decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their title](decisions.md#slot-results-name-the-title-they-are); [reference](plugins.md#example-plugins)): search shows Seerr's movies and shows in a section of its own, each with its Seerr status and a Request button; a request is filed as the Seerr user with the TruckBed account's username, all seasons for a series; a Requests page lists the viewer's own requests and their status. A result may say which title it is (`match`), and the app leaves out the ones the viewer's libraries have (`POST /items/match`), so a title in the library isn't listed twice. `dev/seerr-test` runs a throwaway Seerr, without download services, to try it against.
 
-- **New:** search also shows Seerr's results, to request a title. A title already in the library isn't listed twice ([decision](decisions.md#slot-results-name-the-title-they-are)).
-- **New:** a Requests page with the viewer's own requests and their status ([decision](decisions.md#the-seerr-plugin)).
+**Open:**
+- Tried in a desktop browser with the dark theme only: the Requests page hasn't been looked at in a light theme, on a phone, in 10-foot mode or in the Android shell.
+- The plugin's texts are English; it gets the viewer's language and uses it only for Seerr's titles.
+- A request can't be cancelled from the Requests page, and the page has no posters (a plugin approved for any host gets no picture hosts in a page).
+- 4K requests and picking seasons aren't offered.
+- The offline checks run the plugin against a mock Seerr; the test against a real one (`seerr_live`, with `dev/seerr-test`) is run by hand.
+- `dev/seerr-test` keeps its state in the checkout that first ran `up`; run from a second checkout while that container exists, it fails at setup.
 
 ## Open questions
 
 - **Compatibility policy numbers.** Proposed: deprecations last two minor releases or six months, whichever is longer; the UI supports shells one major bridge version old; a header identifies the client's kind and version.
 - **Hardware for the Android TV spike:** a low-end Android TV stick.
 - **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.
-- **Where the planned features sit.** Whether [Planned features](#planned-features) come before, after or between the client apps (Android, desktop, Android TV) and QSV isn't decided.
 - **Account JS budget class.** The budget script already reports it (40 KB: first-run setup, the signed-out pages besides sign-in, Security, the passkey helper). Decide with the other budgets before a release; budgets are [report-only](decisions.md#size-budgets-are-report-only) until then.
 
 ## Before going public
