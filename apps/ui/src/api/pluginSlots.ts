@@ -100,6 +100,25 @@ async function answerOf(request: Answer<ReadableStream<Uint8Array> | null>): Pro
   }
 }
 
+/**
+ * `items` without the ones whose `match` names a title in a library the viewer can see, asked
+ * in one `POST /items/match` for the whole list. Without any `match` nothing is asked. A lookup
+ * that fails leaves every item in: the plugin's results matter more than a title shown twice.
+ */
+async function withoutLibraryTitles(items: SlotItem[], signal: AbortSignal): Promise<SlotItem[]> {
+  const matched = items.flatMap((item) => (item.match ? [{ id: item.id, match: item.match }] : []));
+  if (matched.length === 0) return items;
+  let found: (number | null)[];
+  try {
+    found = (await call(api.POST("/api/v1/items/match", { body: { items: matched.map((m) => m.match) }, signal }))).matches;
+  } catch (e) {
+    if (signal.aborted) throw e;
+    return items;
+  }
+  const inLibrary = new Set(matched.filter((_, i) => typeof found[i] === "number").map((m) => m.id));
+  return items.filter((item) => !inLibrary.has(item.id));
+}
+
 function fetchResults({ plugin, slot }: SlotSource, q: string, signal: AbortSignal): Promise<SlotItem[]> {
   return answerOf(
     api.GET("/api/v1/plugins/{id}/http/{path}", {
@@ -113,7 +132,7 @@ function fetchResults({ plugin, slot }: SlotSource, q: string, signal: AbortSign
   ).then((body) => {
     const items = parseResults(parseJson(body));
     if (!items) throw new SlotError(200, null, true);
-    return items;
+    return withoutLibraryTitles(items, signal);
   });
 }
 
@@ -123,7 +142,8 @@ export const asksPlugins = (q: string) => q.trim().length >= MIN_QUERY;
 /**
  * The results of every `search_results` slot for `q`, one query each, in the order given.
  * Each loads (and fails) on its own; none is asked while `q` is too short. A new `q` cancels
- * the request for the old one.
+ * the request for the old one. A query's results are without the titles the viewer's
+ * libraries have, so it loads until the lookup has answered too and keeps its answer as long.
  */
 export function useSlotResults(sources: SlotSource[], q: string) {
   const enabled = asksPlugins(q);

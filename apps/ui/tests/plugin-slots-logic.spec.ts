@@ -14,7 +14,7 @@ test.describe("reading a slot's answer", () => {
     expect(parseResults({ items: "no" })).toBeNull();
     expect(parseResults({ items: [] })).toEqual([]);
     const items = parseResults({ items: [{ id: "1", title: " Dune ", extra: 1 }, { id: 2, title: "x" }, { id: "3" }, { id: "1", title: "again" }] });
-    expect(items).toEqual([{ id: "1", title: "Dune", subtitle: null, image: null, status: null, actions: [] }]);
+    expect(items).toEqual([{ id: "1", title: "Dune", subtitle: null, image: null, status: null, actions: [], match: null }]);
     expect(parseResults({ items: Array.from({ length: 80 }, (_, i) => ({ id: `${i}`, title: "t" })) })).toHaveLength(MAX_ITEMS);
   });
 
@@ -44,11 +44,55 @@ test.describe("reading a slot's answer", () => {
     expect(clip("😀".repeat(5), 3)).toBe("😀😀…");
   });
 
+  test("match: which title an item is, malformed ones ignored and the item kept", () => {
+    const item = (match: unknown) => parseItem({ id: "1", title: "Dune", match });
+    expect(item({ kind: "movie", ids: { tmdb: "438631", imdb: "tt1160419" } })?.match).toEqual({ kind: "movie", ids: { tmdb: "438631", imdb: "tt1160419" } });
+    expect(item({ kind: "series", ids: { tvdb: "121361" }, extra: 1 })?.match).toEqual({ kind: "series", ids: { tvdb: "121361" } });
+    expect(parseItem({ id: "1", title: "Dune" })?.match).toBeNull();
+    // Malformed: the item stays, without a match.
+    for (const bad of [
+      null,
+      "movie",
+      [],
+      { ids: { tmdb: "1" } },
+      { kind: "episode", ids: { tmdb: "1" } },
+      { kind: "Movie", ids: { tmdb: "1" } },
+      { kind: "movie" },
+      { kind: "movie", ids: [] },
+      { kind: "movie", ids: ["tmdb", "1"] },
+      { kind: "movie", ids: {} },
+      { kind: "movie", ids: { tmdb: 438631 } },
+      { kind: "movie", ids: { tmdb: "" } },
+      { kind: "movie", ids: { TMDB: "1" } },
+      { kind: "movie", ids: { "": "1" } },
+      { kind: "movie", ids: { "tm-db": "1" } },
+      { kind: "movie", ids: { ["a".repeat(33)]: "1" } },
+      { kind: "movie", ids: { tmdb: "1".repeat(65) } },
+    ]) {
+      expect(item(bad), JSON.stringify(bad)).toEqual({ id: "1", title: "Dune", subtitle: null, image: null, status: null, actions: [], match: null });
+    }
+    // Ids the server would refuse are left out, the rest kept; lengths in characters.
+    expect(item({ kind: "movie", ids: { tmdb: "1", Bad: "2", imdb: 3, tvdb: "4", ["p".repeat(32)]: "😀".repeat(64) } })?.match).toEqual({
+      kind: "movie",
+      ids: { tmdb: "1", tvdb: "4", ["p".repeat(32)]: "😀".repeat(64) },
+    });
+    // Only the first 8 entries are read.
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, `${i}`]));
+    expect(Object.keys(item({ kind: "movie", ids: many })?.match?.ids ?? {})).toEqual(["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"]);
+    const late = Object.fromEntries([...Array.from({ length: 8 }, (_, i) => [`P${i}`, "x"]), ["tmdb", "1"]]);
+    expect(item({ kind: "movie", ids: late })?.match).toBeNull();
+    // A `__proto__` key from JSON is an id like any other, not the object's prototype.
+    const proto = parseResults(JSON.parse('{"items":[{"id":"1","title":"t","match":{"kind":"movie","ids":{"__proto__":"x","tmdb":"1"}}}]}'));
+    expect(JSON.stringify(proto?.[0]?.match)).toBe('{"kind":"movie","ids":{"__proto__":"x","tmdb":"1"}}');
+    // A replacement item is read the same way.
+    expect(parseActionAnswer({ item: { id: "1", title: "t", match: { kind: "series", ids: { tmdb: "1" } } } }).item?.match).toEqual({ kind: "series", ids: { tmdb: "1" } });
+  });
+
   test("action answers and messages", () => {
     expect(parseActionAnswer(undefined)).toEqual({ message: null, item: null });
     expect(parseActionAnswer({ message: "m".repeat(400), item: { id: "1", title: "t" } })).toEqual({
       message: `${"m".repeat(299)}…`,
-      item: { id: "1", title: "t", subtitle: null, image: null, status: null, actions: [] },
+      item: { id: "1", title: "t", subtitle: null, image: null, status: null, actions: [], match: null },
     });
     expect(parseActionAnswer({ item: { title: "no id" } }).item).toBeNull();
     expect(parseMessage({ message: 5 })).toBeNull();

@@ -10,8 +10,9 @@ import { settled } from "./wait";
  * a section per slot under the library's own results, drawn by the app from the JSON the
  * plugin's route answers, which is untrusted. Every spec shares one server and another spec
  * installs the real test plugin, so nothing here installs one: `/ui/extensions` and each slot's
- * route are faked per test with `page.route` (the server side has its own API tests). The
- * validator and the picture rule, pure logic, are in plugin-slots-logic.spec.ts.
+ * route are faked per test with `page.route` (the server side has its own API tests), and so
+ * is `POST /items/match`, which says which results the libraries have. The validator and the
+ * picture rule, pure logic, are in plugin-slots-logic.spec.ts.
  */
 
 /** A library query with results (the synthetic samples' "Test Pattern" titles). */
@@ -75,6 +76,20 @@ async function fakeSlot(
 }
 
 const results = (items: unknown[]): Fulfill => ({ json: { items } });
+
+type MatchBody = { items: { kind: string; ids: Record<string, string> }[] };
+
+/** Answers `POST /items/match` with `answer(body)`. Records each request's body. */
+async function fakeMatch(page: Page, answer: (body: MatchBody) => Fulfill | Promise<Fulfill>): Promise<MatchBody[]> {
+  const calls: MatchBody[] = [];
+  await page.route("**/api/v1/items/match", async (route) => {
+    const body: MatchBody = route.request().postDataJSON();
+    calls.push(body);
+    await route.fulfill(await answer(body));
+  });
+  return calls;
+}
+
 const region = (page: Page, title: string) => page.getByRole("region", { name: title });
 /** A toast saying `text` (the toasts' region, where Radix also keeps a copy for screen readers outside it). */
 const toast = (page: Page, text: string) => page.getByRole("region", { name: /^Notifications/ }).getByText(text, { exact: true });
@@ -426,6 +441,119 @@ test("'No results' waits for the plugins, and shows only when none has any", asy
   await expect(region(page, "Seerr").getByText(`Only the plugin has ${NOTHING}2`)).toBeVisible();
   await expect(page.getByText(`Nothing in your libraries matches “${NOTHING}2”.`)).toBeVisible();
   await expect(page.getByRole("heading", { name: /^No results for/ })).toHaveCount(0);
+});
+
+const movie = (tmdb: string) => ({ kind: "movie", ids: { tmdb } });
+
+test("results the libraries have are left out, the others shown", async ({ page }) => {
+  await signIn(page);
+  await fakeExtensions(page, [{ id: "seerr", title: "Seerr" }]);
+  const arrival = { id: "arrival", title: "Arrival", match: movie("329865"), actions: [{ id: "request", label: "Request" }] };
+  const slot = await fakeSlot(page, "seerr", {
+    get: () => results([{ ...DUNE, match: { kind: "movie", ids: { tmdb: "438631", imdb: "tt1160419" } } }, arrival, { id: "plain", title: "No match given" }]),
+    // The replacement says which title it is too, and stays shown.
+    post: () => ({ json: { message: "Requested Arrival", item: { ...arrival, status: "Requested", actions: [] } } }),
+  });
+  const lookups = await fakeMatch(page, () => ({ json: { matches: [41, null] } }));
+  await page.goto(`/search?q=${Q}`);
+  const section = region(page, "Seerr");
+  await expect(section.getByText("Arrival", { exact: true })).toBeVisible();
+  await expect(section.getByText("No match given")).toBeVisible();
+  await expect(section.getByText("Dune", { exact: true })).toHaveCount(0);
+  await expect(section.getByRole("listitem")).toHaveCount(2);
+  // One lookup for the result set, with the matched items only, in order.
+  expect(lookups).toEqual([{ items: [{ kind: "movie", ids: { tmdb: "438631", imdb: "tt1160419" } }, movie("329865")] }]);
+
+  await section.getByRole("button", { name: "Request: Arrival" }).click();
+  await expect(toast(page, "Requested Arrival")).toBeVisible();
+  await expect(section.getByRole("listitem").filter({ hasText: "Arrival" }).getByText("Requested", { exact: true })).toBeVisible();
+  await expect(section.getByRole("listitem")).toHaveCount(2);
+  expect(slot.post).toHaveLength(1);
+  expect(lookups, "the replacement asks nothing").toHaveLength(1);
+});
+
+test("a lookup that fails shows every result, without an error", async ({ page }) => {
+  await signIn(page);
+  await fakeExtensions(page, [
+    { id: "five", title: "Server error" },
+    { id: "four", title: "Refused" },
+  ]);
+  await fakeSlot(page, "five", { get: () => results([{ ...DUNE, match: movie("1") }, { id: "b", title: "Beta", match: movie("2") }]) });
+  await fakeSlot(page, "four", { get: () => results([{ id: "c", title: "Gamma", match: movie("3") }]) });
+  const lookups = await fakeMatch(page, (body) =>
+    body.items[0]?.ids.tmdb === "1" ? { status: 500, json: { code: "internal", message: "boom" } } : { status: 400, json: { code: "bad_request", message: "no" } },
+  );
+  await page.goto(`/search?q=${Q}`);
+  const five = region(page, "Server error");
+  await expect(five.getByText("Dune", { exact: true })).toBeVisible();
+  await expect(five.getByText("Beta", { exact: true })).toBeVisible();
+  await expect(region(page, "Refused").getByText("Gamma", { exact: true })).toBeVisible();
+  await expect(page.getByText("Couldn't load these results.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await settled(page);
+  await expect(page.getByRole("region", { name: /^Notifications/ }).getByRole("listitem")).toHaveCount(0);
+  // Asked once per section, not again behind the viewer's back.
+  expect(lookups).toHaveLength(2);
+});
+
+test("a section whose results the libraries all have isn't shown", async ({ page }) => {
+  await signIn(page);
+  await fakeExtensions(page, [{ id: "seerr", title: "Seerr" }]);
+  await fakeSlot(page, "seerr", { get: () => results([{ ...DUNE, match: movie("438631") }, { id: "b", title: "Beta", match: { kind: "series", ids: { tvdb: "7" } } }]) });
+  const lookups = await fakeMatch(page, () => ({ json: { matches: [3, 9] } }));
+  await page.goto(`/search?q=${NOTHING}`);
+  // Neither the libraries nor the plugin has anything left: the page's empty state.
+  await expect(page.getByRole("heading", { name: `No results for “${NOTHING}”` })).toBeVisible();
+  await expect(region(page, "Seerr")).toHaveCount(0);
+  await expect(page.getByText(`Nothing in your libraries matches “${NOTHING}”.`)).toHaveCount(0);
+  expect(lookups).toHaveLength(1);
+});
+
+test("no result shows before the lookup has answered", async ({ page }) => {
+  await signIn(page);
+  await fakeExtensions(page, [{ id: "seerr", title: "Seerr" }]);
+  await fakeSlot(page, "seerr", { get: () => results([{ ...DUNE, match: movie("438631") }, { id: "plain", title: "No match given" }]) });
+  let release: () => void = () => {};
+  const answered = new Promise<void>((resolve) => (release = resolve));
+  let asked = false;
+  await fakeMatch(page, async () => {
+    asked = true;
+    await answered;
+    return { json: { matches: [12] } };
+  });
+  // Every time a result's title is put on the page, and whether the lookup had answered by then.
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seenTitles: seen, lookupAnswered: false });
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          for (const title of ["Dune", "No match given"]) {
+            if (node.textContent?.includes(title)) seen.push(`${title} ${(window as Window & { lookupAnswered?: boolean }).lookupAnswered ? "after" : "before"}`);
+          }
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  const seenTitles = () => page.evaluate(() => [...new Set((window as Window & { seenTitles?: string[] }).seenTitles)]);
+  const empty = page.getByRole("heading", { name: `No results for “${NOTHING}”` });
+  await page.goto(`/search?q=${NOTHING}`);
+  await expect.poll(() => asked).toBe(true);
+  // Still loading: the skeleton (after its delay), no row, and no empty state.
+  const section = region(page, "Seerr");
+  await expect(section.locator("[data-skeleton]").first()).toBeAttached();
+  await expect(section.getByRole("listitem")).toHaveCount(0);
+  await expect(page.getByText("Dune", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("No match given")).toHaveCount(0);
+  await expect(empty).toHaveCount(0);
+  await page.evaluate(() => Object.assign(window, { lookupAnswered: true }));
+  release();
+  await expect(section.getByText("No match given")).toBeVisible();
+  await expect(section.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByText("Dune", { exact: true })).toHaveCount(0);
+  await expect(empty).toHaveCount(0);
+  // Never a row before the answer, and the hidden one never at all.
+  expect(await seenTitles()).toEqual(["No match given after"]);
 });
 
 test("the actions are reachable by keyboard and remote", async ({ page }, info) => {
