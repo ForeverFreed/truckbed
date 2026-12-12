@@ -237,7 +237,8 @@ The plugin names a slot and a route, and TruckBed's own components draw what the
       "subtitle": "2021 · Movie",
       "image": "https://image.tmdb.org/t/p/w342/abc.jpg",
       "status": "Available",
-      "actions": [ { "id": "request", "label": "Request" } ]
+      "actions": [ { "id": "request", "label": "Request" } ],
+      "match": { "kind": "movie", "ids": { "tmdb": "438631", "imdb": "tt1160419" } }
     }
   ]
 }
@@ -250,6 +251,7 @@ The plugin names a slot and a route, and TruckBed's own components draw what the
 | `subtitle`, `status` | Optional. |
 | `image` | Optional: a path of the plugin's own routes starting with `/` (`/files/poster.png`), or an `https` URL on one of its approved hosts. Anything else isn't shown. |
 | `actions` | Optional, at most 3, each an `id` and a `label`. |
+| `match` | Optional: which title the item is, so the app can leave it out when the viewer's libraries have it. `kind`: `movie` or `series`; `ids`: provider (1-32 of `a-z`, `0-9` and `_`, such as `tmdb`, `imdb` or `tvdb`) to the title's id there (a string of 1-64 characters). A library title of that kind with any of them counts. |
 
 At most 50 items are shown; fields the app doesn't know are ignored. An answer other than 2xx shows its `message` (`{ "message": "..." }`) when it has one.
 
@@ -264,6 +266,8 @@ At most 50 items are shown; fields the app doesn't know are ignored. An answer o
 - **Texts are cut** with "…" at 200 characters (`title`, `subtitle`), 40 (`status`, `label`) and 300 (`message`). Control characters become spaces.
 - **Pictures:** a path must start with one `/`, with no `//`, no `\`, no `.` or `..` segment and no encoded `/` or `\`. It's loaded from `/api/v1/plugins/<id>/http<path>`. A URL must be `https`, with no user name or password, on one of the plugin's approved hosts (the host, ignoring case; `*` allows any). Anything else, or a picture that fails to load, shows the placeholder. Pictures are loaded lazily and without a `Referer`.
 - **A replacement `item`** is read the same way, and only taken when its `id` is the acted-on item's.
+- **Titles the libraries have are left out.** When items carry a `match`, the app asks the server once for the whole answer (`POST /api/v1/items/match`) which of them are in a library the viewer can see, and leaves those out. Until the server answers, the section keeps loading. If the lookup fails, every item is shown. A replacement `item` stays shown.
+- **`match` is read leniently:** of the first 8 entries of `ids`, ones with another provider or id shape are left out. A `match` without a `movie` or `series` `kind` or any usable id is ignored, and its item is shown.
 - **A section with no results isn't shown.** The search page says “No results” only when the libraries and every plugin have none.
 
 ### Pages

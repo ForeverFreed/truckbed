@@ -435,6 +435,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which of the given titles (by their ids at providers such as TMDB) are in the libraries
+         *     the user can see: for each, in order, the id of the movie or series, or null. Lets a
+         *     plugin's results leave out titles the library has.
+         */
+        post: operations["match_items"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/resume": {
         parameters: {
             query?: never;
@@ -3710,6 +3731,37 @@ export interface components {
             user: components["schemas"]["UserDto"];
         };
         /**
+         * @description What a looked-for title is. Seasons and episodes aren't looked for.
+         * @enum {string}
+         */
+        MatchKind: "movie" | "series";
+        /**
+         * @description Titles to look for in the libraries (`POST /items/match`), each by its ids at providers
+         *     such as TMDB.
+         */
+        MatchRequest: {
+            /** @description At most 50. */
+            items: components["schemas"]["MatchWanted"][];
+        };
+        MatchResult: {
+            /**
+             * @description For each looked-for title, in order: the id of a movie or series of that kind with any
+             *     of its ids, in a library the caller can see (the lowest id when several are), or null.
+             */
+            matches: (number | null)[];
+        };
+        /** @description One title to look for. */
+        MatchWanted: {
+            /**
+             * @description Provider (1-32 of `a-z`, `0-9` and `_`, such as `tmdb` or `imdb`) to the title's id
+             *     there (1-64 characters). At most 8. A title with any of them matches.
+             */
+            ids: {
+                [key: string]: string;
+            };
+            kind: components["schemas"]["MatchKind"];
+        };
+        /**
          * @description The largest video among an item's files (for a series, any episode's), and its size.
          *     File details: all `null` but `missingMetadata` for a caller whose role hides them
          *     (`fileDetails: false` on their account).
@@ -6141,6 +6193,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemSummaryDto"][];
+                };
+            };
+        };
+    };
+    match_items: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchResult"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
         };

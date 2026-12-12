@@ -1285,6 +1285,63 @@ pub async fn external_ids(db: &Db, item_id: i64) -> Result<Vec<(String, String)>
     .await?)
 }
 
+/// A title to find by its external ids: a movie or a series that has any of `ids`
+/// (provider, value).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalMatch {
+    pub kind: ItemKind,
+    pub ids: Vec<(String, String)>,
+}
+
+/// For each of `wanted`, in order, the lowest id of a top-level title (movie or series) of
+/// that kind, in `libraries` (`None`: any), with any of its ids; `None` when there is none.
+/// The kind is part of the match: TMDB numbers movies and series separately. One statement
+/// for the whole list.
+pub async fn match_external(
+    db: &Db,
+    libraries: Option<&[i64]>,
+    wanted: &[ExternalMatch],
+) -> Result<Vec<Option<i64>>> {
+    let mut found = vec![None; wanted.len()];
+    let pairs = wanted
+        .iter()
+        .enumerate()
+        .flat_map(|(n, w)| w.ids.iter().map(move |(p, v)| (n, w.kind, p, v)));
+    let mut qb = QueryBuilder::<Sqlite>::new("WITH wanted (n, kind, provider, value) AS (");
+    let mut any = false;
+    for (n, kind, provider, value) in pairs {
+        qb.push(if any { ", " } else { "VALUES " });
+        any = true;
+        qb.push("(")
+            .push_bind(n as i64)
+            .push(", ")
+            .push_bind(kind.as_str())
+            .push(", ")
+            .push_bind(provider.as_str())
+            .push(", ")
+            .push_bind(value.as_str())
+            .push(")");
+    }
+    if !any {
+        return Ok(found);
+    }
+    qb.push(
+        ") SELECT w.n, MIN(i.id) FROM wanted w
+         JOIN item_external_ids e ON e.provider = w.provider AND e.value = w.value
+         JOIN items i ON i.id = e.item_id
+         WHERE i.kind = w.kind AND i.kind IN ('movie', 'series')",
+    );
+    push_library_filter(&mut qb, libraries);
+    qb.push(" GROUP BY w.n");
+    let rows: Vec<(i64, i64)> = qb.build_query_as().fetch_all(db.pool()).await?;
+    for (n, id) in rows {
+        if let Some(slot) = usize::try_from(n).ok().and_then(|n| found.get_mut(n)) {
+            *slot = Some(id);
+        }
+    }
+    Ok(found)
+}
+
 // ---- images -------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2048,6 +2105,135 @@ mod tests {
             upgrade_sort_titles(&db).await.unwrap(),
             0,
             "second run is a no-op"
+        );
+    }
+
+    #[tokio::test]
+    async fn match_external_finds_visible_titles_of_the_kind() {
+        let db = test_support::db().await;
+        let movies = test_support::library(&db, LibraryKind::Movies).await;
+        let shows = test_support::library(&db, LibraryKind::Shows).await;
+        let add = |lib: i64, kind: ItemKind, parent: Option<i64>, identity: &'static str| {
+            let db = db.clone();
+            async move {
+                let item = ScannedItem {
+                    parent_id: parent,
+                    ..scanned(lib, kind, identity, identity)
+                };
+                upsert_scanned(&db, &item).await.unwrap().0
+            }
+        };
+        let dune = add(movies, ItemKind::Movie, None, "dune").await;
+        let dune_copy = add(movies, ItemKind::Movie, None, "dune copy").await;
+        let show = add(shows, ItemKind::Series, None, "show").await;
+        let season = add(shows, ItemKind::Season, Some(show), "season").await;
+        let episode = add(shows, ItemKind::Episode, Some(season), "episode").await;
+        let film = add(movies, ItemKind::Movie, None, "film").await;
+        for (item, provider, value) in [
+            (dune, "tmdb", "438631"),
+            (dune, "imdb", "tt1160419"),
+            (dune_copy, "tmdb", "438631"),
+            (show, "tmdb", "1399"),
+            (season, "tmdb", "777"),
+            (episode, "tmdb", "888"),
+            (show, "tvdb", "121361"),
+            // A movie with the series' TMDB number: a different title.
+            (film, "tmdb", "1399"),
+        ] {
+            set_external_id(&db, item, provider, value).await.unwrap();
+        }
+        let want = |kind: ItemKind, ids: &[(&str, &str)]| ExternalMatch {
+            kind,
+            ids: ids
+                .iter()
+                .map(|(p, v)| ((*p).to_owned(), (*v).to_owned()))
+                .collect(),
+        };
+        let all = |wanted: Vec<ExternalMatch>, libraries: Option<Vec<i64>>| {
+            let db = db.clone();
+            async move {
+                match_external(&db, libraries.as_deref(), &wanted)
+                    .await
+                    .unwrap()
+            }
+        };
+
+        assert_eq!(
+            all(vec![], None).await,
+            Vec::<Option<i64>>::new(),
+            "empty input"
+        );
+        assert_eq!(
+            all(vec![want(ItemKind::Movie, &[])], None).await,
+            vec![None],
+            "no ids, no match"
+        );
+        assert_eq!(
+            all(
+                vec![
+                    want(ItemKind::Movie, &[("tmdb", "438631")]),
+                    want(ItemKind::Movie, &[("tmdb", "1")]),
+                    want(ItemKind::Series, &[("tmdb", "1399")]),
+                ],
+                None
+            )
+            .await,
+            vec![Some(dune), None, Some(show)],
+            "in order, the lowest id of two copies"
+        );
+        assert!(dune < dune_copy);
+        assert_eq!(
+            all(
+                vec![want(
+                    ItemKind::Movie,
+                    &[("tmdb", "0"), ("imdb", "tt1160419")]
+                )],
+                None
+            )
+            .await,
+            vec![Some(dune)],
+            "any of several ids"
+        );
+        assert_eq!(
+            all(
+                vec![
+                    want(ItemKind::Series, &[("tmdb", "438631")]),
+                    want(ItemKind::Movie, &[("tmdb", "1399")]),
+                    want(ItemKind::Series, &[("tmdb", "1399")]),
+                ],
+                None
+            )
+            .await,
+            vec![None, Some(film), Some(show)],
+            "a movie's number isn't a series' and the other way round"
+        );
+        assert_eq!(
+            all(
+                vec![
+                    want(ItemKind::Series, &[("tmdb", "777")]),
+                    want(ItemKind::Series, &[("tmdb", "888")]),
+                ],
+                None
+            )
+            .await,
+            vec![None, None],
+            "seasons and episodes aren't matched"
+        );
+        let both = || {
+            vec![
+                want(ItemKind::Movie, &[("imdb", "tt1160419")]),
+                want(ItemKind::Series, &[("tvdb", "121361")]),
+            ]
+        };
+        assert_eq!(all(both(), Some(vec![shows])).await, vec![None, Some(show)]);
+        assert_eq!(
+            all(both(), Some(vec![movies])).await,
+            vec![Some(dune), None]
+        );
+        assert_eq!(
+            all(both(), Some(vec![])).await,
+            vec![None, None],
+            "no libraries"
         );
     }
 

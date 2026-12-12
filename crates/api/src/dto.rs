@@ -955,6 +955,41 @@ pub struct SearchParams {
     pub limit: Option<i64>,
 }
 
+/// Titles to look for in the libraries (`POST /items/match`), each by its ids at providers
+/// such as TMDB.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchRequest {
+    /// At most 50.
+    pub items: Vec<MatchWanted>,
+}
+
+/// One title to look for.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchWanted {
+    pub kind: MatchKind,
+    /// Provider (1-32 of `a-z`, `0-9` and `_`, such as `tmdb` or `imdb`) to the title's id
+    /// there (1-64 characters). At most 8. A title with any of them matches.
+    pub ids: std::collections::BTreeMap<String, String>,
+}
+
+/// What a looked-for title is. Seasons and episodes aren't looked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchKind {
+    Movie,
+    Series,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchResult {
+    /// For each looked-for title, in order: the id of a movie or series of that kind with any
+    /// of its ids, in a library the caller can see (the lowest id when several are), or null.
+    pub matches: Vec<Option<i64>>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ParentRef {

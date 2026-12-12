@@ -1,3 +1,5 @@
+import type { components } from "@truckbed/api-client";
+
 /**
  * What a plugin's `search_results` slot answers (docs/plugins.md, Slots), read from untrusted
  * JSON. Nothing here trusts the plugin: every field is checked from `unknown`, malformed items
@@ -17,8 +19,16 @@ const MAX_TEXT = { title: 200, subtitle: 200, status: 40, label: 40, message: 30
 export const MAX_ANSWER_BYTES = 512 * 1024;
 /** Fewest characters (trimmed) of a query a plugin is asked with. */
 export const MIN_QUERY = 2;
+/** Most entries of a `match`'s `ids` read; the server takes no more for one title. */
+const MAX_MATCH_IDS = 8;
+/** A provider in `match.ids`, as the server takes it. */
+const PROVIDER = /^[a-z0-9_]{1,32}$/;
+/** Longest id in `match.ids`, in characters. */
+const MAX_MATCH_ID = 64;
 
 type SlotAction = { id: string; label: string };
+/** Which title an item is, as `POST /items/match` looks for it. */
+type SlotMatch = components["schemas"]["MatchWanted"];
 export type SlotItem = {
   id: string;
   title: string;
@@ -26,6 +36,7 @@ export type SlotItem = {
   image: string | null;
   status: string | null;
   actions: SlotAction[];
+  match: SlotMatch | null;
 };
 export type ActionAnswer = { message: string | null; item: SlotItem | null };
 
@@ -63,6 +74,23 @@ function action(v: unknown): SlotAction | null {
   return actionId && label ? { id: actionId, label } : null;
 }
 
+/**
+ * Which title an item is: a `kind` of `movie` or `series` and its `ids` (provider to id). Of
+ * the first `MAX_MATCH_IDS` entries of `ids`, the ones the server would refuse are left out;
+ * null without a kind or any usable id (the item is kept, as if it had no `match`).
+ */
+function match(v: unknown): SlotMatch | null {
+  if (!isObject(v) || (v.kind !== "movie" && v.kind !== "series") || !isObject(v.ids)) return null;
+  const ids = Object.entries(v.ids)
+    .slice(0, MAX_MATCH_IDS)
+    .filter((entry): entry is [string, string] => {
+      const [provider, value] = entry;
+      return PROVIDER.test(provider) && typeof value === "string" && value.length > 0 && Array.from(value).length <= MAX_MATCH_ID;
+    });
+  // `fromEntries` defines each key as its own field, `__proto__` too.
+  return ids.length > 0 ? { kind: v.kind, ids: Object.fromEntries(ids) } : null;
+}
+
 /** One item, or null when it's malformed (no usable id or title). Wrong optional fields are left out. */
 export function parseItem(v: unknown): SlotItem | null {
   if (!isObject(v)) return null;
@@ -84,6 +112,7 @@ export function parseItem(v: unknown): SlotItem | null {
     image: typeof v.image === "string" && v.image.length <= 2048 ? v.image : null,
     status: text(v.status, MAX_TEXT.status),
     actions,
+    match: match(v.match),
   };
 }
 
