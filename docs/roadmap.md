@@ -319,7 +319,8 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 Nothing blocks it: plugin routes and the `search_results` slot are built ([Plugins](#plugins)). It is built as a plugin ([decision](decisions.md#seerr-is-a-plugin)).
 
-- **New:** search also shows Seerr's results, to request a title. A title already in the library isn't listed twice.
+- **New:** search also shows Seerr's results, to request a title. A title already in the library isn't listed twice ([decision](decisions.md#slot-results-name-the-title-they-are)).
+- **New:** a Requests page with the viewer's own requests and their status ([decision](decisions.md#the-seerr-plugin)).
 
 ## Open questions
 
