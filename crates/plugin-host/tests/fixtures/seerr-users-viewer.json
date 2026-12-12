@@ -1,0 +1,20 @@
+{
+  "pageInfo": {
+    "pages": 1,
+    "pageSize": 1000,
+    "results": 1,
+    "page": 1
+  },
+  "results": [
+    {
+      "id": 2,
+      "email": "viewer@example.com",
+      "username": "viewer",
+      "plexUsername": null,
+      "jellyfinUsername": null,
+      "displayName": "viewer",
+      "permissions": 32,
+      "userType": 2
+    }
+  ]
+}

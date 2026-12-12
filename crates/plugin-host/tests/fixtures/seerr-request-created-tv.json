@@ -1,0 +1,25 @@
+{
+  "id": 5,
+  "status": 1,
+  "type": "tv",
+  "is4k": false,
+  "createdAt": "2026-12-12T05:55:58.000Z",
+  "media": {
+    "id": 2,
+    "tmdbId": 90228,
+    "mediaType": "tv",
+    "status": 4,
+    "status4k": 1
+  },
+  "seasons": [
+    {
+      "seasonNumber": 2,
+      "status": 1
+    }
+  ],
+  "requestedBy": {
+    "id": 2,
+    "displayName": "viewer"
+  },
+  "modifiedBy": null
+}

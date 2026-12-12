@@ -173,7 +173,7 @@ truckbed/
 ├── openapi.json               # GENERATED, committed, checked in CI
 ├── settings.schema.json       # GENERATED, committed, checked in CI
 ├── docker/                    # release Dockerfile, entrypoint, compose examples (VAAPI, NVIDIA)
-├── dev/                       # dev entry point (dev/truckbed), dev image, scripts, sample media, dev/hwtest, dev/android
+├── dev/                       # dev entry point (dev/truckbed), dev image, scripts, sample media, dev/hwtest, dev/android, dev/seerr-test
 ├── docs/                      # architecture, decisions, roadmap, settings and plugin references, screenshots
 └── spikes/
     └── c2-desktop/            # Linux desktop playback spike (Tauri: WebKitGTK vs libmpv), kept for re-checks
@@ -196,3 +196,4 @@ truckbed/
   - the multi-arch release image on `v*` tags and on demand.
 - **The Android shell** has its own entry point, `dev/android`: an image with the JDK and Android SDK on top of the dev image (`dev/scripts/android.Dockerfile`), the APK build, and a headless emulator with a throwaway server (built in the dev image) for trying it. `dev/truckbed check quick` covers the shell's JavaScript (types against the UI's bridge, unit tests); the APK build isn't part of it or of CI *(planned)*.
 - **Hardware tests:** CI encodes in software only. `dev/hwtest vaapi` runs the GPU tests on a real render node, `dev/hwtest vaapi <ssh host>` on another machine's AMD or Intel card, and `dev/hwtest nvenc [ssh host]` on an NVIDIA card. The remote runs use a small container with the release image's ffmpeg and drivers.
+- **A test Seerr:** `dev/seerr-test` runs a throwaway Seerr in a container on 127.0.0.1, set up without a person or a media server, with test accounts for the Seerr plugin's account matching. It has no download services, so a request can't fetch anything. It needs the internet (Seerr's TMDB data), so the offline checks don't use it.

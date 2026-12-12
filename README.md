@@ -71,7 +71,7 @@ What works today:
 
 **Plugins**
 - WebAssembly plugins in a sandbox: they react to server events, add metadata sources, run scheduled tasks, answer HTTP requests from signed-in accounts, add their own results, with actions, to search, and add pages to the app (sandboxed, themed like it; scripts only for plugins the owner trusts completely). They reach only the sites, storage and events an admin approved when turning them on. Install by upload in the dashboard or by dropping a file into the plugins folder; no restart.
-- Three example plugins are in the source, not in the server or its image: a webhook notifier (JSON, Discord, Slack), Wikidata metadata and TheTVDB metadata (with your own key). Build them with `dev/scripts/plugins.sh` and upload the `.wasm` files. The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any license ([`docs/plugins.md`](docs/plugins.md)).
+- Four example plugins are in the source, not in the server or its image: a webhook notifier (JSON, Discord, Slack), Wikidata metadata, TheTVDB metadata (with your own key) and Seerr requests from search, with a Requests page. Build them with `dev/scripts/plugins.sh` and upload the `.wasm` files. The interface and Rust SDK are MIT/Apache-2.0, so plugins can use any license ([`docs/plugins.md`](docs/plugins.md)).
 
 **One UI for every screen**
 - Desktop, tablet, phone and TV are all first-class: a 10-foot mode with spatial D-pad navigation and remote Back keys, touch gestures and bottom sheets on phones, full keyboard control, a command palette (`Ctrl/⌘+K`), multi-select with bulk actions, a filter builder and saved smart views.
@@ -160,6 +160,8 @@ Plain `cargo ...`, `pnpm ...`, `dev/scripts/codegen.sh` and `dev/scripts/plugins
 
 `dev/android` builds the Android shell and runs it on a headless emulator, in a container with the Android SDK ([`apps/capacitor/README.md`](apps/capacitor/README.md)).
 
+`dev/seerr-test up` runs a throwaway [Seerr](https://github.com/seerr-team/seerr) on http://127.0.0.1:5155 for trying the Seerr plugin: set up without a person, with test accounts and no download services; `info`, `down` and `reset` do the rest.
+
 Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, making a change, AI-assisted contributions), [`AGENTS.md`](AGENTS.md) (the working rules, for people and AI agents alike), [`docs/decisions.md`](docs/decisions.md) (decisions already made) and, for UI work, [`DESIGN.md`](DESIGN.md). In short: `dev/truckbed check quick` must pass before every commit and `dev/truckbed check` before every push; generated files (`openapi.json`, `settings.schema.json`, `packages/api-client-ts/src/schema.d.ts`) are never edited by hand; test media is synthetic only. TruckBed is a clean-room design: don't copy or consult the source code of Jellyfin, Emby or Plex.
 
 ### Repository layout
@@ -185,7 +187,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `packages/api-client-ts` | Typed TS client, **generated** from `openapi.json` |
 | `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
 | `docker/` | Release image, entrypoint, compose examples |
-| `dev/` | Dev entry point (`dev/truckbed`), its image, scripts, sample-media generator, GPU tests, the Android toolchain (`dev/android`) |
+| `dev/` | Dev entry point (`dev/truckbed`), its image, scripts, sample-media generator, GPU tests, the Android toolchain (`dev/android`), a test Seerr (`dev/seerr-test`) |
 | `docs/` | User documentation and README screenshots |
 | `spikes/c2-desktop` | The Linux desktop playback experiment, kept for WebKitGTK re-checks |
 

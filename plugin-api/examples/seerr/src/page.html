@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Requests</title>
+<style>
+  body { margin: 0; padding: var(--space-6) var(--space-5); background: var(--bg); color: var(--text-1); font: var(--text-body); }
+  main { max-width: 48rem; }
+  h1 { margin: 0 0 var(--space-2); font: var(--text-h1); }
+  .lead { margin: 0 0 var(--space-5); color: var(--text-2); }
+  #status { margin: 0 0 var(--space-4); color: var(--text-2); }
+  #status.error { color: var(--danger-text); }
+  #status:empty { display: none; }
+  ul { list-style: none; margin: 0 0 var(--space-5); padding: 0; }
+  li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-2); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md); }
+  li:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .what { min-width: 0; }
+  .title { display: block; color: var(--text-1); font-weight: 600; overflow-wrap: anywhere; }
+  .meta { display: block; color: var(--text-2); font: var(--text-small); }
+  .state { color: var(--text-1); font: var(--text-small); padding: var(--space-1) var(--space-3); background: var(--surface-2); border-radius: var(--radius-full); white-space: nowrap; }
+  button { font: inherit; color: var(--on-accent); background: var(--accent); border: 0; border-radius: var(--radius-md); padding: var(--space-2) var(--space-5); min-height: 2.75rem; cursor: pointer; }
+  button:hover { background: var(--accent-hover); }
+  button:focus { outline: 2px solid var(--text-1); outline-offset: 3px; }
+  button[disabled] { opacity: 0.6; cursor: default; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="heading">Requests</h1>
+  <p class="lead">What you asked for in Seerr, newest first.</p>
+  <p id="status" role="status" aria-live="polite"></p>
+  <ul id="list" aria-labelledby="heading"></ul>
+  <button id="more" type="button" hidden>Show more</button>
+  <button id="retry" type="button" hidden>Try again</button>
+</main>
+<script>
+(function () {
+  "use strict";
+  var bridge = window.truckbed;
+  var list = document.getElementById("list");
+  var status = document.getElementById("status");
+  var more = document.getElementById("more");
+  var retry = document.getElementById("retry");
+  var next = 1;
+  var shown = 0;
+  var loading = false;
+
+  function say(text, isError) {
+    status.textContent = text;
+    status.className = isError ? "error" : "";
+  }
+
+  function locale() {
+    return (bridge && bridge.locale) || undefined;
+  }
+
+  function date(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    try {
+      return d.toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric" });
+    } catch (e) {
+      return d.toDateString();
+    }
+  }
+
+  function row(r) {
+    var li = document.createElement("li");
+    var what = document.createElement("span");
+    what.className = "what";
+    var title = document.createElement("span");
+    title.className = "title";
+    title.textContent = typeof r.title === "string" && r.title ? r.title : "Title not loaded";
+    var meta = document.createElement("span");
+    meta.className = "meta";
+    var parts = [];
+    if (typeof r.year === "string" && r.year) parts.push(r.year);
+    parts.push(r.kind === "series" ? "Series" : "Movie");
+    var when = typeof r.requestedAt === "string" ? date(r.requestedAt) : "";
+    if (when) parts.push("Requested " + when);
+    meta.textContent = parts.join(" · ");
+    what.appendChild(title);
+    what.appendChild(meta);
+    var state = document.createElement("span");
+    state.className = "state";
+    state.textContent = typeof r.status === "string" ? r.status : "";
+    li.appendChild(what);
+    li.appendChild(state);
+    return li;
+  }
+
+  function load() {
+    if (loading) return;
+    loading = true;
+    var first = next === 1;
+    more.disabled = true;
+    retry.hidden = true;
+    say(first ? "Loading your requests…" : "Loading more requests…");
+    bridge.fetch("/requests", { query: { page: String(next) } }).then(function (res) {
+      return res.json().then(function (body) { return { res: res, body: body }; }, function () { return { res: res, body: null }; });
+    }).then(function (got) {
+      var body = got.body;
+      if (!got.res.ok || !body || !Array.isArray(body.requests)) {
+        var why = body && typeof body.message === "string" ? body.message : "Couldn't load your requests.";
+        fail(why);
+        return;
+      }
+      var firstNew = null;
+      body.requests.forEach(function (r) {
+        if (!r || typeof r !== "object") return;
+        var li = row(r);
+        if (!firstNew) firstNew = li;
+        list.appendChild(li);
+        shown += 1;
+      });
+      next = typeof body.nextPage === "number" ? body.nextPage : 0;
+      var hadFocus = document.activeElement === more;
+      more.hidden = !next;
+      more.disabled = false;
+      var note = typeof body.message === "string" ? body.message : "";
+      if (shown === 0) {
+        say(note || "No requests yet.");
+      } else {
+        say(note || (shown === 1 ? "1 request shown." : shown + " requests shown."));
+      }
+      // "Show more" pressed: go on with the first of the new requests.
+      if (!first && firstNew && hadFocus) {
+        firstNew.tabIndex = -1;
+        firstNew.focus();
+      }
+    }, function () {
+      fail("Couldn't reach TruckBed.");
+    }).then(function () {
+      loading = false;
+    });
+  }
+
+  function fail(why) {
+    say(why, true);
+    more.disabled = false;
+    retry.hidden = false;
+    retry.focus();
+  }
+
+  if (!bridge) {
+    say("This page works only inside TruckBed.", true);
+    return;
+  }
+
+  more.addEventListener("click", load);
+  retry.addEventListener("click", load);
+
+  // TV remotes and the keyboard: the arrows move between the page's buttons.
+  document.addEventListener("keydown", function (e) {
+    var key = e.key;
+    var forward = key === "ArrowDown" || key === "ArrowRight";
+    var back = key === "ArrowUp" || key === "ArrowLeft";
+    if (!forward && !back) return;
+    var buttons = Array.prototype.filter.call(document.querySelectorAll("button"), function (b) { return !b.hidden && !b.disabled; });
+    if (!buttons.length) return;
+    var at = buttons.indexOf(document.activeElement);
+    var to = at < 0 ? (forward ? 0 : buttons.length - 1) : at + (forward ? 1 : -1);
+    if (to < 0 || to >= buttons.length) return;
+    e.preventDefault();
+    buttons[to].focus();
+  });
+
+  bridge.ready.then(load, function () { fail("Couldn't reach TruckBed."); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+{
+  "page": 1,
+  "totalPages": 67,
+  "totalResults": 1324,
+  "results": [
+    {
+      "id": 438631,
+      "mediaType": "movie",
+      "title": "Dune",
+      "originalTitle": "Dune",
+      "releaseDate": "2021-09-15",
+      "posterPath": "/v1tRXZ4JtD2Iv6fjkPvT4GiwslV.jpg",
+      "mediaInfo": {
+        "id": 1,
+        "tmdbId": 438631,
+        "mediaType": "movie",
+        "status": 2,
+        "status4k": 1
+      }
+    },
+    {
+      "id": 1170608,
+      "mediaType": "movie",
+      "title": "Dune: Part Three",
+      "originalTitle": "Dune: Part Three",
+      "releaseDate": "2026-12-15",
+      "posterPath": "/4JUv2TCQ8nOE5joqLvmBc4KTv9.jpg",
+      "mediaInfo": {
+        "id": 4,
+        "tmdbId": 1170608,
+        "mediaType": "movie",
+        "status": 3,
+        "status4k": 1
+      }
+    },
+    {
+      "id": 693134,
+      "mediaType": "movie",
+      "title": "Dune: Part Two",
+      "originalTitle": "Dune: Part Two",
+      "releaseDate": "2024-02-27",
+      "posterPath": "/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg",
+      "mediaInfo": {
+        "id": 3,
+        "tmdbId": 693134,
+        "mediaType": "movie",
+        "status": 5,
+        "status4k": 1
+      }
+    },
+    {
+      "id": 90228,
+      "mediaType": "tv",
+      "name": "Dune: Prophecy",
+      "originalName": "Dune: Prophecy",
+      "firstAirDate": "2024-11-17",
+      "posterPath": "/oWVohNsxkxA3u92EzRo8fTuXIS0.jpg",
+      "mediaInfo": {
+        "id": 2,
+        "tmdbId": 90228,
+        "mediaType": "tv",
+        "status": 4,
+        "status4k": 1
+      }
+    },
+    {
+      "id": 841,
+      "mediaType": "movie",
+      "title": "Dune",
+      "originalTitle": "Dune",
+      "releaseDate": "1984-12-14",
+      "posterPath": "/4kJmUCE7mkVJjXa7A0g2rY4IGTm.jpg",
+      "mediaInfo": {
+        "id": 5,
+        "tmdbId": 841,
+        "mediaType": "movie",
+        "status": 6,
+        "status4k": 6
+      }
+    },
+    {
+      "id": 19566,
+      "mediaType": "tv",
+      "name": "Frank Herbert's Dune",
+      "originalName": "Frank Herbert's Dune",
+      "firstAirDate": "2000-12-03",
+      "posterPath": "/iIf5XeuuBKPtG6H7MfWLirbJGrQ.jpg"
+    },
+    {
+      "id": 3084139,
+      "mediaType": "person",
+      "name": "Aggy Dune",
+      "profilePath": "/z7hWsshBaVFhNaRYkEnzuLDWlyu.jpg",
+      "knownFor": []
+    },
+    {
+      "id": 1661403,
+      "mediaType": "movie",
+      "title": "In the Musical Intimacy of a Film Score",
+      "originalTitle": "Dans l'intimité musicale d'une partition de cinéma",
+      "posterPath": null
+    }
+  ]
+}

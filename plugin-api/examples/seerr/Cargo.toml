@@ -1,0 +1,20 @@
+[package]
+name = "truckbed-plugin-seerr"
+description = "Example TruckBed plugin: request movies and shows in Seerr from TruckBed's search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+truckbed-plugin-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
