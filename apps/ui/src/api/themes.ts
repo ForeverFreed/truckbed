@@ -1,5 +1,6 @@
 import type { Appearance, Theme, ThemeCatalog, ThemeChoice, ThemeColors } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { binaryBody } from "./binaryBody";
 import { api, call } from "./client";
 import { keys } from "./keys";
 
@@ -97,14 +98,7 @@ export function useSetLogo() {
     scope: logoScope,
     mutationFn: (file: Blob | null) =>
       file
-        ? call(
-            api.PUT("/api/v1/system/logo", {
-              // Sent as raw bytes: the serializer hands the browser the file as it is.
-              body: "",
-              bodySerializer: () => file,
-              headers: { "Content-Type": file.type || "application/octet-stream" },
-            }),
-          )
+        ? call(api.PUT("/api/v1/system/logo", binaryBody(file)))
         : call(api.DELETE("/api/v1/system/logo")),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.info }),
   });

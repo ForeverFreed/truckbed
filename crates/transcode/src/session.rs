@@ -286,6 +286,8 @@ pub struct Rendition {
     changed: Notify,
     /// Shared with the session's slot, which stops the encoder asked for least recently.
     last_access: Arc<StdMutex<Instant>>,
+    /// Whether a player has asked for this rendition.
+    fetched: AtomicBool,
     /// The session's transcode slot (shared by its renditions).
     slot: Arc<SessionSlot>,
     stderr: Arc<StdMutex<VecDeque<String>>>,
@@ -372,6 +374,7 @@ impl Rendition {
         let now = Instant::now();
         *self.last_access.lock().expect("not poisoned") = now;
         *self.session_access.lock().expect("not poisoned") = now;
+        self.fetched.store(true, Ordering::Relaxed);
     }
 
     /// Output size (the source's when copying).
@@ -1012,15 +1015,14 @@ impl Session {
         for r in &self.renditions {
             renditions.push(r.info().await);
         }
-        // The rendition the player fetched last.
-        let current = self
+        // The rendition the player fetched last, or the best one while it has fetched none.
+        let (r, i) = self
             .renditions
             .iter()
             .zip(&renditions)
+            .filter(|(r, _)| r.fetched.load(Ordering::Relaxed))
             .min_by_key(|(r, _)| r.idle_for())
-            .map(|(r, i)| (r.clone(), i.clone()))
-            .expect("a session has renditions");
-        let (r, i) = current;
+            .unwrap_or((self.top(), &renditions[0]));
         SessionInfo {
             id: self.id.clone(),
             user_id: self.user_id,
@@ -1325,6 +1327,7 @@ impl TranscodeManager {
                 changed: Notify::new(),
                 // Lower renditions count as idle until a player asks for them.
                 last_access: Arc::new(StdMutex::new(Instant::now())),
+                fetched: AtomicBool::new(false),
                 slot: slot.clone(),
                 stderr: Arc::new(StdMutex::new(VecDeque::new())),
                 failure: failure.clone(),

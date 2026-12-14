@@ -194,6 +194,32 @@ async fn a_rendition_no_player_fetches_loses_its_encoder() {
     m.stop(&session.id).await;
 }
 
+/// On the real clock: the renditions are made at different instants there, as on a server.
+#[tokio::test]
+async fn a_session_is_listed_by_its_best_quality_until_a_player_fetches_one() {
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path().to_path_buf(), TranscodeConfig::default()).await;
+    let session = m.create(spec()).await.unwrap();
+    let top = session.top().clone();
+    let lowest = session.renditions().last().unwrap().clone();
+    assert_ne!(top.id, lowest.id, "the ladder has lower qualities");
+    let listed = async || {
+        let sessions = m.list().await;
+        let info = sessions
+            .iter()
+            .find(|s| s.id == session.id)
+            .expect("the session is listed");
+        info.rendition.clone()
+    };
+    assert_eq!(listed().await, top.id, "nothing fetched yet");
+
+    lowest.media_playlist();
+    assert_eq!(listed().await, lowest.id);
+    top.media_playlist();
+    assert_eq!(listed().await, top.id);
+    m.stop(&session.id).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_graphics_card_transcode_takes_a_graphics_card_slot() {
     let work = tempfile::tempdir().unwrap();

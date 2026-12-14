@@ -412,17 +412,11 @@ The pre-public checklist, from a review of the whole repository in December 2026
 
 Problems found by a review of the whole repository in December 2026 and still present, each checked against the code afterwards. They aren't blockers for going public. An ID is only a handle for commits and discussion; each entry says what's wrong and what to do. When one is fixed, delete its line in the same commit.
 
-### Server (Rust crates and the plugin API)
-
-**Smaller**
-- **RUST-065** (`crates/api/src/routes/playback.rs`). The session list describes a session by the rendition fetched most recently, so a remux session shows as "transcode" until the player has fetched its playlist. Report the session's own mode until a rendition has been fetched.
-
 ### Web UI logic (API hooks, player, platform, tooling)
 
 **Smaller**
-- **TS-014** (`apps/ui/src/player/hls.ts`). A fatal hls.js network error is reported at once, after hls.js's own retries; the player screen then retries through its reconnect flow. An extra `startLoad()` in `attachHls` would delay the "Retrying, 1 of 3" message (DESIGN.md §8) by hls.js's retry time. Decide whether that extra retry is wanted.
-- **TS-043** (`apps/ui/src/api/playback.ts`). `reportProgress` and `stopPlayback` call `fetch` without `call()`, and `waitForRestart` (`api/live.ts`) and `playerEvents.ts` fetch `/health` themselves, so their failures skip the shared error and reachability handling. Route them through `call()` or one health helper, keeping `keepalive` where the page is closing.
-- **TS-044** (`apps/ui/src/api/themes.ts`). `useSetLogo` and `pluginPages.ts` still upload with a `body: ""` workaround instead of `binaryBody`, and `lib/webauthn.ts` casts the WebAuthn options through `unknown`. Use `binaryBody`, and type the options in the Rust schema.
+- **TS-043** (`apps/ui/src/api/playback.ts`). `reportProgress` and `stopPlayback` call the typed client without `call()`, and `waitForRestart` (`api/live.ts`) and `playerEvents.ts` fetch `/health` themselves, beside the two fetches in `api/connection.ts`, so their failures skip the shared error and reachability handling. Route them through `call()` or one health helper, keeping `keepalive` where the page is closing.
+- **TS-044** (`apps/ui/src/api/pluginPages.ts`). `callPluginRoute` still sends its body with a `body: ""` workaround instead of `binaryBody`, which takes a `Blob` only (a plugin's body is a string or bytes), and `lib/webauthn.ts` casts the WebAuthn options through `unknown`. Widen `binaryBody` and use it, and type the options in the Rust schema.
 
 ### Web UI screens (components, CSS, copy, accessibility)
 
@@ -438,10 +432,8 @@ Problems found by a review of the whole repository in December 2026 and still pr
 ### Tests, build and CI
 
 **Smaller**
-- **TB-006** (`crates/plugin-host/tests/common/mod.rs`). The `TRUCKBED_TEST_PLUGINS` loader is written once per crate (`plugin-host/tests/common`, `api/tests/plugins.rs`, `metadata/src/tests.rs`, `server/src/lib.rs`). One copy needs a test-support crate: decide whether that is worth a crate.
 - **TB-027** (`apps/ui/scripts/check-budget.mjs`). The header of `check-budget.mjs` still calls the account JS class "PROPOSED, pending a decision" although the script reports it like the others; settle the open question in `docs/roadmap.md` and drop the wording.
-- **TB-036** (`.github/workflows/ci.yml`). The `image` job sets no SBOM, provenance or signature, and there is no release workflow. Turn on provenance and SBOM and add a release workflow, once the tag scheme and signing are decided. Its `docker/metadata-action` tags and labels haven't run yet: check them on the first tag push.
-- **TB-037** (`docker/Dockerfile`). The server stage of `docker/Dockerfile` copies `crates` and then runs `cargo build` with no cache mounts, so any source change recompiles every dependency, under emulation for arm64. Add `--mount=type=cache` for the cargo registry and `target`, or cross-compile arm64.
+- **TB-036** (`.github/workflows/ci.yml`). The `image` job pushes the multi-arch image on a `v*` tag, but asks for no SBOM, provenance or signature, and nothing creates a GitHub release. Turn on provenance and SBOM and add the release step, once the tag scheme and signing are decided. Its `docker/metadata-action` tags and labels haven't run yet: check them on the first tag push.
 
 **Tooling to consider**
 - `cargo-machete` in the quick check, so an unused crate dependency fails the check instead of waiting for a review (knip already does this for the UI). It needs the tool on the host and in both Dockerfiles.
