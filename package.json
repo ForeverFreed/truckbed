@@ -16,6 +16,6 @@
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
-    "knip": "^6.55.0"
+    "knip": "^6.56.0"
   }
 }
