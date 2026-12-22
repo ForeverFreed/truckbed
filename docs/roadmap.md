@@ -109,7 +109,7 @@ When work changes the status of an area, update this file in the same commit.
 - **Done:** the server picker (finds the server, warns before plain http:// to a public address, says when the server can't be reached), Switch server, Media3 behind `Player` for original files and adaptive streams (quality switching in place, WebVTT subtitles, stream tokens), the media notification with title and artwork, playback in the background, picture in picture, full screen (the bars hide, the picture fills the screen under the camera cutout, the controls keep clear of it; on a phone it follows how the phone is held, and the button turns the screen), system Back, the video decoder's name in Playback info, the phone tab bar as a native view (it stays put while the page is pulled, with Android's ripple and a haptic tick), and `dev/android` to build and run it.
 - **Not yet:**
   - A real device: one phone has had a first look (navigation, the player's controls, full screen), nothing more. Hardware decode, HDR, audio focus and Bluetooth, picture-in-picture gestures, rotation and battery use are all unchecked.
-  - Release builds: signing, the application ID, an app icon. The minified release build compiles but hasn't been run.
+  - Release builds: signing and the application ID. The app icon (the logo's fox) hasn't been looked at on a device, nor as a themed icon. The minified release build compiles but hasn't been run.
   - CI doesn't build the APK, and Dependabot doesn't cover the Gradle dependencies.
   - The http:// warning was tested through the picker's unit tests only, not on screen.
   - Surround sound (the app reports stereo, so the server mixes down), subtitle timing for subtitles the player draws, and subtitle styling that follows My settings.
@@ -314,6 +314,9 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 - The page's built-in title shows "TruckBed" until the app has loaded.
 - No end-to-end test uploads a real logo; the upload is covered by the API tests and the UI by faked answers.
 - The Android shell is untested with a logo.
+- TruckBed's own mark (`DESIGN.md` §5.1) has been looked at in TruckBed Dark only: not in a light or an animated theme, where the truck's white fills and black outlines sit on other backgrounds.
+- First-run setup hasn't been looked at with the whole mark, and no pixel baseline covers it or the signed-out pages; the branding spec checks the mark's size and shape on one signed-out page.
+- The README's logo comes in a light and a dark version, chosen by the reader's color scheme: check both on GitHub. The name in them is outlines made from Adwaita Sans, compared with the drawing by eye.
 
 ### 15. Seerr requests in search
 
@@ -406,7 +409,7 @@ The pre-public checklist, from a review of the whole repository in December 2026
 
 **GitHub settings at publish time (not in the repo)**
 - [x] Branch protection on `main` with required CI, private vulnerability reporting (SECURITY.md and the code of conduct send reports there), Discussions (SUPPORT.md and the issue forms link to it), and a description and topics.
-- [ ] **Maintainer:** a project logo (also the repository's social preview image), and better screenshots and media for the README.
+- [ ] **Maintainer:** the logo as the repository's social preview image (a GitHub setting), and better screenshots and media for the README.
 
 ## Known issues
 
@@ -433,6 +436,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 
 **Smaller**
 - **TB-027** (`apps/ui/scripts/check-budget.mjs`). The header of `check-budget.mjs` still calls the account JS class "PROPOSED, pending a decision" although the script reports it like the others; settle the open question in `docs/roadmap.md` and drop the wording.
+- **TB-043** (`apps/capacitor/build.sh`). `dev/android build` fails without a message when the host's pnpm made `node_modules`: the container's `pnpm install` wants to remove the folder, has no terminal to ask on, and its output is thrown away. Show pnpm's errors, and settle how the host and the container share `node_modules` (the same pnpm on both sides, or the container's own folder). Until then, run Gradle directly: `dev/android sh 'cd apps/capacitor/android && ./gradlew --no-daemon assembleDebug'`.
 - **TB-036** (`.github/workflows/ci.yml`). The `image` job pushes the multi-arch image on a `v*` tag, but asks for no SBOM, provenance or signature, and nothing creates a GitHub release. Turn on provenance and SBOM and add the release step, once the tag scheme and signing are decided. Its `docker/metadata-action` tags and labels haven't run yet: check them on the first tag push.
 
 **Tooling to consider**

@@ -49,7 +49,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
   return (
     <main className={s.page}>
       <div className={cx(s.card, s.wide)}>
-        <img src="/favicon.svg" alt="" className={s.logo} />
+        <img src="/logo.svg" width={158} height={107} alt="" className={s.logo} />
         <h1 className={s.title}>{t("setup.title")}</h1>
         <p className={s.lead}>{t("setup.lead")}</p>
         <Form onSubmit={submit}>

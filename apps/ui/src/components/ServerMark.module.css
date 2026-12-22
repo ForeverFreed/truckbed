@@ -1,4 +1,4 @@
-/* The server's mark (components/ServerMark.tsx): TruckBed's square mark, or the owner's logo. */
+/* The server's mark (components/ServerMark.tsx): TruckBed's small square mark, or a logo. */
 .mark {
   display: block;
   flex: none;
@@ -6,7 +6,8 @@
   block-size: var(--mark-size, var(--icon-lg));
 }
 
-/* A logo: as tall as the mark, as wide as its shape needs, up to a limit; never stretched. */
+/* A logo (the owner's, or TruckBed's whole mark): as tall as the mark, as wide as its shape
+   needs, up to a limit; never stretched. */
 .logo {
   display: block;
   flex: none;

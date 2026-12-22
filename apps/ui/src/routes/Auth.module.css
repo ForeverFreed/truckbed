@@ -17,8 +17,10 @@
   inline-size: min(560px, 100%);
 }
 
+/* TruckBed's whole mark, at its own shape. */
 .logo {
-  inline-size: var(--control-lg);
+  align-self: flex-start;
+  inline-size: auto;
   block-size: var(--control-lg);
 }
 

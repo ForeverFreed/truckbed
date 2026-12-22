@@ -67,12 +67,19 @@ test("signed out: the server's logo stands for its name, and the tab says it", a
   await expect(page.getByText("TruckBed")).toHaveCount(0);
 });
 
-test("signed out without a logo: TruckBed's mark with the server's name beside it", async ({ page }) => {
+test("signed out without a logo: TruckBed's whole mark with the server's name beside it", async ({ page }) => {
   await fakeBrand(page, { logo: false });
   await page.goto("/forgot-password");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByText(NAME, { exact: true })).toBeVisible();
-  await expect(page.locator('main img[src="/favicon.svg"]')).toBeVisible();
+  const mark = page.locator('main img[src="/logo.svg"]');
+  await expect(mark).toBeVisible();
+  await expect.poll(() => mark.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+  // As tall as a large control, at the drawing's own shape (158 by 107).
+  const box = await mark.evaluate((el) => el.getBoundingClientRect().toJSON() as { width: number; height: number });
+  const height = await px(page, "var(--control-lg)");
+  expect(box.height).toBeCloseTo(height, 0);
+  expect(Math.abs(box.width - (height * 158) / 107)).toBeLessThan(1);
   await expect(page).toHaveTitle(new RegExp(`· ${NAME}$`));
 });
 

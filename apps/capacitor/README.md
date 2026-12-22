@@ -14,7 +14,7 @@ Why it is built this way: [TV and mobile apps load the UI from the server](../..
 - **Full screen on a phone** follows how the phone is held while the player is open: sideways is always full screen, and the button turns the screen (sideways for a wide video, back upright from there). After the button, turning the phone by hand works again once it is held the way the button chose. A tablet's button switches full screen in place.
 - **Proof of what plays.** The player's Playback info names the engine ("media3 · android") and the video decoder Android picked, with whether it runs on the device's video hardware.
 
-Not built yet: release signing and a final application ID, an app icon, downloads, casting, surround sound output, subtitle timing for subtitles the player draws, and translations of the picker.
+Not built yet: release signing and a final application ID, downloads, casting, surround sound output, subtitle timing for subtitles the player draws, and translations of the picker.
 
 ## Layout
 

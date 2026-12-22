@@ -1,6 +1,11 @@
 <div align="center">
 
-# TruckBed
+<h1>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/logo/truckbed-on-dark.svg">
+<img src="docs/logo/truckbed-on-light.svg" alt="TruckBed" width="240">
+</picture>
+</h1>
 
 **A self-hosted media server designed to be exceptionally good at being a media server. Expandable via plugins, and built for the future. Built in Rust.**
 
@@ -188,7 +193,7 @@ Before contributing, read [`CONTRIBUTING.md`](CONTRIBUTING.md) (setting up, maki
 | `openapi.json`, `settings.schema.json` | **Generated** contracts, committed and checked in CI |
 | `docker/` | Release image, entrypoint, compose examples |
 | `dev/` | Dev entry point (`dev/truckbed`), its image, scripts, sample-media generator, GPU tests, the Android toolchain (`dev/android`), a test Seerr (`dev/seerr-test`) |
-| `docs/` | User documentation and README screenshots |
+| `docs/` | User documentation, the logo and README screenshots |
 | `spikes/c2-desktop` | The Linux desktop playback experiment, kept for WebKitGTK re-checks |
 
 **Stack:** Rust (tokio, axum, sqlx/SQLite, utoipa) with ffmpeg as a subprocess; React 19 with the React Compiler, Vite, TypeScript, React Router, TanStack Query, Radix Primitives, CSS Modules and hls.js.

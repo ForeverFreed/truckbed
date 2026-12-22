@@ -1,12 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A stand-in until the project has a logo: the web UI's favicon mark (apps/ui/public/favicon.svg),
-     inside an adaptive icon's 66dp safe zone. -->
+<!-- The fox of TruckBed's mark (apps/ui/public/favicon.svg), inside an adaptive icon's 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="@color/accent"
-        android:pathData="M43,32.5v43l37,-21.5z" />
+    <group
+        android:scaleX="0.9321"
+        android:scaleY="0.9321"
+        android:translateX="-50.006"
+        android:translateY="-61.207">
+        <path
+            android:fillColor="#D40000"
+            android:strokeColor="#000000"
+            android:strokeWidth="2"
+            android:pathData="M92.32,133.44a23.07,11.48 0 1,0 46.14,0a23.07,11.48 0 1,0 -46.14,0z" />
+        <path
+            android:fillColor="#D40000"
+            android:strokeColor="#000000"
+            android:strokeWidth="2"
+            android:pathData="m 118.85,128.41 c 0,0 -10.94,-12.05 -16.81,-13.68 -2.51,-0.7 -8.07,0.19 -9.24,3.96 -0.98,3.15 -0.33,9.39 6.93,11.54 10.05,2.98 19.12,-1.81 19.12,-1.81 z" />
+        <path
+            android:fillColor="#D40000"
+            android:strokeColor="#000000"
+            android:strokeWidth="2"
+            android:pathData="m 133.46,140.46 c 0,0 -3.3,2.53 -9.91,4.43 -5.55,1.6 -18.07,3.85 -25.88,1.28 -12.31,-4.04 -12.82,-17.72 -12.82,-17.72 0,0 7.81,5.94 10.72,7.11 2.91,1.17 5.59,1.63 5.59,1.63 0,0 -1.59,-2.2 -0.99,-1.28 0.67,1.02 -2.39,-3.44 -2.39,-3.44 0,0 7.81,3.67 17.72,6.35 9.91,2.68 17.95,1.63 17.95,1.63 z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:strokeColor="#000000"
+            android:strokeWidth="1"
+            android:pathData="m 99.72,146.23 -2.91,-4.78 9.03,-0.58 -1.11,-5.01 -6.64,-3.03 3.26,4.66 c 0,0 -6.59,-1.98 -8.28,-3.21 -1.69,-1.22 -7.81,-5.48 -7.81,-5.48 0,0 0.76,6.7 2.91,9.56 2.16,2.86 5.01,5.65 6.59,6.47 1.57,0.82 4.95,1.4 4.95,1.4 z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:strokeColor="#000000"
+            android:strokeWidth="1"
+            android:pathData="m 93.02,121.92 c 0,0 4.84,4.02 7.87,5.13 3.03,1.11 17.89,1.11 17.89,1.11 0,0 -6.27,2.07 -8.63,2.45 -2.52,0.4 -8.11,0.6 -12.01,-1.46 -4.25,-2.24 -5.13,-7.23 -5.13,-7.23 z" />
+        <path
+            android:fillColor="#383838"
+            android:strokeColor="#000000"
+            android:strokeWidth="2"
+            android:pathData="m 99.78,112.19 11.13,-6.82 -5.71,10.67 c 0,0 -2.16,-1.46 -3.21,-1.46 -1.05,0 -1.52,-0.29 -1.52,-0.29 z" />
+        <path
+            android:fillColor="#383838"
+            android:strokeColor="#000000"
+            android:strokeWidth="2"
+            android:pathData="m 93.31,117.67 6.53,-15.04 1.17,11.6 c 0,0 -3.15,0.35 -4.66,0.82 -1.52,0.47 -3.03,2.62 -3.03,2.62 z" />
+    </group>
 </vector>
