@@ -316,7 +316,7 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 - The Android shell is untested with a logo.
 - TruckBed's own mark (`DESIGN.md` §5.1) has been looked at in TruckBed Dark only: not in a light or an animated theme, where the truck's white fills and black outlines sit on other backgrounds.
 - First-run setup hasn't been looked at with the whole mark, and no pixel baseline covers it or the signed-out pages; the branding spec checks the mark's size and shape on one signed-out page.
-- The README's logo comes in a light and a dark version, chosen by the reader's color scheme: check both on GitHub. The name in them is outlines made from Adwaita Sans, compared with the drawing by eye.
+- The README's logo is one file for light and dark pages: its name is white letters with a black outline, where the drawing has plain black letters. The letters are outlines made from Adwaita Sans, compared with the drawing by eye.
 
 ### 15. Seerr requests in search
 

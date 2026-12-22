@@ -1,11 +1,6 @@
 <div align="center">
 
-<h1>
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/logo/truckbed-on-dark.svg">
-<img src="docs/logo/truckbed-on-light.svg" alt="TruckBed" width="240">
-</picture>
-</h1>
+<h1><img src="docs/logo/truckbed.svg" alt="TruckBed" width="240"></h1>
 
 **A self-hosted media server designed to be exceptionally good at being a media server. Expandable via plugins, and built for the future. Built in Rust.**
 
