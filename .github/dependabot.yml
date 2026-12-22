@@ -40,3 +40,9 @@ updates:
     groups:
       images:
         patterns: ["*"]
+    # Node stays on its LTS major: an odd major isn't one, and a new major can drop tools the
+    # images rely on (Node 25 ships without corepack). The move to the next LTS is made by
+    # hand, with .node-version.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
