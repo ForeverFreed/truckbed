@@ -8,6 +8,8 @@
 
 [Screenshots](#screenshots) · [Features](#features) · [Running it](#running-it) · [Development](#development) · [Roadmap](#roadmap) · [Docs](#documentation)
 
+<img src="docs/screenshots/hero.webp" alt="TruckBed on a TV in 10-foot mode, on a laptop showing a title's details page, and on a phone">
+
 </div>
 
 > [!WARNING]
@@ -22,7 +24,7 @@ TruckBed is a media server built to be fast, intuitive, and powerful for every t
 
 | Title details | Player |
 |---|---|
-| ![Details page with backdrop, metadata line and Resume button](docs/screenshots/details.jpg) | ![The player paused on Night of the Living Dead, with the scrub bar and controls](docs/screenshots/player.jpg) |
+| ![Details page with backdrop, metadata line and Resume button](docs/screenshots/details.jpg) | ![The player on Spring, with the scrub bar and controls](docs/screenshots/player.jpg) |
 | **Library** | **Server settings** |
 | ![A movie library as a poster grid with filter chips](docs/screenshots/library.jpg) | ![Server → Transcoding settings, generated from the settings schema](docs/screenshots/settings.jpg) |
 
@@ -34,7 +36,7 @@ TruckBed is a media server built to be fast, intuitive, and powerful for every t
 </tr>
 </table>
 
-<sub>Shown with a library of public domain titles. Titles, artwork and descriptions come from <a href="https://www.themoviedb.org/">TMDB</a>.</sub>
+<sub>Shown with <a href="https://studio.blender.org/films/">Blender Studio's open movies</a> (© Blender Foundation, licensed CC BY; their artwork is the studio's own) and a few public domain films. Titles, descriptions and the public domain films' artwork come from <a href="https://www.themoviedb.org/">TMDB</a>.</sub>
 
 ## Features
 
