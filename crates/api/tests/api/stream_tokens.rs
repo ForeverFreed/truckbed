@@ -1,10 +1,8 @@
 //! Stream tokens: a native player's `?st=` reaches its playback's own URLs without a
 //! sign-in session.
 
-mod common;
-
+use crate::common::{Harness, direct, movie};
 use axum::http::StatusCode;
-use common::{Harness, direct, movie};
 use truckbed_db::sqlx;
 
 #[tokio::test]

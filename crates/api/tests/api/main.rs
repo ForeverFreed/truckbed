@@ -1,0 +1,23 @@
+//! The API's integration tests, built as one test binary: every file in this folder is a
+//! module of it. A file directly under `tests/` would be a test binary of its own, and each
+//! one links the whole server again.
+
+mod common;
+
+mod accounts;
+mod auth;
+mod branding;
+mod flows;
+mod history;
+mod items;
+mod languages;
+mod limits;
+mod messages;
+mod metrics;
+mod notifications;
+mod playlists;
+mod plugins;
+mod roles;
+mod stream_tokens;
+mod themes;
+mod transcoding;

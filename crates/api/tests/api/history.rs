@@ -1,12 +1,10 @@
 //! Watch history and statistics: which playbacks become entries, who may see and clear
 //! whose, what file details off hides, and what clearing resets.
 
-mod common;
-
 use std::time::Duration;
 
+use crate::common::{Harness, MOVIE_BITRATE, movie, open_events, read_until, start, user};
 use axum::http::StatusCode;
-use common::{Harness, MOVIE_BITRATE, movie, open_events, read_until, start, user};
 use serde_json::{Value, json};
 use truckbed_api::playbacks::PlaybackPolicy;
 

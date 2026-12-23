@@ -2,12 +2,10 @@
 //! progress answer, with an event to the viewer only), stopping with a message, the paused
 //! timeout, and the last event every live feed gets when the server stops.
 
-mod common;
-
 use std::time::Duration;
 
+use crate::common::{Harness, movie, next_frame, open_events, read_until, role, start, user};
 use axum::http::StatusCode;
-use common::{Harness, movie, next_frame, open_events, read_until, role, start, user};
 use serde_json::{Value, json};
 use truckbed_api::playbacks::PlaybackPolicy;
 

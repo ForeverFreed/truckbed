@@ -1,10 +1,8 @@
 //! System metrics: who may read them, how a range is checked, and how stored samples and the
 //! ones still in memory come back as points.
 
-mod common;
-
+use crate::common::{Harness, user};
 use axum::http::StatusCode;
-use common::{Harness, user};
 use serde_json::{Value, json};
 use truckbed_db::metrics::{Metric, Sample};
 use truckbed_metrics::{GpuSource, GpuUnavailable, GpuVendor, MetricSources, Reading, Sampler};

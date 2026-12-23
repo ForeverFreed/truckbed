@@ -2,10 +2,10 @@
 //! handing out more than you hold, library access through roles, and the request fields
 //! from before roles were configurable.
 
-mod common;
-
+use crate::common::{
+    ADMIN_PASSWORD, Harness, PASSWORD, next_frame, open_events, read_until, role, user,
+};
 use axum::http::{Method, StatusCode};
-use common::{ADMIN_PASSWORD, Harness, PASSWORD, next_frame, open_events, read_until, role, user};
 use serde_json::{Value, json};
 use truckbed_api::accounts::MfaRequirement;
 use truckbed_core::model::Permission;
@@ -53,7 +53,7 @@ async fn visible_libraries(h: &Harness, token: &str) -> Vec<i64> {
 }
 
 #[track_caller]
-fn assert_error(r: &common::Resp, status: StatusCode, code: &str, what: &str) {
+fn assert_error(r: &crate::common::Resp, status: StatusCode, code: &str, what: &str) {
     assert_eq!(r.status, status, "{what}: body {:?}", r.text());
     assert_eq!(r.json()["code"], code, "{what}");
 }
@@ -537,7 +537,7 @@ const GUARDED: &[(&str, &str, Permission)] = &[
 
 /// The permission a refusal names (`... it needs the `manage_x` permission`), if the
 /// response is one.
-fn refused_for(r: &common::Resp) -> Option<Permission> {
+fn refused_for(r: &crate::common::Resp) -> Option<Permission> {
     if r.status != StatusCode::FORBIDDEN {
         return None;
     }
@@ -909,7 +909,7 @@ async fn nobody_reaches_past_their_own_permissions() {
     let (helper_id, helper) = user(&h, &admin, "helper", json!({"roleId": helpers})).await;
     let (op_id, op) = user(&h, &admin, "op", json!({"roleId": ops})).await;
     let (plain_id, _) = user(&h, &admin, "plain", json!({})).await;
-    let forbidden = |r: &common::Resp, what: &str| {
+    let forbidden = |r: &crate::common::Resp, what: &str| {
         assert_error(r, StatusCode::FORBIDDEN, "forbidden", what);
         assert!(
             r.json()["message"]
@@ -1151,7 +1151,7 @@ async fn the_last_enabled_admin_stays() {
     let h = Harness::new().await;
     let admin = h.admin().await;
     let (admin_role, default_role) = builtin_roles(&h, &admin).await;
-    let last = |r: &common::Resp, what: &str| {
+    let last = |r: &crate::common::Resp, what: &str| {
         assert_error(r, StatusCode::CONFLICT, "conflict", what);
         assert_eq!(r.json()["message"], "can't remove the last admin", "{what}");
     };
@@ -1672,7 +1672,7 @@ async fn setup_and_sign_up_assign_the_builtin_roles() {
         .post(
             "/api/v1/setup",
             None,
-            json!({"setupToken": common::SETUP_TOKEN, "username": "admin", "password": ADMIN_PASSWORD}),
+            json!({"setupToken": crate::common::SETUP_TOKEN, "username": "admin", "password": ADMIN_PASSWORD}),
         )
         .await
         .json_at(StatusCode::CREATED);

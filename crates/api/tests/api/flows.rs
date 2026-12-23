@@ -1,12 +1,10 @@
 //! End-to-end API flows against an in-memory database and a temp library folder.
 
-mod common;
-
 use std::time::Duration;
 
+use crate::common::{Harness, SETUP_TOKEN, wait_for};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use common::{Harness, SETUP_TOKEN, wait_for};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;

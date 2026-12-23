@@ -2,12 +2,10 @@
 //! reset, two-step sign-in (authenticator codes, recovery codes, enforcement), quick
 //! connect, passkeys (with a software authenticator), and the test email.
 
-mod common;
-
+use crate::common::Harness;
 use axum::http::{Method, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use common::Harness;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use truckbed_api::accounts::{AccountPolicy, MfaRequirement};
@@ -435,7 +433,7 @@ async fn an_admin_sends_the_reset_email() {
         .to_owned();
     assert_eq!(send(sam, &viewer).await.status, StatusCode::FORBIDDEN);
     // Someone who manages users can't reach an account with more permissions.
-    let helpers = common::role(
+    let helpers = crate::common::role(
         &h,
         &admin,
         json!({"name": "Helpers", "permissions": ["manage_users"]}),

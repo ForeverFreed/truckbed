@@ -2,12 +2,10 @@
 //! the events notifications need being published where they happen, and delivery to local
 //! fake services. Nothing here reaches the internet.
 
-mod common;
-
 use std::time::Duration;
 
+use crate::common::{Harness, PASSWORD, wait_for};
 use axum::http::StatusCode;
-use common::{Harness, PASSWORD, wait_for};
 use serde_json::{Value, json};
 use truckbed_api::accounts::AccountPolicy;
 use truckbed_auth::mail::{SmtpConfig, SmtpSecurity};
@@ -84,7 +82,7 @@ fn drain(rx: &mut truckbed_events::Receiver) -> Vec<Event> {
 async fn destinations_need_manage_settings_and_keep_their_secret_to_themselves() {
     let h = Harness::new().await;
     let admin = h.admin().await;
-    let (_, viewer) = common::user(&h, &admin, "viewer", json!({})).await;
+    let (_, viewer) = crate::common::user(&h, &admin, "viewer", json!({})).await;
     assert_eq!(
         h.get(DESTINATIONS, Some(&viewer)).await.status,
         StatusCode::FORBIDDEN
@@ -410,7 +408,7 @@ async fn send_test_reports_success_or_the_services_error() {
 async fn a_sign_in_lockout_is_published_once_and_answers_stay_the_same() {
     let h = Harness::builder().login_attempts(3).build().await;
     let admin = h.admin().await;
-    let (sam, _) = common::user(&h, &admin, "sam", json!({})).await;
+    let (sam, _) = crate::common::user(&h, &admin, "sam", json!({})).await;
     let mut rx = h.state.bus.subscribe();
 
     // An account that exists and a name that doesn't get the same answers, and each
@@ -494,7 +492,7 @@ async fn sign_ups_say_whether_an_invite_was_used() {
         .as_i64()
         .unwrap();
     // An account made by an admin isn't a sign-up.
-    common::user(&h, &admin, "made", json!({})).await;
+    crate::common::user(&h, &admin, "made", json!({})).await;
     let signed_up: Vec<Event> = drain(&mut rx)
         .into_iter()
         .filter(|e| matches!(e, Event::UserSignedUp { .. }))
@@ -519,7 +517,7 @@ async fn new_events_reach_only_the_live_feeds_that_may_see_them() {
     use truckbed_api::routes::system::visible;
     let h = Harness::new().await;
     let admin = h.admin().await;
-    let (viewer_id, _) = common::user(&h, &admin, "viewer", json!({})).await;
+    let (viewer_id, _) = crate::common::user(&h, &admin, "viewer", json!({})).await;
     let viewer = truckbed_db::users::get(&h.state.db, viewer_id)
         .await
         .unwrap()

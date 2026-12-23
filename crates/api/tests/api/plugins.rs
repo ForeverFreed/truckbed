@@ -3,14 +3,12 @@
 //! ignored by default (`dev/truckbed check` runs them): `TRUCKBED_TEST_PLUGINS` points at the
 //! built plugins.
 
-mod common;
-
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::common::{Harness, Resp, wait_for};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
-use common::{Harness, Resp, wait_for};
 use serde_json::{Value, json};
 
 fn built(name: &str) -> Vec<u8> {

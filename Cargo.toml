@@ -82,6 +82,13 @@ all = { level = "warn", priority = -1 }
 lto = "thin"
 codegen-units = 4
 strip = "symbols"
+
+# Dependencies carry no debug info in debug builds: with it, every test binary links several
+# hundred megabytes of it. The workspace's own crates keep full debug info, so a debugger shows
+# their variables; a backtrace names a dependency's frames by function, without file and line.
+[profile.dev.package."*"]
+debug = false
+
 # The plugin host compiles WebAssembly with Cranelift when a plugin is installed or the server
 # starts. Unoptimized, that takes seconds per plugin in debug builds (the dev server and every
 # test that loads a plugin), so the compiler itself is always built optimized.

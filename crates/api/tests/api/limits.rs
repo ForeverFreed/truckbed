@@ -1,10 +1,8 @@
 //! Stream limits: which playbacks are remote (`server.local_networks`), the remote bitrate
 //! limit, and how many remote playbacks a role lets one account run at once.
 
-mod common;
-
+use crate::common::{Harness, Resp, direct, movie, role, user};
 use axum::http::{Method, StatusCode};
-use common::{Harness, Resp, direct, movie, role, user};
 use serde_json::{Value, json};
 use truckbed_api::accounts::IpNet;
 #[cfg(unix)]

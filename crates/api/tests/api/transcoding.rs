@@ -1,9 +1,7 @@
 //! The transcoding hardware report (`GET /system/transcoding`).
 
-mod common;
-
+use crate::common::Harness;
 use axum::http::StatusCode;
-use common::Harness;
 use serde_json::json;
 
 /// Without a graphics card, every codec switch is listed and says why it can't be on.

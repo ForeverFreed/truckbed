@@ -5,8 +5,8 @@ import { signIn } from "./fixtures";
  * Branding (DESIGN.md §5.1, §11.1): the app shell, the signed-out pages and the browser tab show
  * the server's name, and its logo instead of TruckBed's mark. Every spec shares one server and
  * the shell has pixel baselines, so nothing here renames the server or uploads a logo:
- * `/system/info` and the logo are faked per test with `page.route` (crates/api/tests/branding.rs
- * uploads real ones).
+ * `/system/info` and the logo are faked per test with `page.route`
+ * (crates/api/tests/api/branding.rs uploads real ones).
  */
 
 const NAME = "Riverside Media";

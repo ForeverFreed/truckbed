@@ -1,11 +1,9 @@
 //! The server's logo: uploaded and removed with `manage_settings`, checked by its content,
 //! served to anyone, named in `GET /system/info`, and announced to open clients.
 
-mod common;
-
+use crate::common::{Harness, open_events, read_until, role, user};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
-use common::{Harness, open_events, read_until, role, user};
 use serde_json::{Value, json};
 
 /// A picture of `width` × `height` in `format` (opaque for JPEG, half transparent otherwise).
@@ -27,7 +25,7 @@ async fn upload(
     token: Option<&str>,
     body: Vec<u8>,
     content_type: &str,
-) -> common::Resp {
+) -> crate::common::Resp {
     h.send_body(
         Method::PUT,
         "/api/v1/system/logo",

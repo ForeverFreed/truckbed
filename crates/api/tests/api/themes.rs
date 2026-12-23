@@ -1,10 +1,8 @@
 //! Themes: the catalog, custom themes, the server's theme, and the theme each person wears
 //! under their role's rules.
 
-mod common;
-
+use crate::common::{Harness, open_events, read_until, role};
 use axum::http::StatusCode;
-use common::{Harness, open_events, read_until, role};
 use serde_json::{Value, json};
 
 const PASSWORD: &str = "a good password 1";
@@ -53,7 +51,7 @@ async fn user(h: &Harness, admin: &str, name: &str, role_id: i64) -> String {
 }
 
 /// Saves the caller's preferences with this `theme` and returns the response.
-async fn choose(h: &Harness, token: &str, theme: Value) -> common::Resp {
+async fn choose(h: &Harness, token: &str, theme: Value) -> crate::common::Resp {
     let mut prefs = h.get("/api/v1/me/preferences", Some(token)).await.json_ok();
     prefs["theme"] = theme;
     h.put("/api/v1/me/preferences", Some(token), prefs).await
@@ -80,7 +78,7 @@ fn one(theme: &str) -> Value {
 }
 
 #[track_caller]
-fn assert_error(r: &common::Resp, status: StatusCode, code: &str, what: &str) {
+fn assert_error(r: &crate::common::Resp, status: StatusCode, code: &str, what: &str) {
     assert_eq!(r.status, status, "{what}: body {:?}", r.text());
     assert_eq!(r.json()["code"], code, "{what}");
 }

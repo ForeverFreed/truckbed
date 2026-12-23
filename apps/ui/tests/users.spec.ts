@@ -7,7 +7,7 @@ import { signIn } from "./fixtures";
  * share one server and other specs add users, so each test makes accounts of its own, named to
  * sort first (`0-...`) and unique per tier and run, and removes them. Email isn't set up on the
  * e2e server and these tests don't change its settings: whether links can be sent comes from a
- * faked `/auth/options`, and the send itself is faked too (crates/api/tests/accounts.rs sends
+ * faked `/auth/options`, and the send itself is faked too (crates/api/tests/api/accounts.rs sends
  * the real email).
  */
 

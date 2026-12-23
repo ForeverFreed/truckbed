@@ -1,8 +1,5 @@
-//! The harness the API test binaries share: the router over an in-memory database, request
-//! helpers that keep the status with the body, and a polling helper for background work.
-
-// Each test binary compiles this module for itself and uses a different part of it.
-#![allow(dead_code)]
+//! The harness the API tests share: the router over an in-memory database, request helpers
+//! that keep the status with the body, and a polling helper for background work.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -67,6 +64,13 @@ impl HarnessBuilder {
     }
 
     /// The ffmpeg that playback sessions run.
+    #[cfg_attr(
+        not(unix),
+        expect(
+            dead_code,
+            reason = "only the tests that run a shell-script ffmpeg set it"
+        )
+    )]
     pub fn ffmpeg(mut self, path: &str) -> Self {
         self.ffmpeg = path.into();
         self

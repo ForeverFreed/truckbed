@@ -2,10 +2,8 @@
 //! each title once, ordered by moves, hidden (not removed) outside the account's libraries,
 //! capped, and switched off per role.
 
-mod common;
-
+use crate::common::{Harness, movie, role, series, user};
 use axum::http::StatusCode;
-use common::{Harness, movie, role, series, user};
 use serde_json::{Value, json};
 use truckbed_db::sqlx;
 

@@ -1,10 +1,8 @@
 //! Single items: marking watched and unwatched, progress reports, and finding titles by
 //! their external ids.
 
-mod common;
-
+use crate::common::{Harness, movie, role, series, user};
 use axum::http::StatusCode;
-use common::{Harness, movie, role, series, user};
 use serde_json::{Value, json};
 use truckbed_core::events::Event;
 use truckbed_db::sqlx;

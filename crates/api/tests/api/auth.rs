@@ -1,10 +1,8 @@
 //! Setup and the signed-in account's own credentials: first-run setup, changing the
 //! password.
 
-mod common;
-
+use crate::common::{ADMIN_PASSWORD, Harness, SETUP_TOKEN};
 use axum::http::StatusCode;
-use common::{ADMIN_PASSWORD, Harness, SETUP_TOKEN};
 use serde_json::json;
 
 #[tokio::test]

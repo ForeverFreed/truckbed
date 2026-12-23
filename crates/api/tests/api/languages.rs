@@ -1,10 +1,8 @@
 //! Default audio and subtitle languages: a role's, an account's own, and the ones that apply
 //! to the signed-in account (`languageDefaults` on `GET /auth/me`).
 
-mod common;
-
+use crate::common::{Harness, role};
 use axum::http::StatusCode;
-use common::{Harness, role};
 use serde_json::{Value, json};
 
 const PASSWORD: &str = "a good password 1";
