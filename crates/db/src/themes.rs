@@ -205,6 +205,7 @@ mod tests {
             accent: "#e8a23a".into(),
             accent_hover: "#f0b358".into(),
             on_accent: "#141414".into(),
+            accent_text: "#e8a23a".into(),
             success: "#4caf7a".into(),
             warning: "#d9a441".into(),
             danger: "#e05a4f".into(),

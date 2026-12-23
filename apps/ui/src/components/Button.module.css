@@ -112,7 +112,7 @@
 }
 
 .overlay[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .loading {
@@ -158,7 +158,7 @@
 }
 
 .iconButton[aria-pressed="true"]:not(.overlay) {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .iconSm {

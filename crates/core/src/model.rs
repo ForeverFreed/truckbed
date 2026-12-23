@@ -262,6 +262,8 @@ string_enum! {
         Fjord => "fjord",
         /// Green dark.
         Forest => "forest",
+        /// TruckBed Dark with an amber accent.
+        Amber => "amber",
         /// Animated: slow drifting bands of color.
         Aurora => "aurora",
         /// Animated: a warm glow that breathes.

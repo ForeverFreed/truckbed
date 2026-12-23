@@ -107,12 +107,12 @@ samp {
 }
 
 /*
- * Focus ring (DESIGN.md §12.3): 2px accent outline, 2px offset, on everything. Chromium 85
+ * Focus ring (DESIGN.md §12.3): 2px --accent-text outline, 2px offset, on everything. Chromium 85
  * has no :focus-visible, so the :not() rule is dropped there and every focus shows the
  * ring, which is what a remote needs. Newer browsers hide it after mouse clicks.
  */
 :focus {
-  outline: var(--focus-ring) solid var(--accent);
+  outline: var(--focus-ring) solid var(--accent-text);
   outline-offset: var(--focus-ring);
 }
 

@@ -71,7 +71,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 0.2em;
@@ -81,11 +81,6 @@
 /* Inline inside a sentence: no hit-area padding of its own (the line has one). */
 .inlineLink {
   min-block-size: 0;
-}
-
-.link:hover,
-.linkButton:hover {
-  color: var(--accent-hover);
 }
 
 /* Quick connect: the code, big and in mono, grouped 3 + 3 so it reads across a room. */

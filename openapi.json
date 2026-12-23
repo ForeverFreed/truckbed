@@ -8358,6 +8358,7 @@
           "paper",
           "fjord",
           "forest",
+          "amber",
           "aurora",
           "ember",
           "starfield"
@@ -14224,6 +14225,7 @@
           "accent",
           "accentHover",
           "onAccent",
+          "accentText",
           "success",
           "warning",
           "danger",
@@ -14233,11 +14235,15 @@
         "properties": {
           "accent": {
             "type": "string",
-            "description": "The accent: primary buttons, focus, progress, selection."
+            "description": "The accent as a fill: primary buttons, progress, switches, selection."
           },
           "accentHover": {
             "type": "string",
             "description": "The accent while hovered."
+          },
+          "accentText": {
+            "type": "string",
+            "description": "The accent as text, icons and focus rings."
           },
           "bg": {
             "type": "string",

@@ -90,7 +90,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 

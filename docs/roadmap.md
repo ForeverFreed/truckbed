@@ -180,7 +180,7 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 
 ### 3. Themes
 
-**Built** ([decision](decisions.md#themes), `DESIGN.md` §4.2): ten built-in themes (five dark, two light, three animated), custom themes made in a configurator with a live preview and contrast warnings, the server's theme (Server → Appearance), a role's rule for whether its users choose and from which themes, and each user's own choice (My settings → Display). The choice is one theme, or a dark and light pair that follows the device. A change to the server's theme, a custom theme or a role's rule reaches open clients without a reload. Animated themes stay still on TVs and with reduced motion.
+**Built** ([decision](decisions.md#themes), `DESIGN.md` §4.2): eleven built-in themes (six dark, two light, three animated), custom themes made in a configurator with a live preview and contrast warnings, the server's theme (Server → Appearance), a role's rule for whether its users choose and from which themes, and each user's own choice (My settings → Display). The choice is one theme, or a dark and light pair that follows the device. A change to the server's theme, a custom theme or a role's rule reaches open clients without a reload. Animated themes stay still on TVs and with reduced motion.
 
 **Open:**
 - No theme has been looked at on a real TV or in the Android shell. The shell's own surfaces (splash, server picker, native tab bar) keep their dark colors.

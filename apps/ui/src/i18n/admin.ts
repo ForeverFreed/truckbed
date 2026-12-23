@@ -340,7 +340,7 @@ export const enAdmin = {
       preview: "Preview",
       noIssues: "Every text color is readable on what it sits on.",
       issue: "{{text}} on {{on}}: contrast {{ratio}}:1, below the {{least}}:1 it needs.",
-      issuesHelp: "The theme can be saved like this, but that text will be hard to read.",
+      issuesHelp: "The theme can be saved like this, but those colors will be hard to see.",
       group: {
         surfaces: "Background and surfaces",
         text: "Text",
@@ -359,11 +359,15 @@ export const enAdmin = {
         accent: "Accent",
         accentHover: "Accent, hovered",
         onAccent: "Text on the accent",
+        accentText: "Accent as text",
         success: "Success",
         warning: "Warning",
         danger: "Danger",
         dangerText: "Error text",
         info: "Information",
+      },
+      colorHelp: {
+        accentText: "Links, icons and the focus ring. It has to be readable on the background, cards and inputs.",
       },
       sample: {
         heading: "A page title",

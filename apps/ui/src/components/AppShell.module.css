@@ -184,7 +184,7 @@ html[data-tv] .sidebar {
 }
 
 .sideLink[aria-current="page"] svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .sideLabel {
@@ -358,7 +358,7 @@ html[data-tv] .topbar {
 }
 
 .tab[aria-current="page"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tabLabel {

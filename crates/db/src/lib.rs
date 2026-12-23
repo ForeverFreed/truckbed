@@ -630,6 +630,39 @@ mod tests {
         db.close().await;
     }
 
+    /// The accent text migration (0024) gives every custom theme its accent as the accent
+    /// text, and leaves its other colors as they were.
+    #[tokio::test]
+    async fn themes_from_before_accent_text_take_it_from_their_accent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 24).await;
+        let stored = serde_json::json!({
+            "bg": "#0e0f11", "surface1": "#16181b", "surface2": "#1e2024", "surface3": "#272a2f",
+            "border": "#2e3137", "text1": "#ecedee", "text2": "#a1a4aa", "text3": "#6b6f76",
+            "accent": "#5fb3e8", "accentHover": "#82c5f0", "onAccent": "#06131f",
+            "success": "#4caf7a", "warning": "#d9a441", "danger": "#e05a4f",
+            "dangerText": "#ec6e64", "info": "#5b9bd5",
+        });
+        sqlx::query(
+            "INSERT INTO themes (id, name, colors, created_at, updated_at) VALUES (7, 'Night', ?, 1, 1)",
+        )
+        .bind(stored.to_string())
+        .execute(&old)
+        .await
+        .unwrap();
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let night = themes::get(&db, 7).await.unwrap().unwrap();
+        assert_eq!(night.name, "Night");
+        assert_eq!(night.colors.accent_text, "#5fb3e8");
+        let mut expected = stored;
+        expected["accentText"] = "#5fb3e8".into();
+        assert_eq!(serde_json::to_value(&night.colors).unwrap(), expected);
+        db.close().await;
+    }
+
     /// Deleting a parent row makes SQLite look up its child rows by the foreign-key column,
     /// which scans the whole child table unless an index starts with that column.
     #[tokio::test]

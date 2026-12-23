@@ -2651,7 +2651,7 @@ export interface components {
          * @description The themes every server has. Their colors are part of the web UI.
          * @enum {string}
          */
-        BuiltinTheme: "dark" | "light" | "graphite" | "midnight" | "paper" | "fjord" | "forest" | "aurora" | "ember" | "starfield";
+        BuiltinTheme: "dark" | "light" | "graphite" | "midnight" | "paper" | "fjord" | "forest" | "amber" | "aurora" | "ember" | "starfield";
         /** @description One item a bulk action couldn't handle. */
         BulkFailure: {
             /** @description Same codes as single-item errors, e.g. `not_found`. */
@@ -4935,10 +4935,12 @@ export interface components {
         };
         /** @description A custom theme's colors, each `#rrggbb`. They are the color tokens of the web UI. */
         ThemeColors: {
-            /** @description The accent: primary buttons, focus, progress, selection. */
+            /** @description The accent as a fill: primary buttons, progress, switches, selection. */
             accent: string;
             /** @description The accent while hovered. */
             accentHover: string;
+            /** @description The accent as text, icons and focus rings. */
+            accentText: string;
             /** @description The page background. */
             bg: string;
             /** @description Lines between and around things. */

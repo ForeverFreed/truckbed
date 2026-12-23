@@ -28,6 +28,7 @@ export const COLOR_TOKENS: Record<keyof ThemeColors, string> = {
   accent: "--accent",
   accentHover: "--accent-hover",
   onAccent: "--on-accent",
+  accentText: "--accent-text",
   success: "--success",
   warning: "--warning",
   danger: "--danger",
@@ -99,9 +100,11 @@ export function setAppearance(appearance: Appearance) {
 
 /** Wears the remembered theme and follows the device's setting from here on. Call before render. */
 export function initTheme() {
+  // Missing when the version that saved the theme had fewer colors.
+  const hasEveryColor = ({ colors }: ThemeLook) => !colors || COLOR_NAMES.every((name) => colors[name]);
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Appearance | null;
-    if (saved && Array.isArray(saved.themes) && saved.choice) current = saved;
+    if (saved && Array.isArray(saved.themes) && saved.choice && saved.themes.every(hasEveryColor)) current = saved;
   } catch {
     // Not what this version wrote: the server's answer replaces it.
   }

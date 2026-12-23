@@ -27,6 +27,7 @@ impl BuiltinTheme {
             Self::Paper => "Paper",
             Self::Fjord => "Fjord",
             Self::Forest => "Forest",
+            Self::Amber => "Amber",
             Self::Aurora => "Aurora",
             Self::Ember => "Ember",
             Self::Starfield => "Starfield",
@@ -41,6 +42,7 @@ impl BuiltinTheme {
             | Self::Midnight
             | Self::Fjord
             | Self::Forest
+            | Self::Amber
             | Self::Aurora
             | Self::Ember
             | Self::Starfield => ColorScheme::Dark,
@@ -256,12 +258,14 @@ pub struct ThemeColors {
     pub text2: String,
     /// Hints and disabled text.
     pub text3: String,
-    /// The accent: primary buttons, focus, progress, selection.
+    /// The accent as a fill: primary buttons, progress, switches, selection.
     pub accent: String,
     /// The accent while hovered.
     pub accent_hover: String,
     /// Text and icons on the accent.
     pub on_accent: String,
+    /// The accent as text, icons and focus rings.
+    pub accent_text: String,
     pub success: String,
     pub warning: String,
     /// Destructive actions and errors, as a fill or an icon.
@@ -277,7 +281,7 @@ pub const MIN_TEXT_CONTRAST: f64 = 3.0;
 
 impl ThemeColors {
     /// Every color with its field name, in declaration order.
-    pub fn fields(&self) -> [(&'static str, &str); 16] {
+    pub fn fields(&self) -> [(&'static str, &str); 17] {
         [
             ("bg", &self.bg),
             ("surface1", &self.surface1),
@@ -290,6 +294,7 @@ impl ThemeColors {
             ("accent", &self.accent),
             ("accentHover", &self.accent_hover),
             ("onAccent", &self.on_accent),
+            ("accentText", &self.accent_text),
             ("success", &self.success),
             ("warning", &self.warning),
             ("danger", &self.danger),
@@ -333,6 +338,7 @@ impl ThemeColors {
             &mut self.accent,
             &mut self.accent_hover,
             &mut self.on_accent,
+            &mut self.accent_text,
             &mut self.success,
             &mut self.warning,
             &mut self.danger,
@@ -407,9 +413,10 @@ mod tests {
             text1: "#ecedee".into(),
             text2: "#a1a4aa".into(),
             text3: "#6b6f76".into(),
-            accent: "#e8a23a".into(),
-            accent_hover: "#f0b358".into(),
-            on_accent: "#141414".into(),
+            accent: "#d40000".into(),
+            accent_hover: "#e01b1b".into(),
+            on_accent: "#ffffff".into(),
+            accent_text: "#ecedee".into(),
             success: "#4caf7a".into(),
             warning: "#d9a441".into(),
             danger: "#e05a4f".into(),
@@ -450,8 +457,8 @@ mod tests {
     }
 
     #[test]
-    fn there_are_ten_built_in_themes_with_dark_and_light_and_animated_ones() {
-        assert_eq!(BuiltinTheme::ALL.len(), 10);
+    fn there_are_eleven_built_in_themes_with_dark_and_light_and_animated_ones() {
+        assert_eq!(BuiltinTheme::ALL.len(), 11);
         assert_eq!(BuiltinTheme::DEFAULT.scheme(), ColorScheme::Dark);
         assert_eq!(BuiltinTheme::DEFAULT_LIGHT.scheme(), ColorScheme::Light);
         let animated = BuiltinTheme::ALL.iter().filter(|t| t.animated()).count();
@@ -459,7 +466,7 @@ mod tests {
         let mut names: Vec<_> = BuiltinTheme::ALL.iter().map(|t| t.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 10, "every theme has its own name");
+        assert_eq!(names.len(), 11, "every theme has its own name");
     }
 
     #[test]
@@ -488,6 +495,12 @@ mod tests {
             ..dark()
         };
         assert!(named.validate().unwrap_err().contains("`info`"));
+        let accent_text = ThemeColors {
+            accent_text: "white".into(),
+            ..dark()
+        };
+        let problem = accent_text.validate().unwrap_err();
+        assert!(problem.contains("`accentText`"), "{problem}");
 
         let unreadable = ThemeColors {
             text1: "#333333".into(),
@@ -507,6 +520,7 @@ mod tests {
             surface2: "#f0f0f0".into(),
             surface3: "#e4e4e4".into(),
             text1: "#1A1A1A".into(),
+            accent_text: "#9A5B00".into(),
             ..dark()
         };
         assert_eq!(light.validate(), Ok(()));
@@ -514,6 +528,7 @@ mod tests {
         let stored = light.normalized();
         assert_eq!(stored.bg, "#fafafa");
         assert_eq!(stored.text1, "#1a1a1a");
+        assert_eq!(stored.accent_text, "#9a5b00");
     }
 
     #[test]
@@ -530,6 +545,12 @@ mod tests {
         assert_eq!(keys, fields, "serde_json's map is sorted by key");
         for (name, value) in dark().fields() {
             assert_eq!(json[name], value);
+            let mut without = json.clone();
+            without.as_object_mut().unwrap().remove(name);
+            assert!(
+                serde_json::from_value::<ThemeColors>(without).is_err(),
+                "`{name}` is required"
+            );
         }
     }
 

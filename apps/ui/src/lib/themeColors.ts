@@ -12,9 +12,17 @@ export type ColorName = keyof ThemeColors;
 
 export const isHex = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
 
+/** A computed color (`rgb(212, 0, 0)`) written as `#rrggbb`. */
+function hexOf(computed: string): string {
+  const channels = computed.match(/\d+(\.\d+)?/g)?.slice(0, 3) ?? [];
+  if (channels.length < 3) return computed;
+  return `#${channels.map((c) => Math.round(Number(c)).toString(16).padStart(2, "0")).join("")}`;
+}
+
 /**
  * The colors a theme has: a custom theme's own, or the ones a built-in theme's block gives an
- * element that wears it.
+ * element that wears it. Each is read as a computed color, not as the token's text: the build
+ * writes a token's value in its shortest form (`#fff` for `#ffffff`).
  */
 export function colorsOf(theme: ThemeLook): ThemeColors {
   if (theme.colors) return theme.colors;
@@ -24,7 +32,10 @@ export function colorsOf(theme: ThemeLook): ThemeColors {
   document.body.append(probe);
   const style = getComputedStyle(probe);
   const colors = {} as ThemeColors;
-  for (const name of COLOR_NAMES) colors[name] = style.getPropertyValue(COLOR_TOKENS[name]).trim().toLowerCase();
+  for (const name of COLOR_NAMES) {
+    probe.style.color = `var(${COLOR_TOKENS[name]})`;
+    colors[name] = hexOf(style.color);
+  }
   probe.remove();
   return colors;
 }

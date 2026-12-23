@@ -36,7 +36,7 @@ html[data-tv] .media {
 }
 
 .link:focus {
-  outline: var(--focus-ring) solid var(--accent);
+  outline: var(--focus-ring) solid var(--accent-text);
   outline-offset: var(--focus-ring);
 }
 

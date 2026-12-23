@@ -24,6 +24,7 @@ const NAMES = {
   paper: "theme.name.paper",
   fjord: "theme.name.fjord",
   forest: "theme.name.forest",
+  amber: "theme.name.amber",
   aurora: "theme.name.aurora",
   ember: "theme.name.ember",
   starfield: "theme.name.starfield",

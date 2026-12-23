@@ -54,7 +54,7 @@ class TabBar(private val activity: Activity, private val web: WebView, private v
     /** Accent for the current tab, secondary text for the others. */
     private val tint = ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
-        intArrayOf(activity.getColor(R.color.accent), activity.getColor(R.color.text_secondary)),
+        intArrayOf(activity.getColor(R.color.accent_text), activity.getColor(R.color.text_secondary)),
     )
 
     init {

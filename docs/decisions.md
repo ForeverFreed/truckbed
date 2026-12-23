@@ -463,16 +463,16 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-11-30*
 
 - **Decision:** [`DESIGN.md`](../DESIGN.md) decides the UI. Where another doc disagrees, it wins.
-- **Look:** dark only for v1, warm amber accent (`#E8A23A`), Atkinson Hyperlegible Next and JetBrains Mono (self-hosted), Lucide icons. [Themes](#themes) come after v1.
+- **Look:** dark only for v1, [the logo's red](#the-accent-is-a-fill-and-a-text-color) as the accent, Atkinson Hyperlegible Next and JetBrains Mono (self-hosted), Lucide icons. [Themes](#themes) come after v1.
 - **Stack:** React Router, TanStack Query, react-i18next, Radix Primitives behind our own wrappers, and CSS Modules over one global token file.
 - **Scope:** desktop, tablet, phone and TV (10-foot) are all v1 requirements.
 
 ### Themes
 
-*2026-12-06*
+*2026-12-06, amended 2026-12-22*
 
-- **Decision:** the UI has ten built-in themes, from the look it started with to animated ones, with dark, light and gray variants, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
-- **The ten:** TruckBed Dark (the look so far), Light, Graphite, Midnight, Paper, Fjord and Forest are still; Aurora, Ember and Starfield are animated.
+- **Decision:** the UI has eleven built-in themes, from the look it started with to animated ones, with dark, light and gray variants, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
+- **The eleven:** TruckBed Dark (the default), Light, Graphite, Midnight, Paper, Fjord, Forest and Amber (TruckBed Dark with an amber accent) are still; Aurora, Ember and Starfield are animated.
 - **Motion:** an animated theme moves the background behind the page and nothing else: cards, panels and text stay still. It may animate more than opacity and transform. On TVs and with reduced motion it falls back to a still variant.
 - **Custom themes** change colors only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with `manage_settings` makes them; they are server-wide and can be offered to roles like built-in ones.
 - **Match device:** the server's theme, and a user's, is either one theme or a pair, one dark and one light, that follows the device's light or dark setting.
@@ -480,6 +480,16 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Stored in the database, not `truckbed.toml`:** the server's theme names custom themes, which are database rows, and changes without a restart.
 - **Rejected:** requiring animated themes to run on Chromium 85 TVs; themes limited to colors, fonts and shapes; users making private themes; radius and font choices in the configurator; animation on controls or page transitions.
 - **Consequences:** `DESIGN.md` §4.2 describes themes and §4.7 names the animated backdrop as its one exception. Pixel baselines are kept for the default theme; `apps/ui/scripts/check-themes.mjs` holds every built-in theme to the contrast rules.
+
+### The accent is a fill and a text color
+
+*2026-12-22*
+
+- **Decision:** the default theme's accent is the logo's red (`#D40000`). `--accent` is a fill only (buttons, progress, switches, selection); `--accent-text` is the accent as text, icons and focus rings, near-white in TruckBed Dark and Midnight.
+- **Why:** one red can't be read as text on dark surfaces and also carry a white label, both at 4.5:1. `--danger` and `--danger-text` are split the same way.
+- **Other themes:** `--accent-text` equals `--accent` in every other built-in theme. Custom themes stored without it take their accent. The amber accent is the built-in theme Amber.
+- **Rejected:** a lighter red tint as the accent text (nearly the same color as error text); one lighter coral accent with a dark label (no longer the logo's color, and nearly the danger color); keeping amber as the default.
+- **Consequences:** a theme has seventeen colors, and `--accent` needs 3:1 on `--bg` and `--surface-1` instead of 4.5:1. The rules are in `DESIGN.md` §4.1 and §4.2.
 
 ### Size budgets are report-only
 
@@ -622,6 +632,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **MyFlix** (2026-11-29): the first working name, replaced by [TruckBed](#project-name).
 - **"Midnight" purple theme and Light/OLED/High-contrast themes** (2026-11-29): replaced by [`DESIGN.md`](#designmd-is-the-ui-source-of-truth)'s dark amber look.
+- **Warm amber as the default accent** (2026-11-30): replaced by [the logo's red](#the-accent-is-a-fill-and-a-text-color).
 - **wouter, hand-rolled fetching and four global stylesheets** (2026-11-29): replaced by React Router, TanStack Query and CSS Modules over `tokens.css`.
 - **Size budgets enforced in CI** (2026-11-30): now [report-only](#size-budgets-are-report-only).
 - **Plugin pages opted out of the React Compiler** to fit the admin budget (2026-12-02): reverted when budgets became report-only.

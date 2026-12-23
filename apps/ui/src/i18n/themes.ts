@@ -16,6 +16,7 @@ export const enThemes = {
       paper: "Paper",
       fjord: "Fjord",
       forest: "Forest",
+      amber: "Amber",
       aurora: "Aurora",
       ember: "Ember",
       starfield: "Starfield",

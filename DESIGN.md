@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.54.
+> **Status:** Living document. Version 0.55.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -12,8 +12,8 @@
 | Frontend stack | React 19 + Vite + TypeScript (strict), built as a static SPA served by the Rust server. Styling with **CSS Modules** + CSS custom properties. |
 | Component base | **Radix Primitives** (headless, unstyled) for menus, dialogs, popovers, tooltips, selects, tabs, toggles, sliders. All styling comes from this document. |
 | Core libraries | React Router (routing, URL state), TanStack Query (data fetching, caching, stale-while-revalidate), TanStack Virtual (long lists/grids), react-i18next (strings) |
-| Theme | **Ten built-in themes**, dark, light and animated, plus custom ones a server makes. TruckBed Dark is the default (Section 4.2). |
-| Accent | Warm amber `#E8A23A` in the default theme; each theme has one accent |
+| Theme | **Eleven built-in themes**, dark, light and animated, plus custom ones a server makes. TruckBed Dark is the default (Section 4.2). |
+| Accent | The logo's red `#D40000` in the default theme, as a fill only; text, icons and focus rings use `--accent-text`. Each theme has one accent |
 | UI font | Atkinson Hyperlegible Next, self-hosted |
 | Mono font | JetBrains Mono, self-hosted |
 | Icons | Lucide (`lucide-react`), bundled |
@@ -124,9 +124,10 @@ All tokens are CSS custom properties defined in `apps/ui/src/styles/tokens.css`,
 | `--text-1` | `#ECEDEE` | Primary text |
 | `--text-2` | `#A1A4AA` | Secondary text, metadata |
 | `--text-3` | `#6B6F76` | Disabled, placeholder, *decorative only* |
-| `--accent` | `#E8A23A` | Primary action, focus, progress, selection |
-| `--accent-hover` | `#F0B358` | Hover on accent |
-| `--on-accent` | `#141414` | Text/icons on accent |
+| `--accent` | `#D40000` | The accent as a fill: primary action, progress, switches, selection |
+| `--accent-hover` | `#E01B1B` | Hover on accent |
+| `--on-accent` | `#FFFFFF` | Text/icons on accent |
+| `--accent-text` | `#ECEDEE` | The accent as text, icons and focus rings (`--accent` is only 3.2:1 on `--surface-1`) |
 | `--success` | `#4CAF7A` | Completed, healthy |
 | `--warning` | `#D9A441` | Degraded, needs attention |
 | `--danger` | `#E05A4F` | Destructive, failed: fills, borders, icons |
@@ -136,7 +137,7 @@ All tokens are CSS custom properties defined in `apps/ui/src/styles/tokens.css`,
 | `--qr-ground` | `#FFFFFF` | Behind a QR code only: scanners need dark modules on a light ground |
 | `--on-danger` | `#141414` dark, `#FFFFFF` light | Text on a `--danger` fill (the Danger button in a confirm dialog) |
 
-The rows from `--bg` to `--info` are a theme's sixteen colors: every theme sets them (Section 4.2). `--scrim` and `--qr-ground` are the same in every theme; `--on-danger` follows the scheme, like `--press` and `--shadow-float`.
+The rows from `--bg` to `--info` are a theme's seventeen colors: every theme sets them (Section 4.2). `--scrim` and `--qr-ground` are the same in every theme; `--on-danger` follows the scheme, like `--press` and `--shadow-float`.
 
 Derived from these, the same in every theme:
 - `--scrim-bottom`, `--scrim-top`: black gradients for text over artwork, fading to transparent (bottom-up and top-down).
@@ -147,7 +148,8 @@ Derived from these, the same in every theme:
 A theme also sets `--bg-rgb` (the channels of `--bg`, for gradients that fade the background in or out) and, when it is animated, `--backdrop` and `--backdrop-far`.
 
 Rules:
-- **MUST:** `--accent` appears on at most **one** primary action per view, plus focus rings, progress bars and selection state. It is not decoration.
+- **MUST:** `--accent` appears on at most **one** primary action per view, plus progress bars, switches, spinners, graph lines and selection state. It is not decoration.
+- **MUST:** `--accent` is a fill or a filled shape, never text, an icon color or a focus ring: those use `--accent-text`. In TruckBed Dark that is the main text color, because no one red is readable on dark surfaces and carries a white label.
 - **MUST:** Status colors (`--success`, etc.) are only for status. Never decorative.
 - **MUST:** Status is never conveyed by color alone. Always pair with an icon or text.
 - **MUST:** `--text-3` is never used for information the user needs to read.
@@ -156,18 +158,18 @@ Rules:
 
 ### 4.2 Themes
 
-A theme is a set of values for the sixteen colors of Section 4.1. Ten are built in, and a server can add custom ones.
+A theme is a set of values for the seventeen colors of Section 4.1. Eleven are built in, and a server can add custom ones.
 
 | Kind | Themes |
 |---|---|
-| Dark | **TruckBed Dark** (the default), **Graphite** (mid gray), **Midnight** (true black), **Fjord** (cool blue), **Forest** (green) |
+| Dark | **TruckBed Dark** (the default), **Graphite** (mid gray), **Midnight** (true black), **Fjord** (cool blue), **Forest** (green), **Amber** (TruckBed Dark with an amber accent) |
 | Light | **Light**, **Paper** (warm) |
 | Animated, dark | **Aurora** (slow drifting bands of color), **Ember** (a warm glow that breathes), **Starfield** (drifting points of light) |
 
 **Rules for every theme**
 - **MUST:** Components use only semantic tokens (`--surface-1`, `--text-2`), never raw values. A theme is a token block and nothing else: no component has theme-specific styles.
 - **MUST NOT:** Bake dark assumptions into images or SVGs (e.g. white-filled icons as image files). Icons use `currentColor`.
-- **MUST:** A theme sets every one of the sixteen colors and passes these contrast ratios: `--text-1`, `--text-2` and `--danger-text` ≥ 4.5:1 on `--bg` and every surface; `--text-3` ≥ 3:1 on `--bg`, `--surface-1` and `--surface-2`; `--accent` ≥ 4.5:1 on `--bg`, `--surface-1` and `--surface-2`; `--on-accent` ≥ 4.5:1 on `--accent` and `--accent-hover`; the status colors ≥ 4.5:1 on `--bg` and `--surface-1`.
+- **MUST:** A theme sets every one of the seventeen colors and passes these contrast ratios: `--text-1`, `--text-2` and `--danger-text` ≥ 4.5:1 on `--bg` and every surface; `--text-3` ≥ 3:1 on `--bg`, `--surface-1` and `--surface-2`; `--accent` ≥ 3:1 on `--bg` and `--surface-1` (it is a fill); `--accent-text` ≥ 4.5:1 on `--bg`, `--surface-1` and `--surface-2`; `--on-accent` ≥ 4.5:1 on `--accent` and `--accent-hover`; the status colors ≥ 4.5:1 on `--bg` and `--surface-1`.
 - **Enforced:** the UI lint runs `apps/ui/scripts/check-themes.mjs`. It holds the built-in themes to the token list, the contrast ratios (`src/lib/themeRules.json`) and the server's list of themes.
 
 **How a theme is worn**
@@ -198,8 +200,8 @@ A theme is a set of values for the sixteen colors of Section 4.1. Ten are built 
 
 **Custom themes** (Server → Appearance, `manage_settings`)
 - Colors only: type, shapes, spacing and motion are the app's. A custom theme is dark or light by its background.
-- The configurator: a name, **Start from** (copies another theme's colors), and the sixteen colors in four groups (Background and surfaces, Text, Accent, Status). Each color is a well that opens the browser's color picker, next to a field for `#rrggbb`.
-- A **Preview** beside the fields shows the app in the colors being edited and follows every change. Under it, each text color that falls short of the ratios above is listed with its ratio.
+- The configurator: a name, **Start from** (copies another theme's colors), and the seventeen colors in four groups (Background and surfaces, Text, Accent, Status). The Accent group has the accent, its hover, the text on it, and the accent as text, which says what it is for. Each color is a well that opens the browser's color picker, next to a field for `#rrggbb`.
+- A **Preview** beside the fields shows the app in the colors being edited and follows every change. Under it, each text color, and the accent as a fill, that falls short of the ratios above is listed with its ratio.
 - A theme with such warnings can be saved. One whose main text has less than 3:1 on the background or a surface can't: the app couldn't be read well enough to change it back.
 
 **Tests:** pixel baselines are kept for TruckBed Dark only. The other themes are covered by the lint above and by the accessibility sweep in a light and an animated theme.
@@ -600,13 +602,13 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 - **The page doesn't stretch** or bounce when pulled past its top or bottom (`overscroll-behavior-y: none`): bars fixed to the screen would stretch with it.
 - **Targets:** on a coarse pointer every control is at least `--hit-min` both ways: buttons, chips, text fields, selects, menu items, disclosure triggers, table header buttons, a row's "See all", the phone brand link; a switch, checkbox or radio's label is its target and is that tall. Column-resize handles are for mouse and keyboard, so touch screens hide them. `tests/touch.spec.ts` measures every interactive element on the main screens at `xs`.
 - **Rows** scroll with the finger (native overflow, snapping to cards); the arrow buttons only appear for a fine pointer.
-- **Pull-to-refresh** on Home, a library and Search: pull down at the top of the page past `--pull-distance` and let go to refetch the page's data. A round indicator slides from under the top bar (turns accent once far enough, spins while refreshing; with reduced motion it doesn't move or spin). Touch only, never a mouse or pen. The browser's own pull-to-reload is off (`overscroll-behavior-y` in `base.css`).
+- **Pull-to-refresh** on Home, a library and Search: pull down at the top of the page past `--pull-distance` and let go to refetch the page's data. A round indicator slides from under the top bar (turns `--accent-text` once far enough, spins while refreshing; with reduced motion it doesn't move or spin). Touch only, never a mouse or pen. The browser's own pull-to-reload is off (`overscroll-behavior-y` in `base.css`).
 - **Long-press** (500 ms) on a card opens its menu.
 - **Bottom sheets:** on phones (< 600 px) menus open as bottom sheets (the Dialog's sheet, §6.7) with full-width, fingertip-tall items. Choosing an item closes the sheet first, then acts, so Back history stays clean.
 
 ### 12.3 Keyboard
 - **MUST:** Everything reachable and operable by keyboard in a logical order.
-- **MUST:** Visible focus ring on every focusable element: 2px `--accent` outline, 2px offset. Never `outline: none` without a replacement.
+- **MUST:** Visible focus ring on every focusable element: 2px `--accent-text` outline, 2px offset. Never `outline: none` without a replacement.
 - Skip-to-content link. Arrow keys move between the cards of a row or grid (by position, see §12.4); Tab moves between sections.
 
 ### 12.4 TV / D-pad / gamepad (10-foot mode)
@@ -617,7 +619,7 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 
 **How it works:**
 - **Mode, per device.** It belongs to the screen, not the account (one person uses a phone and a TV), so it's kept in the browser (`localStorage`), never in server preferences. My settings → Display → **TV layout**: Automatic (on when the browser is a TV: webOS/Web0S, Tizen, SMART-TV, Android/Google TV, Fire TV `AFT…`, BRAVIA, HbbTV), On, Off. `?tv=1`, `?tv=0`, `?tv=auto` in any URL set it too (for testing; remembered). Applied as `data-tv` on `<html>` before the first paint, which switches the token block in §4.9.1.
-- **Look.** Type ×1.5 through the root size; controls, icons and cards scale with it (switches, checkboxes and radios are sized in rem, so they grow with their labels; table columns' default widths scale too). A focused card grows to 1.08 with the 2px accent ring (transform only; with reduced motion it changes size without animating). The shell (sidebar, top bar, content, player chrome) keeps 5% in from every edge; the top bar paints the band above it, so rows don't scroll through the overscan area.
+- **Look.** Type ×1.5 through the root size; controls, icons and cards scale with it (switches, checkboxes and radios are sized in rem, so they grow with their labels; table columns' default widths scale too). A focused card grows to 1.08 with the 2px `--accent-text` ring (transform only; with reduced motion it changes size without animating). The shell (sidebar, top bar, content, player chrome) keeps 5% in from every edge; the top bar paints the band above it, so rows don't scroll through the overscan area.
 - **Sidebar.** The full sidebar (labels help at 10 feet), as on desktop: expanded by default at ≥ 1200 px, collapsible and remembered. Left from the leftmost element of the page reaches it; Right returns into the page.
 - **Spatial navigation** (`lib/spatialNav.ts`, in-house, ~2 KB): arrows move focus to the nearest focusable element in that direction (overlapping elements first, then the smallest gap; the center offset breaks ties). With nothing focused (a new page focuses `<main>`), the first press enters the page at its main thing: its first card, or an element marked as the way in (the details page's Play). Moves stay inside the topmost open dialog. They never happen while typing (a text field keeps Left/Right until its caret reaches the end), inside menus and listboxes (Radix moves those), or on keys a control already used. Up/Down leave a horizontal slider or a select instead of changing it. Up/Down inside a grid stay in it while the grid goes on that way: when a virtualized grid hasn't rendered the next row yet (presses outrunning rendering: a held key, a slow TV), the move waits for that row, up to a second, and absorbs presses meanwhile, instead of jumping out to the toolbar. Where nothing lies further up or down, the page scrolls instead, so text-only stretches and loading rows come into view. The focused element scrolls into view (rows sideways; vertical moves center it), smoothly unless reduced motion. Outside 10-foot mode arrows only move between the cards of a row (`data-nav-group="row"`, sideways) or a grid (`"grid"`), and Tab moves between sections.
 - **Focus is never lost.** When the focused element leaves the page (a list re-rendered or virtualized it away), its nearest neighbor gets focus, or `<main>`; never `<body>`. Dialogs return focus to what opened them; menus to the card. Back to a list puts focus back on the card or link you left from, as well as the scroll position.
@@ -775,6 +777,7 @@ Smart TVs don't update their browser engine, so the oldest supported TV sets the
 - [ ] No hard-coded colors, sizes, spacing, radii, shadows, durations or z-indexes.
 - [ ] Reused existing components; no near-duplicates created.
 - [ ] Only one primary (accent) action on the screen.
+- [ ] `--accent` only as a fill; accent text, icons and focus rings use `--accent-text` (§4.1).
 - [ ] One icon set, consistent sizes and strokes; no emoji in UI.
 
 **States**
@@ -865,3 +868,4 @@ Record every change to this document: date, what changed, why. Read it to unders
 | 2026-12-09 | v0.52: §4.1 `--on-danger`, the derived scrims, `--fade-to-bg` and `--overlay-hover`; §4.3 `--text-mono`, `--tracking-micro` and the subtitle tokens; §4.7 the loop durations; §4.8 `--z-behind` and where it may be used; §4.9.1 the sizes not listed before and the widths that scale in 10-foot mode; §4.10 the close, dismiss and row-arrow exceptions to tooltips; §6.1 Danger only for signing out *other* devices, your own Sign out plain everywhere; §11 the quoted copy doesn't say "we"; §14 a glossary of one term per concept | Review findings: tokens in `tokens.css` that this document didn't list (`--z-behind` contradicted §4.8), fixed widths that didn't scale on TVs, icon buttons without tooltips and no stated reason, Sign out styled differently in different places, and copy mixing "owner", "an admin" and "administrator" |
 | 2026-12-11 | v0.53: §6.11 plugin results the viewer's libraries have are left out; the section keeps loading until the server has said which, a section left with none isn't shown, and a failed lookup shows every result | [Slot results name the title they are](docs/decisions.md#slot-results-name-the-title-they-are): a title in the library mustn't be listed a second time, and rows mustn't flash |
 | 2026-12-22 | v0.54: §5.1 TruckBed's mark is the project's logo: the fox alone on a dark square where it is small; §11.1 the signed-out pages and first-run setup draw the whole mark | The project has a logo, and the truck isn't legible at the sidebar's and the browser tab's sizes |
+| 2026-12-22 | v0.55: §4.1 the default theme's accent is the logo's red `#D40000`, a fill only, and the new `--accent-text` carries the accent as text, icons and focus rings; §4.2 seventeen colors, the Amber theme, `--accent` ≥ 3:1 and `--accent-text` ≥ 4.5:1; §12.2 pull-to-refresh, §12.3 the focus ring, §12.4 a focused card and §19 follow | [The accent is a fill and a text color](docs/decisions.md#the-accent-is-a-fill-and-a-text-color): the default theme matches the logo, and one red can't both be read on dark surfaces and carry a white label |

@@ -30,8 +30,16 @@
       ]
     },
     {
-      "least": 4.5,
+      "least": 3,
       "text": "accent",
+      "on": [
+        "bg",
+        "surface1"
+      ]
+    },
+    {
+      "least": 4.5,
+      "text": "accentText",
       "on": [
         "bg",
         "surface1",

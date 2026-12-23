@@ -302,7 +302,7 @@ A page is one HTML document its route answers (`text/html`, UTF-8, at most 2 MiB
 | `truckbed.navigate(to)` | Opens a place in the app: a path starting with a single `/` (`/search?q=dune`). Anything else is refused. |
 | `truckbed.toast(message, kind?)` | Shows a short message (`kind`: `"info"`, or `"error"`), 1-200 characters, as text. At most 5 in 10 seconds; more are refused. |
 | `truckbed.back()` | Does what the remote's Back does: closes an open menu or dialog, else goes back. |
-| `truckbed.theme` | `{ colorScheme, tokens }`: `"dark"` or `"light"`, and the app's design tokens with the values it wears now (colors, type, spacing, radii: `--bg`, `--text-1`, `--accent`, `--text-body`, `--space-4`, `--radius-md`, …). |
+| `truckbed.theme` | `{ colorScheme, tokens }`: `"dark"` or `"light"`, and the app's design tokens with the values it wears now (colors, type, spacing, radii: `--bg`, `--text-1`, `--accent`, `--text-body`, `--space-4`, `--radius-md`, …). `--accent` is a fill; text, icons and focus rings in the accent use `--accent-text`. |
 | `truckbed.onTheme(listener)` | Calls `listener(theme)` whenever the app's theme, its 10-foot mode or its language changes. Returns a function that stops it. |
 | `truckbed.locale`, `truckbed.tv` | The app's language (`en`) and whether its 10-foot mode is on. |
 

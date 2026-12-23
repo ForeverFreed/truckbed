@@ -49,6 +49,7 @@
   --accent: #9a5b00;
   --accent-hover: #7f4a00;
   --on-accent: #ffffff;
+  --accent-text: #9a5b00;
   --success: #1f7a4d;
   --warning: #8a6100;
   --danger: #c0392f;
@@ -72,6 +73,7 @@
   --accent: #f0b048;
   --accent-hover: #f6c069;
   --on-accent: #1a1a1a;
+  --accent-text: #f0b048;
   --success: #6fcf97;
   --warning: #e6b955;
   --danger: #f58b81;
@@ -92,9 +94,10 @@
   --text-1: #e9e9ec;
   --text-2: #9c9ca6;
   --text-3: #6a6a74;
-  --accent: #e8a23a;
-  --accent-hover: #f0b358;
-  --on-accent: #141414;
+  --accent: #d40000;
+  --accent-hover: #e01b1b;
+  --on-accent: #ffffff;
+  --accent-text: #e9e9ec;
   --success: #4caf7a;
   --warning: #d9a441;
   --danger: #e05a4f;
@@ -118,6 +121,7 @@
   --accent: #8f4a12;
   --accent-hover: #773c0c;
   --on-accent: #fff8ec;
+  --accent-text: #8f4a12;
   --success: #2f6f3f;
   --warning: #84590a;
   --danger: #b23a2a;
@@ -141,6 +145,7 @@
   --accent: #5fb3e8;
   --accent-hover: #82c5f0;
   --on-accent: #06131f;
+  --accent-text: #5fb3e8;
   --success: #4fbf8b;
   --warning: #e0b04a;
   --danger: #ea6a62;
@@ -164,11 +169,36 @@
   --accent: #7fcf7a;
   --accent-hover: #9bdc96;
   --on-accent: #08170a;
+  --accent-text: #7fcf7a;
   --success: #58c98e;
   --warning: #dcb14a;
   --danger: #e8695f;
   --danger-text: #f08078;
   --info: #6fb0d8;
+  --backdrop: none;
+  --backdrop-far: none;
+}
+
+/* TruckBed Dark with an amber accent. */
+[data-theme="amber"] {
+  --bg: #0e0f11;
+  --bg-rgb: 14 15 17;
+  --surface-1: #16181b;
+  --surface-2: #1e2024;
+  --surface-3: #272a2f;
+  --border: #2e3137;
+  --text-1: #ecedee;
+  --text-2: #a1a4aa;
+  --text-3: #6b6f76;
+  --accent: #e8a23a;
+  --accent-hover: #f0b358;
+  --on-accent: #141414;
+  --accent-text: #e8a23a;
+  --success: #4caf7a;
+  --warning: #d9a441;
+  --danger: #e05a4f;
+  --danger-text: #ec6e64;
+  --info: #5b9bd5;
   --backdrop: none;
   --backdrop-far: none;
 }
@@ -193,6 +223,7 @@
   --accent: #5eead4;
   --accent-hover: #8af3e2;
   --on-accent: #04201c;
+  --accent-text: #5eead4;
   --success: #4fbf8b;
   --warning: #e0b04a;
   --danger: #ea6a62;
@@ -218,6 +249,7 @@
   --accent: #ff8a4c;
   --accent-hover: #ffa573;
   --on-accent: #1f0d04;
+  --accent-text: #ff8a4c;
   --success: #58c98e;
   --warning: #e0b04a;
   --danger: #f0675c;
@@ -241,6 +273,7 @@
   --accent: #a5b4fc;
   --accent-hover: #c0cbfd;
   --on-accent: #0b1030;
+  --accent-text: #a5b4fc;
   --success: #4fbf8b;
   --warning: #e0b04a;
   --danger: #ea6a62;

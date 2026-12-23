@@ -16,7 +16,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 | R6 | One dashboard for every setting | A typed settings registry; the dashboard is generated from it, so nothing is left out |
 | R7 | A strong plugin API, no reinstall needed | Sandboxed plugins, loaded at run time, behind a stable interface |
 | R8 | Optional email sign-up, password reset, MFA | Each one toggled by the owner, SMTP configured in the dashboard |
-| R9 | Themes | Dark with an amber accent for v1 ([`DESIGN.md`](../DESIGN.md)); every color is a semantic token, so a light theme is a second token block *(planned)* |
+| R9 | Themes | Dark with the logo's red as the accent for v1 ([`DESIGN.md`](../DESIGN.md)); every color is a semantic token, so a light theme is a second token block *(planned)* |
 | R10 | One repo for server, web, desktop, mobile and TV | Server, shared UI, generated clients and thin shells share one API contract; clients that share only the API live in their own repos |
 
 ## Overview

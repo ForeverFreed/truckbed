@@ -28,7 +28,7 @@ import "@/i18n/themes";
 
 /**
  * The theme configurator (Server → Appearance → a custom theme, DESIGN.md §4.2): a name and
- * the sixteen colors, a picture of the app in those colors that follows every change, and a
+ * the seventeen colors, a picture of the app in those colors that follows every change, and a
  * list of the text that is hard to read in them. Colors only: type, shapes and motion are the
  * app's.
  */
@@ -50,6 +50,7 @@ const LABEL = {
   accent: "admin.appearance.color.accent",
   accentHover: "admin.appearance.color.accentHover",
   onAccent: "admin.appearance.color.onAccent",
+  accentText: "admin.appearance.color.accentText",
   success: "admin.appearance.color.success",
   warning: "admin.appearance.color.warning",
   danger: "admin.appearance.color.danger",
@@ -61,7 +62,7 @@ const LABEL = {
 const GROUPS = [
   { title: "admin.appearance.group.surfaces", colors: ["bg", "surface1", "surface2", "surface3", "border"] },
   { title: "admin.appearance.group.text", colors: ["text1", "text2", "text3"] },
-  { title: "admin.appearance.group.accent", colors: ["accent", "accentHover", "onAccent"] },
+  { title: "admin.appearance.group.accent", colors: ["accent", "accentHover", "onAccent", "accentText"] },
   { title: "admin.appearance.group.status", colors: ["success", "warning", "danger", "dangerText", "info"] },
 ] as const satisfies readonly { title: string; colors: readonly ColorName[] }[];
 
@@ -187,7 +188,12 @@ function EditorForm({ theme, themes }: { theme: Theme | null; themes: Theme[] })
               <legend className={s.colorGroupTitle}>{t(group.title)}</legend>
               <div className={s.colors}>
                 {group.colors.map((color) => (
-                  <Field key={color} label={t(LABEL[color])} error={errors.colors && !isHex(draft[color]) ? t("admin.appearance.notAColor") : undefined}>
+                  <Field
+                    key={color}
+                    label={t(LABEL[color])}
+                    helper={color === "accentText" ? t("admin.appearance.colorHelp.accentText") : undefined}
+                    error={errors.colors && !isHex(draft[color]) ? t("admin.appearance.notAColor") : undefined}
+                  >
                     {(p) => (
                       <div className={s.colorRow}>
                         <input

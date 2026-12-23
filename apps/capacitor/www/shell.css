@@ -6,9 +6,10 @@
   --border: #2e3137;
   --text-1: #ecedee;
   --text-2: #a1a4aa;
-  --accent: #e8a23a;
-  --accent-hover: #f0b358;
-  --on-accent: #141414;
+  --accent: #d40000;
+  --accent-hover: #e01b1b;
+  --on-accent: #ffffff;
+  --accent-text: #ecedee;
   --warning: #d9a441;
   --danger-text: #ec6e64;
   color-scheme: dark;
@@ -94,7 +95,7 @@ input {
 
 input:focus-visible,
 .button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
 

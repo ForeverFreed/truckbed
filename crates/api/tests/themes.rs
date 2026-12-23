@@ -15,6 +15,7 @@ fn colors(ground: &str, text: &str) -> Value {
         "bg": ground, "surface1": ground, "surface2": ground, "surface3": ground,
         "border": "#808080", "text1": text, "text2": text, "text3": text,
         "accent": "#e8a23a", "accentHover": "#f0b358", "onAccent": "#141414",
+        "accentText": "#e8a23a",
         "success": "#4caf7a", "warning": "#d9a441", "danger": "#e05a4f",
         "dangerText": "#ec6e64", "info": "#5b9bd5",
     })
@@ -102,6 +103,7 @@ async fn the_catalog_lists_the_built_in_themes_then_custom_ones() {
             "paper",
             "fjord",
             "forest",
+            "amber",
             "aurora",
             "ember",
             "starfield"
@@ -126,21 +128,21 @@ async fn the_catalog_lists_the_built_in_themes_then_custom_ones() {
     assert_eq!(animated, ["aurora", "ember", "starfield"]);
     assert_eq!(catalog["server"], one("dark"));
     assert_eq!(catalog["canChoose"], true);
-    assert_eq!(catalog["allowed"].as_array().unwrap().len(), 10);
+    assert_eq!(catalog["allowed"].as_array().unwrap().len(), 11);
 
     let zebra = theme(&h, &admin, "Zebra", "#FFFFFF", "#000000").await;
     let apple = theme(&h, &admin, "apple", "#000000", "#ffffff").await;
     let catalog = h.get("/api/v1/themes", Some(&admin)).await.json_ok();
     let themes = catalog["themes"].as_array().unwrap();
-    assert_eq!(themes.len(), 12);
-    assert_eq!(themes[10]["id"], apple.as_str(), "custom themes by name");
+    assert_eq!(themes.len(), 13);
+    assert_eq!(themes[11]["id"], apple.as_str(), "custom themes by name");
     assert_eq!(
-        themes[11],
+        themes[12],
         json!({"id": zebra, "name": "Zebra", "builtin": false, "scheme": "light",
                "animated": false, "colors": colors("#ffffff", "#000000")}),
         "light because its background is; colors stored in lower case"
     );
-    assert_eq!(catalog["allowed"].as_array().unwrap().len(), 12);
+    assert_eq!(catalog["allowed"].as_array().unwrap().len(), 13);
 
     assert_eq!(
         h.get("/api/v1/themes", None).await.status,
@@ -347,7 +349,7 @@ async fn people_wear_their_own_theme_when_their_role_lets_them() {
     let catalog = async |token: &str| h.get("/api/v1/themes", Some(token)).await.json_ok();
     let c = catalog(&any).await;
     assert_eq!(c["canChoose"], true);
-    assert_eq!(c["allowed"].as_array().unwrap().len(), 11);
+    assert_eq!(c["allowed"].as_array().unwrap().len(), 12);
     let c = catalog(&few).await;
     assert_eq!(c["canChoose"], true);
     assert_eq!(
@@ -355,7 +357,7 @@ async fn people_wear_their_own_theme_when_their_role_lets_them() {
         json!(["paper", "fjord", mine]),
         "in the catalog's order"
     );
-    assert_eq!(c["themes"].as_array().unwrap().len(), 11, "all are listed");
+    assert_eq!(c["themes"].as_array().unwrap().len(), 12, "all are listed");
     let c = catalog(&none).await;
     assert_eq!(c["canChoose"], false);
     assert_eq!(c["allowed"], json!([]));

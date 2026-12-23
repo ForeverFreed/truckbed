@@ -861,6 +861,7 @@ mod tests {
             "bg": "#000000", "surface1": "#000000", "surface2": "#000000", "surface3": "#000000",
             "border": "#808080", "text1": "#ffffff", "text2": "#ffffff", "text3": "#ffffff",
             "accent": "#e8a23a", "accentHover": "#f0b358", "onAccent": "#141414",
+            "accentText": "#e8a23a",
             "success": "#4caf7a", "warning": "#d9a441", "danger": "#e05a4f",
             "dangerText": "#ec6e64", "info": "#5b9bd5",
         }))

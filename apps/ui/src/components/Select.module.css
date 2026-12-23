@@ -72,7 +72,7 @@
 
 /* Radix moves focus to the highlighted option: show the ring for keyboards and remotes. */
 .item:focus {
-  outline: var(--focus-ring) solid var(--accent);
+  outline: var(--focus-ring) solid var(--accent-text);
   outline-offset: calc(var(--focus-ring) * -1);
 }
 
@@ -84,7 +84,7 @@
   position: absolute;
   left: var(--space-3);
   display: inline-flex;
-  color: var(--accent);
+  color: var(--accent-text);
 
   [dir="rtl"] & {
     left: auto;

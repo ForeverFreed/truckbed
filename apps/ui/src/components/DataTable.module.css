@@ -130,7 +130,7 @@
 
 .resize:hover::after,
 .resize:focus::after {
-  background: var(--accent);
+  background: var(--accent-text);
 }
 
 .body {
@@ -151,7 +151,7 @@
 }
 
 .bodyRow:focus {
-  outline: var(--focus-ring) solid var(--accent);
+  outline: var(--focus-ring) solid var(--accent-text);
   outline-offset: calc(var(--focus-ring) * -1);
 }
 

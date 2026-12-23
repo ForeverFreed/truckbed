@@ -108,7 +108,7 @@
 }
 
 .navLink[aria-current="page"] svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .navLabel {
@@ -211,7 +211,7 @@
 .clearLink {
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
   text-decoration: underline;
   cursor: pointer;

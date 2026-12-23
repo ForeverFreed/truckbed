@@ -83,13 +83,13 @@ test("search finds a setting and focuses it", async ({ page }) => {
   await expect(page.getByText("No settings match “zzzz-nothing”")).toBeVisible();
 });
 
-/** The focused element's outline, with what it is (DESIGN.md §12.3: 2px accent, solid). */
+/** The focused element's outline, with what it is (DESIGN.md §12.3: 2px `--accent-text`, solid). */
 const focusRing = (page: Page) =>
   page.evaluate(() => {
     const el = document.activeElement;
     if (!el) return "nothing focused";
     const css = getComputedStyle(el);
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent-text").trim();
     const probe = document.createElement("i");
     probe.style.color = accent;
     document.body.append(probe);
