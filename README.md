@@ -140,7 +140,7 @@ Day-to-day work uses a host toolchain; what depends on the machine runs in a Doc
 - `cargo-deny` at the version `ARG CARGO_DENY` pins in `dev/Dockerfile` (`cargo install --locked cargo-deny@<version>`);
 - Docker, for the image part only. ffmpeg, cargo-about and Chromium stay in the image.
 
-The host builds into `target/`, the container into `dev/state/target`; dev data, caches and sample media live in `dev/state/`.
+The host builds into `target/`, the container into `dev/state/target`; dev data, caches and sample media live in `dev/state/`. A check that passes ends by deleting build output no build has used for a week from its build folder (`dev/scripts/prune-target.sh`).
 
 ```sh
 dev/truckbed check quick # on the host, no Docker, about 40 s warm: fmt, clippy (Linux and Windows), licenses, plugins, tests, codegen drift, UI typecheck/lint/build. For each commit

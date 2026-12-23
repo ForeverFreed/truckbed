@@ -9,6 +9,8 @@
 #   check.sh          both parts, one after the other, in the dev container.
 # The full check, what must pass before a push, is `dev/truckbed check`: the quick check on the
 # host, then the image part in the dev container.
+# A part that passes ends by deleting build output no build has used for a week
+# (dev/scripts/prune-target.sh), so the build folder doesn't keep every old version of every crate.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -137,19 +139,27 @@ image_part() {
     dev/scripts/ui-e2e.sh
 }
 
+prune() {
+    step "build output no build has used for a week"
+    dev/scripts/prune-target.sh
+}
+
 case "$mode" in
     quick)
         quick_part
+        prune
         skipped "tests that need real tools, third-party license notices, UI end-to-end (the dev image part: dev/truckbed check image, or the specs your change touches: dev/truckbed ui-e2e tests/<spec>.ts)"
         step "quick check passed (the full check runs before a push and in CI)"
         ;;
     image)
         image_part
+        prune
         step "dev image part passed"
         ;;
     full)
         quick_part
         image_part
+        prune
         step "all checks passed"
         ;;
 esac

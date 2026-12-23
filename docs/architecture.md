@@ -187,6 +187,7 @@ truckbed/
 - **One version per tool:** the quick check compares the Rust and Node pins with the `FROM` lines of `dev/Dockerfile` and `docker/Dockerfile` and fails when they differ.
 - **`dev/truckbed check quick`** runs on the host: fmt, clippy (for Linux, and for the Windows target so `cfg(windows)` code is linted), dependency licenses, plugin builds, tests, codegen drift, UI typecheck, lint, build and size report. It gates each commit.
 - **`dev/truckbed check image`** runs in the dev image and builds what it uses: the `#[ignore]`d tests that run the real ffmpeg, ffprobe and plugins, the license notices, and the end-to-end tests (a real Chromium 85 smoke, Playwright with axe, layout and pixel baselines). **`dev/truckbed check`** is both, in that order, and gates a push.
+- **Build folders are pruned:** a check that passes ends with `dev/scripts/prune-target.sh`, which deletes build output no build has used for a week. Cargo never deletes what it built for an older dependency version, toolchain or profile, so the folders would only grow.
 - **The end-to-end run has a hosted runner's shape wherever it runs:** 4 Playwright workers, and the server and browsers held to 4 CPUs. The tiers run in parallel against one server; tests that change that server for everyone (`*.alone.spec.ts`) run afterwards, one at a time.
 - **The release image** (`docker/Dockerfile`) compiles the dependencies as a layer of their own (cargo-chef), so a rebuild after a code or UI change only compiles the workspace's crates.
 - **CI** (`.github/workflows/ci.yml`):
