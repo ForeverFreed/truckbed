@@ -290,6 +290,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **History and statistics** keep a missing title's entries and list them by name, without a link, as they do for a title that left the library.
 - **The owner is told:** the dashboard's problems list says how many titles of a library are missing.
 - **A title keeps its identity when its file changes.** An episode is its series, season and episode number, so a better copy under another name is the same episode. It is its path when the name has no number, or when two files in a season claim the same number: those stay two titles. When a scan would give a title another identity (a movie folder that gains a second file), the title follows its file.
+- **Library folders don't overlap** *(planned)*. Saving a library refuses a folder that equals, contains or lies inside a folder of any library: a file belongs to one library, and overlapping libraries took each other's files at every scan. An overlap that exists already is listed as a problem until it is changed.
+- **A folder taken out of a library** *(planned)* is treated like files that vanished: its titles are hidden at the next scan and deleted 30 days later, and putting the folder back in time brings them back with their watch state.
 - **Rejected:** deleting at once behind stricter checks only (a pool that lost a disk still looks like a folder with fewer files), and a setting for the period.
 
 ### Only ffprobe's verdict marks a file unreadable
@@ -347,6 +349,10 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **No reaching past yourself:** nobody creates, edits, deletes or hands out (to an account or an invite) a role with a permission they don't hold, or changes, deletes, signs out or resets an account whose role has one. Nobody outside the Admin role changes their own role.
 - **The last admin:** at least one enabled account stays in the Admin role. The check and the write are one database transaction, as are the role checks above.
 - **A role in use stays:** a role with accounts or invites can't be deleted; move them first.
+- **Settings are granted per area** *(planned)*. The server gives control to its owner, so `manage_settings` becomes a list of areas instead of one switch: Server (with restart), Sign-in, Email, Library, Metadata, Transcoding, Playback, Plugins, Metrics, Logs, Notifications and Appearance (themes and branding). A role holds each area or not; the Admin role holds all of them.
+- **What follows from an area** *(planned)*: each settings route, page and menu entry asks for its own area. Import and export of the settings file cover only the areas the caller holds, and a file's plugin tables need `manage_plugins`, are checked against the plugin's schema and go into the settings log. The problems list and the hardware report are open to anyone with an area.
+- **Areas that reach further are marked** *(planned)* in the role editor: Email and Sign-in (a reset link for any account), Server (the public address and trusted proxies) and Transcoding (the program run as ffmpeg). Nobody grants an area they don't hold. A role that has `manage_settings` when the change arrives gets every area.
+- **Rejected:** keeping one switch and documenting it as full control, and a fixed list of fields only the Admin role may change.
 - **File details off is enforced by the server.** Such a caller gets no file name, path, size, container, bitrate or probe error, no codec, HDR or channel details, and no technical facts on cards. Filter menus list no such values.
 - **Sorting or filtering by a file detail** (size, resolution, codec, HDR) answers 403 for them: the order and the matches would tell what the fields don't.
 - **What the player needs stays:** file ids, durations, chapters, each stream's index, language, title and flags, a video stream's picture size (it labels versions and bounds the quality menu) and a subtitle's format. The playback answer is the same for everyone and names no file.
@@ -517,6 +523,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Motion:** an animated theme moves the background behind the page and nothing else: cards, panels and text stay still. It may animate more than opacity and transform. On TVs and with reduced motion it falls back to a still variant.
 - **Custom themes** change colors only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with `manage_settings` makes them; they are server-wide and can be offered to roles like built-in ones.
 - **Match device:** the server's theme, and a user's, is either one theme or a pair, one dark and one light, that follows the device's light or dark setting.
+- **Four built-in themes** *(planned)*: seven of the eleven are taken out before the first release, so a change to the look has four themes to hold in. Which four stay is not decided. A server, account or role that names a removed theme falls back to the default; custom themes are untouched.
 - **Per role:** whether its users choose their own theme, and which themes they may pick. The server's theme is what everyone else sees, signed-out pages included.
 - **Stored in the database, not `truckbed.toml`:** the server's theme names custom themes, which are database rows, and changes without a restart. Open clients pick up a change to the server's theme, a custom theme or a role's rule without a reload.
 - **Rejected:** requiring animated themes to run on Chromium 85 TVs; themes limited to colors, fonts and shapes; users making private themes; radius and font choices in the configurator; animation on controls or page transitions.
@@ -582,6 +589,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-04*
 
+- **Out of the tree until after the first release** *(planned)*: the shell, its dev entry point and its image are removed and kept at the tag `archive/android-shell`, to be picked up again when the server has a release. The web UI's `Player` and platform interfaces stay.
 - **What it is:** `apps/capacitor` holds the Android app: a bundled server picker, the server's UI in a WebView, and Media3 behind `Player`, drawn below the transparent page. The chosen server is the app's origin, so only its pages get the bridge, and switching servers restarts the activity.
 - **Plain http:// is allowed** to any server, because most self-hosted servers have nothing else on a home network. The picker warns, and asks again, before connecting over http:// to an address that isn't private (private and link-local ranges, 100.64.0.0/10, names without a dot, home-network suffixes).
 - **Rejected:** HTTPS only (most home servers couldn't be reached), and http:// everywhere without a warning (a password sent in the clear across the internet with nothing said).
@@ -633,6 +641,10 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** a commit needs `dev/truckbed check quick` (everything except the real-tool tests, the license notices and the browser tests; it runs on the host) plus the browser specs the change touches. The full `dev/truckbed check` (the quick check, then `check image` in the dev image) runs before a push, and CI runs the same two parts.
 - **Why:** the browser suite is most of the full check's time whatever changed, and commits are pushed in batches, so running it per commit bought little.
 - **Consequences:** a regression only the browser tests or the real-tool tests see can sit in local commits until the push. Find it then and fix it in a new commit.
+- **The Windows lint needs no setup from contributors** *(planned)*: the quick check runs it when the Windows target and its C compiler are installed and says that it was skipped when they aren't. The dev image part and CI always run it.
+- **Contributors run the quick check** *(planned)*; CI runs the dev image part on the pull request. The full check before a push stays the maintainer's rule.
+- **Docs-only changes get a small CI job** *(planned)*: spelling, and the test that every setting's help link names a heading that exists.
+- **The pixel comparison gets an explicit per-pixel threshold** *(planned)*, low enough that a wrong background, accent or text color fails, shown by a test that changes one.
 
 ### Host toolchain
 
