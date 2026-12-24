@@ -1,9 +1,6 @@
 //! Series-level playback choices and next-episode selection.
 
-use axum::{
-    Json,
-    extract::{Path, State},
-};
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use truckbed_core::model::ItemKind;
 use truckbed_db::{items, series};
@@ -13,6 +10,7 @@ use super::items::visible_item;
 use crate::{
     dto::ItemSummaryDto,
     error::{ApiError, ApiResult},
+    extract::{Json, Path},
     state::{AppState, CurrentUser},
 };
 
@@ -83,7 +81,13 @@ async fn series_for(
 /// First unwatched episode of a series, or the episode following an episode, across seasons.
 #[utoipa::path(get, path = "/items/{id}/next-episode", tag = "playback",
     params(("id" = i64, Path, description = "Series or episode id")),
-    responses((status = 200, body = NextEpisodeResponse), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = NextEpisodeResponse),
+        (status = 400, description = "Not a series or an episode", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn next_episode(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -104,7 +108,13 @@ pub async fn next_episode(
 /// Read this user's remembered audio and subtitle choices for a series or episode.
 #[utoipa::path(get, path = "/items/{id}/track-preferences", tag = "playback",
     params(("id" = i64, Path, description = "Series or episode id")),
-    responses((status = 200, body = TrackPreferencesResponse), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = TrackPreferencesResponse),
+        (status = 400, description = "Not a series or an episode", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn get_track_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -121,7 +131,13 @@ pub async fn get_track_preferences(
 /// Save track identities for this user and series; null subtitle means subtitles off.
 #[utoipa::path(put, path = "/items/{id}/track-preferences", tag = "playback", request_body = SeriesTrackPreferences,
     params(("id" = i64, Path, description = "Series or episode id")),
-    responses((status = 200, body = TrackPreferencesResponse), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = TrackPreferencesResponse),
+        (status = 400, description = "An unreadable body, or not a series or an episode", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn put_track_preferences(
     State(state): State<AppState>,
     current: CurrentUser,

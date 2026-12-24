@@ -2,10 +2,8 @@
 
 use std::path::{Path as FsPath, PathBuf};
 
-use axum::Json;
 use axum::body::Body;
-use axum::extract::rejection::{JsonRejection, QueryRejection};
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tower::ServiceExt;
@@ -23,6 +21,7 @@ use crate::dto::{
     SortField, SortOrder, StopReason, StreamParams, UserDataDto, file_details_hidden, summaries,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
 
 /// Loads an item the user may see, or 404 (also for items in libraries they can't access,
@@ -41,7 +40,13 @@ pub(crate) async fn visible_item(
 /// Top-level items (movies or series) of a library, sorted and paged.
 #[utoipa::path(get, path = "/libraries/{id}/items", tag = "items",
     params(("id" = i64, Path, description = "Library id"), ListItemsParams),
-    responses((status = 200, body = ItemPage), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = ItemPage),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "Sorting or filtering by file details, which your role hides", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_items(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -63,8 +68,13 @@ pub async fn list_items(
 /// Takes the same parameters as the items list; `limit` and `offset` are ignored.
 #[utoipa::path(get, path = "/libraries/{id}/items/ids", tag = "items",
     params(("id" = i64, Path, description = "Library id"), ListItemsParams),
-    responses((status = 200, body = ItemIds), (status = 400, body = truckbed_core::ApiErrorBody),
-        (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = ItemIds),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "Sorting or filtering by file details, which your role hides", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_item_ids(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -81,8 +91,13 @@ pub async fn list_item_ids(
 /// items list; the sort, `genre`, `noGenre`, `limit` and `offset` don't change the answer.
 #[utoipa::path(get, path = "/libraries/{id}/items/genres", tag = "items",
     params(("id" = i64, Path, description = "Library id"), ListItemsParams),
-    responses((status = 200, body = GenreSections), (status = 400, body = truckbed_core::ApiErrorBody),
-        (status = 403, body = truckbed_core::ApiErrorBody), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = GenreSections),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn genre_sections(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -208,7 +223,12 @@ fn sort_by(field: SortField) -> SortBy {
 /// The values a library's filter menus can offer (only those present in it).
 #[utoipa::path(get, path = "/libraries/{id}/filters", tag = "items",
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 200, body = LibraryFilterOptions), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = LibraryFilterOptions),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn filter_options(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -242,7 +262,13 @@ pub async fn filter_options(
 /// Titles like this one (shared genres), for the details page's “More like this” row.
 #[utoipa::path(get, path = "/items/{id}/similar", tag = "items",
     params(("id" = i64, Path, description = "Item id"), HomeParams),
-    responses((status = 200, body = [ItemSummaryDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [ItemSummaryDto]),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn similar(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -265,7 +291,12 @@ pub async fn similar(
 /// Everything about one item, including its files and streams.
 #[utoipa::path(get, path = "/items/{id}", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = ItemDetailDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = ItemDetailDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn get_item(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -324,7 +355,12 @@ pub async fn get_item(
 /// Seasons of a series, or episodes of a season.
 #[utoipa::path(get, path = "/items/{id}/children", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = [ChildItemDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [ChildItemDto]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn children(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -353,7 +389,12 @@ fn library_scope(current: &CurrentUser, library_id: Option<i64>) -> ApiResult<Op
 /// bound it: at most that many, played within that many weeks. `limit` can ask for fewer,
 /// not more.
 #[utoipa::path(get, path = "/items/resume", tag = "items", params(HomeParams),
-    responses((status = 200, body = [ItemSummaryDto])))]
+    responses(
+        (status = 200, body = [ItemSummaryDto]),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn resume(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -378,7 +419,12 @@ pub async fn resume(
 
 /// Recently added movies and series.
 #[utoipa::path(get, path = "/items/latest", tag = "items", params(HomeParams),
-    responses((status = 200, body = [ItemSummaryDto])))]
+    responses(
+        (status = 200, body = [ItemSummaryDto]),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn latest(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -398,7 +444,12 @@ pub async fn latest(
 /// Movies, series and episodes matching a title search, across the libraries the user can
 /// see.
 #[utoipa::path(get, path = "/search", tag = "items", params(SearchParams),
-    responses((status = 200, body = [ItemSummaryDto])))]
+    responses(
+        (status = 200, body = [ItemSummaryDto]),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn search(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -433,13 +484,17 @@ fn match_provider_ok(provider: &str) -> bool {
 /// the user can see: for each, in order, the id of the movie or series, or null. Lets a
 /// plugin's results leave out titles the library has.
 #[utoipa::path(post, path = "/items/match", tag = "items", request_body = MatchRequest,
-    responses((status = 200, body = MatchResult), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = MatchResult),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn match_items(
     State(state): State<AppState>,
     current: CurrentUser,
-    req: Result<Json<MatchRequest>, JsonRejection>,
+    Json(req): Json<MatchRequest>,
 ) -> ApiResult<Json<MatchResult>> {
-    let Json(req) = req.map_err(|e| ApiError::bad_request(e.body_text()))?;
     if req.items.len() > MATCH_MAX_ITEMS {
         return Err(ApiError::bad_request(format!(
             "at most {MATCH_MAX_ITEMS} titles at once"
@@ -490,7 +545,17 @@ fn bucket(width: u32) -> u32 {
 /// immutable and cached for a year.
 #[utoipa::path(get, path = "/items/{id}/images/{kind}", tag = "items",
     params(("id" = i64, Path, description = "Item id"), ("kind" = ImageKind, Path, description = "Image kind"), ImageParams),
-    responses((status = 200, description = "The image", content_type = "image/*"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, description = "The image", content_type = "image/*"),
+        (status = 206, description = "Partial content", content_type = "image/*"),
+        (status = 304, description = "The client's copy is current"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
+        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
+    ))]
 pub async fn image(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -603,14 +668,19 @@ pub(crate) async fn serve_file(path: &FsPath, request: Request<Body>) -> ApiResu
     responses(
         (status = 200, description = "The file", content_type = "video/*"),
         (status = 206, description = "Partial content", content_type = "video/*"),
+        (status = 304, description = "The client's copy is current"),
         (status = 400, description = "No `session`", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, description = "No such item or file, or no live direct-play session of the caller for it", body = truckbed_core::ApiErrorBody),
+        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
+        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
     ))]
 pub async fn stream(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<i64>,
-    params: Result<Query<StreamParams>, QueryRejection>,
+    params: ApiResult<Query<StreamParams>>,
     request: Request<Body>,
 ) -> ApiResult<Response> {
     let item = visible_item(&state, &current, id).await?;
@@ -619,7 +689,7 @@ pub async fn stream(
             "only movies and episodes can be played",
         ));
     }
-    let Query(params) = params.map_err(|e| ApiError::bad_request(e.body_text()))?;
+    let Query(params) = params?;
     // A converted or repackaged playback doesn't open the original: it may be converted to
     // fit the remote bitrate limit.
     let playback = state
@@ -646,7 +716,13 @@ pub async fn stream(
 /// not, and on pause, resume and stop).
 #[utoipa::path(post, path = "/items/{id}/progress", tag = "playback", request_body = ProgressRequest,
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = ProgressDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = ProgressDto),
+        (status = 400, description = "An unreadable body, or an item that isn't a movie or an episode", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn progress(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -740,7 +816,12 @@ async fn set_played(
 /// Marks an item watched. For a series or season: every episode in it.
 #[utoipa::path(post, path = "/items/{id}/played", tag = "playback",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = UserDataDto)))]
+    responses(
+        (status = 200, body = UserDataDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn mark_played(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -752,7 +833,12 @@ pub async fn mark_played(
 /// Marks an item unwatched. For a series or season: every episode in it.
 #[utoipa::path(delete, path = "/items/{id}/played", tag = "playback",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 200, body = UserDataDto)))]
+    responses(
+        (status = 200, body = UserDataDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn mark_unplayed(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -765,7 +851,12 @@ pub async fn mark_unplayed(
 /// permission.
 #[utoipa::path(post, path = "/items/{id}/refresh", tag = "items",
     params(("id" = i64, Path, description = "Item id")),
-    responses((status = 202, description = "Refresh queued"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 202, description = "Refresh queued"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn refresh(
     State(state): State<AppState>,
     ManageLibraries(manager): ManageLibraries,
@@ -804,7 +895,12 @@ fn failure(id: i64, e: &ApiError) -> BulkFailure {
 
 /// Marks many items watched or unwatched. Carries on past items that fail and lists them.
 #[utoipa::path(post, path = "/items/bulk/played", tag = "playback", request_body = BulkPlayedRequest,
-    responses((status = 200, body = BulkResult), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = BulkResult),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn bulk_played(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -824,7 +920,12 @@ pub async fn bulk_played(
 /// Re-fetches metadata for many items. Carries on past items that fail. Needs the
 /// `manage_libraries` permission.
 #[utoipa::path(post, path = "/items/bulk/refresh", tag = "items", request_body = BulkIdsRequest,
-    responses((status = 200, body = BulkResult), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = BulkResult),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn bulk_refresh(
     State(state): State<AppState>,
     ManageLibraries(manager): ManageLibraries,

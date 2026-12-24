@@ -1,8 +1,7 @@
 //! Themes: the built-in and custom themes, the server's theme, and the theme each person
 //! sees. Custom themes and the server's theme need the `manage_settings` permission.
 
-use axum::Json;
-use axum::extract::{FromRef, FromRequestParts, Path, State};
+use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use truckbed_core::events::Event;
@@ -16,6 +15,7 @@ use crate::dto::{
     UpdateThemeRequest, UserPreferences,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, CurrentUser, ManageSettings};
 
 /// The signed-in user, or nobody: for routes that also answer signed-out clients.
@@ -158,6 +158,7 @@ pub async fn get_appearance(
     responses(
         (status = 200, body = ThemeChoice),
         (status = 400, description = "A theme that doesn't exist, or a pair that isn't one dark and one light theme", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn put_appearance(
@@ -179,7 +180,11 @@ pub async fn put_appearance(
 
 /// Every theme, the server's theme, and which themes you may pick for yourself.
 #[utoipa::path(get, path = "/themes", tag = "users",
-    responses((status = 200, body = ThemeCatalog), (status = 401, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = ThemeCatalog),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_themes(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -208,6 +213,7 @@ pub async fn list_themes(
     responses(
         (status = 201, body = ThemeDto),
         (status = 400, description = "A bad name or color, or main text that can't be read on its background", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken (`conflict`), or the server has as many custom themes as it keeps (`theme_limit`)", body = truckbed_core::ApiErrorBody),
     ))]
@@ -233,6 +239,7 @@ pub async fn create_theme(
     responses(
         (status = 200, body = ThemeDto),
         (status = 400, description = "A bad name or color, or main text that can't be read on its background", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken, or the theme is built in", body = truckbed_core::ApiErrorBody),
@@ -263,6 +270,7 @@ pub async fn update_theme(
     params(("id" = String, Path, description = "A custom theme's id, e.g. `custom-3`")),
     responses(
         (status = 204, description = "Deleted"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The theme is built in", body = truckbed_core::ApiErrorBody),

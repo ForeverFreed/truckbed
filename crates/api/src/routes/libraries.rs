@@ -3,8 +3,7 @@
 
 use std::path::PathBuf;
 
-use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
 use truckbed_core::model::Permission;
@@ -18,11 +17,16 @@ use crate::dto::{
     TaskPhase, UpdateLibraryRequest,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
 
 /// Libraries the signed-in user can see.
 #[utoipa::path(get, path = "/libraries", tag = "libraries",
-    responses((status = 200, body = [LibraryDto])))]
+    responses(
+        (status = 200, body = [LibraryDto]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_libraries(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -40,7 +44,12 @@ pub async fn list_libraries(
 
 #[utoipa::path(get, path = "/libraries/{id}", tag = "libraries",
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 200, body = LibraryDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = LibraryDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn get_library(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -114,7 +123,12 @@ impl From<SaveError> for ApiError {
 /// Adds a library and starts scanning it. Refused with `library_folder_overlaps` when one of
 /// its folders is, contains or lies inside another of them or a folder of any library.
 #[utoipa::path(post, path = "/libraries", tag = "libraries", request_body = CreateLibraryRequest,
-    responses((status = 201, body = LibraryDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 201, body = LibraryDto),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn create_library(
     State(state): State<AppState>,
     _manager: ManageLibraries,
@@ -143,7 +157,13 @@ pub async fn create_library(
 /// of any other library.
 #[utoipa::path(patch, path = "/libraries/{id}", tag = "libraries", request_body = UpdateLibraryRequest,
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 200, body = LibraryDto), (status = 400, body = truckbed_core::ApiErrorBody), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = LibraryDto),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn update_library(
     State(state): State<AppState>,
     _manager: ManageLibraries,
@@ -172,7 +192,12 @@ pub async fn update_library(
 /// Removes a library and everything in it from TruckBed. Files on disk are untouched.
 #[utoipa::path(delete, path = "/libraries/{id}", tag = "libraries",
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 204, description = "Deleted"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn delete_library(
     State(state): State<AppState>,
     _manager: ManageLibraries,
@@ -189,7 +214,13 @@ pub async fn delete_library(
 /// Queues a scan of one library.
 #[utoipa::path(post, path = "/libraries/{id}/scan", tag = "libraries",
     params(("id" = i64, Path, description = "Library id"), ScanParams),
-    responses((status = 202, description = "Scan queued"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 202, description = "Scan queued"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn scan_library(
     State(state): State<AppState>,
     _manager: ManageLibraries,
@@ -205,7 +236,12 @@ pub async fn scan_library(
 
 /// Queues a scan of every library.
 #[utoipa::path(post, path = "/libraries/scan", tag = "libraries", params(ScanParams),
-    responses((status = 202, description = "Scans queued")))]
+    responses(
+        (status = 202, description = "Scans queued"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn scan_all(
     State(state): State<AppState>,
     _manager: ManageLibraries,
@@ -226,7 +262,11 @@ pub async fn scan_all(
 
 /// What the library workers are doing: scans, and the index of the files.
 #[utoipa::path(get, path = "/libraries/activity", tag = "libraries",
-    responses((status = 200, body = LibraryActivity)))]
+    responses(
+        (status = 200, body = LibraryActivity),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn activity(
     State(state): State<AppState>,
     _manager: ManageLibraries,
@@ -237,7 +277,11 @@ pub async fn activity(
 /// Pauses the library index. The file being read is dropped at once and read again after a
 /// resume. Scans, metadata and playback carry on; the pause survives a restart.
 #[utoipa::path(post, path = "/libraries/index/pause", tag = "libraries",
-    responses((status = 200, body = LibraryActivity)))]
+    responses(
+        (status = 200, body = LibraryActivity),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn pause_index(
     State(state): State<AppState>,
     _manager: ManageLibraries,
@@ -248,7 +292,11 @@ pub async fn pause_index(
 
 /// Resumes the library index.
 #[utoipa::path(post, path = "/libraries/index/resume", tag = "libraries",
-    responses((status = 200, body = LibraryActivity)))]
+    responses(
+        (status = 200, body = LibraryActivity),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn resume_index(
     State(state): State<AppState>,
     _manager: ManageLibraries,
@@ -305,7 +353,12 @@ pub(crate) async fn activity_now(state: &AppState) -> ApiResult<LibraryActivity>
 
 /// Lists folders on the server, for picking library paths.
 #[utoipa::path(get, path = "/system/directories", tag = "system", params(DirectoryParams),
-    responses((status = 200, body = DirectoryListing), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = DirectoryListing),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn directories(
     _manager: ManageLibraries,
     Query(params): Query<DirectoryParams>,

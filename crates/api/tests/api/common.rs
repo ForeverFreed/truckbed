@@ -1,5 +1,6 @@
 //! The harness the API tests share: the router over an in-memory database, request helpers
-//! that keep the status with the body, and a polling helper for background work.
+//! that keep the status with the body and hold it to the contract, and a polling helper for
+//! background work.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -300,7 +301,8 @@ impl Harness {
         Self::builder().build().await
     }
 
-    /// Sends a request with any body.
+    /// Sends a request with any body. A status the contract doesn't list for the operation
+    /// that answered fails the test.
     pub async fn send_body(
         &self,
         method: Method,
@@ -309,7 +311,7 @@ impl Harness {
         body: Body,
         extra: &[(&str, &str)],
     ) -> Resp {
-        let mut req = Request::builder().method(method).uri(uri);
+        let mut req = Request::builder().method(method.clone()).uri(uri);
         if let Some(token) = auth {
             req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
@@ -323,6 +325,7 @@ impl Harness {
             .await
             .unwrap();
         let status = response.status();
+        crate::contract::check_status(&method, uri, status);
         let headers = response.headers().clone();
         let body = response
             .into_body()

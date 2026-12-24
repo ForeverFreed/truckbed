@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use futures::Stream;
 use serde::Deserialize;
@@ -25,13 +24,19 @@ use utoipa::IntoParams;
 
 use crate::dto::{LogParams, Problem, Severity};
 use crate::error::ApiResult;
+use crate::extract::{Json, Query};
 use crate::routes::{libraries, playback};
 use crate::state::{AppState, CurrentUser, ManageSettings};
 
 /// Recent server log lines, oldest first (the server keeps the last few thousand in memory).
 /// Needs the `manage_settings` permission.
 #[utoipa::path(get, path = "/system/logs", tag = "system", params(LogParams),
-    responses((status = 200, body = [LogLine]), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [LogLine]),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn logs(
     State(state): State<AppState>,
     _manager: ManageSettings,
@@ -48,7 +53,11 @@ pub async fn logs(
 /// Server-wide problems to act on, worst first. Empty when all is well. Needs the
 /// `manage_settings` permission.
 #[utoipa::path(get, path = "/system/problems", tag = "system",
-    responses((status = 200, body = [Problem]), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [Problem]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn problems(
     State(state): State<AppState>,
     _manager: ManageSettings,
@@ -295,7 +304,9 @@ pub struct EventParams {
 #[utoipa::path(get, path = "/events", tag = "system", params(EventParams),
     responses(
         (status = 200, description = "An event stream", content_type = "text/event-stream"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn events(
     State(state): State<AppState>,

@@ -2,8 +2,7 @@
 //! what happens. Needs the `manage_settings` permission. Delivery is
 //! `truckbed_notifications`'; a destination's secret is write-only here.
 
-use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use truckbed_core::model::{DestinationKind, NotificationEvent};
 use truckbed_db::notifications::{self as db, Destination, DestinationFields};
@@ -13,6 +12,7 @@ use crate::dto::{
     NotificationTestResult, UpdateDestinationRequest,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, ManageSettings};
 
 fn dto(state: &AppState, d: Destination) -> NotificationDestination {
@@ -170,6 +170,7 @@ async fn find(state: &AppState, id: i64) -> ApiResult<Destination> {
 #[utoipa::path(get, path = "/notifications/destinations", tag = "settings",
     responses(
         (status = 200, body = [NotificationDestination]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn list_destinations(
@@ -187,6 +188,7 @@ pub async fn list_destinations(
     responses(
         (status = 201, body = NotificationDestination),
         (status = 400, description = "Something its kind needs is missing or wrong", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken, or `destination_limit`", body = truckbed_core::ApiErrorBody),
     ))]
@@ -227,6 +229,7 @@ pub async fn create_destination(
     responses(
         (status = 200, body = NotificationDestination),
         (status = 400, description = "Something its kind needs is missing or wrong, or `secret_required`: `serverUrl` changed and the saved token wasn't entered again", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken", body = truckbed_core::ApiErrorBody),
@@ -295,6 +298,7 @@ pub async fn update_destination(
     params(("id" = i64, Path)),
     responses(
         (status = 204, description = "Deleted"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -318,6 +322,7 @@ pub async fn delete_destination(
     params(("id" = i64, Path)),
     responses(
         (status = 200, body = NotificationTestResult),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -339,6 +344,7 @@ pub async fn test_destination(
 #[utoipa::path(get, path = "/notifications/options", tag = "settings",
     responses(
         (status = 200, body = NotificationOptions),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn notification_options(

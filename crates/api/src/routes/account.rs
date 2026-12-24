@@ -6,8 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::Extension;
-use axum::Json;
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rand::RngExt;
@@ -30,6 +29,7 @@ use crate::accounts::Pending;
 use crate::dto::LoginResponse;
 use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, CurrentUser, ManageSettings};
 
 /// Quick-connect codes work this long.
@@ -333,6 +333,7 @@ pub struct TokenRequest {
     responses(
         (status = 200, body = LoginResponse),
         (status = 204, description = "Confirmed"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`link_invalid`: unknown, used or expired", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn verify_email(
@@ -401,6 +402,7 @@ pub struct ResetRequest {
 #[utoipa::path(post, path = "/auth/password-reset", tag = "auth", security(), request_body = ResetRequest,
     responses(
         (status = 202, description = "If the account has a confirmed address, a link is on its way"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`password_reset_unavailable`", body = truckbed_core::ApiErrorBody),
         (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
@@ -516,6 +518,7 @@ pub struct MfaLoginRequest {
 #[utoipa::path(post, path = "/auth/login/mfa", tag = "auth", security(), request_body = MfaLoginRequest,
     responses(
         (status = 200, body = LoginResponse),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 401, description = "`invalid_code`, or `mfa_expired` (start again)", body = truckbed_core::ApiErrorBody),
         (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
@@ -664,6 +667,9 @@ pub struct PasskeyChallenge {
         (status = 200, body = PasskeyChallenge),
         (status = 400, description = "`passkeys_unavailable`, `no_passkeys`", body = truckbed_core::ApiErrorBody),
         (status = 401, description = "`mfa_expired`", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The request's `Origin` isn't this server", body = truckbed_core::ApiErrorBody),
+        (status = 429, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Too many sign-ins are in progress", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn passkey_start(
     State(state): State<AppState>,
@@ -767,7 +773,9 @@ fn passkey_failed() -> ApiError {
 #[utoipa::path(post, path = "/auth/passkey/finish", tag = "auth", security(), request_body = PasskeyFinishRequest,
     responses(
         (status = 200, body = LoginResponse),
-        (status = 401, description = "`passkey_failed`", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "`passkeys_unavailable`, or `bad_request`", body = truckbed_core::ApiErrorBody),
+        (status = 401, description = "`passkey_failed`, or `mfa_expired` (start again)", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The request's `Origin` isn't this server", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn passkey_finish(
     State(state): State<AppState>,
@@ -884,8 +892,10 @@ fn normalize_code(code: &str) -> String {
 #[utoipa::path(post, path = "/auth/quick-connect", tag = "auth", security(), request_body = QuickConnectRequest,
     responses(
         (status = 200, body = QuickConnectCode),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`quick_connect_disabled`", body = truckbed_core::ApiErrorBody),
         (status = 429, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Too many sign-ins are in progress", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn quick_connect_start(
     State(state): State<AppState>,
@@ -961,6 +971,7 @@ pub struct QuickConnectWaiting {
     responses(
         (status = 200, body = LoginResponse),
         (status = 202, description = "Waiting for approval", body = QuickConnectWaiting),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`quick_connect_expired`: start again", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn quick_connect_poll(
@@ -1025,6 +1036,9 @@ pub struct ApprovedDevice {
 #[utoipa::path(post, path = "/me/quick-connect", tag = "users", request_body = ApproveRequest,
     responses(
         (status = 200, body = ApprovedDevice),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`quick_connect_disabled`", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`code_not_found`", body = truckbed_core::ApiErrorBody),
         (status = 429, body = truckbed_core::ApiErrorBody),
     ))]
@@ -1091,6 +1105,8 @@ pub struct TestEmailRequest {
     responses(
         (status = 204, description = "Sent"),
         (status = 400, description = "No address to send to, or `invalid_email`", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "`email_not_configured`", body = truckbed_core::ApiErrorBody),
         (status = 502, description = "`email_failed`: the mail server refused or couldn't be reached", body = truckbed_core::ApiErrorBody),
     ))]

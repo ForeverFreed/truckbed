@@ -1,8 +1,7 @@
 //! Invite links (the `manage_users` permission): create, list, revoke. The person invited opens
 //! `/signup?invite=<token>` and creates their own account.
 
-use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use truckbed_auth::mail::OutgoingEmail;
@@ -13,6 +12,7 @@ use truckbed_db::roles::{self, Role};
 use utoipa::ToSchema;
 
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, ManageUsers};
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -131,7 +131,11 @@ pub struct InviteCreated {
 
 /// Every invite, newest first.
 #[utoipa::path(get, path = "/invites", tag = "users",
-    responses((status = 200, body = [InviteDto]), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [InviteDto]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_invites(
     State(state): State<AppState>,
     _manager: ManageUsers,
@@ -154,6 +158,7 @@ pub async fn list_invites(
     responses(
         (status = 201, body = InviteCreated),
         (status = 400, description = "`invalid_email` or `bad_request`", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_invite(
@@ -253,7 +258,12 @@ pub async fn create_invite(
 /// Revokes an invite: its link stops working. Accounts made with it stay.
 #[utoipa::path(delete, path = "/invites/{id}", tag = "users",
     params(("id" = i64, Path, description = "Invite id")),
-    responses((status = 204, description = "Revoked"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Revoked"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn delete_invite(
     State(state): State<AppState>,
     _manager: ManageUsers,

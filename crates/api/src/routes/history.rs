@@ -6,8 +6,7 @@
 //! history, or removing one entry, also resets the watched marks and resume positions it
 //! covers.
 
-use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use truckbed_core::events::Event;
@@ -18,6 +17,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::users::within_reach;
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageUsers};
 
 /// The most entries one page of a history holds.
@@ -292,7 +292,12 @@ async fn remove(state: &AppState, user_id: i64, entry: i64) -> ApiResult<StatusC
 /// Your watch history, newest first: one entry per playback that played for at least
 /// `playback.history_min_seconds`. A playback still running is in it once it has.
 #[utoipa::path(get, path = "/me/history", tag = "history", params(HistoryParams),
-    responses((status = 200, body = HistoryPage)))]
+    responses(
+        (status = 200, body = HistoryPage),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn my_history(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -305,7 +310,11 @@ pub async fn my_history(
 /// Clears your watch history, and with it every watched mark and resume position of yours:
 /// Continue watching and Next up start over. Publishes `watch_history_cleared`.
 #[utoipa::path(delete, path = "/me/history", tag = "history",
-    responses((status = 204, description = "Cleared")))]
+    responses(
+        (status = 204, description = "Cleared"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn clear_my_history(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -317,7 +326,12 @@ pub async fn clear_my_history(
 /// resume position (for an episode, that episode's).
 #[utoipa::path(delete, path = "/me/history/{entry}", tag = "history",
     params(("entry" = i64, Path, description = "History entry id")),
-    responses((status = 204, description = "Removed"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn remove_my_entry(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -329,7 +343,12 @@ pub async fn remove_my_entry(
 /// Your totals for a period: plays, time watched, play methods, devices, buffering and the
 /// average bitrate.
 #[utoipa::path(get, path = "/me/statistics", tag = "history", params(PeriodParams),
-    responses((status = 200, body = StatisticsDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = StatisticsDto),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn my_statistics(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -346,6 +365,8 @@ pub async fn my_statistics(
     params(("id" = i64, Path, description = "User id"), HistoryParams),
     responses(
         (status = 200, body = HistoryPage),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -366,6 +387,7 @@ pub async fn user_history(
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 204, description = "Cleared"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -388,6 +410,7 @@ pub async fn clear_user_history(
     ),
     responses(
         (status = 204, description = "Removed"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -406,6 +429,7 @@ pub async fn remove_user_entry(
     responses(
         (status = 200, body = StatisticsDto),
         (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -427,6 +451,7 @@ pub async fn user_statistics(
     responses(
         (status = 200, body = MostPlayed),
         (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn most_played(
@@ -457,6 +482,7 @@ pub async fn most_played(
     responses(
         (status = 200, body = UserTotalsList),
         (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn user_totals(

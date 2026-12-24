@@ -5,9 +5,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use axum::Json;
-use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::body::Body;
+use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -23,6 +22,7 @@ use utoipa::ToSchema;
 
 use super::settings::{check_if_match, record_changes, reject_env_overrides};
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Bytes, Json, Path};
 use crate::state::{AppState, CurrentUser, ManagePlugins};
 use truckbed_db::audit::AuditAction;
 
@@ -409,7 +409,11 @@ async fn view(state: &AppState) -> ApiResult<PluginsView> {
 
 /// Installed plugins, and files in the plugins folder that couldn't be loaded.
 #[utoipa::path(get, path = "/plugins", tag = "plugins",
-    responses((status = 200, body = PluginsView), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = PluginsView),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_plugins(
     State(state): State<AppState>,
     _manager: ManagePlugins,
@@ -424,12 +428,14 @@ pub async fn list_plugins(
     responses(
         (status = 201, body = PluginDto),
         (status = 400, description = "Not a plugin, or an invalid manifest", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 503, description = "Plugins are turned off", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn install_plugin(
     State(state): State<AppState>,
     ManagePlugins(user): ManagePlugins,
-    body: Bytes,
+    Bytes(body): Bytes,
 ) -> ApiResult<(StatusCode, Json<PluginDto>)> {
     let host = host(&state)?;
     let info = host.install(body.to_vec()).await.map_err(plugin_error)?;
@@ -439,7 +445,12 @@ pub async fn install_plugin(
 
 /// Loads the plugins folder again: new, changed and removed files.
 #[utoipa::path(post, path = "/plugins/rescan", tag = "plugins",
-    responses((status = 200, body = PluginsView), (status = 503, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = PluginsView),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 503, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn rescan_plugins(
     State(state): State<AppState>,
     _manager: ManagePlugins,
@@ -450,7 +461,13 @@ pub async fn rescan_plugins(
 
 #[utoipa::path(get, path = "/plugins/{id}", tag = "plugins",
     params(("id" = String, Path, description = "Plugin id")),
-    responses((status = 200, body = PluginDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = PluginDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Plugins are turned off", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn get_plugin(
     State(state): State<AppState>,
     _manager: ManagePlugins,
@@ -464,7 +481,13 @@ pub async fn get_plugin(
 /// config file.
 #[utoipa::path(delete, path = "/plugins/{id}", tag = "plugins",
     params(("id" = String, Path, description = "Plugin id")),
-    responses((status = 204), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Plugins are turned off", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn remove_plugin(
     State(state): State<AppState>,
     ManagePlugins(user): ManagePlugins,
@@ -482,8 +505,12 @@ pub async fn remove_plugin(
     params(("id" = String, Path, description = "Plugin id")),
     responses(
         (status = 200, body = PluginDto),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Asks for capabilities that weren't approved", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Plugins are turned off", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn enable_plugin(
     State(state): State<AppState>,
@@ -501,7 +528,13 @@ pub async fn enable_plugin(
 
 #[utoipa::path(post, path = "/plugins/{id}/disable", tag = "plugins",
     params(("id" = String, Path, description = "Plugin id")),
-    responses((status = 200, body = PluginDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = PluginDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Plugins are turned off", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn disable_plugin(
     State(state): State<AppState>,
     ManagePlugins(user): ManagePlugins,
@@ -519,7 +552,10 @@ pub async fn disable_plugin(
     responses(
         (status = 202, description = "Started"),
         (status = 400, description = "The plugin isn't running", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Plugins are turned off", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn run_plugin_task(
     State(state): State<AppState>,
@@ -625,7 +661,14 @@ async fn saved_table(s: &crate::state::SettingsAdmin, id: &str) -> ApiResult<Map
 /// A plugin's settings: schema, saved values and what environment variables set.
 #[utoipa::path(get, path = "/plugins/{id}/settings", tag = "plugins",
     params(("id" = String, Path, description = "Plugin id")),
-    responses((status = 200, body = PluginSettingsView), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = PluginSettingsView),
+        (status = 400, description = "`invalid_settings`: the config file can't be read", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Plugins are turned off, or `settings_unavailable`", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn get_plugin_settings(
     State(state): State<AppState>,
     _manager: ManagePlugins,
@@ -654,8 +697,11 @@ pub async fn get_plugin_settings(
     responses(
         (status = 200, body = PluginSettingsView),
         (status = 400, description = "Invalid value", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 412, description = "Changed by someone else since it was loaded", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Plugins are turned off, or `settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn put_plugin_settings(
     State(state): State<AppState>,
@@ -763,6 +809,7 @@ pub struct UiExtensionsView {
     responses(
         (status = 200, body = UiExtensionsView),
         (status = 401, description = "Not signed in", body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn ui_extensions(
     State(state): State<AppState>,

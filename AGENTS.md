@@ -18,7 +18,7 @@ Notes for AI agents (and humans) working in this repo. Read [`docs/decisions.md`
 ## Conventions
 
 - **Settings:** every setting is a field on a `SettingsSection` (`#[serde(default, deny_unknown_fields)]`, doc comment = help text, `x-restart` if it needs a restart, `x-rescan` if existing titles only pick it up from a metadata refresh), registered in `crates/server/src/config.rs`. No ad-hoc env vars or config files; the env vars that do exist are listed under *Environment variables* below, and a new one gets added there. A technical setting's `x-docs` link points at a heading in `docs/settings.md`; renaming a heading breaks that link.
-- **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Every handler carries a `#[utoipa::path]`, so it appears in the contract.
+- **API:** routes under `/api/v1`, `camelCase` JSON, errors as `ApiErrorBody { code, message }`. Handlers extract with `crate::extract`, not axum's own types. Every handler carries a `#[utoipa::path]`, so it appears in the contract.
 - **UI:** `DESIGN.md` is the source of truth for all UI work, and a living document: change it when the owner changes the design.
   - **Reading order.** Read `DESIGN.md` §0–3 first and finish with the §19 checklist.
   - **Building blocks.** Build from `@/components` (Radix wrappers), CSS Modules over `src/styles/tokens.css`, Lucide icons and React Router.

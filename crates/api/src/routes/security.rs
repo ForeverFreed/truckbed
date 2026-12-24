@@ -1,8 +1,7 @@
 //! Your own sign-in security: authenticator app with recovery codes, passkeys;
 //! and the reset for someone who lost theirs.
 
-use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,6 +15,7 @@ use utoipa::ToSchema;
 use super::account::{CEREMONY_TTL, PasskeyChallenge, relying_party, stored_passkeys, too_many};
 use crate::accounts::Pending;
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, CurrentUser, ManageUsers};
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -81,7 +81,11 @@ pub struct TotpStatus {
 
 /// Whether an authenticator app is set up, and how many recovery codes are left.
 #[utoipa::path(get, path = "/me/totp", tag = "users",
-    responses((status = 200, body = TotpStatus)))]
+    responses(
+        (status = 200, body = TotpStatus),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn totp_status(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -108,8 +112,11 @@ pub struct TotpSetup {
 #[utoipa::path(post, path = "/me/totp", tag = "users", request_body = PasswordConfirm,
     responses(
         (status = 200, body = TotpSetup),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Already set up", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many wrong passwords", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn totp_begin(
     State(state): State<AppState>,
@@ -156,6 +163,10 @@ fn fresh_codes() -> (Vec<String>, Vec<Vec<u8>>) {
     responses(
         (status = 200, body = RecoveryCodes),
         (status = 400, description = "`invalid_code`, or no setup started", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "Already set up", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many wrong codes", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn totp_confirm(
     State(state): State<AppState>,
@@ -203,7 +214,10 @@ pub async fn totp_confirm(
 #[utoipa::path(post, path = "/me/totp/disable", tag = "users", request_body = PasswordConfirm,
     responses(
         (status = 204, description = "Turned off"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many wrong passwords", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn totp_disable(
     State(state): State<AppState>,
@@ -223,8 +237,11 @@ pub async fn totp_disable(
 #[utoipa::path(post, path = "/me/totp/recovery-codes", tag = "users", request_body = PasswordConfirm,
     responses(
         (status = 200, body = RecoveryCodes),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "No authenticator app set up", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many wrong passwords", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn new_recovery_codes(
     State(state): State<AppState>,
@@ -268,7 +285,11 @@ impl From<accounts::Passkey> for PasskeyDto {
 
 /// Your passkeys.
 #[utoipa::path(get, path = "/me/passkeys", tag = "users",
-    responses((status = 200, body = [PasskeyDto])))]
+    responses(
+        (status = 200, body = [PasskeyDto]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_passkeys(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -288,7 +309,10 @@ pub async fn list_passkeys(
     responses(
         (status = 200, body = PasskeyChallenge),
         (status = 400, description = "`passkeys_unavailable`: not on this address", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many wrong passwords", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Too many sign-ins are in progress", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn passkey_register_start(
     State(state): State<AppState>,
@@ -364,6 +388,8 @@ fn passkey_name(name: Option<String>) -> ApiResult<String> {
     responses(
         (status = 201, body = PasskeyDto),
         (status = 400, description = "`passkey_failed`", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The request's `Origin` isn't this server", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "That passkey is already registered", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn passkey_register_finish(
@@ -429,7 +455,13 @@ pub struct RenamePasskey {
 /// Renames one of your passkeys.
 #[utoipa::path(patch, path = "/me/passkeys/{id}", tag = "users", request_body = RenamePasskey,
     params(("id" = i64, Path, description = "Passkey id")),
-    responses((status = 204, description = "Renamed"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Renamed"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn rename_passkey(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -446,7 +478,12 @@ pub async fn rename_passkey(
 /// Removes one of your passkeys.
 #[utoipa::path(delete, path = "/me/passkeys/{id}", tag = "users",
     params(("id" = i64, Path, description = "Passkey id")),
-    responses((status = 204, description = "Removed"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn delete_passkey(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -468,6 +505,7 @@ pub async fn delete_passkey(
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 204, description = "Reset"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]

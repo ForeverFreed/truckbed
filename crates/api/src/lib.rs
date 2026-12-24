@@ -7,12 +7,14 @@
 //! Conventions:
 //! * versioned routes live under `/api/v1`; `/health` is unversioned (it's for orchestrators);
 //! * JSON bodies use `camelCase`; times are unix milliseconds;
-//! * errors are `{ "code": "...", "message": "..." }` ([`ApiErrorBody`]) with a matching status;
+//! * errors are `{ "code": "...", "message": "..." }` ([`ApiErrorBody`]) with a matching status,
+//!   also for a request no handler can read (the extractors in `extract.rs`);
 //! * authentication: see [`state::CurrentUser`].
 
+use axum::Router;
 use axum::extract::State;
+use axum::http::{Method, StatusCode};
 use axum::routing::any;
-use axum::{Json, Router};
 use truckbed_core::{ApiErrorBody, Health, HealthStatus, ServerInfo};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -24,6 +26,7 @@ pub mod branding;
 pub mod dto;
 pub mod emails;
 pub mod error;
+mod extract;
 mod images;
 pub mod playbacks;
 pub mod routes;
@@ -33,6 +36,7 @@ pub mod stream_tokens;
 pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
+use extract::Json;
 use routes::{
     account, auth, history, invites, items, libraries, logo, metrics, notifications, playback,
     playlists, plugins, roles, security, series, settings, system, themes, users, views,
@@ -42,7 +46,22 @@ use routes::{
 #[openapi(
     info(
         title = "TruckBed API",
-        description = "HTTP API of the TruckBed media server. Generated from the server code.",
+        description = "HTTP API of the TruckBed media server. Generated from the server code.\n\n\
+            Errors have the body `ApiErrorBody`: a stable `code` for programs and a `message` \
+            that says what is wrong. Each operation lists the ones it can answer, except four \
+            that any operation can:\n\n\
+            - 405 `method_not_allowed`: the path doesn't take this method; `Allow` lists those \
+            it does.\n\
+            - 413 `payload_too_large`: the request body is larger than the operation takes.\n\
+            - 415 `unsupported_media_type`: the body has to be JSON, with \
+            `Content-Type: application/json`.\n\
+            - 500 `internal`: something failed in the server, and its log says what; \
+            `transcode_failed` when it is the conversion of a video.\n\n\
+            Everywhere, a body or query that can't be read is a 400 `bad_request`, and a path \
+            parameter that can't is a 404 `not_found`, like one that names nothing. Every \
+            operation that needs a sign-in can answer 403: `mfa_setup_required` while the \
+            account still has to set up two-step sign-in, and `forbidden` for a cookie sent \
+            from another origin or a stream token of another URL.",
         license(name = "GPL-3.0-or-later", identifier = "GPL-3.0-or-later"),
     ),
     tags(
@@ -304,8 +323,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .nest(truckbed_core::API_PREFIX, v1)
 }
 
-/// The API router, without UI serving or middleware. Unknown `/api/...` paths get a JSON
-/// 404; everything else is left to the caller's fallback (the web UI). Also starts the watch
+/// The API router, without UI serving or middleware. `/api` and unknown paths below it get a
+/// JSON 404, and a method a path doesn't serve a JSON 405; everything else is left to the
+/// caller's fallback (the web UI). Also starts the watch
 /// for playbacks that end by themselves ([`playbacks::spawn_reaper`]) and the watch history
 /// writer ([`playbacks::spawn_history_writer`]) and the notifier, so call it inside the
 /// runtime. Failed conversions are published as `transcode_failed` from then on.
@@ -328,6 +348,9 @@ pub fn router(state: AppState) -> Router {
         }));
     let (router, _) = api_router().split_for_parts();
     router
+        .method_not_allowed_fallback(method_not_allowed)
+        .route("/api", any(api_not_found))
+        .route("/api/", any(api_not_found))
         .route("/api/{*rest}", any(api_not_found))
         .with_state(state)
 }
@@ -341,6 +364,15 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 async fn api_not_found() -> ApiError {
     ApiError::not_found("endpoint")
+}
+
+/// axum adds the `Allow` header.
+async fn method_not_allowed(method: Method) -> ApiError {
+    ApiError::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        format!("this endpoint doesn't take {method}"),
+    )
 }
 
 /// Liveness check for Docker/Kubernetes/systemd. Always `200 {"status":"ok"}` while the

@@ -5,8 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -16,6 +15,7 @@ use utoipa::{IntoParams, ToSchema};
 use truckbed_db::audit::AuditAction;
 
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageSettings, SettingsAdmin};
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -241,7 +241,13 @@ async fn audit(
 
 /// Every setting: schema, saved values and what's set by environment variables.
 #[utoipa::path(get, path = "/settings", tag = "settings",
-    responses((status = 200, body = SettingsView), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = SettingsView),
+        (status = 400, description = "`invalid_settings`: the config file can't be read", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn get_settings(
     State(state): State<AppState>,
     _manager: ManageSettings,
@@ -266,8 +272,11 @@ pub async fn get_settings(
     responses(
         (status = 200, body = SettingsView),
         (status = 400, description = "Invalid value", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 412, description = "Changed by someone else since it was loaded", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn put_section(
     State(state): State<AppState>,
@@ -309,7 +318,12 @@ pub async fn put_section(
 
 /// Recent changes to the server settings, newest first: who changed what, and when.
 #[utoipa::path(get, path = "/settings/audit", tag = "settings", params(AuditParams),
-    responses((status = 200, body = [SettingsAuditEntry]), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [SettingsAuditEntry]),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn audit_log(
     State(state): State<AppState>,
     _manager: ManageSettings,
@@ -338,7 +352,9 @@ pub async fn audit_log(
 #[utoipa::path(get, path = "/settings/export", tag = "settings",
     responses(
         (status = 200, description = "truckbed-settings.toml", content_type = "application/toml"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn export(
     State(state): State<AppState>,
@@ -378,6 +394,10 @@ pub async fn export(
     responses(
         (status = 200, body = SettingsView),
         (status = 400, description = "Not a valid settings file", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "The file has a section this server doesn't know", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn import(
     State(state): State<AppState>,
@@ -415,6 +435,7 @@ pub async fn import(
 #[utoipa::path(post, path = "/system/restart", tag = "system",
     responses(
         (status = 202, description = "Restarting"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 503, description = "This server can't restart itself", body = truckbed_core::ApiErrorBody),
     ))]
