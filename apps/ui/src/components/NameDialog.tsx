@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "@/lib/errors";
 import { Button } from "./Button";
@@ -35,6 +35,7 @@ export function NameDialog({
   failureText?: (e: unknown) => string;
 }) {
   const { t } = useTranslation();
+  const formId = useId();
   const [name, setName] = useState(initialName);
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -64,13 +65,14 @@ export function NameDialog({
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" loading={busy} onClick={submit}>
+          <Button type="submit" form={formId} variant="primary" loading={busy}>
             {confirmLabel}
           </Button>
         </>
       }
     >
       <Form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
