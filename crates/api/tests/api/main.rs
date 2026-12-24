@@ -4,10 +4,12 @@
 
 mod common;
 
+mod access;
 mod account_emails;
 mod accounts;
 mod auth;
 mod branding;
+mod caps;
 mod contract;
 mod direct_play;
 mod flows;
@@ -22,9 +24,12 @@ mod messages;
 mod metrics;
 mod missing;
 mod notifications;
+mod ownership;
 mod playlists;
 mod plugins;
+mod revocation;
 mod roles;
+mod security_routes;
 mod settings_areas;
 mod settings_files;
 mod stream_tokens;
