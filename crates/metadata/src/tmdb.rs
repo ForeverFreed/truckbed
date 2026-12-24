@@ -23,6 +23,13 @@ pub enum TmdbError {
     Status(u16),
 }
 
+impl TmdbError {
+    /// Whether TMDB didn't answer at all: no connection, or none that lasted.
+    pub fn is_unreachable(&self) -> bool {
+        matches!(self, Self::Http(e) if !e.is_decode())
+    }
+}
+
 impl From<reqwest::Error> for TmdbError {
     /// Without the URL, which holds a v3 key: errors are logged.
     fn from(e: reqwest::Error) -> Self {
@@ -192,6 +199,7 @@ impl TmdbClient {
     ) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(concat!("TruckBed/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()
             .expect("HTTP client");

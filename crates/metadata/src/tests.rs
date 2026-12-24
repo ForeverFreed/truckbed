@@ -355,6 +355,72 @@ async fn a_refresh_that_fails_keeps_the_titles() {
     );
 }
 
+/// When TMDB can't be reached, a refresh stops after a few titles instead of waiting out the
+/// timeout for each. The titles count as failed and stay waiting; one failure alone doesn't
+/// stop it.
+#[tokio::test]
+async fn a_refresh_stops_when_tmdb_cannot_be_reached() {
+    // Hangs up on every connection, and counts them.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let connections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = connections.clone();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+    let db = Db::in_memory().await.unwrap();
+    let lib = libraries::create(&db, "M", LibraryKind::Movies, &[])
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for n in 0..20 {
+        let item = items::ScannedItem {
+            library_id: lib,
+            parent_id: None,
+            kind: ItemKind::Movie,
+            identity: &format!("m:{n}"),
+            title: "Heat",
+            year: Some(1995),
+            index_number: None,
+            index_number_end: None,
+            path: None,
+        };
+        ids.push(items::upsert_scanned(&db, &item).await.unwrap().0);
+    }
+    let service = |api: &str| {
+        let options = MetadataOptions {
+            images_dir: std::env::temp_dir(),
+            download_images: false,
+            language: "en-US".into(),
+        };
+        let tmdb = TmdbClient::with_urls("k", "en-US", api, api);
+        MetadataService::new(db.clone(), EventBus::default(), Some(tmdb), options)
+    };
+    let failed = service(&url).refresh(&ids, &|_| {}).await;
+    assert_eq!(failed, 20);
+    assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 3);
+    let waiting = async || items::needing_metadata(&db, lib).await.unwrap().len();
+    assert_eq!(waiting().await, 20);
+
+    // TMDB answers, with an error for some titles: those fail alone.
+    let server = mock_tmdb().await;
+    Mock::given(method("GET"))
+        .and(path("/3/search/movie"))
+        .respond_with(ResponseTemplate::new(500))
+        .up_to_n_times(5)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let failed = service(&format!("{}/3", server.uri()))
+        .refresh(&ids, &|_| {})
+        .await;
+    assert_eq!(failed, 5);
+    assert_eq!(waiting().await, 5);
+}
+
 #[test]
 fn average_color_of_an_image() {
     let dir = tempfile::tempdir().unwrap();
