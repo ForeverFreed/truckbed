@@ -24,6 +24,7 @@ mod missing;
 mod notifications;
 mod playlists;
 mod plugins;
+mod revocation;
 mod roles;
 mod stream_tokens;
 mod themes;
