@@ -345,6 +345,45 @@ fn a_restart_takes_the_folders_again() {
     assert!(refused(self::server(dir.path(), &[])).contains("is in use by another"));
 }
 
+/// Docker kills a container 10 seconds after asking it to stop. A connection that never
+/// finishes, like a paused video's, uses up the whole grace period, and the server still has
+/// watch history, conversions and the database to close after it.
+#[cfg(unix)]
+#[test]
+fn a_stop_with_a_connection_open_ends_before_docker_kills_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Running::start(dir.path(), "", &[]);
+    // A request whose body never comes. The server asks for it, so it is being handled.
+    let mut open = TcpStream::connect(server.addr).unwrap();
+    open.set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    write!(
+        open,
+        "POST /api/v1/auth/login HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\n\
+         Content-Type: application/json\r\nContent-Length: 10\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = [0; 12];
+    open.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 100");
+
+    let asked = Instant::now();
+    let pid = server.child.id().to_string();
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let status = server.child.wait().unwrap();
+    let took = asked.elapsed();
+    assert!(status.success(), "{status}");
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    let wal = dir.path().join("data/truckbed.db-wal");
+    assert!(!wal.exists(), "the database was closed");
+}
+
 #[test]
 fn a_taken_port_ends_startup_before_anything_is_written() {
     let dir = tempfile::tempdir().unwrap();

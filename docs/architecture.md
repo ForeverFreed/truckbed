@@ -53,7 +53,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
   - One volume, `/config`, for all state (settings, database, images, plugins); `/cache` for transcodes (disposable, not a volume, tmpfs recommended); read-only media mounts.
   - `PUID`/`PGID` support: the entrypoint drops root before starting the server.
   - A `HEALTHCHECK` on `/health`.
-  - On SIGTERM, active encodes are stopped and the database is checkpointed.
+  - On SIGTERM, open connections get a [grace period](settings.md#shutdown-grace-period), then active encodes are stopped and the database is checkpointed.
   - Logs go to stdout as pretty text or JSON (`logging.format`).
   - Every setting can be overridden by an environment variable (`TRUCKBED__<SECTION>__<KEY>`).
 - **GPU in containers:** for VAAPI, pass `/dev/dri`; the entrypoint adds the render and video groups. For NVENC, pass the card with the NVIDIA Container Toolkit (`--gpus all`, or `docker/compose.nvidia.yaml`). The image uses Debian's ffmpeg; a pinned build with every backend is *(planned)*.

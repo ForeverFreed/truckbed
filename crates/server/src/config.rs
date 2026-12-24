@@ -661,8 +661,13 @@ pub struct ServerSettings {
     pub web_dir: Option<PathBuf>,
     /// Shutdown grace period
     ///
-    /// Seconds to let open connections finish when the server stops or restarts.
-    #[schemars(extend("x-restart" = true, "x-advanced" = true))]
+    /// Seconds to let open connections finish when the server stops or restarts. Keep it
+    /// well below the time Docker or your service manager gives the server to stop.
+    #[schemars(extend(
+        "x-restart" = true,
+        "x-advanced" = true,
+        "x-docs" = "settings.md#shutdown-grace-period"
+    ))]
     pub shutdown_grace_secs: u64,
     /// Public address
     ///
@@ -711,7 +716,8 @@ impl Default for ServerSettings {
             name: "TruckBed".into(),
             bind: "0.0.0.0:8420".into(),
             web_dir: None,
-            shutdown_grace_secs: 10,
+            // Below the 10 seconds Docker gives a container, with time left to close up.
+            shutdown_grace_secs: 5,
             public_url: None,
             trusted_proxies: truckbed_api::accounts::DEFAULT_TRUSTED_PROXIES
                 .iter()

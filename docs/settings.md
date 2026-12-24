@@ -454,6 +454,21 @@ How every kind is delivered:
   delivered, or the destination is changed, turned off or deleted. The service's answer is
   shown without the destination's secret (its URL or token).
 
+## Shutdown grace period
+
+`server.shutdown_grace_secs`: default 5. Applies after a restart.
+
+When the server is asked to stop, it ends what is playing and gives open connections this long
+to finish; a video that is being sent can use all of it. Then it writes the last of the watch
+history and the metrics, waits up to 3 seconds for notifications that are being sent, and
+closes the database. If it is killed before that, the end of what was playing is missing from
+the history (the database itself survives it).
+
+Docker kills a container 10 seconds after asking it to stop, unless you give it longer.
+`docker/compose.yaml` sets 30 seconds (`stop_grace_period: 30s`); with `docker run`, add
+`--stop-timeout 30`. If you raise the grace period, keep that time at least 10 seconds above
+it.
+
 ## Backing up and upgrading
 
 **What to back up.** Everything the server can't make again is in the config folder and the

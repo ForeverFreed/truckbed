@@ -7,6 +7,8 @@ services:
     image: ghcr.io/foreverfreed/truckbed:dev
     container_name: truckbed
     restart: unless-stopped
+    # Time to finish what is playing and close the database before Docker kills the server.
+    stop_grace_period: 30s
     ports:
       - "8420:8420"
     environment:
