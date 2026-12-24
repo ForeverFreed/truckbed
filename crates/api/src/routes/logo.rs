@@ -24,6 +24,7 @@ use crate::state::{AppState, ManageSettings};
     responses(
         (status = 204, description = "Saved"),
         (status = 400, description = "Not a PNG, JPEG or WebP picture that can be read", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 413, description = "`logo_too_large`: over 1 MiB", body = truckbed_core::ApiErrorBody),
     ))]
@@ -52,7 +53,11 @@ pub async fn put_logo(
 
 /// Removes the server's logo: TruckBed's mark shows again. Publishes `appearance_changed`.
 #[utoipa::path(delete, path = "/system/logo", tag = "system",
-    responses((status = 204, description = "Removed"), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn delete_logo(
     State(state): State<AppState>,
     _manager: ManageSettings,
@@ -75,6 +80,7 @@ pub struct LogoParams {
 #[utoipa::path(get, path = "/system/logo", tag = "system", security(), params(LogoParams),
     responses(
         (status = 200, description = "The logo", content_type = "image/png"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 404, description = "There is no logo", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn get_logo(

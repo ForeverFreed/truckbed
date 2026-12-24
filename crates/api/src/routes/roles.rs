@@ -95,7 +95,11 @@ pub(crate) fn access_for_new(
 
 /// Every role: the built-in Admin role, the default role, then the others by name.
 #[utoipa::path(get, path = "/roles", tag = "users",
-    responses((status = 200, body = [RoleDto]), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [RoleDto]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_roles(
     State(state): State<AppState>,
     _manager: ManageUsers,
@@ -114,6 +118,7 @@ pub async fn list_roles(
     responses(
         (status = 201, body = RoleDto),
         (status = 400, description = "A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken", body = truckbed_core::ApiErrorBody),
     ))]
@@ -160,6 +165,7 @@ pub async fn create_role(
     responses(
         (status = 200, body = RoleDto),
         (status = 400, description = "A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has, or would get, a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken, or the built-in Admin role would change in more than its name", body = truckbed_core::ApiErrorBody),
@@ -241,6 +247,7 @@ pub async fn update_role(
     params(("id" = i64, Path, description = "Role id")),
     responses(
         (status = 204, description = "Deleted"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "It has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "A built-in role, or accounts or invites still use it", body = truckbed_core::ApiErrorBody),

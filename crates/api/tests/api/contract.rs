@@ -9,7 +9,9 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
-use crate::common::{Harness, Resp, movie, role, user};
+use truckbed_db::sqlx;
+
+use crate::common::{Harness, Resp, movie, role, start, user};
 
 /// The contract, as `openapi.json` holds it.
 static DOCUMENT: LazyLock<Value> =
@@ -81,6 +83,122 @@ impl Operation {
     }
 }
 
+/// Where a plugin answers for itself, with any status it likes: no list of statuses holds.
+const PLUGIN_ROUTE: &str = "/api/v1/plugins/{id}/http/{path}";
+
+/// What any route can answer, described once in the document's introduction: 405, 413, 415
+/// and 500.
+const GENERIC: [StatusCode; 4] = [
+    StatusCode::METHOD_NOT_ALLOWED,
+    StatusCode::PAYLOAD_TOO_LARGE,
+    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+    StatusCode::INTERNAL_SERVER_ERROR,
+];
+
+/// Fails the test when the contract doesn't list `status` for the operation that answered.
+/// [`Harness`] calls this for every response. Paths the contract doesn't have (the web UI's,
+/// unknown ones) are left alone.
+pub fn check_status(method: &Method, uri: &str, status: StatusCode) {
+    let path = uri.split('?').next().unwrap_or_default();
+    let paths = DOCUMENT["paths"].as_object().unwrap();
+    let Some(template) = template_of(path, paths.keys().map(String::as_str)) else {
+        return;
+    };
+    if template == PLUGIN_ROUTE || GENERIC.contains(&status) {
+        return;
+    }
+    // The router answers HEAD with the GET handler.
+    let served = if method == Method::HEAD {
+        &Method::GET
+    } else {
+        method
+    };
+    let responses = &paths[template][served.as_str().to_lowercase()]["responses"];
+    assert!(
+        responses.get(status.as_str()).is_some(),
+        "{method} {template} answered {status}, which its `#[utoipa::path]` doesn't list"
+    );
+}
+
+/// The one of `templates` a path belongs to, chosen as the router does: from left to right, a
+/// segment's own name comes before a parameter.
+fn template_of<'a>(path: &str, templates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let is_param = |segment: &str| segment.starts_with('{');
+    let path: Vec<&str> = path.split('/').collect();
+    templates
+        .filter(|template| {
+            let segments: Vec<&str> = template.split('/').collect();
+            // The last parameter of a plugin's route takes the rest of the path.
+            let rest = *template == PLUGIN_ROUTE && path.len() > segments.len();
+            (rest || path.len() == segments.len())
+                && segments.iter().zip(&path).all(|(segment, sent)| {
+                    segment == sent || (is_param(segment) && !sent.is_empty())
+                })
+        })
+        .min_by_key(|template| template.split('/').map(is_param).collect::<Vec<_>>())
+}
+
+#[test]
+fn a_path_belongs_to_the_most_exact_template() {
+    let templates = [
+        "/api/v1/users/{id}",
+        "/api/v1/users/me",
+        "/api/v1/users/{id}/{part}",
+        "/api/v1/users/{id}/avatar",
+        "/api/v1/users/me/{part}",
+        PLUGIN_ROUTE,
+        "/api/v1/plugins/{id}",
+        "/api/v1/plugins/{id}/tasks/{task}",
+    ];
+    for (path, template) in [
+        ("/api/v1/users/me", Some("/api/v1/users/me")),
+        ("/api/v1/users/1", Some("/api/v1/users/{id}")),
+        ("/api/v1/users/mes", Some("/api/v1/users/{id}")),
+        ("/api/v1/users/1/avatar", Some("/api/v1/users/{id}/avatar")),
+        ("/api/v1/users/1/other", Some("/api/v1/users/{id}/{part}")),
+        ("/api/v1/users/me/avatar", Some("/api/v1/users/me/{part}")),
+        ("/api/v1/users/", None),
+        ("/api/v1/users", None),
+        ("/api/v1/users/1/", None),
+        ("/api/v1/users/1/avatar/x", None),
+        ("/api/v1/plugins/p/http/a", Some(PLUGIN_ROUTE)),
+        ("/api/v1/plugins/p/http/a/b/c", Some(PLUGIN_ROUTE)),
+        ("/api/v1/plugins/p/http", None),
+        (
+            "/api/v1/plugins/p/tasks/http",
+            Some("/api/v1/plugins/{id}/tasks/{task}"),
+        ),
+        ("/api/v1/plugins/http", Some("/api/v1/plugins/{id}")),
+        ("/library/1", None),
+    ] {
+        assert_eq!(template_of(path, templates.into_iter()), template, "{path}");
+        let reversed = templates.into_iter().rev();
+        assert_eq!(
+            template_of(path, reversed),
+            template,
+            "{path}, listed the other way"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "GET /api/v1/items/{id} answered 418")]
+fn a_status_the_contract_does_not_list_fails_the_test_that_got_it() {
+    check_status(&Method::GET, "/library/1", StatusCode::IM_A_TEAPOT);
+    check_status(
+        &Method::GET,
+        "/api/v1/plugins/p/http/a/b",
+        StatusCode::IM_A_TEAPOT,
+    );
+    check_status(
+        &Method::DELETE,
+        "/api/v1/items/1",
+        StatusCode::METHOD_NOT_ALLOWED,
+    );
+    check_status(&Method::HEAD, "/api/v1/items/1?x=/y", StatusCode::OK);
+    check_status(&Method::GET, "/api/v1/items/1", StatusCode::IM_A_TEAPOT);
+}
+
 /// A schema, with a reference followed.
 fn resolved(schema: &'static Value) -> &'static Value {
     match schema["$ref"].as_str() {
@@ -125,6 +243,80 @@ fn text_of(value: &Value) -> String {
     value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned)
+}
+
+/// What the contract promises whatever the tests reach: the errors that follow from what an
+/// operation takes, each with the API's error body.
+#[test]
+fn every_operation_lists_the_errors_its_request_can_cause() {
+    // The file these serve answers the conditions and ranges in a request's headers itself.
+    const NO_ERROR_BODY: [&str; 2] = ["412", "416"];
+    let mut missing = String::new();
+    for operation in OPERATIONS.iter() {
+        let name = operation.name();
+        let responses = operation.spec["responses"].as_object().unwrap();
+        let open = operation.spec["security"]
+            .as_array()
+            .is_some_and(Vec::is_empty);
+        // A plugin reads its own body and query.
+        let read = operation.path != PLUGIN_ROUTE
+            && (operation.spec.get("requestBody").is_some()
+                || !operation.params("query").is_empty());
+        for (status, needed) in [
+            ("400", read),
+            ("401", !open),
+            ("403", !open),
+            ("404", !operation.params("path").is_empty()),
+        ] {
+            if needed && !responses.contains_key(status) {
+                writeln!(missing, "{name}: {status}").unwrap();
+            }
+        }
+        let errors = responses.iter().filter(|(s, _)| s.starts_with(['4', '5']));
+        for (status, response) in errors {
+            let schema = &response["content"]["application/json"]["schema"]["$ref"];
+            let bare = response.get("content").is_none() && NO_ERROR_BODY.contains(&&**status);
+            if schema != "#/components/schemas/ApiErrorBody" && !bare {
+                writeln!(missing, "{name}: {status} without the error body").unwrap();
+            }
+        }
+    }
+    assert!(missing.is_empty(), "the contract leaves out:\n{missing}");
+}
+
+/// Files are served with what a player or a browser asks of them: a part, or nothing when its
+/// copy is current. [`check_status`] holds each answer to the contract.
+#[tokio::test]
+async fn files_answer_ranges_and_conditions() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (_, item) = movie(&h, "Heat").await;
+    let file = h.media.path().join("heat.mp4");
+    std::fs::write(&file, b"0123456789").unwrap();
+    sqlx::query("UPDATE media_files SET path = ? WHERE item_id = ?")
+        .bind(file.to_str().unwrap())
+        .bind(item)
+        .execute(h.state.db.pool())
+        .await
+        .unwrap();
+    let session = start(&h, &admin, item, None).await;
+    let uri = format!("/api/v1/items/{item}/stream?session={session}");
+    let ask = async |name: &str, value: &str| {
+        h.send(Method::GET, &uri, Some(&admin), None, &[(name, value)])
+            .await
+    };
+    let part = ask("range", "bytes=2-4").await;
+    assert_eq!(
+        (part.status, part.text().as_str()),
+        (StatusCode::PARTIAL_CONTENT, "234")
+    );
+    let beyond = ask("range", "bytes=20-").await;
+    assert_eq!(beyond.status, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(beyond.headers[header::CONTENT_RANGE], "bytes */10");
+    let current = ask("if-modified-since", "Fri, 01 Jan 2100 00:00:00 GMT").await;
+    assert_eq!(current.status, StatusCode::NOT_MODIFIED);
+    let changed = ask("if-unmodified-since", "Mon, 01 Jan 2001 00:00:00 GMT").await;
+    assert_eq!(changed.status, StatusCode::PRECONDITION_FAILED);
 }
 
 /// What is wrong with an answer that must be this error in the API's error body; `None` when

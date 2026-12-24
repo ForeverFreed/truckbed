@@ -124,6 +124,9 @@ async fn device_of(state: &AppState, current: &CurrentUser) -> (String, String) 
     params(("id" = i64, Path, description = "Item id")),
     responses(
         (status = 200, body = PlaybackInfo),
+        (status = 400, description = "An unreadable body, an item that isn't a movie or an episode, or a subtitle that can't be drawn", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 422, description = "This client can't play the file; `not_analysed`: the server can't read it", body = truckbed_core::ApiErrorBody),
         (status = 429, description = "`remote_stream_limit`: from outside the local networks, the account already runs as many playbacks as its role allows", body = truckbed_core::ApiErrorBody),
@@ -547,7 +550,10 @@ async fn media_file(path: &FsPath, request: Request<Body>) -> ApiResult<Response
     params(("session" = String, Path, description = "Playback session id")),
     responses(
         (status = 200, description = "HLS master playlist", content_type = "application/vnd.apple.mpegurl"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Not ready in time; retry", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn master(
     State(state): State<AppState>,
@@ -569,7 +575,13 @@ pub async fn master(
     ),
     responses(
         (status = 200, description = "Playlist or segment"),
+        (status = 206, description = "Partial content"),
+        (status = 304, description = "The client's copy is current"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
+        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
         (status = 503, description = "Not ready in time; retry", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn rendition_file(
@@ -610,7 +622,12 @@ pub async fn rendition_file(
 /// A direct-play session has no renditions.
 #[utoipa::path(get, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
-    responses((status = 200, body = SessionInfo), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = SessionInfo),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn session_info(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -627,7 +644,12 @@ pub async fn session_info(
 /// (`sessionStopped`).
 #[utoipa::path(delete, path = "/playback/{session}", tag = "playback",
     params(("session" = String, Path, description = "Playback session id")),
-    responses((status = 204, description = "Ended"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Ended"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn stop_playback(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -667,6 +689,7 @@ fn message_text(text: &str) -> ApiResult<String> {
     responses(
         (status = 204, description = "Ended"),
         (status = 400, description = "The message is empty after trimming or too long", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -705,6 +728,7 @@ pub async fn stop_with_message(
     responses(
         (status = 204, description = "Sent"),
         (status = 400, description = "The text is empty after trimming or too long", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -735,6 +759,7 @@ pub async fn send_message(
     responses(
         (status = 200, body = MessageSent),
         (status = 400, description = "The text is empty after trimming or too long", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn message_everyone(
@@ -768,7 +793,13 @@ pub async fn message_everyone(
     ),
     responses(
         (status = 200, description = "WebVTT, ASS or PGS", content_type = "text/vtt"),
+        (status = 206, description = "Partial content", content_type = "text/vtt"),
+        (status = 304, description = "The client's copy is current"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 412, description = "The file isn't the version a condition in the headers asks for; no body"),
+        (status = 416, description = "The range isn't in the file, or is more than one; no error body"),
         (status = 422, description = "Image subtitles can't be converted", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn subtitle(
@@ -870,7 +901,11 @@ pub async fn subtitle(
 /// device and from where. Stop one with `DELETE /playback/{session}`. Needs the
 /// `manage_users` permission.
 #[utoipa::path(get, path = "/playback", tag = "playback",
-    responses((status = 200, body = [crate::dto::ActiveSession]), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [crate::dto::ActiveSession]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_sessions(
     State(state): State<AppState>,
     _manager: ManageUsers,
@@ -934,6 +969,7 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
 #[utoipa::path(get, path = "/system/transcoding", tag = "system",
     responses(
         (status = 200, body = truckbed_transcode::HardwareInfo),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn hardware(

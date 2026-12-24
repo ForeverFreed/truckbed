@@ -242,10 +242,12 @@ pub async fn setup(
     responses(
         (status = 200, body = LoginResponse),
         (status = 202, description = "A second step is needed", body = MfaChallenge),
+        (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 401, description = "Wrong username or password", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a link was sent to it)", body = truckbed_core::ApiErrorBody),
         (status = 429, description = "Too many failed attempts with this name or from this address", body = truckbed_core::ApiErrorBody),
         (status = 502, description = "`email_failed`: the account's email address isn't confirmed yet, and the link couldn't be sent", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Too many sign-ins are in progress", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn login(
     State(state): State<AppState>,
@@ -368,7 +370,11 @@ pub async fn login(
 
 /// Ends the current session.
 #[utoipa::path(post, path = "/auth/logout", tag = "auth",
-    responses((status = 204, description = "Signed out")))]
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn logout(State(state): State<AppState>, current: CurrentUser) -> ApiResult<Response> {
     if let Some(session) = current.session_id {
         sessions::delete(&state.db, session).await?;
@@ -382,7 +388,11 @@ pub async fn logout(State(state): State<AppState>, current: CurrentUser) -> ApiR
 
 /// The signed-in user.
 #[utoipa::path(get, path = "/auth/me", tag = "auth",
-    responses((status = 200, body = UserDto), (status = 401, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = UserDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn me(State(state): State<AppState>, current: CurrentUser) -> ApiResult<Json<UserDto>> {
     Ok(Json(me_dto(&state, current.user).await?))
 }
@@ -392,6 +402,7 @@ pub async fn me(State(state): State<AppState>, current: CurrentUser) -> ApiResul
     responses(
         (status = 204, description = "Password changed"),
         (status = 400, description = "`invalid_password`: the new one", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 429, description = "Too many wrong current passwords", body = truckbed_core::ApiErrorBody),
     ))]

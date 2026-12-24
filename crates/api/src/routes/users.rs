@@ -101,6 +101,7 @@ async fn password_target(state: &AppState, actor: &User, id: i64) -> ApiResult<U
     responses(
         (status = 200, body = [UserDto]),
         (status = 400, description = "`inactiveMonths` isn't 3, 6 or 12", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn list_users(
@@ -123,6 +124,7 @@ pub async fn list_users(
     responses(
         (status = 201, body = UserDto),
         (status = 400, description = "`invalid_username`, `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Username taken", body = truckbed_core::ApiErrorBody),
     ))]
@@ -204,6 +206,7 @@ fn library_change(
     responses(
         (status = 200, body = UserDto),
         (status = 400, description = "`invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The account's role, or its new one, has a permission you don't hold; or it is your own role", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "It would remove the last admin, or disable your own account", body = truckbed_core::ApiErrorBody),
@@ -294,7 +297,9 @@ pub async fn update_user(
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 204, description = "Deleted"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Your own account, or the last admin", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn delete_user(
@@ -329,6 +334,7 @@ fn links_unavailable() -> ApiError {
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 202, description = "The email is on its way"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "`email_links_unavailable` (email or the server's public address isn't set up), `no_email_address` (the account has no confirmed address) or `account_disabled`", body = truckbed_core::ApiErrorBody),
@@ -379,7 +385,11 @@ pub async fn send_password_reset(
 
 /// Your UI preferences (defaults until first saved).
 #[utoipa::path(get, path = "/me/preferences", tag = "users",
-    responses((status = 200, body = UserPreferences), (status = 401, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = UserPreferences),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn get_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -409,7 +419,12 @@ const KEPT_WHEN_LEFT_OUT: [&str; 3] = ["audioLanguage", "subtitleLanguage", "sub
 /// `audioLanguage`, `subtitleLanguage` and `subtitleMode` left out of the request keep their
 /// saved values (send `null` to clear one).
 #[utoipa::path(put, path = "/me/preferences", tag = "users", request_body = UserPreferences,
-    responses((status = 200, body = UserPreferences), (status = 400, body = truckbed_core::ApiErrorBody), (status = 403, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = UserPreferences),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn put_preferences(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -466,7 +481,11 @@ fn devices(list: Vec<sessions::Session>, current: Option<i64>) -> Vec<DeviceDto>
 
 /// Devices you're signed in on, most recently used first.
 #[utoipa::path(get, path = "/me/sessions", tag = "users",
-    responses((status = 200, body = [DeviceDto]), (status = 401, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [DeviceDto]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn my_devices(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -478,7 +497,12 @@ pub async fn my_devices(
 /// Signs one of your devices out.
 #[utoipa::path(delete, path = "/me/sessions/{id}", tag = "users",
     params(("id" = i64, Path, description = "Session id")),
-    responses((status = 204, description = "Signed out"), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn sign_out_device(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -492,7 +516,11 @@ pub async fn sign_out_device(
 
 /// Signs out every device but this one.
 #[utoipa::path(delete, path = "/me/sessions", tag = "users",
-    responses((status = 204, description = "Signed out")))]
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn sign_out_other_devices(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -504,7 +532,12 @@ pub async fn sign_out_other_devices(
 /// A user's signed-in devices. Needs the `manage_users` permission.
 #[utoipa::path(get, path = "/users/{id}/sessions", tag = "users",
     params(("id" = i64, Path, description = "User id")),
-    responses((status = 200, body = [DeviceDto]), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = [DeviceDto]),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn user_devices(
     State(state): State<AppState>,
     ManageUsers(actor): ManageUsers,
@@ -523,6 +556,7 @@ pub async fn user_devices(
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 204, description = "Signed out"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
@@ -548,6 +582,7 @@ pub async fn sign_out_user(
     responses(
         (status = 200, body = UserDto),
         (status = 400, description = "`invalid_email`, `bad_request` (the name), or `password_required`: the address changes and `currentPassword` is missing", body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The email address is taken", body = truckbed_core::ApiErrorBody),
         (status = 429, description = "Too many new addresses or wrong passwords in a short time", body = truckbed_core::ApiErrorBody),
@@ -649,7 +684,12 @@ fn avatar_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
 /// 2 MB); it's cropped to a square and stored small.
 #[utoipa::path(put, path = "/me/avatar", tag = "users",
     request_body(content = crate::dto::BinaryBody, content_type = "image/*", description = "The picture"),
-    responses((status = 200, body = UserDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = UserDto),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn put_avatar(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -671,7 +711,11 @@ pub async fn put_avatar(
 
 /// Removes your profile picture (back to your initial).
 #[utoipa::path(delete, path = "/me/avatar", tag = "users",
-    responses((status = 200, body = UserDto)))]
+    responses(
+        (status = 200, body = UserDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn delete_avatar(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -692,6 +736,8 @@ pub async fn delete_avatar(
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 200, description = "The picture", content_type = "image/jpeg"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn get_avatar(

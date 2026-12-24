@@ -124,6 +124,7 @@ pub fn step_seconds(range: MetricsRange, sample_seconds: u32) -> i64 {
     responses(
         (status = 200, body = MetricsReport),
         (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn metrics(

@@ -7,7 +7,8 @@
 //! Conventions:
 //! * versioned routes live under `/api/v1`; `/health` is unversioned (it's for orchestrators);
 //! * JSON bodies use `camelCase`; times are unix milliseconds;
-//! * errors are `{ "code": "...", "message": "..." }` ([`ApiErrorBody`]) with a matching status;
+//! * errors are `{ "code": "...", "message": "..." }` ([`ApiErrorBody`]) with a matching status,
+//!   also for a request no handler can read (the extractors in `extract.rs`);
 //! * authentication: see [`state::CurrentUser`].
 
 use axum::Router;
@@ -45,7 +46,22 @@ use routes::{
 #[openapi(
     info(
         title = "TruckBed API",
-        description = "HTTP API of the TruckBed media server. Generated from the server code.",
+        description = "HTTP API of the TruckBed media server. Generated from the server code.\n\n\
+            Errors have the body `ApiErrorBody`: a stable `code` for programs and a `message` \
+            that says what is wrong. Each operation lists the ones it can answer, except four \
+            that any operation can:\n\n\
+            - 405 `method_not_allowed`: the path doesn't take this method; `Allow` lists those \
+            it does.\n\
+            - 413 `payload_too_large`: the request body is larger than the operation takes.\n\
+            - 415 `unsupported_media_type`: the body has to be JSON, with \
+            `Content-Type: application/json`.\n\
+            - 500 `internal`: something failed in the server, and its log says what; \
+            `transcode_failed` when it is the conversion of a video.\n\n\
+            Everywhere, a body or query that can't be read is a 400 `bad_request`, and a path \
+            parameter that can't is a 404 `not_found`, like one that names nothing. Every \
+            operation that needs a sign-in can answer 403: `mfa_setup_required` while the \
+            account still has to set up two-step sign-in, and `forbidden` for a cookie sent \
+            from another origin or a stream token of another URL.",
         license(name = "GPL-3.0-or-later", identifier = "GPL-3.0-or-later"),
     ),
     tags(

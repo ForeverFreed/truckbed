@@ -71,8 +71,11 @@ async fn own(state: &AppState, current: &CurrentUser, id: i64) -> ApiResult<Play
 /// Your playlists, by name. Counts and running times leave out the titles in libraries you
 /// can't see and the ones missing from disk.
 #[utoipa::path(get, path = "/playlists", tag = "playlists",
-    responses((status = 200, body = Vec<PlaylistDto>),
-        (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = Vec<PlaylistDto>),
+        (status = 401, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn list_playlists(
     State(state): State<AppState>,
     PlaylistUser(current): PlaylistUser,
@@ -84,9 +87,13 @@ pub async fn list_playlists(
 
 /// Makes an empty playlist.
 #[utoipa::path(post, path = "/playlists", tag = "playlists", request_body = PlaylistRequest,
-    responses((status = 201, body = PlaylistDto), (status = 400, body = truckbed_core::ApiErrorBody),
+    responses(
+        (status = 201, body = PlaylistDto),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody),
-        (status = 409, description = "`playlist_limit`: you keep as many playlists as an account may", body = truckbed_core::ApiErrorBody)))]
+        (status = 409, description = "`playlist_limit`: you keep as many playlists as an account may", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn create_playlist(
     State(state): State<AppState>,
     PlaylistUser(current): PlaylistUser,
@@ -100,9 +107,12 @@ pub async fn create_playlist(
 /// missing from disk, are left out, not removed.
 #[utoipa::path(get, path = "/playlists/{id}", tag = "playlists",
     params(("id" = i64, Path, description = "Playlist id")),
-    responses((status = 200, body = PlaylistDetailDto),
+    responses(
+        (status = 200, body = PlaylistDetailDto),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody),
-        (status = 404, body = truckbed_core::ApiErrorBody)))]
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn get_playlist(
     State(state): State<AppState>,
     PlaylistUser(current): PlaylistUser,
@@ -125,9 +135,13 @@ pub async fn get_playlist(
 /// Renames one of your playlists.
 #[utoipa::path(patch, path = "/playlists/{id}", tag = "playlists", request_body = PlaylistRequest,
     params(("id" = i64, Path, description = "Playlist id")),
-    responses((status = 200, body = PlaylistDto), (status = 400, body = truckbed_core::ApiErrorBody),
+    responses(
+        (status = 200, body = PlaylistDto),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody),
-        (status = 404, body = truckbed_core::ApiErrorBody)))]
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn rename_playlist(
     State(state): State<AppState>,
     PlaylistUser(current): PlaylistUser,
@@ -143,9 +157,12 @@ pub async fn rename_playlist(
 /// Deletes one of your playlists. The titles stay in the library.
 #[utoipa::path(delete, path = "/playlists/{id}", tag = "playlists",
     params(("id" = i64, Path, description = "Playlist id")),
-    responses((status = 204, description = "Deleted"),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody),
-        (status = 404, body = truckbed_core::ApiErrorBody)))]
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn delete_playlist(
     State(state): State<AppState>,
     PlaylistUser(current): PlaylistUser,
@@ -164,10 +181,14 @@ pub async fn delete_playlist(
 /// names, or at the end.
 #[utoipa::path(post, path = "/playlists/{id}/items", tag = "playlists", request_body = AddToPlaylistRequest,
     params(("id" = i64, Path, description = "Playlist id")),
-    responses((status = 200, body = AddToPlaylistResponse), (status = 400, body = truckbed_core::ApiErrorBody),
+    responses(
+        (status = 200, body = AddToPlaylistResponse),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "No such playlist of yours, or a title you can't see", body = truckbed_core::ApiErrorBody),
-        (status = 409, description = "`playlist_full`: the playlist would hold more titles than it may; nothing was added", body = truckbed_core::ApiErrorBody)))]
+        (status = 409, description = "`playlist_full`: the playlist would hold more titles than it may; nothing was added", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn add_to_playlist(
     State(state): State<AppState>,
     PlaylistUser(current): PlaylistUser,
@@ -195,9 +216,12 @@ pub async fn add_to_playlist(
 /// Takes a title out of one of your playlists. The title stays in the library.
 #[utoipa::path(delete, path = "/playlists/{id}/items/{item}", tag = "playlists",
     params(("id" = i64, Path, description = "Playlist id"), ("item" = i64, Path, description = "The entry's title (item id)")),
-    responses((status = 204, description = "Removed"),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody),
-        (status = 404, body = truckbed_core::ApiErrorBody)))]
+        (status = 404, body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn remove_from_playlist(
     State(state): State<AppState>,
     PlaylistUser(current): PlaylistUser,
@@ -214,9 +238,13 @@ pub async fn remove_from_playlist(
 /// see keep their places among the others.
 #[utoipa::path(post, path = "/playlists/{id}/items/{item}/move", tag = "playlists", request_body = MoveEntryRequest,
     params(("id" = i64, Path, description = "Playlist id"), ("item" = i64, Path, description = "The entry's title (item id)")),
-    responses((status = 204, description = "Moved"),
+    responses(
+        (status = 204, description = "Moved"),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody),
-        (status = 404, description = "No such playlist of yours, or a title that isn't in it", body = truckbed_core::ApiErrorBody)))]
+        (status = 404, description = "No such playlist of yours, or a title that isn't in it", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn move_entry(
     State(state): State<AppState>,
     PlaylistUser(current): PlaylistUser,
