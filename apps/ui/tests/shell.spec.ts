@@ -71,6 +71,35 @@ test("Back closes a dialog before leaving the page", async ({ page }) => {
   await expect(page).not.toHaveURL(/\/settings\/profile$/);
 });
 
+test("Back closes a dialog on a page reloaded while one was open", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/");
+  await page.goto("/settings/profile");
+  const open = page.getByRole("button", { name: "Change password" });
+  const dialog = page.getByRole("dialog", { name: "Change password" });
+  await open.click();
+  await expect(dialog).toBeVisible();
+  // The history entry of the open dialog outlives the reload; the dialog doesn't.
+  await page.reload();
+  await expect(open).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await open.click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+
+  // The same for a dialog's entry the viewer comes back to with Forward, after a reload below it.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings\/profile$/);
+  await page.reload();
+  await page.goForward();
+  await open.click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/settings\/profile$/);
+});
+
 test("Back restores the library scroll position", async ({ page }) => {
   await signIn(page);
   await page.goto(await catalogPath(page));

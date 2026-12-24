@@ -64,6 +64,28 @@ test("leaving with unsaved changes asks first", async ({ page }) => {
   await expect(page).not.toHaveURL(/\/admin\/general/);
 });
 
+test("Back asks about unsaved changes on a page reloaded while something was open over it", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/general");
+  const name = page.getByLabel("Server name");
+  await expect(name).toBeVisible();
+  // The palette's history entry outlives the reload.
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("combobox")).toBeFocused();
+  await page.reload();
+  await name.fill("Guard test");
+  const leave = page.getByRole("dialog", { name: "Leave without saving?" });
+  // Every time, so Keep editing puts the guard back.
+  for (const time of ["first", "second"]) {
+    await page.goBack();
+    await expect(leave, `the ${time} Back asks`).toBeVisible();
+    await leave.getByRole("button", { name: "Keep editing" }).click();
+    await expect(leave).toBeHidden();
+    await expect(name).toHaveValue("Guard test");
+  }
+  await saveBar(page).getByRole("button", { name: "Discard" }).click();
+});
+
 test("search finds a setting and focuses it", async ({ page }) => {
   await signIn(page);
   // Phones search from the area's page list; wider screens from the sub-nav.
