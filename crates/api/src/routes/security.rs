@@ -13,7 +13,7 @@ use truckbed_db::accounts;
 use truckbed_db::users;
 use utoipa::ToSchema;
 
-use super::account::{CEREMONY_TTL, PasskeyChallenge, relying_party, stored_passkeys};
+use super::account::{CEREMONY_TTL, PasskeyChallenge, relying_party, stored_passkeys, too_many};
 use crate::accounts::Pending;
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageUsers};
@@ -44,15 +44,19 @@ pub(crate) async fn check_own_password(
     password: String,
 ) -> ApiResult<bool> {
     let key = format!("confirm:{user_id}");
-    if let Err(wait) = state.accounts.code_limiter.check(&key, None) {
-        return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
-    }
+    let attempt = state
+        .accounts
+        .code_limiter
+        .attempt(&key, None)
+        .map_err(too_many)?;
     let hash = users::password_hash(&state.db, user_id)
         .await?
         .ok_or_else(ApiError::unauthorized)?;
     let valid = truckbed_auth::verify_password(password, hash).await;
-    if !valid {
-        state.accounts.code_limiter.record_failure(&key, None);
+    if valid {
+        attempt.withdrawn();
+    } else {
+        attempt.failed();
     }
     Ok(valid)
 }
@@ -153,22 +157,30 @@ pub async fn totp_confirm(
 ) -> ApiResult<Json<RecoveryCodes>> {
     let user_id = current.user.id;
     let key = format!("totp-setup:{user_id}");
-    if let Err(wait) = state.accounts.code_limiter.check(&key, None) {
-        return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
-    }
-    let totp = accounts::totp(&state.db, user_id)
+    let attempt = state
+        .accounts
+        .code_limiter
+        .attempt(&key, None)
+        .map_err(too_many)?;
+    let Some(totp) = accounts::totp(&state.db, user_id)
         .await?
         .filter(|t| t.enabled_at.is_none())
-        .ok_or_else(|| ApiError::bad_request("start setting up the authenticator app first"))?;
+    else {
+        attempt.withdrawn();
+        return Err(ApiError::bad_request(
+            "start setting up the authenticator app first",
+        ));
+    };
     let step = mfa::check_totp(&totp.secret, &req.code, mfa::unix_secs());
     let Some(step) = step else {
-        state.accounts.code_limiter.record_failure(&key, None);
+        attempt.failed();
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "invalid_code",
             "that code isn't right; check the time on your phone",
         ));
     };
+    attempt.withdrawn();
     accounts::use_totp_step(&state.db, user_id, step as i64).await?;
     let (codes, hashes) = fresh_codes();
     if !accounts::enable_totp(&state.db, user_id, &hashes).await? {

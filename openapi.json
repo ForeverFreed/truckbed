@@ -12807,7 +12807,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,\n`email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,\n`plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be\nadded; show a generic text for unknown ones."
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,\n`email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`,\n`plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,\n`notification_failing`, `setting_fallback` (the server started with a setting's\ndefault). New codes may be added; show a generic text for unknown ones."
           },
           "detail": {
             "type": [

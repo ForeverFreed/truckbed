@@ -4363,9 +4363,10 @@ export interface components {
             /**
              * @description `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
              *     `scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,
-             *     `email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
-             *     `plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be
-             *     added; show a generic text for unknown ones.
+             *     `email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`,
+             *     `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,
+             *     `notification_failing`, `setting_fallback` (the server started with a setting's
+             *     default). New codes may be added; show a generic text for unknown ones.
              */
             code: string;
             detail?: string | null;

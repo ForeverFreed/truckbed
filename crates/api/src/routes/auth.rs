@@ -242,9 +242,11 @@ pub async fn login(
 ) -> ApiResult<Response> {
     let ip = client_ip(&state, &headers, peer);
     let login = req.username.trim();
-    if let Err(wait) = state.limiter.check(login, ip) {
-        return Err(ApiError::too_many_requests(wait.as_secs().max(1)));
-    }
+    // Counted before anything is awaited, so attempts sent together can't all pass.
+    let mut attempt = state
+        .limiter
+        .attempt(login, ip)
+        .map_err(|wait| ApiError::too_many_requests(wait.as_secs().max(1)))?;
     let mut found = users::get_for_login(&state.db, login).await?;
     if found.is_none()
         && login.contains('@')
@@ -258,12 +260,11 @@ pub async fn login(
     // for the same password. While it's locked every attempt is answered like a wrong
     // password (a 429 would tell which names belong to the same account), and the password
     // isn't looked at.
-    let account = found
-        .as_ref()
-        .map(|(user, _)| LoginLimiter::account_key(user.id));
-    let locked = account
-        .as_ref()
-        .is_some_and(|account| state.limiter.check(account, None).is_err());
+    let locked = found.as_ref().is_some_and(|(user, _)| {
+        attempt
+            .count_also(&LoginLimiter::account_key(user.id))
+            .is_err()
+    });
     // Verify against a dummy hash for unknown users and locked accounts, so timing doesn't
     // reveal which usernames exist or which are locked.
     let hash = match &found {
@@ -274,13 +275,9 @@ pub async fn login(
     let user = match found {
         Some((user, _)) if valid && !user.disabled => user,
         found => {
-            let mut lock_started = state.limiter.record_failure(login, ip);
-            if let Some(account) = &account {
-                lock_started |= state.limiter.record_failure(account, None);
-            }
             // For the people who manage users (notifications, plugins): the answer is the
             // same 401 either way.
-            if lock_started {
+            if attempt.failed() {
                 state.bus.publish(Event::SignInLockedOut {
                     name: login.chars().filter(|c| !c.is_control()).take(64).collect(),
                     address: ip.map(|ip| ip.to_string()),
@@ -294,10 +291,7 @@ pub async fn login(
             ));
         }
     };
-    state.limiter.record_success(login);
-    if let Some(account) = &account {
-        state.limiter.record_success(account);
-    }
+    attempt.succeeded();
 
     if user.awaiting_email {
         if let Some(email) = &user.email {

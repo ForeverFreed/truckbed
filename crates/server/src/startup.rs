@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context;
+use truckbed_api::dto::{Problem, Severity};
 use truckbed_api::{AppState, AppStateInner, AuthConfig};
 use truckbed_auth::LoginLimiter;
 use truckbed_db::Db;
@@ -26,21 +27,21 @@ pub struct Started {
 }
 
 /// Opens everything and starts the background workers. `logs` is the in-memory log the
-/// dashboard reads (from [`crate::init_logging`]).
+/// dashboard reads and `problems` what is already known to be wrong (both from
+/// [`crate::init_logging`]).
 pub async fn start(
     dirs: &Dirs,
     settings: &Settings,
     logs: truckbed_events::LogBuffer,
+    mut problems: Vec<Problem>,
 ) -> anyhow::Result<Started> {
-    use truckbed_api::dto::{Problem, Severity};
-    let mut problems = Vec::new();
     dirs.create_all()
         .context("cannot create server directories")?;
     let server: ServerSettings = settings.get();
     let auth: AuthSettings = settings.get();
     let library: LibrarySettings = settings.get();
     let metadata: MetadataSettings = settings.get();
-    let transcoding: TranscodingSettings = settings.get();
+    let mut transcoding: TranscodingSettings = settings.get();
     let plugin_settings: PluginsSettings = settings.get();
     let metrics_settings: MetricsSettings = settings.get();
     let registry = Arc::new(crate::config::registry());
@@ -164,6 +165,7 @@ pub async fn start(
         (None, None)
     };
 
+    problems.extend(drop_unusable_transcode_dir(&mut transcoding).await);
     let software: Arc<dyn truckbed_transcode::VideoEncoder> =
         Arc::new(truckbed_transcode::Software {
             preset: transcoding.software_preset.as_str().into(),
@@ -320,6 +322,33 @@ fn plugin_settings_source(
                 Default::default()
             })
     })
+}
+
+/// Reports a setting whose value can't be used, so the server starts with its default:
+/// a warning in the log and a problem for the dashboard. `setting` is its full key.
+pub(crate) fn setting_fallback(setting: &str, reason: String) -> Problem {
+    tracing::warn!("{setting} can't be used, so its default is: {reason}");
+    Problem::new("setting_fallback", Severity::Warning)
+        .param("setting", setting)
+        .detail(reason)
+}
+
+/// Unsets `transcoding.transcode_dir` when that folder can't be created or written, so
+/// [`transcode_dir`] gives the default. Returns the problem to list.
+async fn drop_unusable_transcode_dir(transcoding: &mut TranscodingSettings) -> Option<Problem> {
+    let dir = crate::config::folder(&transcoding.transcode_dir)?.to_path_buf();
+    let tried = dir.clone();
+    let reason = match tokio::task::spawn_blocking(move || crate::config::try_folder(&tried)).await
+    {
+        Ok(Ok(())) => return None,
+        Ok(Err(e)) => e.to_string(),
+        Err(e) => e.to_string(),
+    };
+    transcoding.transcode_dir = None;
+    Some(setting_fallback(
+        "transcoding.transcode_dir",
+        format!("{}: {reason}", dir.display()),
+    ))
 }
 
 /// Where transcodes are written: `transcoding.transcode_dir`, or a folder in the cache.

@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use tracing_subscriber::EnvFilter;
 use truckbed_settings::{SettingsRegistry, SettingsSection};
 
 /// Every settings section the server knows about. Adding a section means registering it
@@ -823,6 +825,14 @@ impl SettingsSection for LoggingSettings {
     const KEY: &'static str = "logging";
     const TITLE: &'static str = "Logging";
     const CATEGORY: &'static str = "logs";
+
+    fn check_save(&self, fields: &Map<String, Value>) -> Result<(), String> {
+        if fields.contains_key("level") {
+            EnvFilter::try_new(&self.level)
+                .map_err(|e| format!("level: `{}` isn't a log filter ({e})", self.level))?;
+        }
+        Ok(())
+    }
 }
 
 /// Where the server keeps its files. Set by CLI flags or `TRUCKBED_{CONFIG,DATA,CACHE}_DIR`;
@@ -876,6 +886,19 @@ pub fn folder(setting: &Option<PathBuf>) -> Option<&Path> {
     setting
         .as_deref()
         .filter(|path| !path.to_string_lossy().trim().is_empty())
+}
+
+/// Tries a folder the server writes to: creates it if needed, lists it, and writes and
+/// removes a file in it. Blocks.
+pub fn try_folder(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::read_dir(dir)?;
+    let file = dir.join(format!(".truckbed-test-{}", truckbed_auth::new_token()));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file)?;
+    std::fs::remove_file(&file)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1087,7 +1110,7 @@ impl SettingsSection for TranscodingSettings {
     /// One cap for every encoder, before it split into one per kind.
     const RETIRED: &'static [&'static str] = &["max_transcodes"];
 
-    fn upgrade(values: &mut serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    fn upgrade(values: &mut Map<String, Value>) -> Vec<String> {
         let Some(both) = values.get("max_transcodes").cloned() else {
             return Vec::new();
         };
@@ -1128,6 +1151,20 @@ impl SettingsSection for TranscodingSettings {
             ("hardware_encode_off", &self.hardware_encode_off),
         ] {
             known_codecs(key, list)?;
+        }
+        Ok(())
+    }
+
+    fn check_save(&self, fields: &Map<String, Value>) -> Result<(), String> {
+        if fields.contains_key("transcode_dir")
+            && let Some(dir) = folder(&self.transcode_dir)
+        {
+            try_folder(dir).map_err(|e| {
+                format!(
+                    "transcode_dir: `{}` can't be created or written ({e})",
+                    dir.display()
+                )
+            })?;
         }
         Ok(())
     }

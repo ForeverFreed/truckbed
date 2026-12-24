@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
+use truckbed_api::dto::Problem;
 use truckbed_server::config::{self, Dirs, LoggingSettings, ServerSettings};
 
 /// The TruckBed media server.
@@ -81,11 +82,13 @@ fn main() -> anyhow::Result<()> {
         Command::Serve => {
             let (dirs, loaded) = load()?;
             let runtime = tokio::runtime::Runtime::new()?;
-            let logs = truckbed_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
+            let (logs, problem) =
+                truckbed_server::init_logging(&loaded.settings.get::<LoggingSettings>())?;
             for warning in &loaded.warnings {
                 tracing::warn!("{warning}");
             }
-            let restart = runtime.block_on(serve(&dirs, &loaded.settings, logs))?;
+            let problems = problem.into_iter().collect();
+            let restart = runtime.block_on(serve(&dirs, &loaded.settings, logs, problems))?;
             // Connections, encoders and the database are closed by now; background workers
             // (scans) get a moment to notice, then are dropped.
             runtime.shutdown_timeout(Duration::from_secs(5));
@@ -98,11 +101,12 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
-/// Runs the server until it stops. `true`: it stopped to restart.
+/// Runs the server until it stops. `problems`: what went wrong before it. `true`: it stopped to restart.
 async fn serve(
     dirs: &Dirs,
     settings: &truckbed_settings::Settings,
     logs: truckbed_events::LogBuffer,
+    problems: Vec<Problem>,
 ) -> anyhow::Result<bool> {
     let server: ServerSettings = settings.get();
     tracing::info!(
@@ -113,7 +117,7 @@ async fn serve(
         "starting TruckBed"
     );
     let bind = server.bind_addr().map_err(anyhow::Error::msg)?;
-    let started = truckbed_server::startup::start(dirs, settings, logs).await?;
+    let started = truckbed_server::startup::start(dirs, settings, logs, problems).await?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("cannot listen on {bind}"))?;

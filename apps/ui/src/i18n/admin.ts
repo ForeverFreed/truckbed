@@ -751,6 +751,7 @@ export const enAdmin = {
   },
   problems: {
     plugins_unavailable: "Plugins couldn't start, so none of them run: their folder {{path}} can't be used.",
+    setting_fallback: "The value of {{setting}} can't be used, so the server started with the default. Change the setting, then restart the server.",
     plugin_needs_approval: "{{plugin}} asks for more than you approved, so it's paused until you approve it.",
     plugin_misconfigured: "{{plugin}} isn't running: its settings aren't valid.",
     plugin_stopped: "{{plugin}} crashed 3 times in a row, so it was turned off.",
@@ -758,6 +759,7 @@ export const enAdmin = {
     notification_failing: "Notifications to {{destination}} aren't getting through.",
     fix: {
       plugins_unavailable: "Go to plugins",
+      setting_fallback: "Go to the setting",
       plugin_needs_approval: "Review it",
       plugin_misconfigured: "Go to its settings",
       plugin_stopped: "Go to the plugin",

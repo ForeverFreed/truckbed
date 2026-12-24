@@ -72,7 +72,7 @@ async fn webhook(h: &Harness, admin: &str, name: &str, url: &str, events: Value)
 }
 
 /// Every event waiting on a bus receiver.
-fn drain(rx: &mut truckbed_events::Receiver) -> Vec<Event> {
+pub fn drain(rx: &mut truckbed_events::Receiver) -> Vec<Event> {
     std::iter::from_fn(|| rx.try_recv().ok())
         .map(|e| (*e).clone())
         .collect()

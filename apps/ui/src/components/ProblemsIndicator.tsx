@@ -26,6 +26,7 @@ const KNOWN = [
   "restart_required",
   "email_links_unavailable",
   "plugins_unavailable",
+  "setting_fallback",
   "plugin_needs_approval",
   "plugin_misconfigured",
   "plugin_stopped",
@@ -45,6 +46,7 @@ const FIX: Record<Known, string> = {
   restart_required: "/admin/about",
   email_links_unavailable: "/admin/users?field=email.smtp_host",
   plugins_unavailable: "/admin/plugins",
+  setting_fallback: "/admin/transcoding",
   plugin_needs_approval: "/admin/plugins",
   plugin_misconfigured: "/admin/plugins",
   plugin_stopped: "/admin/plugins",
@@ -55,6 +57,11 @@ const FIX: Record<Known, string> = {
 /** Where a problem is fixed; some depend on what's missing. */
 function fixOf(p: Problem, known: Known): string {
   if (known === "email_links_unavailable" && missingOf(p).join() === "publicUrl") return "/admin/networking?field=server.public_url";
+  // The page a setting is on follows from its section.
+  if (known === "setting_fallback") {
+    const setting = p.params.setting ?? "";
+    return `${setting.startsWith("logging.") ? "/admin/logs" : FIX[known]}?field=${encodeURIComponent(setting)}`;
+  }
   // A plugin's own problems: its page (the plugins page when the server didn't say which).
   if (known.startsWith("plugin_") && known !== "plugin_file_invalid" && p.params.pluginId)
     return `/admin/plugins/${encodeURIComponent(p.params.pluginId)}`;
@@ -98,6 +105,8 @@ function problemText(p: Problem, t: TFunction): string {
     }
     case "plugins_unavailable":
       return t("problems.plugins_unavailable", { path: v.path ?? "" });
+    case "setting_fallback":
+      return t("problems.setting_fallback", { setting: v.setting ?? "" });
     case "plugin_needs_approval":
     case "plugin_misconfigured":
     case "plugin_stopped":
