@@ -12,7 +12,15 @@ pub struct SegmentPlan {
     /// Segment start times in ms, ascending; the first is always 0.
     starts: Vec<i64>,
     duration_ms: i64,
+    /// Set for copied video whose keyframes are too close for a segment each: how long the
+    /// segments are instead, each cut at the first keyframe after that.
+    grouped_ms: Option<i64>,
 }
+
+/// Copied video with keyframes closer than this on average (cameras record every frame as one)
+/// is cut every [`GROUPED_MS`] instead of at each of them.
+const CLOSE_MS: i64 = 100;
+const GROUPED_MS: i64 = 2_000;
 
 impl SegmentPlan {
     /// Equal segments (the last may be shorter or longer): used when video is re-encoded with
@@ -31,27 +39,37 @@ impl SegmentPlan {
         Self {
             starts: (0..count).map(|i| i * segment_ms).collect(),
             duration_ms,
+            grouped_ms: None,
         }
     }
 
     /// One segment per source GOP: used when video is stream-copied, which can only be cut
-    /// at existing keyframes. `keyframes_ms` are raw presentation times (they may start a few
-    /// ms after 0). `None` if there aren't any usable keyframes.
+    /// at existing keyframes. `keyframes_ms` may start a few ms after 0. `None` if there
+    /// aren't any usable keyframes.
     pub fn from_keyframes(keyframes_ms: &[i64], duration_ms: i64) -> Option<Self> {
+        let (&first, &last) = (keyframes_ms.first()?, keyframes_ms.last()?);
+        let gaps = keyframes_ms.len() as i64 - 1;
+        let grouped_ms = (last - first < gaps * CLOSE_MS).then_some(GROUPED_MS);
         let mut starts = vec![0];
-        // ffmpeg cuts at every keyframe. The first one starts segment 0.
-        for &k in keyframes_ms.iter().skip(1) {
-            if k > *starts.last().expect("non-empty") && k < duration_ms {
+        // The first keyframe starts segment 0. ffmpeg cuts at every other one, or at the first
+        // one after each multiple of the segments' length.
+        for &k in &keyframes_ms[1..] {
+            let due = grouped_ms.is_none_or(|ms| k - first >= ms * starts.len() as i64);
+            if due && k > *starts.last().expect("non-empty") && k < duration_ms {
                 starts.push(k);
             }
-        }
-        if keyframes_ms.is_empty() {
-            return None;
         }
         Some(Self {
             starts,
             duration_ms: duration_ms.max(1),
+            grouped_ms,
         })
+    }
+
+    /// How long segments of a copied video are where they span several keyframes; `None` where
+    /// each keyframe starts one.
+    pub fn grouped_ms(&self) -> Option<i64> {
+        self.grouped_ms
     }
 
     pub fn len(&self) -> usize {
@@ -167,6 +185,26 @@ mod tests {
         assert_eq!(p.index_at(80_000), 12);
         assert_eq!(p.nearest_index(11_959), 2);
         assert_eq!(p.nearest_index(12_095), 2);
+    }
+
+    #[test]
+    fn close_keyframes_share_a_segment() {
+        // Every frame at 25 fps, the first at 21 ms.
+        let every_frame: Vec<i64> = (0..150).map(|i| 21 + i * 40).collect();
+        let p = SegmentPlan::from_keyframes(&every_frame, 6_021).unwrap();
+        assert_eq!(
+            (p.starts, p.grouped_ms),
+            (vec![0, 2_021, 4_021], Some(2_000))
+        );
+        // At 23.976 fps no frame falls on the grid: the next one starts the segment.
+        let film: Vec<i64> = (0..150).map(|i| i * 1001 / 24).collect();
+        let p = SegmentPlan::from_keyframes(&film, 6_256).unwrap();
+        assert_eq!(p.starts, [0, 2_002, 4_004, 6_006]);
+        // Two close ones among others start a segment each.
+        let p = SegmentPlan::from_keyframes(&[0, 40, 2_000, 4_000], 6_000).unwrap();
+        assert_eq!((p.starts, p.grouped_ms), (vec![0, 40, 2_000, 4_000], None));
+        let p = SegmentPlan::from_keyframes(&[0], 6_000).unwrap();
+        assert_eq!((p.starts, p.grouped_ms), (vec![0], None));
     }
 
     #[test]

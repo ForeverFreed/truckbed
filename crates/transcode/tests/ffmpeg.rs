@@ -1406,12 +1406,32 @@ async fn deleting_manager_with(
     .unwrap()
 }
 
+/// An ffmpeg that notes each of its runs, and the answer to how many there were.
+#[cfg(unix)]
+fn counting_ffmpeg(dir: &Path) -> (String, impl Fn() -> usize) {
+    let runs = dir.join("runs");
+    let script = format!(
+        "#!/bin/sh\necho run >> {}\nexec ffmpeg \"$@\"\n",
+        runs.display()
+    );
+    let bin = executable(dir.join("counting-ffmpeg"), &script);
+    let count = move || std::fs::read_to_string(&runs).map_or(0, |text| text.lines().count());
+    (bin.display().to_string(), count)
+}
+
+/// Writes a script that can be run.
+#[cfg(unix)]
+fn executable(path: PathBuf, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
 /// An ffmpeg that dies after 5 s of video each of its first `times` runs, written to `dir`:
 /// in the middle of the third 2 s segment, which it still closes and lists.
 #[cfg(unix)]
 fn dying_ffmpeg(dir: &Path, times: u32) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join("dying-ffmpeg");
     let runs = dir.join("runs");
     let script = format!(
         "#!/bin/bash\n\
@@ -1422,9 +1442,7 @@ fn dying_ffmpeg(dir: &Path, times: u32) -> PathBuf {
          exit 1\n",
         runs = runs.display()
     );
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    executable(dir.join("dying-ffmpeg"), &script)
 }
 
 /// An ffmpeg that fails in the middle of a video is started again where the player is, with
@@ -1494,6 +1512,91 @@ async fn a_failure_after_the_first_segment_is_retried() {
             m.stop_all().await;
         }
     }
+}
+
+/// A manager whose ffmpeg counts its runs.
+#[cfg(unix)]
+async fn counting_manager(dir: &Path) -> (TranscodeManager, impl Fn() -> usize) {
+    let (ffmpeg_path, runs) = counting_ffmpeg(dir);
+    let config = TranscodeConfig {
+        ffmpeg_path,
+        work_dir: dir.join("transcodes"),
+        segment_wait: SEGMENT_WAIT,
+        ..Default::default()
+    };
+    let m = TranscodeManager::start(config, software()).await.unwrap();
+    (m, runs)
+}
+
+/// A file in which every frame is a keyframe is copied by one ffmpeg from start to end, in
+/// segments worth a request each, and they fit those of a job started by a seek.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn close_keyframes_are_played_by_one_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, runs) = counting_manager(dir.path()).await;
+    let caps = ClientCapabilities::default();
+    let path = sample("conversion/all-intra.mkv");
+    let s = start(&m, &path, &caps, Request::default()).await;
+    for (r, expected_runs) in [(s.top().clone(), 1), (s.renditions()[1].clone(), 2)] {
+        let mut held = Vec::new();
+        for i in 0..r.plan.len() {
+            let segment = r.segment(i).await.unwrap();
+            let init = r.init_segment().await.unwrap();
+            assert_tracks_aligned(&init, &segment, r.plan.start_ms(i));
+            held.push(frames(&init, &segment));
+        }
+        assert_eq!(held.iter().sum::<usize>(), 288, "{}: {held:?}", r.id);
+        assert_eq!(runs(), expected_runs, "{}: {:?}", r.id, r.plan);
+        assert_eq!(r.plan.len(), 6, "{}: {:?}", r.id, r.plan);
+    }
+    m.stop(&s.id).await;
+
+    // From the end to the start, so a seek makes each segment: the same cuts, to a frame.
+    let s = start(&m, &path, &caps, Request::default()).await;
+    let r = s.top().clone();
+    let segments = r.plan.len();
+    for i in (0..segments).rev() {
+        let segment = r.segment(i).await.unwrap();
+        let init = r.init_segment().await.unwrap();
+        let at = start_of(&init, &segment);
+        assert!((at - r.plan.start_ms(i)).abs() <= 45, "segment {i} at {at}");
+        let expected = if i + 1 < segments { 48 } else { 288 - 5 * 48 };
+        let held = frames(&init, &segment);
+        assert!(held.abs_diff(expected) <= 1, "segment {i}: {held} frames");
+    }
+    m.stop_all().await;
+}
+
+/// Two keyframes a frame apart where a job starts: each starts a segment, as listed.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_pair_of_close_keyframes_starts_two_segments() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pair.mkv");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=640x360:rate=25:duration=6")
+        .args(["-c:v", "libx264", "-preset", "ultrafast"])
+        .args(["-pix_fmt", "yuv420p", "-g", "999", "-sc_threshold", "0"])
+        .args(["-force_key_frames", "0,0.04,2,4"])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let (m, runs) = counting_manager(dir.path()).await;
+    let caps = ClientCapabilities::default();
+    let s = start(&m, &path, &caps, Request::default()).await;
+    let r = s.top().clone();
+    let mut held = Vec::new();
+    for i in 0..r.plan.len() {
+        let segment = r.segment(i).await.unwrap();
+        held.push(frames(&r.init_segment().await.unwrap(), &segment));
+    }
+    assert_eq!((held, runs()), (vec![1, 49, 50, 50], 1));
+    m.stop_all().await;
 }
 
 /// The segments in a rendition's folder, by index.

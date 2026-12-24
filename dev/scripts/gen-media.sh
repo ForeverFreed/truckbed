@@ -18,6 +18,7 @@
 #            from-zero.mkv, late-start.ts and far-start.ts, the same clip with its first
 #            timestamp at 0, 1.4 s and 100 s, as in files from discs and broadcasts
 #            long-sound.mkv, 11.8 s of the same with 14 s of sound
+#            all-intra.mkv, 12 s in which every frame is a keyframe, as cameras record
 #
 # A stamp file (.version) in the output folder records which sample set the folder holds, and is
 # written last. `gen-media.sh --ensure [dir]` generates only when the stamp is missing or differs
@@ -235,6 +236,9 @@ ff -f lavfi -i "testsrc2=size=854x480:rate=25:duration=12,eq=brightness=t/15-0.4
 # The same video, ended just before 12 s, with 14 s of sound.
 ff -t 11.8 -i "$clips/from-zero.mkv" -f lavfi -i "sine=sample_rate=48000:duration=14" \
    -map 0:v -map 1:a -c:v copy -c:a aac -b:a 96k "$clips/long-sound.mkv"
+ff -f lavfi -i "testsrc2=size=854x480:rate=24000/1001:duration=12" \
+   -f lavfi -i "sine=sample_rate=48000:duration=11.9" \
+   "${X264[@]}" -crf 30 -g 1 -c:a aac -b:a 96k "$clips/all-intra.mkv"
 # MPEG-TS starts at 1.4 s where the muxer isn't told otherwise.
 ff -i "$clips/from-zero.mkv" -c copy "$clips/late-start.ts"
 ff -i "$clips/from-zero.mkv" -c copy -output_ts_offset 100 "$clips/far-start.ts"

@@ -670,6 +670,10 @@ impl Rendition {
         st.next_job += 1;
         let encoder = self.encoder();
         let start_ms = self.plan.start_ms(index);
+        let segment_ms = self
+            .plan
+            .grouped_ms()
+            .unwrap_or(i64::from(self.config.segment_secs) * 1000);
         let spec = JobSpec {
             input: &self.input,
             decision: &self.decision,
@@ -677,14 +681,13 @@ impl Rendition {
             job_id: id,
             start_index: index,
             segments: self.plan.len() - index,
-            long_end: self.plan.segment_duration_ms(self.plan.len() - 1)
-                > i64::from(self.config.segment_secs) * 1000,
+            long_end: self.plan.segment_duration_ms(self.plan.len() - 1) > segment_ms,
             start_ms,
             preroll_ms: self
                 .positioned
                 .as_deref()
                 .map_or(0, |keyframes| preroll_ms(keyframes, start_ms)),
-            segment_secs: f64::from(self.config.segment_secs),
+            segment_secs: segment_ms as f64 / 1000.0,
             source_width: self.source_width,
             source_height: self.source_height,
             source_codec: &self.source_codec,
@@ -1546,7 +1549,7 @@ impl TranscodeManager {
                 decision,
                 plan: plan.clone(),
                 // Re-encoded renditions below a copied one cut where the copy does.
-                keyframes: if copy_top {
+                keyframes: if copy_top && plan.grouped_ms().is_none() {
                     Keyframes::Source
                 } else {
                     Keyframes::Fixed

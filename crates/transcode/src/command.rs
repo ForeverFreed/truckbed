@@ -152,7 +152,8 @@ pub struct EncodeTarget {
 /// Where an encoder puts keyframes, which is where segments are cut.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Keyframes {
-    /// Every `segment_secs`: equal segments (sessions whose best rendition is re-encoded).
+    /// Every `segment_secs`: equal segments (sessions whose best rendition is re-encoded, or
+    /// copied from a file with a keyframe every few frames).
     Fixed,
     /// On the source's keyframes: segments line up with a stream-copied rendition of the
     /// same file, so players can switch between them (ABR on top of a remux).
@@ -522,11 +523,11 @@ impl JobSpec<'_> {
             "-output_ts_offset".into(),
             secs(self.start_ms + MEDIA_TIME_OFFSET_MS),
         ]);
-        let hls_time = if copy_video || self.keyframes == Keyframes::Source {
-            // Cut at every keyframe: segments are the file's GOPs.
-            "0.1".to_owned()
-        } else {
-            format!("{}", self.segment_secs)
+        let hls_time = match self.keyframes {
+            // Cut at every keyframe, however close: segments are the file's GOPs. (ffmpeg cuts
+            // at the first keyframe after this times the number of segments so far.)
+            Keyframes::Source => "0.001".to_owned(),
+            Keyframes::Fixed => format!("{}", self.segment_secs),
         };
         a.extend([
             "-f".into(),
@@ -743,7 +744,7 @@ mod tests {
             start_ms: 20_875,
             preroll_ms: 0,
             segment_secs: 6.0,
-            keyframes: Keyframes::Fixed,
+            keyframes: Keyframes::Source,
             source_width: 1920,
             source_height: 1080,
             source_codec: "h264",
@@ -760,7 +761,15 @@ mod tests {
         assert!(!s.contains("-ss 0 "), "{s}");
         assert!(s.contains("-map 0:0 -c:v copy -map"), "{s}");
         assert!(s.contains("-c:a copy -fflags"), "{s}");
-        assert!(s.contains("-hls_time 0.1 "));
+        assert!(s.contains("-hls_time 0.001 "), "{s}");
+        // A copy with a keyframe every few frames is cut on a grid.
+        let grouped = JobSpec {
+            segment_secs: 2.0,
+            keyframes: Keyframes::Fixed,
+            ..spec.clone()
+        };
+        let s = joined(&grouped);
+        assert!(s.contains("-hls_time 2 "), "{s}");
 
         let hevc = JobSpec {
             source_codec: "hevc",
@@ -781,6 +790,7 @@ mod tests {
         };
         d2.burn = Some(Burn::Image { index: 4 });
         spec.decision = &d2;
+        spec.keyframes = Keyframes::Fixed;
         spec.start_ms = 0;
         let s = joined(&spec);
         assert!(!s.contains("-ss "));
