@@ -818,7 +818,6 @@ function ItemTable({
   selection: Selection;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const keys = useShortcutsEnabled();
   const selected = useSelectedCount(selection);
   const fileDetails = useFileDetails();
@@ -861,7 +860,7 @@ function ItemTable({
       rowAt={pages.itemAt}
       headingAt={groups ? (i) => (groups[groupAt(groups, i)]?.start === i ? <GroupHeading group={groups[groupAt(groups, i)]!} inTable /> : undefined) : undefined}
       rowKey={(r) => r.id}
-      onRowOpen={(r) => void navigate(`/item/${r.id}`)}
+      rowTo={(r) => `/item/${r.id}`}
       sort={{ field: sort.sort, order: sort.order }}
       onSort={onSort}
       storageKey={`library-${libraryId}`}

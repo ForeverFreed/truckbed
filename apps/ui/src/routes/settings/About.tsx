@@ -245,7 +245,6 @@ function History({ view }: { view: SettingsView | undefined }) {
             count={rows.length}
             rowAt={(i) => rows[i]}
             rowKey={(r) => r.key}
-            onRowOpen={() => {}}
             storageKey="settings-history"
           />
           {audit.hasNextPage && (

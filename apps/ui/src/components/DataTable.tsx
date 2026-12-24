@@ -3,6 +3,7 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, Columns3 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "react-router";
 import { cx } from "@/lib/cx";
 import { IconButton } from "./Button";
 import { Icon } from "./Icon";
@@ -39,6 +40,7 @@ export type Column<T> = {
   sortField?: string;
   /** Can't be hidden (e.g. the title). */
   required?: boolean;
+  /** The first column's is in a link where rows open a page: no links or buttons in it. */
   render: (row: T) => ReactNode;
 };
 
@@ -67,6 +69,9 @@ function loadWidths(key: string): Record<string, number> {
  * too, and while anything is selected a click or Enter selects instead of opening (Shift: a
  * range). It is then an ARIA grid, whose rows can say they're selected.
  *
+ * With `rowTo` a row opens a page (click, Enter), and its first cell holds the link that says
+ * so to assistive tech. A row that opens nothing and can't be selected is no tab stop.
+ *
  * With `headingAt` some rows head a group (a library grouped by genre): drawn across the
  * table, never focused; Up and Down step over them.
  */
@@ -78,7 +83,7 @@ export function DataTable<T>({
   count,
   rowAt,
   rowKey,
-  onRowOpen,
+  rowTo,
   sort,
   onSort,
   storageKey,
@@ -94,8 +99,8 @@ export function DataTable<T>({
   count: number;
   rowAt: (index: number) => T | undefined;
   rowKey: (row: T) => string | number;
-  /** Activating a row (click, Enter). */
-  onRowOpen: (row: T) => void;
+  /** The page a row opens; `undefined` for a row without one. */
+  rowTo?: (row: T) => string | undefined;
   sort?: { field: string; order: SortOrder };
   onSort?: (field: string) => void;
   /** Remembers column widths under this key. */
@@ -109,6 +114,7 @@ export function DataTable<T>({
   // A mutable virtualizer instance: opt out of the compiler's memoization (as in the grid).
   "use no memo";
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const bodyRef = useRef<HTMLDivElement>(null);
   const [offsetTop, setOffsetTop] = useState(0);
   const [widths, setWidths] = useState(() => loadWidths(storageKey));
@@ -241,19 +247,21 @@ export function DataTable<T>({
                   <Skeleton className={s.skeleton} />
                 </div>
               );
-            const open = () => onRowOpen(row);
+            const to = rowTo?.(row);
+            const open = () => to !== undefined && void navigate(to);
+            const active = to !== undefined || Boolean(selection);
             const selected = selection?.isSelected(row) ?? false;
             const select = (range: boolean) => selection?.toggle(row, v.index, range);
             return (
               <div
                 // Grouped, one row can show up in several groups.
                 key={headingAt ? `${v.index}:${rowKey(row)}` : rowKey(row)}
-                className={cx(s.row, s.bodyRow, selected && s.selectedRow)}
+                className={cx(s.row, s.bodyRow, active && s.activeRow, selected && s.selectedRow)}
                 style={style}
                 role="row"
                 aria-rowindex={v.index + 2}
                 aria-selected={selection ? selected : undefined}
-                tabIndex={0}
+                tabIndex={active ? 0 : undefined}
                 onClick={(e) => {
                   if (!ofRow(e)) return;
                   if (selection && (selecting || e.shiftKey)) select(e.shiftKey && selecting);
@@ -261,9 +269,10 @@ export function DataTable<T>({
                 }}
                 onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
                   const box = e.currentTarget.querySelector<HTMLElement>("[data-row-select]");
-                  // Keys in the row's other controls are theirs.
-                  if (e.target !== e.currentTarget && e.target !== box) return;
                   const onBox = e.target === box;
+                  // Keys in the row's other controls are theirs. (A click on the title focuses its link.)
+                  const onRow = e.target === e.currentTarget || (e.target as Element).hasAttribute("data-row-link");
+                  if (!onRow && !onBox) return;
                   // Enter and Space press the checkbox like any button.
                   if (onBox && (e.key === "Enter" || e.key === " ")) return;
                   const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
@@ -301,9 +310,16 @@ export function DataTable<T>({
                     </span>
                   </div>
                 )}
-                {shown.map((c) => (
-                  <div key={c.id} role={cell} className={cx(s.cell, c.align === "end" && s.end, c.mono && s.mono)}>
-                    {c.render(row)}
+                {shown.map((c, i) => (
+                  <div key={c.id} role={cell} className={cx(s.cell, i === 0 && to !== undefined && s.linkCell, c.align === "end" && s.end, c.mono && s.mono)}>
+                    {i === 0 && to !== undefined ? (
+                      // The row is the tab stop; a plain click is the row's too, as it may select.
+                      <Link to={to} tabIndex={-1} className={s.rowLink} data-row-link="" onClick={(e) => (e.ctrlKey || e.metaKey ? e.stopPropagation() : e.preventDefault())}>
+                        {c.render(row)}
+                      </Link>
+                    ) : (
+                      c.render(row)
+                    )}
                   </div>
                 ))}
                 {/* Under the header's columns menu. */}
@@ -319,7 +335,7 @@ export function DataTable<T>({
 
 /** Whether a click is on the row itself, not on a control in it or in a menu or dialog one of them opened. */
 function ofRow(e: MouseEvent<HTMLElement>): boolean {
-  return e.target instanceof Element && e.currentTarget.contains(e.target) && !e.target.closest("button, a");
+  return e.target instanceof Element && e.currentTarget.contains(e.target) && !e.target.closest("button, a:not([data-row-link])");
 }
 
 /** The next focusable row that way, past group headings. */

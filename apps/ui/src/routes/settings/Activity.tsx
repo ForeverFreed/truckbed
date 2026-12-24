@@ -2,7 +2,6 @@ import type { ActiveSession } from "@truckbed/api-client";
 import { MessageSquare, Square } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
 import { isApiError } from "@/api/client";
 import { useActivity, useLibraries, useLibraryMutations, useMessageEveryone, usePlaybackSessions, useSendMessage, useStopSession } from "@/api/queries";
 import { Badge } from "@/components/Badge";
@@ -53,7 +52,6 @@ function titleOf(x: ActiveSession): string {
 
 export default function Activity() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   // Scans and the index are library work; what's playing belongs to whoever manages users.
   const seesLibraryWork = useCan("manage_libraries");
   const seesPlayback = useCan("manage_users");
@@ -268,7 +266,7 @@ export default function Activity() {
               count={sessions.data.length}
               rowAt={(i) => sessions.data[i]}
               rowKey={(x) => x.id}
-              onRowOpen={(x) => void navigate(`/item/${x.itemId}`)}
+              rowTo={(x) => `/item/${x.itemId}`}
               storageKey="activity-sessions"
             />
           )}

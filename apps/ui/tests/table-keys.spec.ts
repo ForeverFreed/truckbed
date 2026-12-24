@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { audit, signInAs } from "./fixtures";
+import { audit, signIn, signInAs } from "./fixtures";
 import { settled } from "./wait";
 
 /**
@@ -92,4 +92,61 @@ test("the whole leading cell of a row is its checkbox", async ({ page }, info) =
   // A range, with Shift.
   await rows.nth(3).getByRole("checkbox").click({ modifiers: ["Shift"] });
   await expect(bar).toContainText("4 selected");
+});
+
+test("a row that opens a page holds a link saying so; the row stays the tab stop", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/statistics");
+  const table = page.getByRole("table", { name: "Users" });
+  const row = table.getByRole("row").filter({ hasText: "E2E Admin" });
+  const link = row.getByRole("link", { name: "E2E Admin", exact: true });
+  await expect(link).toHaveAttribute("href", /^\/admin\/statistics\/\d+/);
+  await audit(page, "a table whose rows open a page");
+  if (await coarse(page)) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  await row.focus();
+  await page.keyboard.press("Tab");
+  expect(await row.evaluate((el) => el.contains(document.activeElement)), "Tab goes on past the row").toBe(false);
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/admin\/statistics\/\d+/);
+  await page.goBack();
+  // What a screen reader's activation comes down to: a click on the link.
+  await link.click();
+  await expect(page).toHaveURL(/\/admin\/statistics\/\d+/);
+  await page.goBack();
+  await expect(link, "one step back").toBeVisible();
+});
+
+test("a title's link in the list view selects while something is selected, and arrows go on from it", async ({ page }, info) => {
+  const { rows, bar } = await openList(page, info, "table-link");
+  const url = page.url();
+  await rows.first().focus();
+  await page.keyboard.press("Space");
+  await rows.nth(1).getByRole("link", { name: /^Amber/ }).click();
+  await expect(bar).toContainText("2 selected");
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.nth(2)).toBeFocused();
+  expect(page.url(), "nothing opened").toBe(url);
+  // Ctrl+click is the browser's: the title in a tab of its own, and nothing here.
+  const opened = page.context().waitForEvent("page");
+  await rows.nth(3).getByRole("link").click({ modifiers: ["Control"] });
+  await expect(await opened).toHaveURL(/\/item\/\d+$/);
+  await expect(bar).toContainText("2 selected");
+  expect(page.url()).toBe(url);
+});
+
+test("rows that do nothing are no tab stops and don't look like they open", async ({ page }) => {
+  await signIn(page);
+  const entry = (id: number) => ({ id, at: Date.now(), action: "save", username: "sam", changes: [{ section: "scan", key: "interval", from: null, to: id }] });
+  await page.route("**/api/v1/settings/audit*", (route) => route.fulfill({ json: [entry(2), entry(1)] }));
+  await page.goto("/admin/about");
+  const rows = page.getByRole("table", { name: "Settings history" }).locator("[role=row][aria-rowindex]");
+  await expect(rows).toHaveCount(2);
+  await settled(page);
+  for (const row of await rows.all()) {
+    expect(await row.evaluate((el) => (el as HTMLElement).tabIndex)).toBe(-1);
+    await expect(row.getByRole("link")).toHaveCount(0);
+    await row.hover();
+    expect(await row.evaluate((el) => { const s = getComputedStyle(el); return [s.cursor, s.backgroundColor]; })).toEqual(["auto", "rgba(0, 0, 0, 0)"]);
+  }
 });

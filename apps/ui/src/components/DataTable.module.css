@@ -143,10 +143,14 @@
   left: 0;
   right: 0;
   border-bottom: var(--hairline) solid var(--border);
+}
+
+/* A row that opens a page or can be selected. */
+.activeRow {
   cursor: pointer;
 }
 
-.bodyRow:hover {
+.activeRow:hover {
   background: var(--surface-2);
 }
 
@@ -165,6 +169,23 @@
   padding-inline-start: var(--space-3);
   padding-inline-end: var(--space-3);
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The link on a row's title: as tall as the row and as wide as its cell, where it cuts the text
+   off, without moving it. */
+.linkCell {
+  overflow: visible;
+}
+
+.rowLink {
+  display: block;
+  overflow: hidden;
+  margin-block-start: calc(var(--space-3) * -1);
+  margin-block-end: calc(var(--space-3) * -1);
+  padding-block-start: var(--space-3);
+  padding-block-end: var(--space-3);
+  text-decoration: none;
   text-overflow: ellipsis;
 }
 
