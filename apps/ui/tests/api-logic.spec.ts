@@ -6,6 +6,7 @@ import type { LibraryViewPrefs, UserPreferences } from "@truckbed/api-client";
 import type { Source } from "../src/api/eventStream";
 import { keys } from "../src/api/keys";
 import { createReachability } from "../src/api/reachability";
+import { createReportQueue } from "../src/api/reportQueue";
 import { keyedDebounce } from "../src/lib/debounce";
 import { applyChange } from "../src/lib/preferences";
 import type { Timers } from "../src/lib/timers";
@@ -165,6 +166,78 @@ test.describe("debouncing invalidations", () => {
     later.cancel();
     await clock.advance(10_000);
     expect(fired).toEqual(["libraries", "items"]);
+  });
+});
+
+test.describe("report queue", () => {
+  /** A queue whose reports are answered by the test. */
+  function queue() {
+    const clock = fakeClock();
+    const sent: { report: string; answer: (a: string) => void; aborted: () => boolean }[] = [];
+    const q = createReportQueue<string, string>({
+      send: (report, signal) =>
+        new Promise((resolve) => {
+          sent.push({ report, answer: resolve, aborted: () => signal.aborted });
+          signal.addEventListener("abort", () => resolve("given up"));
+        }),
+      replaced: "replaced",
+      timers: clock.timers,
+      timeoutMs: 15_000,
+    });
+    return { clock, sent, q, names: () => sent.map((s) => s.report) };
+  }
+
+  test("one report is on its way at a time, and the newest waiting one replaces the older", async () => {
+    const { clock, sent, q, names } = queue();
+    const answers = ["a", "b", "c"].map((r) => q.report(r));
+    await settled();
+    expect(names()).toEqual(["a"]);
+    expect(await answers[1]).toBe("replaced");
+    sent[0]!.answer("ok a");
+    expect(await answers[0]).toBe("ok a");
+    await settled();
+    expect(names()).toEqual(["a", "c"]);
+    sent[1]!.answer("ok c");
+    expect(await answers[2]).toBe("ok c");
+    // Nothing waits: the next one goes out at once.
+    void q.report("d");
+    expect(names()).toEqual(["a", "c", "d"]);
+    sent[2]!.answer("ok d");
+    await settled();
+    expect(clock.waiting()).toBe(0);
+  });
+
+  test("a report that gets no answer is given up, and the next one goes out", async () => {
+    const { clock, sent, q, names } = queue();
+    const lost = q.report("a");
+    void q.report("b");
+    await clock.advance(14_999);
+    expect(names()).toEqual(["a"]);
+    await clock.advance(1);
+    expect(await lost).toBe("given up");
+    await settled();
+    expect(sent[0]!.aborted()).toBe(true);
+    expect(names()).toEqual(["a", "b"]);
+  });
+
+  test("flushing sends the one waiting in place of the one on its way, once", async () => {
+    const { sent, q, names } = queue();
+    void q.report("a");
+    const last = (report: string) => `${report} (last)`;
+    q.flush(last);
+    expect(sent[0]!.aborted(), "with nothing waiting, the one on its way is left alone").toBe(false);
+    void q.report("b");
+    q.flush(last);
+    expect(sent[0]!.aborted()).toBe(true);
+    // Sent before anything else runs: the page may be gone after this.
+    expect(names()).toEqual(["a", "b (last)"]);
+    // The order still holds after it.
+    void q.report("c");
+    await settled();
+    expect(names()).toEqual(["a", "b (last)"]);
+    sent[1]!.answer("ok b");
+    await settled();
+    expect(names()).toEqual(["a", "b (last)", "c"]);
   });
 });
 

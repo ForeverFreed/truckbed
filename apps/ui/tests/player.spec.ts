@@ -302,8 +302,8 @@ test("a viewer's default languages pick the audio and subtitles a title starts w
   await leavePlayer(page);
 });
 
-test("track choices made in quick succession are saved in order, the last one last", async ({ page }) => {
-  await setUp(page, "player-track-choices");
+test("track choices made in quick succession are saved in order, the last one last", async ({ page }, info) => {
+  await setUp(page, `player-track-choices-${info.repeatEachIndex}`);
   const found = (await (await page.request.get("/api/v1/search?q=Test%20Pattern%20Show&limit=5")).json()) as { id: number; kind: string }[];
   const series = found.find((i) => i.kind === "series");
   expect(series, "the sample show (dev/scripts/gen-media.sh)").toBeTruthy();

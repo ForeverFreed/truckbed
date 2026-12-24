@@ -1,11 +1,15 @@
 import type { components, PlaybackInfo, PlaybackRequest, SessionInfo } from "@truckbed/api-client";
 import { useQueryClient } from "@tanstack/react-query";
+import { browserTimers } from "@/lib/timers";
 import { api, call } from "./client";
 import { keys } from "./keys";
+import { createReportQueue } from "./reportQueue";
 
 /**
  * Playback sessions: imperative, because they follow the player's lifecycle rather than a
  * view's data. Stops and the last progress report use `keepalive` so they survive the page closing.
+ * A title's progress reports are sent one at a time (`./reportQueue.ts`): the server saves what
+ * arrives last, so two on their way at once could leave the older position.
  */
 export function startPlayback(itemId: number, body: PlaybackRequest): Promise<PlaybackInfo> {
   return call(api.POST("/api/v1/items/{id}/playback", { params: { path: { id: itemId } }, body }));
@@ -46,26 +50,42 @@ export type ProgressAnswer = {
 
 const NOTHING: ProgressAnswer = { fate: "live", stopMessage: null, messages: [] };
 
-/** Per title, the progress reports still on their way to the server. */
-const underway = new Map<number, Promise<unknown>>();
+/** A report without an answer is given up after this long, and the next one goes out. */
+const REPORT_TIMEOUT_MS = 15_000;
 
-/** Resolves once every report sent for the title so far is answered or has failed. */
-export const reportsSettled = (itemId: number): Promise<unknown> => underway.get(itemId) ?? Promise.resolve();
+const newQueue = (itemId: number) =>
+  createReportQueue<{ report: ProgressReport; keepalive: boolean }, ProgressAnswer>({
+    send: ({ report, keepalive }, signal) => sendReport(itemId, report, keepalive, signal),
+    replaced: NOTHING,
+    timers: browserTimers,
+    timeoutMs: REPORT_TIMEOUT_MS,
+  });
+
+/** Per title, while reports are on their way or waiting: the queue, and when all of them are over. */
+const underway = new Map<number, { queue: ReturnType<typeof newQueue>; all: Promise<unknown> }>();
+
+/** Resolves once every report made for the title so far is answered or has failed. */
+export const reportsSettled = (itemId: number): Promise<unknown> => underway.get(itemId)?.all ?? Promise.resolve();
 
 /**
- * Reports where the player is and what it's doing. Resolves to what the server says of the
- * named session, and the messages waiting for the viewer; a failed report resolves `live`
- * with none.
+ * Reports where the player is and what it's doing, after the title's report on its way, if there
+ * is one; a newer report takes the place of one still waiting. Resolves to what the server says
+ * of the named session, and the messages waiting for the viewer; a report that failed or was
+ * replaced resolves `live` with none.
  */
 export function reportProgress(itemId: number, report: ProgressReport, keepalive = false): Promise<ProgressAnswer> {
-  const answer = sendReport(itemId, report, keepalive);
+  const queue = underway.get(itemId)?.queue ?? newQueue(itemId);
+  const answer = queue.report({ report, keepalive });
   const all = Promise.all([reportsSettled(itemId), answer]);
-  underway.set(itemId, all);
+  underway.set(itemId, { queue, all });
   void all.then(() => {
-    if (underway.get(itemId) === all) underway.delete(itemId);
+    if (underway.get(itemId)?.all === all) underway.delete(itemId);
   });
   return answer;
 }
+
+/** The page is closing: a report still waiting is sent now, because no answer reaches this page any more. */
+export const flushReports = (itemId: number) => underway.get(itemId)?.queue.flush((r) => ({ ...r, keepalive: true }));
 
 /**
  * For the player as it closes: refreshes everything about titles once its last report is in. The
@@ -78,9 +98,9 @@ export function useRefreshAfterPlayback() {
   return (itemId: number) => void reportsSettled(itemId).then(() => qc.invalidateQueries({ queryKey: keys.items.all }));
 }
 
-async function sendReport(itemId: number, report: ProgressReport, keepalive: boolean): Promise<ProgressAnswer> {
+async function sendReport(itemId: number, report: ProgressReport, keepalive: boolean, signal: AbortSignal): Promise<ProgressAnswer> {
   try {
-    const { data } = await api.POST("/api/v1/items/{id}/progress", { params: { path: { id: itemId } }, body: report, keepalive });
+    const { data } = await api.POST("/api/v1/items/{id}/progress", { params: { path: { id: itemId } }, body: report, keepalive, signal });
     if (!data) return NOTHING;
     const fate: SessionFate = data.sessionStopped
       ? "stopped"

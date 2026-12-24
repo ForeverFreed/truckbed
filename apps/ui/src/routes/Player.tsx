@@ -3,7 +3,7 @@ import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { reportProgress, sessionInfo, startPlayback, stopPlayback, useRefreshAfterPlayback, type PlayerMessage, type SessionFate } from "@/api/playback";
+import { flushReports, reportProgress, sessionInfo, startPlayback, stopPlayback, useRefreshAfterPlayback, type PlayerMessage, type SessionFate } from "@/api/playback";
 import { usePlayerEvents } from "@/api/playerEvents";
 import { usePlaylist } from "@/api/playlists";
 import { useItemToPlay, usePreferences } from "@/api/queries";
@@ -464,6 +464,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
 
   const refreshAfterPlayback = useRefreshAfterPlayback();
   const refreshTitles = useEffectEvent(() => refreshAfterPlayback(item.id));
+  const sendWaiting = useEffectEvent(() => flushReports(item.id));
 
   // Periodic reports, plus a final one when the page is hidden or the player unmounts. The
   // session ends with the player; a page that comes back from the browser's page cache
@@ -472,6 +473,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     const timer = window.setInterval(() => report({ always: true }), REPORT_EVERY_MS);
     const onPageHide = () => {
       report({ keepalive: true });
+      sendWaiting();
       stopPlayback(sessionRef.current);
     };
     const onVisibility = () => {
