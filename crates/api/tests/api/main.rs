@@ -27,6 +27,7 @@ mod playlists;
 mod plugins;
 mod revocation;
 mod roles;
+mod security_routes;
 mod stream_tokens;
 mod themes;
 mod transcoding;
