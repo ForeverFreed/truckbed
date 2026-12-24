@@ -1,5 +1,6 @@
 import type { SettingsAuditEntry, SettingsView } from "@truckbed/api-client";
 import { Download, Upload } from "lucide-react";
+import type { TFunction } from "i18next";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportSettings, useSettings, useSettingsAudit, useSystemInfo } from "@/api/queries";
@@ -13,10 +14,10 @@ import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
-import { isApiError } from "@/api/client";
-import { errorText } from "@/lib/errors";
+import { ApiError } from "@/api/client";
+import { refusalText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
-import { useAccess } from "@/lib/session";
+import { SETTINGS_AREAS, useAccess } from "@/lib/session";
 import { MASK, settingFields } from "@/lib/settingsSchema";
 import { settle } from "@/lib/settle";
 import "@/i18n/admin";
@@ -78,6 +79,8 @@ export default function About() {
       </section>
       <Section title={t("about.backupTitle")} id="about-backup">
         <p className={shared.mutedSmall}>{t("about.backupHelp")}</p>
+        {/* As the server decides it: everything takes every area, and the plugins' own settings. */}
+        {!(SETTINGS_AREAS.every(can) && can("manage_plugins")) && <p className={shared.mutedSmall}>{t("admin.about.exportPart")}</p>}
         <div className={s.panelActions}>
           <span id="setting-export">
             <Button asChild>
@@ -126,6 +129,20 @@ function Credits() {
   );
 }
 
+/** Why the server refused a settings file, by its error code. An import is all or nothing. */
+const IMPORT_REFUSED = {
+  forbidden: "admin.about.importRefused.forbidden",
+  not_found: "admin.about.importRefused.not_found",
+  plugins_disabled: "admin.about.importRefused.plugins_disabled",
+  invalid_settings: "admin.about.importRefused.invalid_settings",
+  secret_required: "admin.about.importRefused.secret_required",
+} as const;
+const isImportRefusal = (code: string): code is keyof typeof IMPORT_REFUSED => code in IMPORT_REFUSED;
+
+/** What went wrong with an import: the server's own message names the section. */
+const importError = (t: TFunction, e: unknown) =>
+  e instanceof ApiError && isImportRefusal(e.code) ? t(IMPORT_REFUSED[e.code], { reason: e.message }) : refusalText(e);
+
 function ImportButton() {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -163,11 +180,7 @@ function ImportButton() {
         confirmLabel={t("about.importConfirm")}
         confirmVariant="primary"
         busy={imp.isPending}
-        error={
-          imp.error ? (
-            <FormError>{isApiError(imp.error, 400) ? `${t("about.importInvalid")} ${imp.error.message}` : errorText(imp.error)}</FormError>
-          ) : null
-        }
+        error={imp.error ? <FormError>{importError(t, imp.error)}</FormError> : null}
         onConfirm={() =>
           file &&
           settle(imp.mutateAsync(file.text), (view) => {

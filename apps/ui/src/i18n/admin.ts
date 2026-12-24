@@ -132,6 +132,14 @@ export const enAdmin = {
       licensesServer: "Licenses of the packages in the server",
       licenseAtkinson: "License of the Atkinson Hyperlegible Next font",
       licenseJetBrainsMono: "License of the JetBrains Mono font",
+      exportPart: "Your role manages part of the settings: the file holds only that part, and says so at the top.",
+      importRefused: {
+        forbidden: "Nothing was changed. The file has settings your role can't change: {{reason}}",
+        not_found: "Nothing was changed. The file has settings this server doesn't know, or a plugin's that isn't installed: {{reason}}",
+        plugins_disabled: "Nothing was changed. The file has a plugin's settings, and plugins are turned off: {{reason}}",
+        invalid_settings: "Nothing was changed. The file has something the server can't use: {{reason}}",
+        secret_required: "Nothing was changed. The file sends a saved password somewhere else, so add that password to the file or make the change on its settings page: {{reason}}",
+      },
     },
     activity: {
       colState: "State",
