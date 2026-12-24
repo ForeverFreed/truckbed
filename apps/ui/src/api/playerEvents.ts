@@ -1,5 +1,6 @@
 import type { ServerEvent } from "@truckbed/api-client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { followEvents } from "./eventStream";
 import { streamsPaused, subscribeStreams } from "./live";
 
 /**
@@ -36,9 +37,8 @@ export function usePlayerEvents(userId: number): { stopping: ServerStopping | nu
   const paused = useSyncExternalStore(subscribeStreams, streamsPaused);
 
   useEffect(() => {
-    if (stopping || paused || typeof EventSource === "undefined") return;
-    const source = new EventSource("/api/v1/events");
-    source.addEventListener("server", (e) => {
+    if (stopping || paused) return;
+    const onServerEvent = (e: MessageEvent) => {
       let ev: ServerEvent;
       try {
         ev = JSON.parse(String(e.data)) as ServerEvent;
@@ -48,11 +48,12 @@ export function usePlayerEvents(userId: number): { stopping: ServerStopping | nu
       if (ev.type === "playback_message" && ev.userId === userId) setMessages((n) => n + 1);
       else if (ev.type === "server_stopping") {
         // The stream ends next; it opens again once the server is back.
-        source.close();
+        close();
         setStopping({ restart: ev.restart, message: ev.message ?? null });
       }
-    });
-    return () => source.close();
+    };
+    const close = followEvents("/api/v1/events", { events: { server: onServerEvent } });
+    return close;
   }, [userId, stopping, paused]);
 
   useEffect(() => {

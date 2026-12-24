@@ -261,3 +261,33 @@ test("the server's notice that it is stopping shows over the picture until the s
     await cleanUp(browser, cast);
   }
 });
+
+test("the player's live feed opens again after a proxy refused it, and brings a message", async ({ page, browser }, info) => {
+  const cast = await makeCast(page, info, true);
+  try {
+    const movie = await sampleMovie(page);
+    await installDirectShell(page);
+    /** The page's feeds while the player is open: the details page's own (the app shell's) aren't the player's. */
+    const inPlayer = (url: string) => new URL(url).pathname === "/api/v1/events" && /\/play\//.test(page.url());
+    let feeds = 0;
+    await page.route("**/api/v1/events", (route) => {
+      if (!inPlayer(route.request().url()) || ++feeds > 1) return route.continue();
+      return route.fulfill({ status: 502, contentType: "text/html", body: "<h1>502 Bad Gateway</h1>" });
+    });
+    const session = await playDirect(page, movie);
+    await expect.poll(() => feeds, { message: "asked for again after the 502" }).toBe(2);
+    const sender = await browser.newContext();
+    try {
+      const other = await sender.newPage();
+      await signIn(other, cast.sender!);
+      const sent = await other.request.post(`/api/v1/playback/${session}/message`, { data: { text: "Dinner is ready" } });
+      expect(sent.ok(), `message: ${sent.status()}`).toBe(true);
+    } finally {
+      await sender.close();
+    }
+    await expect(shown(page, "Dinner is ready")).toBeVisible();
+    await leavePlayer(page);
+  } finally {
+    await cleanUp(browser, cast);
+  }
+});

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { onlineManager } from "@tanstack/react-query";
+import type { Source } from "../src/api/eventStream";
 import { keys } from "../src/api/keys";
 import { createReachability } from "../src/api/reachability";
 import { keyedDebounce } from "../src/lib/debounce";
@@ -146,7 +147,8 @@ async function loadApi() {
   if (!("window" in globalThis)) Object.assign(globalThis, { window: { addEventListener: () => {}, setTimeout: () => 0, clearTimeout: () => {} } });
   const client = await import("../src/api/client");
   const seriesPlayback = await import("../src/api/seriesPlayback");
-  return { ...client, ...seriesPlayback };
+  const eventStream = await import("../src/api/eventStream");
+  return { ...client, ...seriesPlayback, ...eventStream };
 }
 
 test.describe("requests", () => {
@@ -181,6 +183,100 @@ test.describe("requests", () => {
     expect(failure).not.toBeInstanceOf(ApiError);
     expect(String(failure)).not.toContain("/items/undefined");
     expect(onlineManager.isOnline()).toBe(true);
+  });
+});
+
+test.describe("event streams", () => {
+  /** A stand-in for the browser's `EventSource`, driven by the test. */
+  class FakeSource implements Source {
+    readyState = 0;
+    private listeners = new Map<string, ((e: MessageEvent) => void)[]>();
+    addEventListener(type: string, listener: (e: MessageEvent) => void) {
+      this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+    }
+    close() {
+      this.readyState = 2;
+    }
+    private emit(type: string) {
+      for (const l of this.listeners.get(type) ?? []) l({ data: "{}" } as MessageEvent);
+    }
+    /** The server's stream opened. */
+    open() {
+      this.readyState = 1;
+      this.emit("ready");
+    }
+    /** The connection was lost: the browser tries again by itself. */
+    drop() {
+      this.readyState = 0;
+      this.emit("error");
+    }
+    /** An answer that isn't an event stream: the browser gives up. */
+    refuse() {
+      this.readyState = 2;
+      this.emit("error");
+    }
+  }
+
+  async function stream() {
+    const { createEventStream } = await loadApi();
+    const clock = fakeClock();
+    const sources: FakeSource[] = [];
+    const log: string[] = [];
+    const follow = createEventStream({
+      connect: () => {
+        const source = new FakeSource();
+        sources.push(source);
+        return source;
+      },
+      timers: clock.timers,
+      handlers: { ready: (missed) => log.push(missed ? "ready again" : "ready"), lost: () => log.push("lost"), events: {} },
+    });
+    return { clock, sources, log, follow, last: () => sources[sources.length - 1]! };
+  }
+
+  test("a refused stream is opened again, ever less often but never less than every 30 s", async () => {
+    const { clock, sources, log, last } = await stream();
+    last().open();
+    // Lost: the browser reconnects this source itself.
+    last().drop();
+    expect(clock.waiting()).toBe(0);
+    last().open();
+    expect(log).toEqual(["ready", "lost", "ready again"]);
+    const waits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      last().refuse();
+      const before = sources.length;
+      let waited = 0;
+      while (sources.length === before && waited < 60_000) {
+        await clock.advance(1000);
+        waited += 1000;
+      }
+      waits.push(waited);
+    }
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000]);
+    // Back: whoever follows it is told events were missed, and the next outage starts over.
+    last().open();
+    expect(log[log.length - 1]).toBe("ready again");
+    last().refuse();
+    const before = sources.length;
+    await clock.advance(1000);
+    expect(sources).toHaveLength(before + 1);
+  });
+
+  test("the next try can be made at once, one at a time, and closing ends them", async () => {
+    const { clock, sources, last, follow } = await stream();
+    last().open();
+    follow.retryNow();
+    expect(sources, "an open stream is left alone").toHaveLength(1);
+    last().refuse();
+    follow.retryNow();
+    follow.retryNow();
+    expect(sources).toHaveLength(2);
+    expect(clock.waiting()).toBe(0);
+    last().refuse();
+    follow.close();
+    await clock.advance(60_000);
+    expect(sources).toHaveLength(2);
   });
 });
 
