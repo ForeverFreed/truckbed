@@ -77,9 +77,11 @@ async fn role_crud_and_validation() {
              "chooseTheme": true, "allThemes": true, "themeIds": [],
              "languages": {"audioLanguage": null, "subtitleLanguage": null, "subtitleMode": null},
              "playlists": true, "remoteStreams": 0,
-             "permissions": ["manage_users", "manage_libraries", "manage_settings", "manage_plugins"]},
+             "permissions": ["manage_users", "manage_libraries", "manage_settings", "manage_plugins"],
+             "settingsAreas": crate::settings_areas::AREAS},
             {"id": roles[1]["id"], "name": "User", "builtin": "default", "allLibraries": true,
              "libraryIds": [], "fileDetails": true, "userCount": 0, "permissions": [],
+             "settingsAreas": [],
              "chooseTheme": true, "allThemes": true, "themeIds": [],
              "languages": {"audioLanguage": null, "subtitleLanguage": null, "subtitleMode": null},
              "playlists": true, "remoteStreams": 0},
@@ -539,13 +541,17 @@ const GUARDED: &[(&str, &str, Permission)] = &[
 ];
 
 /// The permission a refusal names (`... it needs the `manage_x` permission`), if the
-/// response is one.
+/// response is one. A refusal over a settings area counts as `manage_settings`, which stands
+/// for all of them: `settings_areas.rs` walks each route's own area.
 fn refused_for(r: &crate::common::Resp) -> Option<Permission> {
     if r.status != StatusCode::FORBIDDEN {
         return None;
     }
     let body = r.json();
     let message = body["message"].as_str()?;
+    if message.ends_with("settings area") {
+        return Some(Permission::ManageSettings);
+    }
     let name = message.split_once("needs the `")?.1.split_once('`')?.0;
     Some(name.parse().unwrap_or_else(|e| panic!("{message}: {e}")))
 }

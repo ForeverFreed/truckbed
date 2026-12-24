@@ -1036,6 +1036,120 @@ mod tests {
         db.close().await;
     }
 
+    /// The settings areas migration (0029) gives a role that could manage the settings every
+    /// area and any other role none, and takes the old switch away. Accounts keep their roles
+    /// and passwords, and the built-in roles their rules.
+    #[tokio::test]
+    async fn roles_from_before_settings_areas_hold_all_or_none() {
+        use truckbed_core::model::{
+            BuiltinRole, LibraryAccess, Permission, Permissions, SettingsArea, SettingsAreas,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 29).await;
+        for statement in [
+            "INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (1, 'Films', 'movies', 1, 1)",
+            "INSERT INTO roles (id, name, all_libraries, file_details, manage_users, manage_libraries,
+                 manage_settings, manage_plugins, remote_streams, created_at, updated_at) VALUES
+                (100, 'Ops', 0, 1, 1, 0, 1, 0, 2, 1, 1), (101, 'Helpers', 1, 0, 1, 0, 0, 1, 0, 1, 1)",
+            "INSERT INTO role_library_access (role_id, library_id) VALUES (100, 1)",
+            "INSERT INTO users (id, username, display_name, password_hash, role_id, created_at, updated_at)
+             SELECT 1, 'ada', 'Ada', 'hash of ada', id, 1, 1 FROM roles WHERE builtin = 'admin'
+             UNION ALL
+             SELECT 2, 'bob', 'Bob', 'hash of bob', id, 1, 1 FROM roles WHERE builtin = 'default'",
+            "INSERT INTO users (id, username, display_name, password_hash, role_id, created_at, updated_at) VALUES
+                (3, 'op', 'Op', 'hash of op', 100, 1, 1), (4, 'helper', 'Helper', 'hash of helper', 101, 1, 1)",
+            "INSERT INTO invites (id, token_hash, created_by, role_id, created_at, expires_at)
+             VALUES (1, x'0a', 1, 100, 1, 9999999999999)",
+        ] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        let ops = Permissions::from_list(&[Permission::ManageUsers, Permission::ManageSettings]);
+        assert_eq!(ops.settings.list(), SettingsArea::ALL);
+        let helpers = Permissions::from_list(&[Permission::ManageUsers, Permission::ManagePlugins]);
+        assert_eq!(helpers.settings, SettingsAreas::NONE);
+        let wanted = [
+            (1, "ada", Permissions::ALL),
+            (2, "bob", Permissions::NONE),
+            (3, "op", ops),
+            (4, "helper", helpers),
+        ];
+        for (id, name, permissions) in wanted {
+            let (user, hash) = users::get_for_login(&db, name).await.unwrap().unwrap();
+            assert_eq!((user.id, hash), (id, format!("hash of {name}")));
+            assert_eq!(user.permissions, permissions, "{name}");
+            let role = roles::get(&db, user.role_id).await.unwrap().unwrap();
+            assert_eq!(role.permissions, permissions, "{name}'s role");
+            assert_eq!(role.user_count, 1);
+        }
+        let role = roles::get(&db, 100).await.unwrap().unwrap();
+        assert_eq!((role.library_ids, role.remote_streams), (vec![1], 2));
+        let invite = accounts::get_invite(&db, 1).await.unwrap().unwrap();
+        assert_eq!(invite.library_access, LibraryAccess::Role);
+        assert_eq!(invite.role_id, 100);
+
+        // The Admin role's areas are a rule: none is stored, and none can be taken away.
+        let admin = roles::builtin(&db, BuiltinRole::Admin).await.unwrap();
+        let stored: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT role_id, COUNT(*) FROM role_settings_areas GROUP BY role_id ORDER BY role_id",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(stored, [(100, SettingsArea::ALL.len() as i64)]);
+        let fewer = roles::RoleUpdate {
+            settings_areas: Some(SettingsAreas::NONE),
+            ..Default::default()
+        };
+        let e = roles::update(&db, admin.id, &fewer, Permissions::ALL)
+            .await
+            .unwrap_err();
+        assert!(matches!(e, DbError::Refused(Refusal::AdminRoleFixed)));
+        // The default role can be given one.
+        let default = roles::builtin(&db, BuiltinRole::Default).await.unwrap();
+        let one = SettingsAreas::from_list(&[SettingsArea::Metrics]);
+        let change = roles::RoleUpdate {
+            settings_areas: Some(one),
+            ..Default::default()
+        };
+        assert!(
+            roles::update(&db, default.id, &change, Permissions::ALL)
+                .await
+                .unwrap()
+        );
+        let bob = users::get(&db, 2).await.unwrap().unwrap();
+        assert_eq!(bob.permissions.settings, one);
+
+        // The switch is gone: the list is the only source.
+        let columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('roles')")
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
+        assert!(
+            !columns.iter().any(|c| c == "manage_settings"),
+            "{columns:?}"
+        );
+        // A role's areas go with it.
+        sqlx::query("DELETE FROM users WHERE role_id = 100")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        assert!(accounts::delete_invite(&db, 1).await.unwrap());
+        assert!(roles::delete(&db, 100, Permissions::ALL).await.unwrap());
+        let left: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM role_settings_areas WHERE role_id = 100")
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(left, 0);
+        db.close().await;
+    }
+
     /// Deleting a parent row makes SQLite look up its child rows by the foreign-key column,
     /// which scans the whole child table unless an index starts with that column.
     #[tokio::test]

@@ -62,14 +62,14 @@ fn email_change(email: Option<String>) -> ApiResult<Option<Option<String>>> {
     }
 }
 
-/// 403 unless the actor holds every permission the target's role does: nobody acts on an
-/// account that can do more than they can.
+/// 403 unless the actor holds every permission and settings area the target's role does:
+/// nobody acts on an account that can do more than they can.
 pub(crate) fn within_reach(actor: &User, target: &User) -> ApiResult<()> {
     if actor.permissions.covers(target.permissions) {
         Ok(())
     } else {
         Err(ApiError::forbidden(
-            "this account's role has a permission your own role doesn't have",
+            "this account's role has a permission or settings area your own role doesn't have",
         ))
     }
 }
@@ -125,7 +125,7 @@ pub async fn list_users(
         (status = 201, body = UserDto),
         (status = 400, description = "`invalid_username`, `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "The role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The role has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Username taken", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_user(
@@ -207,7 +207,7 @@ fn library_change(
         (status = 200, body = UserDto),
         (status = 400, description = "`invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "The account's role, or its new one, has a permission you don't hold; or it is your own role", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "It would remove the last admin, or disable your own account", body = truckbed_core::ApiErrorBody),
     ))]
@@ -298,7 +298,7 @@ pub async fn update_user(
     responses(
         (status = 204, description = "Deleted"),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The account's role has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Your own account, or the last admin", body = truckbed_core::ApiErrorBody),
     ))]
@@ -335,7 +335,7 @@ fn links_unavailable() -> ApiError {
     responses(
         (status = 202, description = "The email is on its way"),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The account's role has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "`email_links_unavailable` (email or the server's public address isn't set up), `no_email_address` (the account has no confirmed address) or `account_disabled`", body = truckbed_core::ApiErrorBody),
         (status = 429, description = "`reset_email_recent`: one went to this account in the last few minutes", body = truckbed_core::ApiErrorBody),
@@ -551,13 +551,13 @@ pub async fn user_devices(
 }
 
 /// Signs a user out on every device. Your own current device stays signed in. Needs the
-/// `manage_users` permission, and every permission the user's role holds.
+/// `manage_users` permission, and every permission and settings area the user's role holds.
 #[utoipa::path(delete, path = "/users/{id}/sessions", tag = "users",
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 204, description = "Signed out"),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The account's role has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn sign_out_user(

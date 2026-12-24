@@ -27,6 +27,7 @@ directories.workspace = true
 mime_guess = { workspace = true, optional = true }
 truckbed-api.workspace = true
 truckbed-auth.workspace = true
+truckbed-core.workspace = true
 truckbed-db.workspace = true
 truckbed-events.workspace = true
 truckbed-library.workspace = true

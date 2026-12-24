@@ -18,7 +18,7 @@ fn built(name: &str) -> Vec<u8> {
     std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
-fn probe() -> Vec<u8> {
+pub fn probe() -> Vec<u8> {
     built("probe")
 }
 

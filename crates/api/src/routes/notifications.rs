@@ -1,5 +1,5 @@
 //! Notification destinations (Server → Notifications): where the server tells its owner
-//! what happens. Needs the `manage_settings` permission. Delivery is
+//! what happens. Needs the `notifications` settings area. Delivery is
 //! `truckbed_notifications`'; a destination's secret is write-only here.
 
 use axum::extract::State;
@@ -7,13 +7,14 @@ use axum::http::StatusCode;
 use truckbed_core::model::{DestinationKind, NotificationEvent};
 use truckbed_db::notifications::{self as db, Destination, DestinationFields};
 
+use super::settings::secret_required;
 use crate::dto::{
     CreateDestinationRequest, NotificationDestination, NotificationEventInfo, NotificationOptions,
     NotificationTestResult, UpdateDestinationRequest,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path};
-use crate::state::{AppState, ManageSettings};
+use crate::state::{AppState, NotificationsArea};
 
 fn dto(state: &AppState, d: Destination) -> NotificationDestination {
     NotificationDestination {
@@ -175,7 +176,7 @@ async fn find(state: &AppState, id: i64) -> ApiResult<Destination> {
     ))]
 pub async fn list_destinations(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: NotificationsArea,
 ) -> ApiResult<Json<Vec<NotificationDestination>>> {
     let list = db::list(&state.db).await?;
     Ok(Json(list.into_iter().map(|d| dto(&state, d)).collect()))
@@ -194,7 +195,7 @@ pub async fn list_destinations(
     ))]
 pub async fn create_destination(
     State(state): State<AppState>,
-    ManageSettings(actor): ManageSettings,
+    NotificationsArea(actor): NotificationsArea,
     Json(req): Json<CreateDestinationRequest>,
 ) -> ApiResult<(StatusCode, Json<NotificationDestination>)> {
     if req.kind == DestinationKind::Email && state.accounts.policy().smtp.is_none() {
@@ -236,7 +237,7 @@ pub async fn create_destination(
     ))]
 pub async fn update_destination(
     State(state): State<AppState>,
-    ManageSettings(actor): ManageSettings,
+    NotificationsArea(actor): NotificationsArea,
     Path(id): Path<i64>,
     Json(req): Json<UpdateDestinationRequest>,
 ) -> ApiResult<Json<NotificationDestination>> {
@@ -279,9 +280,7 @@ pub async fn update_destination(
     // A saved secret goes only where it was entered for. The other kinds either have the
     // address in the secret (Discord, webhook) or no address of their own (Telegram, email).
     if fields.secret.is_some() && !entered && fields.server_url != current.server_url {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "secret_required",
+        return Err(secret_required(
             "the server's address changed: enter the access token again, or remove it",
         ));
     }
@@ -304,7 +303,7 @@ pub async fn update_destination(
     ))]
 pub async fn delete_destination(
     State(state): State<AppState>,
-    ManageSettings(actor): ManageSettings,
+    NotificationsArea(actor): NotificationsArea,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     let current = find(&state, id).await?;
@@ -328,7 +327,7 @@ pub async fn delete_destination(
     ))]
 pub async fn test_destination(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: NotificationsArea,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<NotificationTestResult>> {
     let destination = find(&state, id).await?;
@@ -349,7 +348,7 @@ pub async fn test_destination(
     ))]
 pub async fn notification_options(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: NotificationsArea,
 ) -> Json<NotificationOptions> {
     Json(NotificationOptions {
         events: NotificationEvent::ALL

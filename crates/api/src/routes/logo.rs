@@ -1,4 +1,4 @@
-//! The server's logo: uploaded and removed on Server → Appearance (`manage_settings`), and
+//! The server's logo: uploaded and removed on Server → Appearance (the `appearance` area), and
 //! served to anyone, since the sign-in page shows it.
 
 use axum::body::Body;
@@ -12,7 +12,7 @@ use utoipa::IntoParams;
 use crate::branding::{MAX_LOGO_BYTES, logo_png};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Query;
-use crate::state::{AppState, ManageSettings};
+use crate::state::{AppState, AppearanceArea};
 
 /// Sets the server's logo, shown instead of TruckBed's mark in the app and on the sign-in
 /// page. Send the image itself as the body: PNG, JPEG or WebP, at most 1 MiB, checked by its
@@ -30,7 +30,7 @@ use crate::state::{AppState, ManageSettings};
     ))]
 pub async fn put_logo(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: AppearanceArea,
     body: Body,
 ) -> ApiResult<StatusCode> {
     let data = axum::body::to_bytes(body, MAX_LOGO_BYTES)
@@ -60,7 +60,7 @@ pub async fn put_logo(
     ))]
 pub async fn delete_logo(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: AppearanceArea,
 ) -> ApiResult<StatusCode> {
     state.branding.remove().await.map_err(ApiError::internal)?;
     state.bus.publish(Event::AppearanceChanged);

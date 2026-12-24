@@ -341,7 +341,7 @@ the account has a confirmed address.
 
 `auth.require_mfa`: `off` (default), `admins` or `everyone`. `admins` covers everyone whose
 role manages a part of the server: the built-in Admin role and every role with at least one
-permission (users, libraries, settings or plugins).
+permission (users, libraries or plugins) or settings area.
 
 Two-step sign-in asks for more than a password: a code from an authenticator app (with
 single-use recovery codes for a lost phone), or a passkey. Everyone can turn it on for
@@ -364,6 +364,8 @@ TruckBed sends email for password resets, address confirmations and invitations 
 mail provider's SMTP server. Typical settings: port 587 with STARTTLS, or 465 with TLS. The
 sender address must usually be one your provider lets you send from. "Send test email" on the
 Users page checks the settings. Links in the emails need the [public address](#public-address).
+Changing the server, the port or the security asks for the password again, so a saved password
+only goes to the server it was entered for.
 
 ## Log detail
 

@@ -1467,6 +1467,7 @@ impl Default for Demo {
 impl truckbed_settings::SettingsSection for Demo {
     const KEY: &'static str = "demo";
     const TITLE: &'static str = "Demo";
+    const AREA: truckbed_core::model::SettingsArea = truckbed_core::model::SettingsArea::Server;
 
     fn validate(&self) -> Result<(), String> {
         if self.count > 10 {

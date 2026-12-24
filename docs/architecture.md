@@ -88,11 +88,11 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 ### Accounts and sign-in
 
 - **Passwords** are hashed with argon2id. Sessions are opaque tokens stored hashed in the database, listed per user as devices and revocable.
-- **Owner toggles,** all off by default: open sign-up, email confirmation, password reset (needs SMTP) and required two-step sign-in (`off`, `admins`: every role with a permission, `everyone`). Invite links always work; quick connect is on by default.
+- **Owner toggles,** all off by default: open sign-up, email confirmation, password reset (needs SMTP) and required two-step sign-in (`off`, `admins`: every role with a permission or a settings area, `everyone`). Invite links always work; quick connect is on by default.
 - **Two-step sign-in:** TOTP with recovery codes, or passkeys (`webauthn-rs`), which can also sign in without a password.
 - **Email** through `lettre` over SMTP, configured in the dashboard with a "Send test email" button.
 - **Quick connect:** a TV shows a code, and someone signed in approves it on another device. Typing passwords with a remote is miserable.
-- **Roles:** named and configurable ([decision](decisions.md#roles-and-permissions)). A role holds its accounts' library access, whether they see file details, and four permissions (`manage_users`, `manage_libraries`, `manage_settings`, `manage_plugins`) that the API checks per route. The built-in Admin role has everything; new accounts get the built-in default role. With file details off, the API leaves them out of its answers and refuses to sort or filter by them. Server → Roles in the web UI edits them, and the UI shows each control and page by the permission the server checks for it.
+- **Roles:** named and configurable ([decision](decisions.md#roles-and-permissions)). A role holds its accounts' library access, whether they see file details, its permissions (`manage_users`, `manage_libraries`, `manage_plugins`) and its settings areas (`SettingsArea`: `server`, `sign_in`, `email` and so on), and the API checks one of them per route. A settings section names its area (`SettingsSection::AREA`), and an account sees, saves, exports and imports the sections of the areas its role holds. In the API, the permission `manage_settings` stands for every area at once, for older clients. The built-in Admin role has everything; new accounts get the built-in default role. With file details off, the API leaves them out of its answers and refuses to sort or filter by them. Server → Roles in the web UI edits them, and the UI shows each control and page by the permission the server checks for it.
 - **Behind a proxy:** `X-Forwarded-For` is believed only from `server.trusted_proxies`.
 
 ### Settings registry and dashboard
@@ -100,7 +100,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 - **Declared once in Rust:** every setting is a field on a `SettingsSection` struct whose JSON Schema comes from `schemars`. The doc comment is the help text; schema extensions add the dashboard page (`x-category`), `x-advanced`, `x-restart`, `x-rescan` and `x-docs`.
 - **Layering:** defaults, then `truckbed.toml`, then `TRUCKBED__<SECTION>__<KEY>` environment variables.
 - **The dashboard renders forms from the schema** (`settings.schema.json`), so a new setting appears without frontend work. Plugin settings use the same form on each plugin's own page.
-- **Changes** are versioned per section (a stale save gets a 412), audit-logged, and can be exported and imported (without secrets).
+- **Changes** are versioned per section (a stale save gets a 412), audit-logged, and can be exported and imported (without secrets). An import is all or nothing: every section in the file needs its area, and a plugin's table needs `manage_plugins` and passes the plugin's own schema.
 
 ### Plugins
 

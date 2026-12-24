@@ -1,5 +1,5 @@
-//! Server operation: the live log and server-wide problems (the `manage_settings`
-//! permission), and the live event stream every client follows.
+//! Server operation: the live log (the `logs` settings area), server-wide problems (any settings
+//! area), and the live event stream every client follows.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use truckbed_core::events::Event;
 use truckbed_core::logs::{LogLevel, LogLine};
-use truckbed_core::model::Permission;
+use truckbed_core::model::{Permission, SettingsArea};
 use truckbed_db::users::{self, User};
 use truckbed_db::{items, sessions};
 use truckbed_library::scan::{MISSING_GRACE_DAYS, folder_available};
@@ -26,10 +26,10 @@ use crate::dto::{LogParams, Problem, Severity};
 use crate::error::ApiResult;
 use crate::extract::{Json, Query};
 use crate::routes::{libraries, playback};
-use crate::state::{AppState, CurrentUser, ManageSettings};
+use crate::state::{AnyArea, AppState, CurrentUser, LogsArea};
 
 /// Recent server log lines, oldest first (the server keeps the last few thousand in memory).
-/// Needs the `manage_settings` permission.
+/// Needs the `logs` settings area.
 #[utoipa::path(get, path = "/system/logs", tag = "system", params(LogParams),
     responses(
         (status = 200, body = [LogLine]),
@@ -39,7 +39,7 @@ use crate::state::{AppState, CurrentUser, ManageSettings};
     ))]
 pub async fn logs(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: LogsArea,
     Query(params): Query<LogParams>,
 ) -> Json<Vec<LogLine>> {
     Json(state.logs.recent(
@@ -50,8 +50,8 @@ pub async fn logs(
     ))
 }
 
-/// Server-wide problems to act on, worst first. Empty when all is well. Needs the
-/// `manage_settings` permission.
+/// Server-wide problems to act on, worst first. Empty when all is well. Needs a settings area,
+/// whichever it is.
 #[utoipa::path(get, path = "/system/problems", tag = "system",
     responses(
         (status = 200, body = [Problem]),
@@ -60,7 +60,7 @@ pub async fn logs(
     ))]
 pub async fn problems(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: AnyArea,
 ) -> ApiResult<Json<Vec<Problem>>> {
     let mut out = state.startup_problems.clone();
 
@@ -274,8 +274,8 @@ impl Drop for Checked {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct EventParams {
-    /// Also stream new log lines (`log` events). Ignored without the `manage_settings`
-    /// permission.
+    /// Also stream new log lines (`log` events). Ignored without the `logs` settings
+    /// area.
     #[serde(default)]
     pub logs: bool,
 }
@@ -296,7 +296,7 @@ pub struct EventParams {
 /// * `activity` (`manage_libraries`): the library worker's state, as
 ///   `GET /libraries/activity`, when it changes;
 /// * `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;
-/// * `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].
+/// * `log` (the `logs` settings area, with `?logs=true`): a new [`LogLine`].
 ///
 /// The stream ends when its sign-in does (signed out, expired, account disabled or deleted)
 /// and when what the account may see changes: its role, the role's permissions or file
@@ -378,7 +378,7 @@ async fn pump(
     let mut recheck = tokio::time::interval(RECHECK);
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut bus = state.bus.subscribe();
-    let mut log_rx = (logs && user.can(Permission::ManageSettings)).then(|| state.logs.subscribe());
+    let mut log_rx = (logs && user.holds(SettingsArea::Logs)).then(|| state.logs.subscribe());
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (mut last_activity, mut last_sessions, mut ticks) = (String::new(), String::new(), 0u64);

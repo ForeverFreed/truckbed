@@ -4,9 +4,11 @@
 //! whether a role exists) read and write inside one `BEGIN IMMEDIATE` transaction.
 
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, Transaction};
-use truckbed_core::model::{BuiltinRole, LibraryAccess, Permission, Permissions, Role};
+use truckbed_core::model::{
+    BuiltinRole, LibraryAccess, Permission, Permissions, Role, SettingsArea,
+};
 
-use crate::roles::{self, RoleRef};
+use crate::roles::{self, ManagesRow, RoleRef, manages_columns};
 use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +76,11 @@ impl User {
         self.permissions.has(permission)
     }
 
+    /// The user's role holds this part of the server's settings.
+    pub fn holds(&self, area: SettingsArea) -> bool {
+        self.permissions.settings.has(area)
+    }
+
     pub fn can_access_library(&self, library_id: i64) -> bool {
         self.all_libraries || self.library_ids.contains(&library_id)
     }
@@ -125,14 +132,11 @@ struct UserRow {
     display_name: String,
     role_id: i64,
     role_name: String,
-    builtin: Option<String>,
     role_all_libraries: bool,
     file_details: bool,
     playlists: bool,
-    manage_users: bool,
-    manage_libraries: bool,
-    manage_settings: bool,
-    manage_plugins: bool,
+    #[sqlx(flatten)]
+    manages: ManagesRow,
     library_access: String,
     disabled: bool,
     created_at: i64,
@@ -146,26 +150,24 @@ struct UserRow {
 }
 
 /// A user row with its role's settings, read in one query.
-const SELECT: &str = "SELECT users.id, users.username, users.display_name, users.role_id,
-    r.name AS role_name, r.builtin, r.all_libraries AS role_all_libraries, r.file_details,
-    r.playlists, r.manage_users, r.manage_libraries, r.manage_settings, r.manage_plugins,
-    users.library_access, users.disabled, users.created_at, users.last_active_at,
+const SELECT: &str = concat!(
+    "SELECT users.id, users.username, users.display_name, users.role_id,
+    r.name AS role_name, r.all_libraries AS role_all_libraries, r.file_details,
+    r.playlists, ",
+    manages_columns!("r"),
+    ", users.library_access, users.disabled, users.created_at, users.last_active_at,
     (SELECT updated_at FROM user_avatars a WHERE a.user_id = users.id) AS avatar_at,
     users.email, users.email_verified,
     EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = users.id AND t.enabled_at IS NOT NULL)
         AS totp_enabled,
     (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = users.id) AS passkeys,
     users.awaiting_email
-    FROM users JOIN roles r ON r.id = users.role_id";
+    FROM users JOIN roles r ON r.id = users.role_id"
+);
 
 async fn hydrate(db: &Db, row: UserRow) -> Result<User> {
-    let permissions = Permissions {
-        manage_users: row.manage_users,
-        manage_libraries: row.manage_libraries,
-        manage_settings: row.manage_settings,
-        manage_plugins: row.manage_plugins,
-    };
-    let builtin: Option<BuiltinRole> = row.builtin.as_deref().map(parse_enum).transpose()?;
+    let permissions = row.manages.permissions()?;
+    let builtin = row.manages.builtin()?;
     let library_access: LibraryAccess = parse_enum(&row.library_access)?;
     let own_library_ids: Vec<i64> = sqlx::query_scalar(
         "SELECT library_id FROM user_library_access WHERE user_id = ? ORDER BY library_id",
@@ -244,8 +246,9 @@ pub async fn create(db: &Db, new: &NewUser) -> Result<i64> {
     create_as(db, new, Permissions::ALL).await
 }
 
-/// Creates an account for someone whose role holds `cap`: a role with a permission beyond it
-/// is refused, and so is a library list for a role that always sees every library.
+/// Creates an account for someone whose role holds `cap`: a role with a permission or a
+/// settings area beyond it is refused, and so is a library list for a role that always sees
+/// every library.
 pub async fn create_as(db: &Db, new: &NewUser, cap: Permissions) -> Result<i64> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let id = insert(&mut tx, new, cap, false).await?;
@@ -302,13 +305,14 @@ async fn insert(
     let role = roles::resolve(tx, new.role)
         .await?
         .ok_or(Refusal::RoleNotFound)?;
-    if !cap.covers(role.permissions()) {
+    if !cap.covers(role.manages.permissions()?) {
         return Err(Refusal::Escalation(
-            "you can't give an account a role with a permission your own role doesn't have",
+            "you can't give an account a role with a permission or settings area your own role \
+             doesn't have",
         )
         .into());
     }
-    if role.full_library_access()? && new.library_access != LibraryAccess::Role {
+    if role.manages.full_library_access()? && new.library_access != LibraryAccess::Role {
         return Err(Refusal::FullAccessRole.into());
     }
     let id: i64 = sqlx::query_scalar(
@@ -464,35 +468,17 @@ pub async fn count(db: &Db) -> Result<i64> {
 /// What the guards read about an account before it changes.
 #[derive(FromRow)]
 struct Guarded {
-    builtin: Option<String>,
     disabled: bool,
-    manage_users: bool,
-    manage_libraries: bool,
-    manage_settings: bool,
-    manage_plugins: bool,
-}
-
-impl Guarded {
-    fn permissions(&self) -> Permissions {
-        Permissions {
-            manage_users: self.manage_users,
-            manage_libraries: self.manage_libraries,
-            manage_settings: self.manage_settings,
-            manage_plugins: self.manage_plugins,
-        }
-    }
-
-    fn is_admin(&self) -> bool {
-        self.builtin.as_deref() == Some(BuiltinRole::Admin.as_str())
-    }
+    #[sqlx(flatten)]
+    manages: ManagesRow,
 }
 
 async fn guarded(tx: &mut Transaction<'_, Sqlite>, id: i64) -> Result<Option<Guarded>> {
-    Ok(sqlx::query_as(
-        "SELECT r.builtin, users.disabled, r.manage_users, r.manage_libraries,
-             r.manage_settings, r.manage_plugins
-         FROM users JOIN roles r ON r.id = users.role_id WHERE users.id = ?",
-    )
+    Ok(sqlx::query_as(concat!(
+        "SELECT users.disabled, ",
+        manages_columns!("r"),
+        " FROM users JOIN roles r ON r.id = users.role_id WHERE users.id = ?"
+    ))
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?)
@@ -523,7 +509,8 @@ pub async fn update(db: &Db, id: i64, update: &UserUpdate) -> Result<bool> {
 
 /// Changes an account for someone whose role holds `cap`; `false` when there is no such
 /// account. Refused, with nothing changed:
-/// * when the account's role, or the role it would get, has a permission beyond `cap`;
+/// * when the account's role, or the role it would get, has a permission or a settings area
+///   beyond `cap`;
 /// * when it would leave no enabled account in the built-in Admin role;
 /// * when it gives a library list to an account whose role always sees every library.
 pub async fn update_as(db: &Db, id: i64, update: &UserUpdate, cap: Permissions) -> Result<bool> {
@@ -531,12 +518,14 @@ pub async fn update_as(db: &Db, id: i64, update: &UserUpdate, cap: Permissions) 
     let Some(existing) = guarded(&mut tx, id).await? else {
         return Ok(false);
     };
-    if !cap.covers(existing.permissions()) {
+    if !cap.covers(existing.manages.permissions()?) {
         return Err(Refusal::Escalation(
-            "you can't change an account whose role has a permission your own role doesn't have",
+            "you can't change an account whose role has a permission or settings area your own \
+             role doesn't have",
         )
         .into());
     }
+    let is_admin = existing.manages.builtin()? == Some(BuiltinRole::Admin);
     let new_role = match update.role {
         Some(role) => Some(
             roles::resolve(&mut tx, role)
@@ -547,24 +536,22 @@ pub async fn update_as(db: &Db, id: i64, update: &UserUpdate, cap: Permissions) 
     };
     let (admin_after, full_after) = match &new_role {
         Some(role) => {
-            if !cap.covers(role.permissions()) {
+            if !cap.covers(role.manages.permissions()?) {
                 return Err(Refusal::Escalation(
-                    "you can't give an account a role with a permission your own role doesn't have",
+                    "you can't give an account a role with a permission or settings area your \
+                     own role doesn't have",
                 )
                 .into());
             }
             (
-                role.builtin()? == Some(BuiltinRole::Admin),
-                role.full_library_access()?,
+                role.manages.builtin()? == Some(BuiltinRole::Admin),
+                role.manages.full_library_access()?,
             )
         }
-        None => (
-            existing.is_admin(),
-            existing.is_admin() || existing.manage_libraries,
-        ),
+        None => (is_admin, existing.manages.full_library_access()?),
     };
     let disabled_after = update.disabled.unwrap_or(existing.disabled);
-    if existing.is_admin() && !existing.disabled && (!admin_after || disabled_after) {
+    if is_admin && !existing.disabled && (!admin_after || disabled_after) {
         another_admin_stays(&mut tx, id).await?;
     }
     let library_access = match update.library_access {
@@ -660,20 +647,21 @@ pub async fn delete(db: &Db, id: i64) -> Result<bool> {
 }
 
 /// Deletes an account for someone whose role holds `cap`; `false` when there is no such
-/// account. Refused when its role has a permission beyond `cap`, and when it is the last
-/// enabled account in the built-in Admin role.
+/// account. Refused when its role has a permission or a settings area beyond `cap`, and when it
+/// is the last enabled account in the built-in Admin role.
 pub async fn delete_as(db: &Db, id: i64, cap: Permissions) -> Result<bool> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let Some(existing) = guarded(&mut tx, id).await? else {
         return Ok(false);
     };
-    if !cap.covers(existing.permissions()) {
+    if !cap.covers(existing.manages.permissions()?) {
         return Err(Refusal::Escalation(
-            "you can't delete an account whose role has a permission your own role doesn't have",
+            "you can't delete an account whose role has a permission or settings area your own \
+             role doesn't have",
         )
         .into());
     }
-    if existing.is_admin() && !existing.disabled {
+    if existing.manages.builtin()? == Some(BuiltinRole::Admin) && !existing.disabled {
         another_admin_stays(&mut tx, id).await?;
     }
     sqlx::query("DELETE FROM users WHERE id = ?")

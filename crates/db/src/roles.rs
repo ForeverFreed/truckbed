@@ -1,4 +1,4 @@
-//! `roles` and `role_library_access`: the named roles accounts are in.
+//! `roles`, `role_library_access` and `role_settings_areas`: the named roles accounts are in.
 //!
 //! Every write that depends on what is stored (a role's current permissions, whether it is
 //! built in, whether accounts still use it) reads and writes inside one `BEGIN IMMEDIATE`
@@ -6,7 +6,9 @@
 
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, Transaction};
 use truckbed_core::language::LanguageDefaults;
-use truckbed_core::model::{BuiltinRole, LibraryAccess, Permission, Permissions, SubtitleMode};
+use truckbed_core::model::{
+    BuiltinRole, LibraryAccess, Permissions, SettingsArea, SettingsAreas, SubtitleMode,
+};
 use truckbed_core::theme::{ThemeId, ThemePolicy};
 
 use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
@@ -121,7 +123,10 @@ pub struct RoleUpdate {
     pub all_libraries: Option<bool>,
     pub library_ids: Option<Vec<i64>>,
     pub file_details: Option<bool>,
+    /// Replaces the role's permissions, its settings areas included.
     pub permissions: Option<Permissions>,
+    /// Replaces the role's settings areas alone; it wins over those in `permissions`.
+    pub settings_areas: Option<SettingsAreas>,
     /// Replaces the whole theme policy, its list included.
     pub themes: Option<ThemePolicy>,
     /// Replaces all three language defaults.
@@ -137,6 +142,7 @@ impl RoleUpdate {
             || self.library_ids.is_some()
             || self.file_details.is_some()
             || self.permissions.is_some()
+            || self.settings_areas.is_some()
             || self.themes.is_some()
             || self.languages.is_some()
             || self.playlists.is_some()
@@ -148,13 +154,10 @@ impl RoleUpdate {
 pub(crate) struct RoleRow {
     pub id: i64,
     pub name: String,
-    pub builtin: Option<String>,
     pub all_libraries: bool,
     pub file_details: bool,
-    pub manage_users: bool,
-    pub manage_libraries: bool,
-    pub manage_settings: bool,
-    pub manage_plugins: bool,
+    #[sqlx(flatten)]
+    pub manages: ManagesRow,
     pub choose_theme: bool,
     pub all_themes: bool,
     pub audio_language: Option<String>,
@@ -165,24 +168,68 @@ pub(crate) struct RoleRow {
     pub created_at: i64,
 }
 
-impl RoleRow {
-    pub fn permissions(&self) -> Permissions {
-        Permissions {
-            manage_users: self.manage_users,
-            manage_libraries: self.manage_libraries,
-            manage_settings: self.manage_settings,
-            manage_plugins: self.manage_plugins,
-        }
-    }
+/// Which built-in role a role is, and what it lets its accounts manage: the columns
+/// [`manages_columns`] selects.
+#[derive(FromRow)]
+pub(crate) struct ManagesRow {
+    builtin: Option<String>,
+    manage_users: bool,
+    manage_libraries: bool,
+    manage_plugins: bool,
+    /// The role's `role_settings_areas`, separated by commas; `None` without any.
+    settings_areas: Option<String>,
+}
 
+/// The columns of a [`ManagesRow`], for a query in which the `roles` table is called `$roles`.
+/// The settings areas are read with the row, so a role is never seen half changed. The
+/// permission columns are named after [`Permission`]'s strings (a test holds them to it).
+macro_rules! manages_columns {
+    ($roles:literal) => {
+        concat!(
+            $roles,
+            ".builtin, ",
+            $roles,
+            ".manage_users, ",
+            $roles,
+            ".manage_libraries, ",
+            $roles,
+            ".manage_plugins, (SELECT group_concat(area) FROM role_settings_areas \
+             WHERE role_id = ",
+            $roles,
+            ".id) AS settings_areas"
+        )
+    };
+}
+pub(crate) use manages_columns;
+
+impl ManagesRow {
     pub fn builtin(&self) -> Result<Option<BuiltinRole>> {
         self.builtin.as_deref().map(parse_enum).transpose()
     }
 
-    pub fn full_library_access(&self) -> Result<bool> {
-        Ok(full_library_access(self.builtin()?, self.permissions()))
+    pub fn permissions(&self) -> Result<Permissions> {
+        // The Admin role holds every area, one added later included, so none is stored.
+        let settings = if self.builtin()? == Some(BuiltinRole::Admin) {
+            SettingsAreas::ALL
+        } else {
+            let names = self.settings_areas.iter().flat_map(|list| list.split(','));
+            let areas: Vec<SettingsArea> = names.map(parse_enum).collect::<Result<_>>()?;
+            SettingsAreas::from_list(&areas)
+        };
+        Ok(Permissions {
+            manage_users: self.manage_users,
+            manage_libraries: self.manage_libraries,
+            manage_plugins: self.manage_plugins,
+            settings,
+        })
     }
 
+    pub fn full_library_access(&self) -> Result<bool> {
+        Ok(full_library_access(self.builtin()?, self.permissions()?))
+    }
+}
+
+impl RoleRow {
     pub fn languages(&self) -> Result<LanguageDefaults> {
         Ok(LanguageDefaults {
             audio_language: self.audio_language.clone(),
@@ -196,10 +243,12 @@ impl RoleRow {
     }
 }
 
-/// The permission columns are named after [`Permission`]'s strings (a test holds them to it).
-const COLUMNS: &str = "id, name, builtin, all_libraries, file_details, manage_users,
-    manage_libraries, manage_settings, manage_plugins, choose_theme, all_themes, audio_language,
-    subtitle_language, subtitle_mode, playlists, remote_streams, created_at";
+const COLUMNS: &str = concat!(
+    "id, name, all_libraries, file_details, ",
+    manages_columns!("roles"),
+    ", choose_theme, all_themes, audio_language, subtitle_language, subtitle_mode, playlists, \
+     remote_streams, created_at"
+);
 
 /// The role a [`RoleRef`] names, read inside the caller's transaction.
 pub(crate) async fn resolve(
@@ -306,9 +355,9 @@ async fn hydrate(db: &Db, row: RoleRow) -> Result<Role> {
         .fetch_one(db.pool())
         .await?;
     Ok(Role {
-        builtin: row.builtin()?,
+        builtin: row.manages.builtin()?,
         languages: row.languages()?,
-        permissions: row.permissions(),
+        permissions: row.manages.permissions()?,
         library_ids: library_ids(db, row.id).await?,
         themes: ThemePolicy {
             choose: row.choose_theme,
@@ -436,12 +485,33 @@ async fn replace_themes(
     Ok(())
 }
 
-/// Creates a role. `cap` is what the person creating it holds: a role with a permission
-/// beyond it is refused.
+/// Replaces a role's stored settings areas. Not for the built-in Admin role, which has none
+/// stored.
+async fn replace_settings_areas(
+    tx: &mut Transaction<'_, Sqlite>,
+    role_id: i64,
+    areas: SettingsAreas,
+) -> Result<()> {
+    sqlx::query("DELETE FROM role_settings_areas WHERE role_id = ?")
+        .bind(role_id)
+        .execute(&mut **tx)
+        .await?;
+    for area in areas.list() {
+        sqlx::query("INSERT INTO role_settings_areas (role_id, area) VALUES (?, ?)")
+            .bind(role_id)
+            .bind(area.as_str())
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Creates a role. `cap` is what the person creating it holds: a role with a permission or a
+/// settings area beyond it is refused.
 pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     if !cap.covers(new.permissions) {
         return Err(Refusal::Escalation(
-            "you can't give a role a permission your own role doesn't have",
+            "you can't give a role a permission or settings area your own role doesn't have",
         )
         .into());
     }
@@ -449,17 +519,16 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO roles (name, all_libraries, file_details, manage_users, manage_libraries,
-             manage_settings, manage_plugins, choose_theme, all_themes, audio_language,
+             manage_plugins, choose_theme, all_themes, audio_language,
              subtitle_language, subtitle_mode, playlists, remote_streams, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&new.name)
     .bind(new.all_libraries)
     .bind(new.file_details)
-    .bind(new.permissions.has(Permission::ManageUsers))
-    .bind(new.permissions.has(Permission::ManageLibraries))
-    .bind(new.permissions.has(Permission::ManageSettings))
-    .bind(new.permissions.has(Permission::ManagePlugins))
+    .bind(new.permissions.manage_users)
+    .bind(new.permissions.manage_libraries)
+    .bind(new.permissions.manage_plugins)
     .bind(new.themes.choose)
     .bind(new.themes.all)
     .bind(&new.languages.audio_language)
@@ -472,6 +541,7 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
     .fetch_one(&mut *tx)
     .await
     .map_err(name_conflict(&new.name))?;
+    replace_settings_areas(&mut tx, id, new.permissions.settings).await?;
     replace_libraries(&mut tx, id, &new.library_ids).await?;
     replace_themes(&mut tx, id, &new.themes.ids).await?;
     tx.commit().await?;
@@ -479,26 +549,32 @@ pub async fn create(db: &Db, new: &NewRole, cap: Permissions) -> Result<i64> {
 }
 
 /// Changes a role; `false` when there is no such role. Refused when the role holds, or would
-/// get, a permission beyond `cap` (what the person changing it holds), and when anything but
-/// the name of the built-in Admin role would change.
+/// get, a permission or a settings area beyond `cap` (what the person changing it holds), and
+/// when anything but the name of the built-in Admin role would change.
 pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> Result<bool> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let Some(existing) = resolve(&mut tx, RoleRef::Id(id)).await? else {
         return Ok(false);
     };
-    if !cap.covers(existing.permissions()) {
+    let builtin = existing.manages.builtin()?;
+    let held = existing.manages.permissions()?;
+    if !cap.covers(held) {
         return Err(Refusal::Escalation(
-            "you can't change a role that has a permission your own role doesn't have",
+            "you can't change a role that has a permission or settings area your own role \
+             doesn't have",
         )
         .into());
     }
-    if existing.builtin()? == Some(BuiltinRole::Admin) && update.changes_access() {
+    if builtin == Some(BuiltinRole::Admin) && update.changes_access() {
         return Err(Refusal::AdminRoleFixed.into());
     }
-    let permissions = update.permissions.unwrap_or(existing.permissions());
+    let mut permissions = update.permissions.unwrap_or(held);
+    if let Some(areas) = update.settings_areas {
+        permissions.settings = areas;
+    }
     if !cap.covers(permissions) {
         return Err(Refusal::Escalation(
-            "you can't give a role a permission your own role doesn't have",
+            "you can't give a role a permission or settings area your own role doesn't have",
         )
         .into());
     }
@@ -507,7 +583,7 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
             name = COALESCE(?, name),
             all_libraries = COALESCE(?, all_libraries),
             file_details = COALESCE(?, file_details),
-            manage_users = ?, manage_libraries = ?, manage_settings = ?, manage_plugins = ?,
+            manage_users = ?, manage_libraries = ?, manage_plugins = ?,
             choose_theme = COALESCE(?, choose_theme),
             all_themes = COALESCE(?, all_themes),
             playlists = COALESCE(?, playlists),
@@ -518,10 +594,9 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
     .bind(&update.name)
     .bind(update.all_libraries)
     .bind(update.file_details)
-    .bind(permissions.has(Permission::ManageUsers))
-    .bind(permissions.has(Permission::ManageLibraries))
-    .bind(permissions.has(Permission::ManageSettings))
-    .bind(permissions.has(Permission::ManagePlugins))
+    .bind(permissions.manage_users)
+    .bind(permissions.manage_libraries)
+    .bind(permissions.manage_plugins)
     .bind(update.themes.as_ref().map(|t| t.choose))
     .bind(update.themes.as_ref().map(|t| t.all))
     .bind(update.playlists)
@@ -531,6 +606,9 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
     .execute(&mut *tx)
     .await
     .map_err(name_conflict(update.name.as_deref().unwrap_or_default()))?;
+    if permissions.settings != held.settings {
+        replace_settings_areas(&mut tx, id, permissions.settings).await?;
+    }
     if let Some(ids) = &update.library_ids {
         replace_libraries(&mut tx, id, ids).await?;
     }
@@ -549,7 +627,7 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
         .execute(&mut *tx)
         .await?;
     }
-    if full_library_access(existing.builtin()?, permissions) {
+    if full_library_access(builtin, permissions) {
         // Its users see every library, so a list of their own has nothing to add. The same
         // for the accounts its invites make, which would be refused with one.
         for sql in [
@@ -564,18 +642,20 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
 }
 
 /// Deletes a role; `false` when there is no such role. Refused for the built-in roles, for a
-/// role accounts or invites still use, and for one with a permission beyond `cap`.
+/// role accounts or invites still use, and for one with a permission or a settings area beyond
+/// `cap`.
 pub async fn delete(db: &Db, id: i64, cap: Permissions) -> Result<bool> {
     let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
     let Some(existing) = resolve(&mut tx, RoleRef::Id(id)).await? else {
         return Ok(false);
     };
-    if existing.builtin.is_some() {
+    if existing.manages.builtin()?.is_some() {
         return Err(Refusal::BuiltinRole.into());
     }
-    if !cap.covers(existing.permissions()) {
+    if !cap.covers(existing.manages.permissions()?) {
         return Err(Refusal::Escalation(
-            "you can't delete a role that has a permission your own role doesn't have",
+            "you can't delete a role that has a permission or settings area your own role \
+             doesn't have",
         )
         .into());
     }
@@ -601,7 +681,7 @@ pub async fn delete(db: &Db, id: i64, cap: Permissions) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::test_support;
-    use truckbed_core::model::LibraryKind;
+    use truckbed_core::model::{LibraryKind, Permission};
 
     fn refusal(e: DbError) -> Refusal {
         match e {
@@ -633,13 +713,15 @@ mod tests {
                 .await
                 .unwrap();
         for permission in Permission::ALL {
-            assert!(
+            // `manage_settings` stands for every settings area, which have a table.
+            assert_eq!(
                 columns.iter().any(|c| c == permission.as_str()),
-                "roles has no `{permission}` column: {columns:?}"
+                *permission != Permission::ManageSettings,
+                "`{permission}`: {columns:?}"
             );
         }
         let manage = columns.iter().filter(|c| c.starts_with("manage_")).count();
-        assert_eq!(manage, Permission::ALL.len(), "{columns:?}");
+        assert_eq!(manage, Permission::ALL.len() - 1, "{columns:?}");
     }
 
     #[tokio::test]
@@ -1083,6 +1165,98 @@ mod tests {
             users_only
         );
         assert!(delete(&db, helpers, users_only).await.unwrap());
+    }
+
+    /// A settings area stops at the cap like a permission does: in a role that has it, and in
+    /// one that would get it.
+    #[tokio::test]
+    async fn a_cap_stops_settings_areas_beyond_it() {
+        let db = test_support::db().await;
+        let with = |areas: &[SettingsArea]| Permissions {
+            settings: SettingsAreas::from_list(areas),
+            ..Permissions::NONE
+        };
+        let email = with(&[SettingsArea::Email]);
+        let both = with(&[SettingsArea::Email, SettingsArea::SignIn]);
+        let e = create(&db, &new_role("Both", both), email)
+            .await
+            .unwrap_err();
+        assert!(matches!(refusal(e), Refusal::Escalation(_)));
+        let beyond = create(&db, &new_role("Both", both), both).await.unwrap();
+        let within = create(&db, &new_role("Email", email), email).await.unwrap();
+
+        let areas = |areas: SettingsAreas| RoleUpdate {
+            settings_areas: Some(areas),
+            ..Default::default()
+        };
+        let rename = RoleUpdate {
+            name: Some("Renamed".into()),
+            ..Default::default()
+        };
+        for (id, change) in [
+            (within, areas(both.settings)),
+            (beyond, areas(SettingsAreas::NONE)),
+            (beyond, rename),
+        ] {
+            let e = update(&db, id, &change, email).await.unwrap_err();
+            assert!(matches!(refusal(e), Refusal::Escalation(_)), "{change:?}");
+        }
+        let e = delete(&db, beyond, email).await.unwrap_err();
+        assert!(matches!(refusal(e), Refusal::Escalation(_)));
+        assert_eq!(get(&db, beyond).await.unwrap().unwrap().permissions, both);
+        assert_eq!(get(&db, within).await.unwrap().unwrap().permissions, email);
+
+        // The areas alone, then with the permissions: the list of areas wins.
+        assert!(
+            update(&db, within, &areas(both.settings), both)
+                .await
+                .unwrap()
+        );
+        assert_eq!(get(&db, within).await.unwrap().unwrap().permissions, both);
+        let change = RoleUpdate {
+            permissions: Some(Permissions::from_list(&[Permission::ManageSettings])),
+            ..areas(email.settings)
+        };
+        assert!(
+            update(&db, within, &change, Permissions::ALL)
+                .await
+                .unwrap()
+        );
+        assert_eq!(get(&db, within).await.unwrap().unwrap().permissions, email);
+    }
+
+    /// Someone who holds one area sets a role's list while an admin adds another to it. In
+    /// either order the admin's stays: it comes last, or it puts the role out of reach.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_area_added_at_the_same_moment_is_not_taken_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("truckbed.db")).await.unwrap();
+        let email = SettingsAreas::from_list(&[SettingsArea::Email]);
+        let both = SettingsAreas::from_list(&[SettingsArea::Email, SettingsArea::SignIn]);
+        let helper = Permissions {
+            settings: email,
+            ..Permissions::NONE
+        };
+        let set = |areas| RoleUpdate {
+            settings_areas: Some(areas),
+            ..Default::default()
+        };
+        for round in 0..40 {
+            let new = new_role(&format!("Role {round}"), Permissions::NONE);
+            let id = create(&db, &new, Permissions::ALL).await.unwrap();
+            let run = |areas, cap| {
+                let db = db.clone();
+                tokio::spawn(async move { update(&db, id, &set(areas), cap).await })
+            };
+            let (theirs, admins) = (run(email, helper), run(both, Permissions::ALL));
+            assert!(admins.await.unwrap().unwrap());
+            if let Err(e) = theirs.await.unwrap() {
+                assert!(matches!(refusal(e), Refusal::Escalation(_)));
+            }
+            let role = get(&db, id).await.unwrap().unwrap();
+            assert_eq!(role.permissions.settings, both, "round {round}");
+        }
+        db.close().await;
     }
 
     #[test]

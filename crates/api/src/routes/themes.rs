@@ -1,5 +1,5 @@
 //! Themes: the built-in and custom themes, the server's theme, and the theme each person
-//! sees. Custom themes and the server's theme need the `manage_settings` permission.
+//! sees. Custom themes and the server's theme need the `appearance` settings area.
 
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::StatusCode;
@@ -16,7 +16,7 @@ use crate::dto::{
 };
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path};
-use crate::state::{AppState, CurrentUser, ManageSettings};
+use crate::state::{AppState, AppearanceArea, CurrentUser};
 
 /// The signed-in user, or nobody: for routes that also answer signed-out clients.
 pub struct MaybeUser(pub Option<CurrentUser>);
@@ -163,7 +163,7 @@ pub async fn get_appearance(
     ))]
 pub async fn put_appearance(
     State(state): State<AppState>,
-    ManageSettings(actor): ManageSettings,
+    AppearanceArea(actor): AppearanceArea,
     Json(choice): Json<ThemeChoice>,
 ) -> ApiResult<Json<ThemeChoice>> {
     let custom = themes::list(&state.db).await?;
@@ -219,7 +219,7 @@ pub async fn list_themes(
     ))]
 pub async fn create_theme(
     State(state): State<AppState>,
-    ManageSettings(actor): ManageSettings,
+    AppearanceArea(actor): AppearanceArea,
     Json(req): Json<CreateThemeRequest>,
 ) -> ApiResult<(StatusCode, Json<ThemeDto>)> {
     let name = theme_name(&req.name)?;
@@ -246,7 +246,7 @@ pub async fn create_theme(
     ))]
 pub async fn update_theme(
     State(state): State<AppState>,
-    ManageSettings(actor): ManageSettings,
+    AppearanceArea(actor): AppearanceArea,
     Path(id): Path<String>,
     Json(req): Json<UpdateThemeRequest>,
 ) -> ApiResult<Json<ThemeDto>> {
@@ -277,7 +277,7 @@ pub async fn update_theme(
     ))]
 pub async fn delete_theme(
     State(state): State<AppState>,
-    ManageSettings(actor): ManageSettings,
+    AppearanceArea(actor): AppearanceArea,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let id = custom_id(&id)?;

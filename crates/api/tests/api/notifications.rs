@@ -79,7 +79,7 @@ pub fn drain(rx: &mut truckbed_events::Receiver) -> Vec<Event> {
 }
 
 #[tokio::test]
-async fn destinations_need_manage_settings_and_keep_their_secret_to_themselves() {
+async fn destinations_need_their_area_and_keep_their_secret_to_themselves() {
     let h = Harness::new().await;
     let admin = h.admin().await;
     let (_, viewer) = crate::common::user(&h, &admin, "viewer", json!({})).await;

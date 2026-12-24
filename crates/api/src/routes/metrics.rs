@@ -1,5 +1,5 @@
 //! System metrics: the server's CPU, memory, GPU and bandwidth use over a time range (the
-//! `manage_settings` permission), for Server → Metrics.
+//! `metrics` settings area), for Server → Metrics.
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Query};
-use crate::state::{AppState, ManageSettings};
+use crate::state::{AppState, MetricsArea};
 
 /// A range has at most about this many points: buckets are made long enough.
 pub const MAX_POINTS: i64 = 360;
@@ -119,7 +119,7 @@ pub fn step_seconds(range: MetricsRange, sample_seconds: u32) -> i64 {
 
 /// CPU, memory, graphics card and bandwidth use over the last hour, day, week or 30 days, as
 /// at most a few hundred averaged points, with what this server measures. Needs the
-/// `manage_settings` permission.
+/// `metrics` settings area.
 #[utoipa::path(get, path = "/system/metrics", tag = "system", params(MetricsParams),
     responses(
         (status = 200, body = MetricsReport),
@@ -129,7 +129,7 @@ pub fn step_seconds(range: MetricsRange, sample_seconds: u32) -> i64 {
     ))]
 pub async fn metrics(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: MetricsArea,
     params: ApiResult<Query<MetricsParams>>,
 ) -> ApiResult<Json<MetricsReport>> {
     let Query(params) =

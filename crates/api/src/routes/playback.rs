@@ -25,7 +25,7 @@ use crate::dto::{
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path};
 use crate::playbacks::{NewPlayback, Playback, Playbacks, RemotePlace, finish};
-use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
+use crate::state::{AnyArea, AppState, CurrentUser, ManageUsers};
 
 /// HDR that is converted without GPU tone-mapping is tone-mapped on the CPU: re-encode at most
 /// this high, or the encoder can't keep up with playback (1080p x264 on one core
@@ -964,8 +964,8 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
     }
     out
 }
-/// The transcoding hardware in use: encoder, GPU and what it can do. Needs the
-/// `manage_settings` permission.
+/// The transcoding hardware in use: encoder, GPU and what it can do. Needs a settings area,
+/// whichever it is.
 #[utoipa::path(get, path = "/system/transcoding", tag = "system",
     responses(
         (status = 200, body = truckbed_transcode::HardwareInfo),
@@ -974,7 +974,7 @@ pub(crate) async fn active_sessions(state: &AppState) -> Vec<crate::dto::ActiveS
     ))]
 pub async fn hardware(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    _manager: AnyArea,
 ) -> Json<truckbed_transcode::HardwareInfo> {
     Json(state.hardware.clone())
 }

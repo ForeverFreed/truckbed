@@ -962,13 +962,13 @@
           "system"
         ],
         "summary": "Live updates, as Server-Sent Events. Each message's `event` is one of:",
-        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Everyone gets their own watch\n  state and account changes (from any device), changes to their own role, and changes to\n  libraries they can see. `manage_users` adds every account's, role's and playback's\n  events, sign-ups, sign-in lockouts and failed conversions; `manage_libraries` adds scan\n  starts, failed scans, item updates and metadata refreshes; `manage_plugins` adds plugins\n  stopped after crashing.\n  `playback_message` goes to the playback's viewer only. When the server begins to stop or\n  restart, every stream gets `server_stopping` as its last message;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (`manage_libraries`): the library worker's state, as\n  `GET /libraries/activity`, when it changes;\n* `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;\n* `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when what the account may see changes: its role, the role's permissions or file\ndetails, or its libraries. Reconnect to get the new view.",
+        "description": "* `ready`: the stream is open (`{}`); refetch anything that may have changed while\n  disconnected;\n* `server`: an [`Event`] from the server's event bus. Everyone gets their own watch\n  state and account changes (from any device), changes to their own role, and changes to\n  libraries they can see. `manage_users` adds every account's, role's and playback's\n  events, sign-ups, sign-in lockouts and failed conversions; `manage_libraries` adds scan\n  starts, failed scans, item updates and metadata refreshes; `manage_plugins` adds plugins\n  stopped after crashing.\n  `playback_message` goes to the playback's viewer only. When the server begins to stop or\n  restart, every stream gets `server_stopping` as its last message;\n* `lagged`: some events were dropped (`{\"missed\": n}`); refetch;\n* `activity` (`manage_libraries`): the library worker's state, as\n  `GET /libraries/activity`, when it changes;\n* `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;\n* `log` (the `logs` settings area, with `?logs=true`): a new [`LogLine`].\n\nThe stream ends when its sign-in does (signed out, expired, account disabled or deleted)\nand when what the account may see changes: its role, the role's permissions or file\ndetails, or its libraries. Reconnect to get the new view.",
         "operationId": "events",
         "parameters": [
           {
             "name": "logs",
             "in": "query",
-            "description": "Also stream new log lines (`log` events). Ignored without the `manage_settings`\npermission.",
+            "description": "Also stream new log lines (`log` events). Ignored without the `logs` settings\narea.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -1098,7 +1098,7 @@
             }
           },
           "403": {
-            "description": "The role has a permission you don't hold",
+            "description": "The role has a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -8092,7 +8092,7 @@
             }
           },
           "403": {
-            "description": "It has a permission you don't hold",
+            "description": "It has a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -8147,7 +8147,7 @@
             }
           },
           "403": {
-            "description": "It has a permission you don't hold",
+            "description": "It has a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -8235,7 +8235,7 @@
             }
           },
           "403": {
-            "description": "It has, or would get, a permission you don't hold",
+            "description": "It has, or would get, a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -8342,7 +8342,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Every setting: schema, saved values and what's set by environment variables.",
+        "summary": "The settings of the caller's areas: schema, saved values and what's set by environment\nvariables. Needs a settings area, whichever it is.",
         "operationId": "get_settings",
         "responses": {
           "200": {
@@ -8374,6 +8374,7 @@
             }
           },
           "403": {
+            "description": "Your role has no settings area",
             "content": {
               "application/json": {
                 "schema": {
@@ -8400,7 +8401,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Recent changes to the server settings, newest first: who changed what, and when.",
+        "summary": "Recent changes to the server settings, newest first: who changed what, and when. Needs a\nsettings area, whichever it is, and holds the changes to the sections of the caller's areas;\nthose to plugins' settings are for accounts with `manage_plugins`.",
         "operationId": "audit_log",
         "parameters": [
           {
@@ -8456,6 +8457,17 @@
             }
           },
           "403": {
+            "description": "Your role has no settings area",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`settings_unavailable`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8472,7 +8484,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "The config file's settings as a `truckbed.toml`, for backups: only settings changed from\ntheir defaults. Secrets (API keys, passwords) and settings from environment variables are\nleft out.",
+        "summary": "The config file's settings as a `truckbed.toml`, for backups: only settings changed from\ntheir defaults. Secrets (API keys, passwords) and settings from environment variables are\nleft out. Needs a settings area, whichever it is, and holds the sections of the caller's\nareas; plugins' settings are in it for accounts with `manage_plugins`.",
         "operationId": "export",
         "responses": {
           "200": {
@@ -8491,6 +8503,7 @@
             }
           },
           "403": {
+            "description": "Your role has no settings area",
             "content": {
               "application/json": {
                 "schema": {
@@ -8518,6 +8531,7 @@
           "settings"
         ],
         "summary": "Applies an exported settings file: every value in it is saved; settings it doesn't\nmention are kept. The whole file is validated first, so a bad value changes nothing.",
+        "description": "Needs a settings area, and the area of every section in the file: one with any other\nsection is refused whole, with 403 and a message naming the section. `[plugin.<id>]` tables\nneed `manage_plugins` and are checked like `PUT /plugins/{id}/settings`.",
         "operationId": "import",
         "requestBody": {
           "content": {
@@ -8540,7 +8554,7 @@
             }
           },
           "400": {
-            "description": "Not a valid settings file",
+            "description": "Not a valid settings file, or `secret_required` as for `PUT /settings/{section}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8559,6 +8573,7 @@
             }
           },
           "403": {
+            "description": "The file has a section your role can't change",
             "content": {
               "application/json": {
                 "schema": {
@@ -8568,7 +8583,7 @@
             }
           },
           "404": {
-            "description": "The file has a section this server doesn't know",
+            "description": "The file has a section this server doesn't know, or settings of a plugin it doesn't have",
             "content": {
               "application/json": {
                 "schema": {
@@ -8578,7 +8593,7 @@
             }
           },
           "503": {
-            "description": "`settings_unavailable`",
+            "description": "`settings_unavailable`, or `plugins_disabled`: the file has a plugin's settings and plugins are turned off",
             "content": {
               "application/json": {
                 "schema": {
@@ -8595,7 +8610,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Changes settings of one section and saves them to the config file. Fields set to `null`\ngo back to their defaults; fields not sent are unchanged. Values are validated first.\nSettings marked `x-restart` apply after a restart.",
+        "summary": "Changes settings of one section and saves them to the config file. Fields set to `null`\ngo back to their defaults; fields not sent are unchanged. Values are validated first.\nSettings marked `x-restart` apply after a restart. Needs the section's settings area\n(`x-area` in its schema).",
         "description": "Send the section's version from `GET /settings` as `If-Match`: if someone else saved the\nsection since, nothing is written and the answer is 412 `settings_changed`.",
         "operationId": "put_section",
         "parameters": [
@@ -8647,7 +8662,7 @@
             }
           },
           "400": {
-            "description": "Invalid value",
+            "description": "Invalid value, or `secret_required`: the save changes where a saved secret is sent (its `x-secret-for` settings, e.g. the mail server) and doesn't bring the secret again or clear it",
             "content": {
               "application/json": {
                 "schema": {
@@ -8666,6 +8681,7 @@
             }
           },
           "403": {
+            "description": "Your role doesn't have the section's settings area",
             "content": {
               "application/json": {
                 "schema": {
@@ -8969,7 +8985,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Sends a test email with the saved email settings. Needs the `manage_settings` permission.",
+        "summary": "Sends a test email with the saved email settings. Needs the `email` settings area.",
         "operationId": "test_email",
         "requestBody": {
           "content": {
@@ -9202,7 +9218,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Recent server log lines, oldest first (the server keeps the last few thousand in memory).\nNeeds the `manage_settings` permission.",
+        "summary": "Recent server log lines, oldest first (the server keeps the last few thousand in memory).\nNeeds the `logs` settings area.",
         "operationId": "logs",
         "parameters": [
           {
@@ -9293,7 +9309,7 @@
         "tags": [
           "system"
         ],
-        "summary": "CPU, memory, graphics card and bandwidth use over the last hour, day, week or 30 days, as\nat most a few hundred averaged points, with what this server measures. Needs the\n`manage_settings` permission.",
+        "summary": "CPU, memory, graphics card and bandwidth use over the last hour, day, week or 30 days, as\nat most a few hundred averaged points, with what this server measures. Needs the\n`metrics` settings area.",
         "operationId": "metrics",
         "parameters": [
           {
@@ -9351,7 +9367,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Server-wide problems to act on, worst first. Empty when all is well. Needs the\n`manage_settings` permission.",
+        "summary": "Server-wide problems to act on, worst first. Empty when all is well. Needs a settings area,\nwhichever it is.",
         "operationId": "problems",
         "responses": {
           "200": {
@@ -9392,7 +9408,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Restarts the server, to apply settings that need it. Open connections get the shutdown\ngrace period; playback resumes when players reconnect.",
+        "summary": "Restarts the server, to apply settings that need it. Open connections get the shutdown\ngrace period; playback resumes when players reconnect. Needs the `server` settings area.",
         "operationId": "restart",
         "responses": {
           "202": {
@@ -9434,7 +9450,7 @@
         "tags": [
           "system"
         ],
-        "summary": "The transcoding hardware in use: encoder, GPU and what it can do. Needs the\n`manage_settings` permission.",
+        "summary": "The transcoding hardware in use: encoder, GPU and what it can do. Needs a settings area,\nwhichever it is.",
         "operationId": "hardware",
         "responses": {
           "200": {
@@ -9867,7 +9883,7 @@
             }
           },
           "403": {
-            "description": "The role has a permission you don't hold",
+            "description": "The role has a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -9922,7 +9938,7 @@
             }
           },
           "403": {
-            "description": "The account's role has a permission you don't hold",
+            "description": "The account's role has a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -10010,7 +10026,7 @@
             }
           },
           "403": {
-            "description": "The account's role, or its new one, has a permission you don't hold; or it is your own role",
+            "description": "The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role",
             "content": {
               "application/json": {
                 "schema": {
@@ -10188,7 +10204,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Clears a user's watch history, watched marks and resume positions. Needs the\n`manage_users` permission, and every permission the user's role holds. Publishes\n`watch_history_cleared`.",
+        "summary": "Clears a user's watch history, watched marks and resume positions. Needs the\n`manage_users` permission, and every permission and settings area the user's role holds.\nPublishes `watch_history_cleared`.",
         "operationId": "clear_user_history",
         "parameters": [
           {
@@ -10241,7 +10257,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Removes one entry of a user's watch history, and resets that title's watched mark and\nresume position for them. Needs the `manage_users` permission, and every permission the\nuser's role holds.",
+        "summary": "Removes one entry of a user's watch history, and resets that title's watched mark and\nresume position for them. Needs the `manage_users` permission, and every permission and\nsettings area the user's role holds.",
         "operationId": "remove_user_entry",
         "parameters": [
           {
@@ -10304,7 +10320,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Removes a user's authenticator app, recovery codes and passkeys, for someone who lost\ntheir phone. They sign in with just their password again. Needs the `manage_users`\npermission, and every permission the user's role holds.",
+        "summary": "Removes a user's authenticator app, recovery codes and passkeys, for someone who lost\ntheir phone. They sign in with just their password again. Needs the `manage_users`\npermission, and every permission and settings area the user's role holds.",
         "operationId": "reset_user_mfa",
         "parameters": [
           {
@@ -10332,7 +10348,7 @@
             }
           },
           "403": {
-            "description": "The account's role has a permission you don't hold",
+            "description": "The account's role has a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -10386,7 +10402,7 @@
             }
           },
           "403": {
-            "description": "The account's role has a permission you don't hold",
+            "description": "The account's role has a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -10502,7 +10518,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Signs a user out on every device. Your own current device stays signed in. Needs the\n`manage_users` permission, and every permission the user's role holds.",
+        "summary": "Signs a user out on every device. Your own current device stays signed in. Needs the\n`manage_users` permission, and every permission and settings area the user's role holds.",
         "operationId": "sign_out_user",
         "parameters": [
           {
@@ -10530,7 +10546,7 @@
             }
           },
           "403": {
-            "description": "The account's role has a permission you don't hold",
+            "description": "The account's role has a permission or settings area you don't hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -11431,7 +11447,7 @@
       },
       "CreateInviteRequest": {
         "type": "object",
-        "description": "A new invite. Its role must be one whose permissions the person creating it holds.",
+        "description": "A new invite. Its role must be one whose permissions and settings areas the person creating\nit holds.",
         "properties": {
           "allLibraries": {
             "type": [
@@ -11516,7 +11532,7 @@
       },
       "CreateRoleRequest": {
         "type": "object",
-        "description": "A new role. A role can only be given permissions the person creating it holds.",
+        "description": "A new role. A role can only be given permissions and settings areas the person creating it\nholds.",
         "required": [
           "name"
         ],
@@ -11558,7 +11574,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "Default: none."
+            "description": "Default: none. `manage_settings` stands for every settings area, and means nothing when\n`settingsAreas` is sent."
           },
           "playlists": {
             "type": "boolean",
@@ -11570,6 +11586,16 @@
             "description": "Remote playbacks one of its accounts may run at once, 0 to 100; 0 (the default) for\nno limit.",
             "maximum": 100,
             "minimum": 0
+          },
+          "settingsAreas": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SettingsArea"
+            },
+            "description": "The parts of the server's settings it may see and change. Left out: every one with\n`manage_settings` in `permissions`, none without."
           },
           "themeIds": {
             "type": "array",
@@ -15855,6 +15881,7 @@
           "libraryIds",
           "fileDetails",
           "permissions",
+          "settingsAreas",
           "chooseTheme",
           "allThemes",
           "themeIds",
@@ -15916,7 +15943,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "What the role's accounts may manage."
+            "description": "What the role's accounts may manage. `manage_settings` is listed exactly when the role\nholds every settings area: read `settingsAreas` instead."
           },
           "playlists": {
             "type": "boolean",
@@ -15927,6 +15954,13 @@
             "format": "int32",
             "description": "How many remote playbacks (from outside `server.local_networks`) one of the role's\naccounts may run at once; 0 for no limit. Always 0 for the `admin` role.",
             "minimum": 0
+          },
+          "settingsAreas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingsArea"
+            },
+            "description": "The parts of the server's settings the role's accounts may see and change. Always every\none for the `admin` role, ones added later included."
           },
           "themeIds": {
             "type": "array",
@@ -16154,6 +16188,24 @@
           }
         }
       },
+      "SettingsArea": {
+        "type": "string",
+        "description": "A part of the server's settings, with the pages and actions that belong to it. A role\nholds each area or not; the built-in Admin role holds every one\n(`docs/decisions.md`, \"Roles and permissions\").",
+        "enum": [
+          "server",
+          "sign_in",
+          "email",
+          "library",
+          "metadata",
+          "transcoding",
+          "playback",
+          "plugins",
+          "metrics",
+          "logs",
+          "notifications",
+          "appearance"
+        ]
+      },
       "SettingsAuditEntry": {
         "type": "object",
         "required": [
@@ -16197,6 +16249,7 @@
       },
       "SettingsView": {
         "type": "object",
+        "description": "The settings the caller may see and change: `schema`, `values`, `versions` and\n`envOverrides` hold the sections of the settings areas their role holds.",
         "required": [
           "schema",
           "values",
@@ -16209,14 +16262,14 @@
         "properties": {
           "canRestart": {
             "type": "boolean",
-            "description": "`POST /system/restart` works on this server."
+            "description": "`POST /system/restart` works on this server, for accounts with the `server` area."
           },
           "envOverrides": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "`section.key` of settings set by environment variables: they can't be changed here."
+            "description": "`section.key` of settings set by environment variables: they can't be changed here.\nThose of plugins (`plugin.<id>.key`) are for accounts with `manage_plugins`."
           },
           "metadataRefreshSuggested": {
             "type": "boolean",
@@ -16224,11 +16277,11 @@
           },
           "restartRequired": {
             "type": "boolean",
-            "description": "Saved values differ from the ones the server is running with."
+            "description": "Saved values differ from the ones the server is running with, in any section."
           },
           "schema": {
             "type": "object",
-            "description": "JSON Schema of every section: titles, help text (`title`, `description`), defaults,\ntypes, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,\n`x-category`, `x-docs` and `x-env`."
+            "description": "JSON Schema of the caller's sections: titles, help text (`title`, `description`),\ndefaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-secret-for`,\n`x-advanced`, `x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings\narea it is in."
           },
           "values": {
             "type": "object",
@@ -17347,7 +17400,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "Replaces the role's permissions."
+            "description": "Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings\nareas too: `manage_settings` in it gives every area, and without it the role has none."
           },
           "playlists": {
             "type": [
@@ -17364,6 +17417,16 @@
             "description": "Remote playbacks one of its accounts may run at once, 0 to 100; 0 for no limit.",
             "maximum": 100,
             "minimum": 0
+          },
+          "settingsAreas": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SettingsArea"
+            },
+            "description": "Replaces the role's settings areas, whatever `permissions` says about\n`manage_settings`."
           },
           "themeIds": {
             "type": [
@@ -17514,6 +17577,7 @@
           "roleId",
           "roleName",
           "permissions",
+          "settingsAreas",
           "fileDetails",
           "playlists",
           "libraryAccess",
@@ -17626,7 +17690,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "description": "What the role lets the account manage. Empty for a role that only watches."
+            "description": "What the role lets the account manage. `manage_settings` is listed exactly when the\nrole holds every settings area: read `settingsAreas` instead. Both lists are empty for\na role that only watches."
           },
           "playlists": {
             "type": "boolean",
@@ -17654,6 +17718,13 @@
           },
           "roleName": {
             "type": "string"
+          },
+          "settingsAreas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingsArea"
+            },
+            "description": "The parts of the server's settings the role lets the account see and change."
           },
           "totpEnabled": {
             "type": "boolean",
@@ -17949,7 +18020,7 @@
     },
     {
       "name": "settings",
-      "description": "Server settings (the `manage_settings` permission)"
+      "description": "Server settings (each section needs its settings area)"
     },
     {
       "name": "plugins",

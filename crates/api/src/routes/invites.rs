@@ -78,7 +78,8 @@ impl InviteDto {
     }
 }
 
-/// A new invite. Its role must be one whose permissions the person creating it holds.
+/// A new invite. Its role must be one whose permissions and settings areas the person creating
+/// it holds.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateInviteRequest {
@@ -159,7 +160,7 @@ pub async fn list_invites(
         (status = 201, body = InviteCreated),
         (status = 400, description = "`invalid_email` or `bad_request`", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "The role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The role has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_invite(
     State(state): State<AppState>,

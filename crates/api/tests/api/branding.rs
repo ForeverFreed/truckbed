@@ -1,4 +1,4 @@
-//! The server's logo: uploaded and removed with `manage_settings`, checked by its content,
+//! The server's logo: uploaded and removed with the `appearance` area, checked by its content,
 //! served to anyone, named in `GET /system/info`, and announced to open clients.
 
 use crate::common::{Harness, open_events, read_until, role, user};

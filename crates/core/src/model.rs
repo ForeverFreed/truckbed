@@ -123,10 +123,44 @@ string_enum! {
         ManageUsers => "manage_users",
         /// Libraries, scans, the library index, metadata refreshes and server file paths.
         ManageLibraries => "manage_libraries",
-        /// Server settings, restarts, the log and server problems.
+        /// Every [`SettingsArea`]. From before settings were granted per area: read
+        /// `settingsAreas` instead.
         ManageSettings => "manage_settings",
         /// Installing, approving, configuring and removing plugins.
         ManagePlugins => "manage_plugins",
+    }
+}
+
+string_enum! {
+    /// A part of the server's settings, with the pages and actions that belong to it. A role
+    /// holds each area or not; the built-in Admin role holds every one
+    /// (`docs/decisions.md`, "Roles and permissions").
+    SettingsArea {
+        /// The server's name, addresses and networks, and restarting it.
+        Server => "server",
+        /// Sign-up, password resets, two-step sign-in and quick connect.
+        SignIn => "sign_in",
+        /// The mail server, and the test email.
+        Email => "email",
+        /// How libraries are scanned.
+        Library => "library",
+        /// Where titles, descriptions and artwork come from.
+        Metadata => "metadata",
+        /// Converting video: ffmpeg, the graphics card, quality and limits.
+        Transcoding => "transcoding",
+        /// What players are sent, and the limits for remote streams.
+        Playback => "playback",
+        /// Whether plugins and their scripts run. A plugin's own settings need
+        /// `manage_plugins`.
+        Plugins => "plugins",
+        /// The server's resource use, and how it is recorded.
+        Metrics => "metrics",
+        /// The server log, and how detailed it is.
+        Logs => "logs",
+        /// Where the server sends notifications.
+        Notifications => "notifications",
+        /// The server's theme, custom themes and logo.
+        Appearance => "appearance",
     }
 }
 
@@ -142,13 +176,57 @@ string_enum! {
     }
 }
 
-/// The [`Permission`]s a role holds.
+/// The [`SettingsArea`]s a role holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SettingsAreas(u16);
+
+impl SettingsAreas {
+    pub const NONE: Self = Self(0);
+
+    /// Every area: what the built-in Admin role holds.
+    pub const ALL: Self = Self((1 << SettingsArea::ALL.len()) - 1);
+
+    fn bit(area: SettingsArea) -> u16 {
+        1 << area as u16
+    }
+
+    pub fn has(self, area: SettingsArea) -> bool {
+        self.0 & Self::bit(area) != 0
+    }
+
+    pub fn from_list(list: &[SettingsArea]) -> Self {
+        Self(list.iter().fold(0, |bits, area| bits | Self::bit(*area)))
+    }
+
+    /// The areas held, in [`SettingsArea::ALL`]'s order.
+    pub fn list(self) -> Vec<SettingsArea> {
+        SettingsArea::ALL
+            .iter()
+            .copied()
+            .filter(|a| self.has(*a))
+            .collect()
+    }
+
+    /// At least one area is held.
+    pub fn any(self) -> bool {
+        self != Self::NONE
+    }
+
+    /// Every area in `other` is held here too.
+    pub fn covers(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+/// What a role lets its accounts manage: its [`Permission`]s and its [`SettingsArea`]s.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Permissions {
     pub manage_users: bool,
     pub manage_libraries: bool,
-    pub manage_settings: bool,
     pub manage_plugins: bool,
+    /// The parts of the server's settings. [`Permission::ManageSettings`] stands for all of
+    /// them.
+    pub settings: SettingsAreas,
 }
 
 impl Permissions {
@@ -156,32 +234,39 @@ impl Permissions {
     pub const NONE: Self = Self {
         manage_users: false,
         manage_libraries: false,
-        manage_settings: false,
         manage_plugins: false,
+        settings: SettingsAreas::NONE,
     };
 
     /// Every permission: what the built-in Admin role holds.
     pub const ALL: Self = Self {
         manage_users: true,
         manage_libraries: true,
-        manage_settings: true,
         manage_plugins: true,
+        settings: SettingsAreas::ALL,
     };
 
     pub fn has(self, permission: Permission) -> bool {
         match permission {
             Permission::ManageUsers => self.manage_users,
             Permission::ManageLibraries => self.manage_libraries,
-            Permission::ManageSettings => self.manage_settings,
+            Permission::ManageSettings => self.settings == SettingsAreas::ALL,
             Permission::ManagePlugins => self.manage_plugins,
         }
     }
 
+    /// [`Permission::ManageSettings`] sets every area, on or off.
     pub fn set(&mut self, permission: Permission, on: bool) {
         match permission {
             Permission::ManageUsers => self.manage_users = on,
             Permission::ManageLibraries => self.manage_libraries = on,
-            Permission::ManageSettings => self.manage_settings = on,
+            Permission::ManageSettings => {
+                self.settings = if on {
+                    SettingsAreas::ALL
+                } else {
+                    SettingsAreas::NONE
+                };
+            }
             Permission::ManagePlugins => self.manage_plugins = on,
         }
     }
@@ -194,7 +279,8 @@ impl Permissions {
         out
     }
 
-    /// The permissions held, in [`Permission::ALL`]'s order.
+    /// The permissions held, in [`Permission::ALL`]'s order. Some of the settings areas
+    /// aren't in it: see [`settings`](Self::settings).
     pub fn list(self) -> Vec<Permission> {
         Permission::ALL
             .iter()
@@ -203,16 +289,17 @@ impl Permissions {
             .collect()
     }
 
-    /// At least one permission is held.
+    /// At least one permission or settings area is held.
     pub fn any(self) -> bool {
-        Permission::ALL.iter().any(|p| self.has(*p))
+        self != Self::NONE
     }
 
-    /// Every permission in `other` is held here too.
+    /// Every permission and settings area in `other` is held here too.
     pub fn covers(self, other: Self) -> bool {
-        Permission::ALL
-            .iter()
-            .all(|p| self.has(*p) || !other.has(*p))
+        self.settings.covers(other.settings)
+            && Permission::ALL
+                .iter()
+                .all(|p| self.has(*p) || !other.has(*p))
     }
 }
 
@@ -388,6 +475,40 @@ mod tests {
                 "{permission} isn't covered by the others"
             );
         }
+    }
+
+    #[test]
+    fn settings_areas_list_and_cover() {
+        assert_eq!(SettingsAreas::ALL.list(), SettingsArea::ALL);
+        assert_eq!(
+            SettingsAreas::from_list(SettingsArea::ALL),
+            SettingsAreas::ALL
+        );
+        assert!(SettingsAreas::NONE.list().is_empty());
+        let holding = |settings: SettingsAreas| Permissions {
+            settings,
+            ..Permissions::NONE
+        };
+        for area in SettingsArea::ALL {
+            assert_eq!(area.as_str().parse::<SettingsArea>().unwrap(), *area);
+            assert_eq!(serde_json::to_value(area).unwrap(), area.as_str());
+            let one = holding(SettingsAreas::from_list(&[*area, *area]));
+            assert_eq!(one.settings.list(), [*area]);
+            assert!(one.any(), "a role with {area} manages something");
+            assert!(!Permissions::NONE.covers(one));
+            assert!(Permissions::ALL.covers(one));
+            let others: Vec<_> = SettingsArea::ALL
+                .iter()
+                .copied()
+                .filter(|a| a != area)
+                .collect();
+            let rest = holding(SettingsAreas::from_list(&others));
+            assert!(!rest.covers(one), "{area} isn't covered by the others");
+            // Only every area together is `manage_settings`.
+            assert!(!rest.has(Permission::ManageSettings) && rest.list().is_empty());
+            assert!(!rest.covers(Permissions::from_list(&[Permission::ManageSettings])));
+        }
+        assert!(holding(SettingsAreas::ALL).has(Permission::ManageSettings));
     }
 }
 

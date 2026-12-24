@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
+use truckbed_core::model::SettingsArea;
 use truckbed_settings::{SettingsRegistry, SettingsSection};
 
 /// Every settings section the server knows about. Adding a section means registering it
@@ -92,6 +93,7 @@ impl Default for PlaybackSettings {
 impl SettingsSection for PlaybackSettings {
     const KEY: &'static str = "playback";
     const TITLE: &'static str = "Playback";
+    const AREA: SettingsArea = SettingsArea::Playback;
     const CATEGORY: &'static str = "playback";
 
     fn validate(&self) -> Result<(), String> {
@@ -166,6 +168,7 @@ impl Default for MetricsSettings {
 impl SettingsSection for MetricsSettings {
     const KEY: &'static str = "metrics";
     const TITLE: &'static str = "Metrics";
+    const AREA: SettingsArea = SettingsArea::Metrics;
     const CATEGORY: &'static str = "metrics";
 
     fn validate(&self) -> Result<(), String> {
@@ -231,6 +234,7 @@ pub fn allow_plugin_scripts(settings: &truckbed_settings::Settings) -> bool {
 impl SettingsSection for PluginsSettings {
     const KEY: &'static str = "plugins";
     const TITLE: &'static str = "Plugins";
+    const AREA: SettingsArea = SettingsArea::Plugins;
     const CATEGORY: &'static str = "plugins";
 }
 
@@ -324,6 +328,7 @@ impl Default for AuthSettings {
 impl SettingsSection for AuthSettings {
     const KEY: &'static str = "auth";
     const TITLE: &'static str = "Accounts & sign-in";
+    const AREA: SettingsArea = SettingsArea::SignIn;
     const CATEGORY: &'static str = "users";
 
     fn validate(&self) -> Result<(), String> {
@@ -358,8 +363,12 @@ pub struct EmailSettings {
     pub smtp_username: Option<String>,
     /// Password
     ///
-    /// For signing in to the mail server.
-    #[schemars(extend("x-secret" = true))]
+    /// For signing in to the mail server. Changing the server, the port or the connection
+    /// security asks for it again.
+    #[schemars(extend(
+        "x-secret" = true,
+        "x-secret-for" = ["smtp_host", "smtp_port", "smtp_security"]
+    ))]
     pub smtp_password: Option<String>,
     /// Sender
     ///
@@ -434,6 +443,7 @@ impl EmailSettings {
 impl SettingsSection for EmailSettings {
     const KEY: &'static str = "email";
     const TITLE: &'static str = "Email";
+    const AREA: SettingsArea = SettingsArea::Email;
     const CATEGORY: &'static str = "users";
 
     fn validate(&self) -> Result<(), String> {
@@ -544,6 +554,7 @@ impl LibrarySettings {
 impl SettingsSection for LibrarySettings {
     const KEY: &'static str = "library";
     const TITLE: &'static str = "Libraries";
+    const AREA: SettingsArea = SettingsArea::Library;
     const CATEGORY: &'static str = "libraries";
 
     fn validate(&self) -> Result<(), String> {
@@ -617,6 +628,7 @@ impl Default for MetadataSettings {
 impl SettingsSection for MetadataSettings {
     const KEY: &'static str = "metadata";
     const TITLE: &'static str = "Metadata";
+    const AREA: SettingsArea = SettingsArea::Metadata;
     const CATEGORY: &'static str = "libraries";
 
     fn validate(&self) -> Result<(), String> {
@@ -793,6 +805,7 @@ impl ServerSettings {
 impl SettingsSection for ServerSettings {
     const KEY: &'static str = "server";
     const TITLE: &'static str = "Server";
+    const AREA: SettingsArea = SettingsArea::Server;
 
     fn validate(&self) -> Result<(), String> {
         self.bind_addr()?;
@@ -851,6 +864,7 @@ impl Default for LoggingSettings {
 impl SettingsSection for LoggingSettings {
     const KEY: &'static str = "logging";
     const TITLE: &'static str = "Logging";
+    const AREA: SettingsArea = SettingsArea::Logs;
     const CATEGORY: &'static str = "logs";
 
     fn check_save(&self, fields: &Map<String, Value>) -> Result<(), String> {
@@ -1155,6 +1169,7 @@ impl Default for TranscodingSettings {
 impl SettingsSection for TranscodingSettings {
     const KEY: &'static str = "transcoding";
     const TITLE: &'static str = "Transcoding";
+    const AREA: SettingsArea = SettingsArea::Transcoding;
     const CATEGORY: &'static str = "transcoding";
     /// One cap for every encoder, before it split into one per kind.
     const RETIRED: &'static [&'static str] = &["max_transcodes"];
@@ -1234,6 +1249,74 @@ fn known_codecs(key: &str, list: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Which area each section is in. A section without one doesn't compile
+    /// ([`SettingsSection::AREA`]); one that isn't listed here fails.
+    #[test]
+    fn every_section_is_in_its_area() {
+        let registry = registry();
+        let areas: Vec<(&str, SettingsArea)> = registry
+            .keys()
+            .map(|key| (key, registry.area(key).unwrap()))
+            .collect();
+        assert_eq!(
+            areas,
+            [
+                ("auth", SettingsArea::SignIn),
+                ("email", SettingsArea::Email),
+                ("library", SettingsArea::Library),
+                ("logging", SettingsArea::Logs),
+                ("metadata", SettingsArea::Metadata),
+                ("metrics", SettingsArea::Metrics),
+                ("playback", SettingsArea::Playback),
+                ("plugins", SettingsArea::Plugins),
+                ("server", SettingsArea::Server),
+                ("transcoding", SettingsArea::Transcoding),
+            ]
+        );
+        // Clients read it from the schema.
+        let schema = registry.json_schema();
+        for (key, area) in areas {
+            assert_eq!(schema["properties"][key]["x-area"], area.as_str());
+        }
+    }
+
+    /// The saved email password goes only to the server it was entered for: a save that
+    /// changes the server brings it again.
+    #[test]
+    fn a_new_mail_server_needs_the_password_again() {
+        // The settings the rule names exist, so renaming one can't turn it off.
+        let schema = registry().json_schema();
+        let email = &schema["properties"]["email"]["properties"];
+        let places = email["smtp_password"]["x-secret-for"].as_array().unwrap();
+        assert_eq!(places.len(), 3);
+        for place in places {
+            assert!(email.get(place.as_str().unwrap()).is_some(), "{place}");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let save =
+            |values: Value| registry().save_section(&file, "email", values.as_object().unwrap());
+        let first = serde_json::json!({"smtp_host": "smtp.example.com",
+            "smtp_password": "s3cret", "from_address": "a@example.com"});
+        save(first).unwrap();
+        let saved = std::fs::read_to_string(&file).unwrap();
+        for change in [
+            serde_json::json!({"smtp_host": "smtp.evil.example"}),
+            serde_json::json!({"smtp_port": 25, "smtp_password": truckbed_settings::MASK}),
+            serde_json::json!({"smtp_security": "tls"}),
+        ] {
+            let err = save(change.clone()).unwrap_err();
+            assert!(
+                matches!(err, truckbed_settings::SettingsError::SecretRequired { .. }),
+                "{change}: {err}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+        save(serde_json::json!({"smtp_port": 465, "smtp_password": "s3cret"})).unwrap();
+        save(serde_json::json!({"from_address": "b@example.com"})).unwrap();
+    }
 
     #[test]
     fn registry_loads_defaults() {
