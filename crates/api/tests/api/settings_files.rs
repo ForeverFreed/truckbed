@@ -1,5 +1,6 @@
 //! The settings file through the API: export and import cover the caller's areas, plugin
-//! tables take `manage_plugins` and are checked and logged like a plugin's own settings page.
+//! tables take `manage_plugins` and are checked and logged like a plugin's own settings page,
+//! and the saved email password goes only to the mail server it was entered for.
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
@@ -182,4 +183,88 @@ async fn a_plugins_table_is_checked_and_logged() {
     let text = h.get(EXPORT, Some(&pat)).await.text();
     assert!(text.contains("[plugin.probe]\ncount = 5"), "{text}");
     assert!(!text.contains("[library]"), "{text}");
+}
+
+/// The saved email password is only ever sent to the mail server it was entered for: a change
+/// of the server, its port or the connection's security asks for the password again, or for
+/// it to be removed.
+#[tokio::test]
+async fn a_changed_mail_server_asks_for_the_password_again() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let put = async |body: Value| h.put("/api/v1/settings/email", Some(&admin), body).await;
+    let password = || h.state.accounts.policy().smtp.and_then(|s| s.password);
+
+    // No password is saved: any change goes.
+    let r = put(json!({"smtp_host": "smtp.example.com", "smtp_port": 25})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = put(json!({"smtp_port": 587, "smtp_password": "s3cret"})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    let (before, logged) = (saved(&h), entries(&h, &admin).await);
+    for change in [
+        json!({"smtp_host": "smtp.evil.example"}),
+        json!({"smtp_host": null}),
+        json!({"smtp_port": 25}),
+        json!({"smtp_security": "none"}),
+    ] {
+        let mut masked = change.clone();
+        masked["smtp_password"] = json!("********");
+        for body in [change, masked] {
+            let r = put(body.clone()).await;
+            let answer = r.json_at(StatusCode::BAD_REQUEST);
+            assert_eq!(answer["code"], "secret_required", "{body}: {answer}");
+        }
+    }
+    for file in [
+        "[email]\nsmtp_host = \"smtp.evil.example\"\n",
+        "[library]\nvalue = 7\n[email]\nsmtp_port = 25\nsmtp_password = \"********\"\n",
+    ] {
+        let r = import(&h, &admin, file).await;
+        let answer = r.json_at(StatusCode::BAD_REQUEST);
+        assert_eq!(answer["code"], "secret_required", "{file}: {answer}");
+    }
+    assert_eq!(saved(&h), before, "nothing was written");
+    assert_eq!(entries(&h, &admin).await, logged, "nothing was logged");
+    assert_eq!(h.state.accounts.policy().smtp.unwrap().port, 587);
+
+    // What isn't a change of the server keeps the password: other fields, the same values, a
+    // default left out or written down.
+    for body in [
+        json!({"value": 5}),
+        json!({"smtp_host": "smtp.example.com", "smtp_port": 587, "smtp_password": "********"}),
+        json!({"smtp_port": null}),
+        json!({"smtp_security": "starttls"}),
+    ] {
+        let r = put(body.clone()).await;
+        assert_eq!(r.status, StatusCode::OK, "{body}: {}", r.text());
+        assert_eq!(password().as_deref(), Some("s3cret"), "{body}");
+    }
+
+    // Entered again (the same or another), or removed, it goes. Then nothing is left to
+    // protect.
+    for (body, after) in [
+        (
+            json!({"smtp_host": "smtp2.example.com", "smtp_password": "s3cret"}),
+            Some("s3cret"),
+        ),
+        (
+            json!({"smtp_port": 465, "smtp_password": "an0ther"}),
+            Some("an0ther"),
+        ),
+        (json!({"smtp_port": 25, "smtp_password": null}), None),
+        (json!({"smtp_port": 587}), None),
+        (json!({"smtp_password": "again"}), Some("again")),
+        (json!({"smtp_port": 25, "smtp_password": ""}), Some("")),
+        (json!({"smtp_port": 587}), Some("")),
+        (json!({"smtp_password": "again"}), Some("again")),
+    ] {
+        let r = put(body.clone()).await;
+        assert_eq!(r.status, StatusCode::OK, "{body}: {}", r.text());
+        assert_eq!(password().as_deref(), after, "{body}");
+    }
+    let file = "[email]\nsmtp_host = \"smtp3.example.com\"\nsmtp_password = \"file\"\n";
+    let r = import(&h, &admin, file).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(password().as_deref(), Some("file"));
 }

@@ -4737,8 +4737,9 @@ export interface components {
             restartRequired: boolean;
             /**
              * @description JSON Schema of the caller's sections: titles, help text (`title`, `description`),
-             *     defaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,
-             *     `x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings area it is in.
+             *     defaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-secret-for`,
+             *     `x-advanced`, `x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings
+             *     area it is in.
              */
             schema: Record<string, never>;
             /** @description Saved values (config file and environment), by section. Secrets read `"********"`. */
@@ -12239,7 +12240,7 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsView"];
                 };
             };
-            /** @description Not a valid settings file */
+            /** @description Not a valid settings file, or `secret_required` as for `PUT /settings/{section}` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12315,7 +12316,7 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsView"];
                 };
             };
-            /** @description Invalid value */
+            /** @description Invalid value, or `secret_required`: the save changes where a saved secret is sent (its `x-secret-for` settings, e.g. the mail server) and doesn't bring the secret again or clear it */
             400: {
                 headers: {
                     [name: string]: unknown;

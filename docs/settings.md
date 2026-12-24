@@ -364,6 +364,8 @@ TruckBed sends email for password resets, address confirmations and invitations 
 mail provider's SMTP server. Typical settings: port 587 with STARTTLS, or 465 with TLS. The
 sender address must usually be one your provider lets you send from. "Send test email" on the
 Users page checks the settings. Links in the emails need the [public address](#public-address).
+Changing the server, the port or the security asks for the password again, so a saved password
+only goes to the server it was entered for.
 
 ## Log detail
 

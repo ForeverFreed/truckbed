@@ -8554,7 +8554,7 @@
             }
           },
           "400": {
-            "description": "Not a valid settings file",
+            "description": "Not a valid settings file, or `secret_required` as for `PUT /settings/{section}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8662,7 +8662,7 @@
             }
           },
           "400": {
-            "description": "Invalid value",
+            "description": "Invalid value, or `secret_required`: the save changes where a saved secret is sent (its `x-secret-for` settings, e.g. the mail server) and doesn't bring the secret again or clear it",
             "content": {
               "application/json": {
                 "schema": {
@@ -16281,7 +16281,7 @@
           },
           "schema": {
             "type": "object",
-            "description": "JSON Schema of the caller's sections: titles, help text (`title`, `description`),\ndefaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,\n`x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings area it is in."
+            "description": "JSON Schema of the caller's sections: titles, help text (`title`, `description`),\ndefaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-secret-for`,\n`x-advanced`, `x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings\narea it is in."
           },
           "values": {
             "type": "object",

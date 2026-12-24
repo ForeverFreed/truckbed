@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use truckbed_core::model::{DestinationKind, NotificationEvent};
 use truckbed_db::notifications::{self as db, Destination, DestinationFields};
 
+use super::settings::secret_required;
 use crate::dto::{
     CreateDestinationRequest, NotificationDestination, NotificationEventInfo, NotificationOptions,
     NotificationTestResult, UpdateDestinationRequest,
@@ -279,9 +280,7 @@ pub async fn update_destination(
     // A saved secret goes only where it was entered for. The other kinds either have the
     // address in the secret (Discord, webhook) or no address of their own (Telegram, email).
     if fields.secret.is_some() && !entered && fields.server_url != current.server_url {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "secret_required",
+        return Err(secret_required(
             "the server's address changed: enter the access token again, or remove it",
         ));
     }

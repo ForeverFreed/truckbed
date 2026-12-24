@@ -132,7 +132,7 @@
         },
         "smtp_password": {
           "default": null,
-          "description": "For signing in to the mail server.",
+          "description": "For signing in to the mail server. Changing the server, the port or the connection security asks for it again.",
           "title": "Password",
           "type": [
             "string",
@@ -140,7 +140,12 @@
           ],
           "x-category": "users",
           "x-env": "TRUCKBED__EMAIL__SMTP_PASSWORD",
-          "x-secret": true
+          "x-secret": true,
+          "x-secret-for": [
+            "smtp_host",
+            "smtp_port",
+            "smtp_security"
+          ]
         },
         "smtp_port": {
           "default": 587,

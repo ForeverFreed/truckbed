@@ -33,8 +33,9 @@ use crate::state::{
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
     /// JSON Schema of the caller's sections: titles, help text (`title`, `description`),
-    /// defaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,
-    /// `x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings area it is in.
+    /// defaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-secret-for`,
+    /// `x-advanced`, `x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings
+    /// area it is in.
     #[schema(value_type = Object)]
     pub schema: Value,
     /// Saved values (config file and environment), by section. Secrets read `"********"`.
@@ -196,11 +197,18 @@ async fn view(
     })
 }
 
+/// 400 `secret_required`: the address a saved secret is sent to changed, and the request
+/// doesn't bring the secret again.
+pub(crate) fn secret_required(message: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, "secret_required", message)
+}
+
 fn invalid(e: truckbed_settings::SettingsError) -> ApiError {
     use truckbed_settings::SettingsError as E;
     match e {
         E::UnknownSection(_) => ApiError::not_found("settings section"),
         E::Io(e) => ApiError::internal(e),
+        e @ E::SecretRequired { .. } => secret_required(e.to_string()),
         e => ApiError::new(StatusCode::BAD_REQUEST, "invalid_settings", e.to_string()),
     }
 }
@@ -353,7 +361,7 @@ pub async fn get_settings(
     request_body(content = std::collections::HashMap<String, serde_json::Value>, description = "Fields to set"),
     responses(
         (status = 200, body = SettingsView),
-        (status = 400, description = "Invalid value", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "Invalid value, or `secret_required`: the save changes where a saved secret is sent (its `x-secret-for` settings, e.g. the mail server) and doesn't bring the secret again or clear it", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Your role doesn't have the section's settings area", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
@@ -525,7 +533,7 @@ fn check_import(
 #[utoipa::path(post, path = "/settings/import", tag = "settings", request_body = ImportSettingsRequest,
     responses(
         (status = 200, body = SettingsView),
-        (status = 400, description = "Not a valid settings file", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "Not a valid settings file, or `secret_required` as for `PUT /settings/{section}`", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The file has a section your role can't change", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "The file has a section this server doesn't know, or settings of a plugin it doesn't have", body = truckbed_core::ApiErrorBody),

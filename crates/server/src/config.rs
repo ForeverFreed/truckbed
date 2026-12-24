@@ -363,8 +363,12 @@ pub struct EmailSettings {
     pub smtp_username: Option<String>,
     /// Password
     ///
-    /// For signing in to the mail server.
-    #[schemars(extend("x-secret" = true))]
+    /// For signing in to the mail server. Changing the server, the port or the connection
+    /// security asks for it again.
+    #[schemars(extend(
+        "x-secret" = true,
+        "x-secret-for" = ["smtp_host", "smtp_port", "smtp_security"]
+    ))]
     pub smtp_password: Option<String>,
     /// Sender
     ///
@@ -1275,6 +1279,43 @@ mod tests {
         for (key, area) in areas {
             assert_eq!(schema["properties"][key]["x-area"], area.as_str());
         }
+    }
+
+    /// The saved email password goes only to the server it was entered for: a save that
+    /// changes the server brings it again.
+    #[test]
+    fn a_new_mail_server_needs_the_password_again() {
+        // The settings the rule names exist, so renaming one can't turn it off.
+        let schema = registry().json_schema();
+        let email = &schema["properties"]["email"]["properties"];
+        let places = email["smtp_password"]["x-secret-for"].as_array().unwrap();
+        assert_eq!(places.len(), 3);
+        for place in places {
+            assert!(email.get(place.as_str().unwrap()).is_some(), "{place}");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("truckbed.toml");
+        let save =
+            |values: Value| registry().save_section(&file, "email", values.as_object().unwrap());
+        let first = serde_json::json!({"smtp_host": "smtp.example.com",
+            "smtp_password": "s3cret", "from_address": "a@example.com"});
+        save(first).unwrap();
+        let saved = std::fs::read_to_string(&file).unwrap();
+        for change in [
+            serde_json::json!({"smtp_host": "smtp.evil.example"}),
+            serde_json::json!({"smtp_port": 25, "smtp_password": truckbed_settings::MASK}),
+            serde_json::json!({"smtp_security": "tls"}),
+        ] {
+            let err = save(change.clone()).unwrap_err();
+            assert!(
+                matches!(err, truckbed_settings::SettingsError::SecretRequired { .. }),
+                "{change}: {err}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+        save(serde_json::json!({"smtp_port": 465, "smtp_password": "s3cret"})).unwrap();
+        save(serde_json::json!({"from_address": "b@example.com"})).unwrap();
     }
 
     #[test]

@@ -23,6 +23,9 @@
 //! * `x-rescan`: titles already in the libraries only pick the change up when their
 //!   metadata is refreshed (new titles get it straight away);
 //! * `x-secret`: never echo the value back (API keys, passwords);
+//! * `x-secret-for`: on a secret, the settings of its section that say where it is sent. A save
+//!   that changes one of them has to bring the secret again, or clear it
+//!   ([`SettingsError::SecretRequired`]);
 //! * `x-advanced`: shown under the collapsed "Advanced" section of its page;
 //! * `x-category`: the dashboard page the setting appears on (`general`, `libraries`, `users`,
 //!   `transcoding`, `playback`, `networking`, `logs`). Defaults to the section's [`SettingsSection::CATEGORY`];
@@ -131,6 +134,16 @@ pub enum SettingsError {
          removed: {0}"
     )]
     NeedsEnvironment(Box<SettingsError>),
+    /// The save changes a setting that says where a saved secret goes (`x-secret-for`).
+    #[error(
+        "[{section}] {changed} changed, and the saved {secret} was entered for the old value: \
+         enter {secret} again, or remove it"
+    )]
+    SecretRequired {
+        section: String,
+        changed: String,
+        secret: String,
+    },
     #[error("the config file isn't valid TOML: {0}")]
     File(String),
     #[error("cannot write the config file: {0}")]
@@ -513,6 +526,12 @@ impl SettingsRegistry {
                 loaded.settings.section(key),
             ) {
                 (entry.check_save)(values, fields)?;
+            }
+        }
+        let (before, after) = (file_values(&before)?, file_values(&after)?);
+        for (key, fields) in sections {
+            if let Some(entry) = self.sections.get(key.as_str()) {
+                keep_secret_in_place(key, &entry.schema, fields, &before[key], &after[key])?;
             }
         }
         for (root, tables) in sections {
@@ -1181,6 +1200,45 @@ fn is_text(schema: &Value, field: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// The settings of an already-layered figment as JSON, not validated.
+fn file_values(figment: &Figment) -> Result<Value, SettingsError> {
+    figment.extract().map_err(not_toml)
+}
+
+/// Refuses a save that would send a saved secret somewhere it wasn't entered for: one of the
+/// settings its `x-secret-for` lists changes, and the save doesn't bring the secret too (left
+/// out, or sent as [`MASK`]). Bringing it, the same or another, or clearing it is fine.
+/// `before` and `after` are the section as the config file gives it, defaults included: what
+/// an environment variable sets is no save.
+fn keep_secret_in_place(
+    section: &str,
+    schema: &Value,
+    fields: &Map<String, Value>,
+    before: &Value,
+    after: &Value,
+) -> Result<(), SettingsError> {
+    let properties = schema["properties"].as_object().into_iter().flatten();
+    for (secret, property) in properties {
+        let Some(places) = property["x-secret-for"].as_array() else {
+            continue;
+        };
+        let saved = before[secret].as_str().is_some_and(|s| !s.is_empty());
+        let brought = fields.get(secret).is_some_and(|v| v.as_str() != Some(MASK));
+        let mut places = places.iter().filter_map(Value::as_str);
+        if saved
+            && !brought
+            && let Some(changed) = places.find(|place| before[*place] != after[*place])
+        {
+            return Err(SettingsError::SecretRequired {
+                section: section.to_owned(),
+                changed: changed.to_owned(),
+                secret: secret.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Whether a field of a section's schema carries `extension = true`.
@@ -2105,6 +2163,60 @@ mod tests {
                 reg.save_sections(&path, &sections),
                 Err(SettingsError::UnknownSection(_))
             ));
+            Ok(())
+        });
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Mail {
+        host: Option<String>,
+        note: Option<String>,
+        #[schemars(extend("x-secret" = true, "x-secret-for" = ["host"]))]
+        password: Option<String>,
+    }
+
+    impl SettingsSection for Mail {
+        const KEY: &'static str = "mail";
+        const TITLE: &'static str = "Mail";
+        const AREA: SettingsArea = SettingsArea::Email;
+    }
+
+    /// A saved secret stays with the place it was entered for. What the environment sets
+    /// isn't a save, so it neither asks for the secret nor counts as a saved one.
+    #[test]
+    fn a_saved_secret_is_asked_for_again_when_its_place_changes() {
+        Jail::expect_with(|jail| {
+            let mut reg = SettingsRegistry::new();
+            reg.register::<Mail>();
+            let path = jail.directory().join("truckbed.toml");
+            let save = |values: Value| reg.save_section(&path, "mail", values.as_object().unwrap());
+            save(json!({"host": "a", "password": "s3cret"})).unwrap();
+            let err = save(json!({"host": "b"})).unwrap_err();
+            let message = err.to_string();
+            assert!(matches!(err, SettingsError::SecretRequired { .. }));
+            assert!(message.contains("host changed"), "{message}");
+            assert!(!message.contains("s3cret"), "{message}");
+
+            // The environment moves the host: other settings still save.
+            jail.set_env("TRUCKBED__MAIL__HOST", "env");
+            let loaded = save(json!({"note": "x"})).unwrap();
+            assert_eq!(loaded.settings.get::<Mail>().host.as_deref(), Some("env"));
+            let sections = reg.read_import("[mail]\nhost = \"b\"\n").unwrap();
+            reg.import(&path, &sections, &|_, _| false, &|_, _| Ok(()))
+                .unwrap();
+            assert!(
+                std::fs::read_to_string(&path)
+                    .unwrap()
+                    .contains("host = \"a\"")
+            );
+
+            // Only the environment has a password: nothing is saved that could go along.
+            jail.set_env("TRUCKBED__MAIL__PASSWORD", "env");
+            let other = jail.directory().join("other.toml");
+            let fields = json!({"host": "b"});
+            reg.save_section(&other, "mail", fields.as_object().unwrap())
+                .unwrap();
             Ok(())
         });
     }
