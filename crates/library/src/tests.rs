@@ -1,7 +1,9 @@
 //! Scans of a real folder into an in-memory database: what happens to titles, and to
 //! everyone's watch state, when files go, come back or change.
 
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(unix)]
 use std::time::Duration;
