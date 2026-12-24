@@ -1,5 +1,5 @@
 import { CornerLeftUp, Folder, HardDrive } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectories } from "@/api/queries";
 import { Button } from "@/components/Button";
@@ -26,6 +26,7 @@ export function FolderPicker({
   onPick: (path: string) => void;
 }) {
   const { t } = useTranslation();
+  const hintId = useId();
   const [path, setPath] = useState(initialPath ?? "");
   const [typed, setTyped] = useState(initialPath ?? "");
   const listing = useDirectories(path);
@@ -36,6 +37,10 @@ export function FolderPicker({
   const current = listing.data?.path ?? path;
   // A failed refetch keeps the listing, and the listing stays in use.
   const failed = listing.error && !listing.data;
+  // The button takes the folder in the path box, never the one listed before it: not while the
+  // last listing stands in for the one being opened, nor for a typed path that wasn't opened.
+  const opening = listing.isPlaceholderData;
+  const unopened = typed.trim() !== path;
 
   return (
     <Dialog
@@ -48,7 +53,12 @@ export function FolderPicker({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" disabled={!current || Boolean(failed)} onClick={() => onPick(current)}>
+          <Button
+            variant="primary"
+            disabled={!current || Boolean(failed) || opening || unopened}
+            aria-describedby={unopened ? hintId : undefined}
+            onClick={() => onPick(current)}
+          >
             {t("admin.libraries.useFolder")}
           </Button>
         </>
@@ -110,10 +120,17 @@ export function FolderPicker({
           </ul>
         )}
       </div>
-      {current && (
-        <p className={shared.mutedSmall}>
-          {t("admin.libraries.selected")} <CopyValue value={current} />
+      {unopened ? (
+        <p id={hintId} className={shared.mutedSmall}>
+          {t("admin.libraries.openFirst")}
         </p>
+      ) : (
+        current &&
+        !opening && (
+          <p className={shared.mutedSmall}>
+            {t("admin.libraries.selected")} <CopyValue value={current} />
+          </p>
+        )
       )}
     </Dialog>
   );

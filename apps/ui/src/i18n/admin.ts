@@ -210,6 +210,7 @@ export const enAdmin = {
       folderPath: "Folder path",
       open: "Open",
       useFolder: "Use this folder",
+      openFirst: "Open the folder you typed before using it.",
       upOneLevel: "Up one level",
       allRoots: "All drives",
       noSubfolders: "No folders inside this one.",
