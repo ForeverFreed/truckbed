@@ -4,6 +4,7 @@
 
 mod common;
 
+mod access;
 mod account_emails;
 mod accounts;
 mod auth;
