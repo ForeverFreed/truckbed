@@ -1,25 +1,15 @@
 //! Stream tokens: a native player's `?st=` reaches its playback's own URLs without a
 //! sign-in session.
 
-use crate::common::{Harness, direct, movie};
+use crate::common::{Harness, direct};
+use crate::direct_play::{CONTENT, film_on_disk};
 use axum::http::StatusCode;
-use truckbed_db::sqlx;
 
 #[tokio::test]
 async fn a_stream_token_plays_the_file_without_a_session() {
     let h = Harness::new().await;
     let admin = h.admin().await;
-    let (_, item) = movie(&h, "Film").await;
-    let path = h.media.path().join("Film.mp4");
-    tokio::fs::write(&path, b"not really a movie")
-        .await
-        .unwrap();
-    sqlx::query("UPDATE media_files SET path = ? WHERE item_id = ?")
-        .bind(path.to_str().unwrap())
-        .bind(item)
-        .execute(h.state.db.pool())
-        .await
-        .unwrap();
+    let (item, _) = film_on_disk(&h, "Film").await;
     let mut body = direct();
     body["streamToken"] = true.into();
     let info = h
@@ -35,7 +25,7 @@ async fn a_stream_token_plays_the_file_without_a_session() {
 
     let file = h.get(&format!("{url}&st={token}"), None).await;
     assert_eq!(file.status, StatusCode::OK, "{}", file.text());
-    assert_eq!(file.body, b"not really a movie");
+    assert_eq!(file.body, CONTENT);
 
     // The token is no sign-in: other routes refuse it.
     let me = h.get(&format!("/api/v1/auth/me?st={token}"), None).await;

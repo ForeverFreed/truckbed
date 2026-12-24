@@ -1684,7 +1684,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "The original media file, for direct play. Supports HTTP range requests (seeking). With\n`session` (as in a playback info's `url`) the file is served only while that playback is\nlive, and each request counts as a sign of life.",
+        "summary": "The original media file, for direct play. Supports HTTP range requests (seeking). Use the\nplayback info's `url`: it carries the `session` the file is served to, only while that\nplayback is live and plays the file as it is. Each request counts as a sign of life.",
         "operationId": "stream",
         "parameters": [
           {
@@ -1700,7 +1700,7 @@
           {
             "name": "fileId",
             "in": "query",
-            "description": "Which file of the item (default: the first).",
+            "description": "The file the session plays (default: that one).",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1711,7 +1711,7 @@
             "name": "session",
             "in": "query",
             "description": "The direct-play session the URL belongs to (the playback info's `url` carries it).\nThe file is served only while that session is live.",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -1730,8 +1730,18 @@
               "video/*": {}
             }
           },
+          "400": {
+            "description": "No `session`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "404": {
-            "description": "No such item or file, or the playback session ended",
+            "description": "No such item or file, or no live direct-play session of the caller for it",
             "content": {
               "application/json": {
                 "schema": {

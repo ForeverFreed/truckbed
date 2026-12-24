@@ -674,9 +674,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The original media file, for direct play. Supports HTTP range requests (seeking). With
-         *     `session` (as in a playback info's `url`) the file is served only while that playback is
-         *     live, and each request counts as a sign of life.
+         * The original media file, for direct play. Supports HTTP range requests (seeking). Use the
+         *     playback info's `url`: it carries the `session` the file is served to, only while that
+         *     playback is live and plays the file as it is. Each request counts as a sign of life.
          */
         get: operations["stream"];
         put?: never;
@@ -6632,14 +6632,14 @@ export interface operations {
     };
     stream: {
         parameters: {
-            query?: {
-                /** @description Which file of the item (default: the first). */
+            query: {
+                /** @description The file the session plays (default: that one). */
                 fileId?: number;
                 /**
                  * @description The direct-play session the URL belongs to (the playback info's `url` carries it).
                  *     The file is served only while that session is live.
                  */
-                session?: string;
+                session: string;
             };
             header?: never;
             path: {
@@ -6668,7 +6668,16 @@ export interface operations {
                     "video/*": unknown;
                 };
             };
-            /** @description No such item or file, or the playback session ended */
+            /** @description No `session` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such item or file, or no live direct-play session of the caller for it */
             404: {
                 headers: {
                     [name: string]: unknown;

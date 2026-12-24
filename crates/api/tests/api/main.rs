@@ -7,6 +7,7 @@ mod common;
 mod accounts;
 mod auth;
 mod branding;
+mod direct_play;
 mod flows;
 mod history;
 mod items;

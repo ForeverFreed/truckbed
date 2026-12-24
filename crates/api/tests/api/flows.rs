@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use crate::common::{Harness, SETUP_TOKEN, direct, wait_for};
+use crate::common::{Harness, SETUP_TOKEN, direct, start, wait_for};
+use crate::direct_play::film_on_disk;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
@@ -325,13 +326,15 @@ async fn a_scanned_movie_is_listed_with_its_file() {
 async fn direct_streams_answer_ranges_and_refuse_a_sign_in_token_in_the_query() {
     let h = Harness::new().await;
     let admin = h.admin().await;
-    let (_, item) = heat_library(&h, &admin).await;
+    let (item, _) = film_on_disk(&h, "Film").await;
+    let session = start(&h, &admin, item, None).await;
+    let url = format!("/api/v1/items/{item}/stream?session={session}");
 
     // Direct play with a range request.
     let partial = h
         .send(
             Method::GET,
-            &format!("/api/v1/items/{item}/stream"),
+            &url,
             Some(&admin),
             None,
             &[("range", "bytes=4-7")],
@@ -341,9 +344,7 @@ async fn direct_streams_answer_ranges_and_refuse_a_sign_in_token_in_the_query() 
     assert_eq!(partial.body, b"4567");
     // A sign-in token is never accepted in the query (it would end up in logs and history);
     // players without the cookie use a scoped stream token (`?st=`) instead.
-    let via_query = h
-        .get(&format!("/api/v1/items/{item}/stream?token={admin}"), None)
-        .await;
+    let via_query = h.get(&format!("{url}&token={admin}"), None).await;
     assert_eq!(via_query.status, StatusCode::UNAUTHORIZED);
 }
 
