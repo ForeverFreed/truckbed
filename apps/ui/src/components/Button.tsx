@@ -1,7 +1,8 @@
 import type { LucideIcon } from "lucide-react";
 import { Slot } from "radix-ui";
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { announce } from "@/lib/announce";
 import { cx } from "@/lib/cx";
 import shared from "@/styles/shared.module.css";
 import s from "./Button.module.css";
@@ -10,7 +11,9 @@ import { Tooltip } from "./Tooltip";
 
 /**
  * Buttons (DESIGN.md §6.1). One `primary` per view. Labels are verbs. Async actions pass
- * `loading`: the label keeps its width, a spinner shows, and clicks are ignored.
+ * `loading`: the label keeps its width and stays the button's name, a spinner shows, the page's
+ * announcer says that it works (what is inside a button can't be a live region), and clicks are
+ * ignored.
  * `asChild` styles a child element (a router `Link`) as a button.
  */
 export type ButtonProps = Omit<ComponentProps<"button">, "children"> & {
@@ -35,6 +38,14 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const { t } = useTranslation();
+  const working = t("common.working");
+  const was = useRef(loading);
+  useEffect(() => {
+    // Not for a button that shows up at work: nobody pressed it.
+    const started = loading && !was.current;
+    was.current = loading;
+    return started ? announce(working) : undefined;
+  }, [loading, working]);
   const classes = cx(s.button, s[variant], s[size], loading && s.loading, className);
   if (asChild) {
     return (
@@ -55,11 +66,7 @@ export function Button({
     >
       {icon && <Icon icon={icon} size={size === "lg" ? "lg" : "md"} className={s.label} />}
       {children !== undefined && <span className={s.label}>{children}</span>}
-      {loading && (
-        <span className={cx(s.spinner, shared.spin)} role="status">
-          <span className="visually-hidden">{t("common.working")}</span>
-        </span>
-      )}
+      {loading && <span className={cx(s.spinner, shared.spin)} aria-hidden="true" />}
     </button>
   );
 }

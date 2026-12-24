@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.58.
+> **Status:** Living document. Version 0.59.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -354,7 +354,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 - Heights: 32 (compact), 40 (default), 48 (TV / large touch).
 - **MUST:** Hit area ≥ 44×44 on touch, even if the visual is smaller.
 - **MUST:** Labels are verbs: "Play", "Add library", "Delete user". Never "OK", "Submit", "Yes".
-- **MUST:** Show a loading state *inside* the button for async actions; disable double-submit; keep button width stable.
+- **MUST:** Show a loading state *inside* the button for async actions; disable double-submit; keep button width stable. The label stays the button's name for assistive tech, and the page's announcer (§13) says "Working…" when it starts.
 
 ### 6.2 Media cards
 | Type | Aspect | Use |
@@ -381,11 +381,15 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 - Sticky header, sortable columns (click header; arrow shows direction), resizable and toggleable columns (remembered), row hover `--surface-2`.
 - Numbers right-aligned, tabular. Paths and codecs in mono, middle-truncated (`/media/mov…/file.mkv`) with full value on hover and click-to-copy.
 - Virtualize anything that can exceed ~200 rows.
-- The first column (the name) takes the spare width; the others have fixed, draggable widths (also arrow keys on the focused edge handle). Widths are remembered per device (screens differ); the visible-column set is remembered per user, with the view.
+- The first column (the name) takes the spare width; the others have fixed, draggable widths (also arrow keys on the focused edge handle). **Column widths…** in the columns menu does the same by clicks alone: a dialog with a narrower and a wider button per shown column, 40px a press. It is the way for touch and a remote too. Widths are remembered per device (screens differ); the visible-column set is remembered per user, with the view.
 - Wide tables scroll sideways inside the page, never the page itself. The header stays outside that scroller so it can stick under the top bar.
 - Rows can be grouped (a library grouped by genre, §10): a group's heading is a row across the table, never focused; Up/Down step over it.
 - A header's sort button is at least 24px tall, and a column's resize handle straddles its edge (half in each column's padding; the last column's stays inside it, clear of the columns menu), so neither covers the other and both stay 24px targets (§13).
-- Rows are one tab stop each: `↑`/`↓` move, `Enter` opens.
+- Rows are one tab stop each: `↑`/`↓` move, `Enter` opens. A row that opens a page holds a real link to it in its first cell, for assistive tech and for opening it in a new tab; the link is no tab stop of its own. A row that opens nothing and can't be selected is no tab stop and has no hover or pointer.
+- **Selecting rows** (a library's list view, §10) never needs a letter key or a precise tap:
+  - The leading cell is a checkbox named after the title ("Select Alien"). The whole cell is its target, at least `--hit-min` wide on touch; the box drawn in it only shows the state.
+  - `←` from a row goes to its checkbox and `→` back (mirrored in right-to-left layouts), `↑`/`↓` go on to the next row's checkbox. `Enter` or `Space` checks it, so a remote's arrows and OK are enough.
+  - `Space` on the row itself selects it too, with anything selected or not.
 - **Reordering** (playlists; collections *(planned)* the same way), one shared component (`VirtualList`): every row has a drag handle at its start, for mouse, pen and touch alike (pointer events, so Chromium 85 works and the browser's drag-and-drop isn't used). The other rows slide out of the dragged one's way; it rides above them on `--surface-3` with `--shadow-float`; dragging near the window's top or bottom scrolls it. The handle takes no focus: keyboards and remotes move a row with **Move up** and **Move down** in the row's ⋯ menu, or `Alt+↑`/`Alt+↓` on any of the row's controls, and focus stays on that control. A polite live region (always mounted) says where it went: "Alien moved to place 2 of 4". A move shows at once and goes back if the server refuses it.
 
 ### 6.5 Inputs & forms
@@ -393,6 +397,7 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 - Helper text below in `--text-2`; error text replaces it in `--danger-text` with an icon.
 - A focused text field shows the focus ring (§12.3) and no border of its own, the same with or without the pointer on it. The hover border is for a field at rest; an invalid field keeps its `--danger` border in every state.
 - Validate on blur and on submit, not on every keystroke (except for format hints).
+- **MUST:** A submit that finds a field wrong, in the form or on the server, moves focus to the first such field, where its error is read with it. When focus is there already, the error is announced instead (§13). Someone who has moved on to another control meanwhile stays there. The shared `Form` does all of it.
 - **MUST:** When the server refuses what was entered, say its reason ("The server didn't accept this: …"), at the field it is about, else as the form's error; "That didn't work" is only for failures nobody explains. A rule the form can check (a username's characters) is its helper text and is checked before sending.
 - **MUST:** Preserve user input on any error. Never clear a form on failure.
 - **MUST:** Settings save explicitly ("Save changes" sticky bar appears when dirty) **or** auto-save with a visible "Saved" confirmation. Choose one per page type and be consistent: *user preferences auto-save; server settings use explicit save.*
@@ -410,7 +415,8 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 ### 6.7 Dialogs & sheets
 - Use dialogs only for: confirming destructive actions, short focused forms, and blocking decisions. Everything else is a page or a side panel.
 - Phone: dialogs become bottom sheets, and so do menus (§12.2): one sheet component, the Dialog's.
-- **MUST:** Trap focus, close on `Esc`, return focus to the trigger on close, title + description announced to screen readers.
+- **MUST:** Trap focus, close on `Esc`, return focus on close, title + description announced to screen readers.
+- **Focus on close** goes to what opened the dialog, however it was closed (`Esc`, a button, Back, a click outside) and whichever field took focus as it opened. For one opened from a menu item that is the menu's trigger (a card's menu: the card); when the opener is gone, its nearest neighbor; when nothing on the page had focus, the page (`lib/returnFocus.ts`).
 - **Destructive confirmations** name the thing and the consequence: "Delete library "Movies"? Files on disk won't be touched; watch history for this library will be lost." Typed confirmation only for irreversible server-wide actions.
 - Prefer **undo** over confirm for per-item, reversible actions (remove from list, mark watched).
 
@@ -497,6 +503,10 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 ### 8.1 Keyboard (player)
 `Space`/`K` play-pause · `←/→` ±10s · `Shift+←/→` previous/next chapter (±60s without chapters) · `↑/↓` volume · `M` mute · `F` fullscreen · `C` subtitles cycle · `A` audio cycle · `N` next · `I` playback info · `0–9` jump to 0–90% · `Esc` dismiss a message, then exit fullscreen, then exit player.
 
+On the scrub bar the arrows do the same: `←/→` ±10s, `Shift+←/→` chapters, `↑/↓` volume (on a TV they leave the bar, §12.4). Only the pointer seeks to the second. `Home`, `End` and `Page Up`/`Page Down` are the slider's own.
+
+The letters and digits follow the single-key shortcuts preference (§10); the other keys always work.
+
 ---
 
 ## 9. States (every view MUST handle all of these)
@@ -512,7 +522,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 | **Error – page stopped** | A page that stops with an error, or whose code couldn't be loaded, shows the page-level error with **Reload** as its action, focused as it appears so a remote's OK works. When code couldn't be loaded (the server was updated while the app was open, and the old files are gone) it says so: "TruckBed needs a reload". It never reloads by itself, which could loop. Going to another page tries again. |
 | **Error – part of the shell missing** | A piece of the shell that loads after the page and whose code couldn't be loaded never takes the page away. Tooltips, toasts, live updates and the problems indicator are left out without a message; the account menu becomes a **Profile** link to My settings. The command palette and the shortcut sheet, which the viewer asked for, say "TruckBed needs a reload" in a toast with **Reload**. |
 | **Partial** | Show what loaded; mark what failed inline. One failing row never breaks the page. |
-| **Offline / server unreachable** | Persistent slim banner: "Can't reach the server. Retrying…" It sticks right under the top bar, one line high (`--banner-h`), and everything that sticks under the bar moves down by its height. Cached content stays browsable; play actions disabled with a reason. Auto-recover silently. Only a request that got no answer counts: a proxy's 502, 503 or 504, a plugin's failed request and a closed live-event stream don't show it. |
+| **Offline / server unreachable** | Persistent slim banner: "Can't reach the server. Retrying…" It sticks right under the top bar, one line high (`--banner-h`), and everything that sticks under the bar moves down by its height. Cached content stays browsable. Whatever starts playback (cards, the details and series pages, playlists; `PlayLink`) is disabled, keeps its place and focus, and says why: "Can't play while the server can't be reached." is its title, and a line over the disabled items in a menu. Auto-recover silently. Only a request that got no answer counts: a proxy's 502, 503 or 504, a plugin's failed request and a closed live-event stream don't show it. |
 | **Permission denied** | "You don't have access to this." + link home. Never a raw 403. A Server page the user's role doesn't open shows it instead of the page, and asks the server for nothing (§2.4). |
 | **Long-running work** | Scans, imports, transcodes: progress somewhere persistent (admin activity panel), not a blocking modal. User can navigate away. |
 | **Not found** | "This item no longer exists. It may have been removed from the library." + back/home. |
@@ -523,6 +533,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
 
 - **Command palette (`Ctrl/⌘+K`):** search titles, people, settings, and actions ("Scan Movies library", "Refresh all metadata", "Go to Logs"). Shows shortcuts beside results. Recent commands first. It lists only the Server pages, settings and actions the user's role opens (§2.4).
 - **Global shortcuts:** `/` focus search · `G then H` Home · `G then L` libraries · `G then S` settings · `?` shortcut cheat-sheet overlay · `.` open context menu on focused item · `W` toggle watched · `X` select (enter multi-select).
+- **Single-key shortcuts** can be turned off in My settings → Display (WCAG 2.1.4). Then no letter, digit or symbol pressed by itself does anything, on pages and in the player, and the cheat sheet lists only the keys that still work.
 - **Multi-select:** `X` or long-press or checkbox-on-hover enters selection mode. `Shift+click` ranges, `Ctrl/⌘+A` all. A bottom action bar shows count + bulk actions (Mark watched, Add to playlist for a role with playlists, Add to collection *(planned)*, Refresh metadata, Delete *(planned)*). `Esc` exits.
 - **Filters & sort:** filters as chips; advanced filter builder (AND/OR, fields like resolution, codec, added date, file size, missing metadata) behind "More filters". Saveable as **Smart views** that appear in the sidebar. A role without file details gets no resolution, codec, HDR or size filters, sort or columns (§2.4).
 - **Sorts:** title, date added, release date, rating, runtime, size and resolution, each with its own default direction (title ascending, the rest descending). Titles without a release date, rating, runtime or resolution go last either way. An old `?sort=year` link opens sorted by release date.
@@ -534,7 +545,7 @@ Order: backdrop (with scrim) → title/logo → metadata line → **Play / Resum
   - Activity shows the sections the user's role covers: scans and the index for *manage libraries*, what's playing for *manage users*. The running scan with a determinate bar and its phase in plain words, the queue, **Scan all**; the **Full library index** (the server reading every file, which runs beside scans and takes far longer): its state in a sentence, a bar each for "Files analyzed" and "Indexed for fast seeking" with "N of M", one **Pause** / **Resume** button (a pause holds until resumed, restarts included), and a line saying everything is watchable meanwhile; a table of what's playing, direct play included (title "Show · S1 · E4 · Title", user, state as a badge: Playing / Paused / Buffering, device "Name · client app", network: a "Remote" badge for a stream from outside the local networks (it counts toward its account's remote stream limit), else a quiet "Local", how: Direct / Repackaged / Converting (GPU or CPU), quality, converter speed flagged "Slow" when it can't keep up, progress) with **Message** and **Stop** per row. Message opens a dialog ("Message Sam": one text field, up to 500 characters, **Send**); Stop's confirmation names the user and title and takes an optional message the viewer sees with the stopped notice (§8). **Message everyone watching** sits on the section's heading, disabled with "Nobody is watching right now." beside it when nothing plays. The address the player connects from and when the playback started ("5 minutes ago", the full time on hover) are columns to switch on in the column chooser. A direct play has no rendition and no converter, and its cells say so ("Original", "Not converting") rather than stay empty.
 - **Shortcuts MUST NOT fire** while typing in an input, and single-letter shortcuts must be disable-able (accessibility).
 - **Palette details:** the palette is a combobox over one list grouped as Recent, Titles, Go to, Actions, Settings (at most 6 per group while searching). Enter or click chooses; choosing replaces the palette's history entry, so Back returns to where it was opened. Actions that interrupt others (restart) open their page's confirmation instead of running. `/` focuses the page's own search field (library filter, settings search) and otherwise opens Search. The `?` sheet is also a button in My settings > Display.
-- **Multi-select details:** selected cards get a `--selection-ring` accent ring and a filled checkbox top-left (shown on hover/focus, and on every card while selecting); list view gets a checkbox column and an accent edge on selected rows. While selecting, a click, Enter or Space selects (Shift: a range) and the center Play hint hides. The bulk bar floats at the bottom (above the phone tab bar): count, "Select all N", actions (icon-only below `md`). Over 1000 items run in batches with "Working… N of M"; items that fail stay selected: "Done for 497 of 500. 3 failed and stay selected." + "View details".
+- **Multi-select details:** selected cards get a `--selection-ring` accent ring and a filled checkbox top-left (shown on hover/focus, and on every card while selecting); list view gets a checkbox column (§6.4) and an accent edge on selected rows. While selecting, a click, Enter or Space selects (Shift: a range) and the center Play hint hides. The bulk bar floats at the bottom (above the phone tab bar): count, "Select all N", actions (icon-only below `md`). Over 1000 items run in batches with "Working… N of M"; items that fail stay selected: "Done for 497 of 500. 3 failed and stay selected." + "View details".
 - **More filters and Smart views:** "More filters" is a chip (with the rule count) that opens a panel under the chips: "Show titles matching All rules / Any rule", rules as field · condition · value (+ unit), one level of nested groups, "Clear rules". A rule without a value doesn't filter. Rules live in the URL. "Save view" (page header) names the view; a smart view's page is titled with its name (crumb: its library), offers "Save changes to view" when the view was changed, and a ⋯ menu (Rename, Save as a new view, Delete view with Undo). Smart views are listed under the libraries in the sidebar and on the phone Libraries tab.
 
 ---
@@ -640,6 +651,8 @@ Hover reveals secondary affordances, but nothing is *only* reachable by hover.
 - Semantic HTML first (`button`, `nav`, `main`, `dialog`, lists, headings in order); ARIA only to fill gaps.
 - All images: meaningful `alt` (title name for posters) or `alt=""` if decorative.
 - Live regions for toasts, async results, and player state changes.
+  - A region is mounted before it has something to say, and only its text changes.
+  - What is said about a control that has no region of its own goes through the page's one announcer (`lib/announce.ts`).
 - Respect `prefers-reduced-motion`, `prefers-contrast`, OS font scaling. Layout survives 200% zoom without horizontal scrolling (except tables).
 - Captions/subtitles styling user-adjustable (size, color, background, edge), in My settings → Subtitles and styled through `::cue`:
   - size: small/medium/large (`--text-cue-small`, `--text-cue`, `--text-cue-large`);
@@ -877,3 +890,4 @@ Record every change to this document: date, what changed, why. Read it to unders
 | 2026-12-24 | v0.56: §6.5 a form says why the server refused its input, at the field; §9 a failed refetch never replaces content, and a page that stopped or whose code is gone shows Reload; §8 the player offers Reload when its own code is gone, and always asks the server where to start; faded-out player controls take no taps, and a tap on the picture only shows or hides them; §18 the error boundary is the one class component | Audit findings: one failed background request took the whole app away, and after a server update an open client went blank on the first page it hadn't loaded yet, with no way back on a TV; a title opened twice within ten minutes started at the first visit's position and saved it over the right one; a tap to bring the player's controls up paused the film, or seeked on the invisible bar (owner decision: play and pause stay on the button); the first forms a new owner meets answered every refusal with "That didn't work. Try again." |
 | 2026-12-24 | v0.57: §8 a picture that stands still at a lost connection counts as an empty buffer; §9 a missing piece of the shell leaves the page usable, and only a request without an answer shows the offline banner; §18 the boundary also wraps the shell's deferred pieces | Audit findings: a missing tooltip or toast file replaced the whole app with the reload message, a plugin page's own bad request showed the server as unreachable, and a directly played file could freeze after a network error with nothing on screen |
 | 2026-12-24 | v0.58: §11 changing or removing your email address asks for the current password; editing an ntfy destination's server asks for its access token again; §11.1 a sign-up whose confirmation link couldn't be sent says the account was created | Audit findings: a stolen session could move an account's email address, a saved token could be sent to another server, and a failed email looked like a failed sign-up |
+| 2026-12-24 | v0.59: §6.1 a loading button keeps its name; §6.4 the list view's checkboxes, rows that open a page hold a link to it, and column widths without a drag; §6.5 a form that can't be sent moves focus to the first field that is wrong; §6.7 where focus goes when a dialog or the command palette closes; §8.1 the arrow keys on the scrub bar; §8.1 and §10 the player's letters and digits follow the single-key preference; §9 how play actions are off while the server can't be reached; §13 the page's announcer | Audit findings: focus was lost after every dialog whose field takes focus as it opens, and after the palette; a field's error was never read out; in the list view a selection could only start with the X key or a 20px box |

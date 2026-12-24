@@ -143,10 +143,14 @@
   left: 0;
   right: 0;
   border-bottom: var(--hairline) solid var(--border);
+}
+
+/* A row that opens a page or can be selected. */
+.activeRow {
   cursor: pointer;
 }
 
-.bodyRow:hover {
+.activeRow:hover {
   background: var(--surface-2);
 }
 
@@ -165,6 +169,29 @@
   padding-inline-start: var(--space-3);
   padding-inline-end: var(--space-3);
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Empty, but as tall as the row: a box without a height isn't scrolled to, and the rows would
+   scroll less far than the header. */
+.lastCell {
+  align-self: stretch;
+}
+
+/* The link on a row's title: as tall as the row and as wide as its cell, where it cuts the text
+   off, without moving it. */
+.linkCell {
+  overflow: visible;
+}
+
+.rowLink {
+  display: block;
+  overflow: hidden;
+  margin-block-start: calc(var(--space-3) * -1);
+  margin-block-end: calc(var(--space-3) * -1);
+  padding-block-start: var(--space-3);
+  padding-block-end: var(--space-3);
+  text-decoration: none;
   text-overflow: ellipsis;
 }
 
@@ -200,7 +227,30 @@
   margin-inline-start: var(--space-3);
   margin-inline-end: var(--space-3);
 }
-/* Multi-select (DESIGN.md §10): the leading checkbox column and selected rows. */
+
+/* Multi-select (DESIGN.md §10): the leading checkbox column and selected rows. The checkbox
+   covers its cell for the row's full height (the row is what it is placed in), so a near miss
+   doesn't open the row. */
+.selectCell {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  inline-size: var(--control-md);
+  padding: 0;
+  border: 0;
+  background: none;
+
+  [dir="rtl"] & {
+    left: auto;
+    right: 0;
+  }
+}
+
+.selectCell:focus {
+  outline-offset: calc(var(--focus-ring) * -1);
+}
+
 .selectBox {
   display: inline-flex;
   align-items: center;
@@ -228,11 +278,16 @@
   }
 }
 
-/* Touch: header buttons are fingertip-sized; column widths are dragged with a mouse or set
-   with the keyboard, so the handles stay out of a finger's way. */
+/* Touch: header buttons are fingertip-sized; column widths are set in the columns menu's dialog,
+   so the handles stay out of a finger's way. */
 @media (pointer: coarse) {
   .sortButton {
     min-block-size: var(--hit-min);
+  }
+
+  /* Into the next cell's padding, where the column is narrower than a fingertip. */
+  .selectCell {
+    min-inline-size: var(--hit-min);
   }
 
   .resize {

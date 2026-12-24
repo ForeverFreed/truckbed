@@ -259,7 +259,7 @@ test("the shortcut sheet lists the selection keys, and only keys that work while
   await page.keyboard.press("Shift+?");
   // A dialog without a description isn't described by its title a second time.
   await expect(sheet).toHaveAccessibleDescription("");
-  await expect(selection.locator("kbd")).toHaveText(["X", "Ctrl+A", "Esc"]);
+  await expect(selection.locator("kbd")).toHaveText(["X", "Space", "Ctrl+A", "Esc"]);
   await expect(menuKeys).toHaveText([".", "Shift", "F10"]);
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
@@ -268,8 +268,10 @@ test("the shortcut sheet lists the selection keys, and only keys that work while
   await setSingleKeys(false);
   await page.goto("/settings/display");
   await page.getByRole("button", { name: "Show keyboard shortcuts" }).click();
-  await expect(sheet.getByText("Single-key shortcuts are off.")).toBeVisible();
-  await expect(selection.locator("kbd")).toHaveText(["Ctrl+A", "Esc"]);
+  await expect(sheet.getByText("Single-key shortcuts are off:")).toBeVisible();
+  await expect(selection.locator("kbd")).toHaveText(["Space", "Ctrl+A", "Esc"]);
+  // The player's letters and digits are gone too; its other keys stay.
+  await expect(sheet.getByRole("region", { name: "Player" }).locator("kbd")).toHaveText(["Space", "←/→", "Shift", "←/→", "↑/↓", "Esc"]);
   await expect(menuKeys).toHaveText(["Shift", "F10"]);
   await expect(sheet.getByText("Mark watched or unwatched")).toHaveCount(0);
 });

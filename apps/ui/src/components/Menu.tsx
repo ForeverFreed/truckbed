@@ -223,6 +223,11 @@ export function MenuLabel({ children }: { children: ReactNode }) {
   return useContext(Sheet) ? <p className={s.label}>{children}</p> : <DM.Label className={s.label}>{children}</DM.Label>;
 }
 
+/** A sentence over items that can't be chosen, saying why. */
+export function MenuNote({ children }: { children: ReactNode }) {
+  return useContext(Sheet) ? <p className={s.note}>{children}</p> : <DM.Label className={s.note}>{children}</DM.Label>;
+}
+
 export function MenuRadioGroup({ value, onValueChange, children }: { value: string; onValueChange: (v: string) => void; children: ReactNode }) {
   if (useContext(Sheet))
     return (

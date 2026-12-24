@@ -1,6 +1,8 @@
 import { CircleAlert } from "lucide-react";
-import { useId, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { announce } from "@/lib/announce";
 import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import s from "./Field.module.css";
 import { Icon } from "./Icon";
 
@@ -61,20 +63,56 @@ export function TextArea({ className, mono, ...props }: ComponentProps<"textarea
   return <textarea className={cx(s.input, s.textarea, mono && s.mono, className)} {...props} />;
 }
 
-/** An error for a whole form (not tied to one field), shown above its actions. */
+/**
+ * An error for a whole form (not tied to one field), shown above its actions. Render it all the
+ * time, empty while there is no error: a live region has to be there before its text (§13).
+ */
 export function FormError({ children }: { children: ReactNode }) {
-  if (!children) return null;
   return (
-    <p className={s.error} role="alert">
-      <Icon icon={CircleAlert} size="sm" />
-      <span>{children}</span>
+    <p className={cx(s.error, shared.live)} role="alert">
+      {children ? (
+        <>
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{children}</span>
+        </>
+      ) : null}
     </p>
   );
 }
 
-/** Stack of fields with the standard spacing. */
-export function Form({ className, ...props }: ComponentProps<"form">) {
-  return <form className={cx(s.form, className)} noValidate {...props} />;
+/**
+ * Stack of fields with the standard spacing. When a submit finds a field wrong, here or on the
+ * server, focus goes to the first one, where its error is read out (DESIGN.md §6.5). An error at
+ * the field that has focus already is announced instead. The submit button has to be a real one
+ * (`type="submit"`, with the form's id where it sits outside the form).
+ */
+export function Form({ className, onSubmit, ...props }: ComponentProps<"form">) {
+  /** The submit whose answer is still to come: the form, and what had focus then. */
+  const sent = useRef<{ form: HTMLFormElement; focus: Element | null } | null>(null);
+  const unsay = useRef(() => {});
+  // A submit that finds the same error again changes nothing else to render for.
+  const [, setSubmits] = useState(0);
+  const submit: ComponentProps<"form">["onSubmit"] = (e) => {
+    unsay.current();
+    sent.current = { form: e.currentTarget, focus: document.activeElement };
+    setSubmits((n) => n + 1);
+    onSubmit?.(e);
+  };
+  // After every render, as the errors arrive with one: at once, or with the server's answer.
+  useEffect(() => {
+    if (!sent.current) return;
+    const { form, focus } = sent.current;
+    const field = form.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    // Someone who went on to another control meanwhile stays there.
+    if (document.activeElement !== focus) sent.current = null;
+    else if (field) {
+      sent.current = null;
+      if (field === focus) unsay.current = announce(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent ?? "");
+      else field.focus();
+    }
+  });
+  useEffect(() => () => unsay.current(), []);
+  return <form className={cx(s.form, className)} noValidate {...props} onSubmit={submit} />;
 }
 
 /** Fields side by side on wide screens, stacked on narrow ones. */

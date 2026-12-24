@@ -2,7 +2,7 @@ import type { PlayMode } from "@truckbed/api-client";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { PERIODS, useClearHistory, useHistory, useRemoveEntry, useStatistics, type HistoryEntry, type Period, type Whose } from "@/api/history";
 import { Button } from "@/components/Button";
 import { DataTable, type Column } from "@/components/DataTable";
@@ -164,7 +164,6 @@ export function StatisticsPanel({ whose, period }: { whose: Whose; period: Perio
  */
 export function HistorySection({ whose, name, id, locked }: { whose: Whose; name?: string; id: string; locked?: string }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const history = useHistory(whose);
   const remove = useRemoveEntry(whose);
   const clear = useClearHistory(whose);
@@ -264,9 +263,7 @@ export function HistorySection({ whose, name, id, locked }: { whose: Whose; name
             count={entries.length + (more ? 1 : 0)}
             rowAt={(i) => entries[i]}
             rowKey={(e) => e.id}
-            onRowOpen={(e) => {
-              if (e.itemId) void navigate(`/item/${e.itemId}`);
-            }}
+            rowTo={(e) => (e.itemId ? `/item/${e.itemId}` : undefined)}
             onRangeChange={(_, last) => loadMore(last)}
             storageKey="watch-history"
           />

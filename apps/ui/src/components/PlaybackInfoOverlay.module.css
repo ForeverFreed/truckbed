@@ -1,11 +1,12 @@
-/* The playback information overlay (DESIGN.md §8). */
+/* The playback information overlay (DESIGN.md §8), like the player's other floating panels inside
+   the overscan margin and the safe-area insets. */
 .playbackInfo {
   position: absolute;
   z-index: var(--z-dropdown);
-  top: calc(var(--space-9) + var(--safe-top));
-  right: calc(var(--page-gutter) + var(--safe-right));
-  inline-size: min(420px, calc(100% - var(--page-gutter) - var(--page-gutter)));
-  max-block-size: calc(100% - var(--space-9) - var(--space-9));
+  top: calc(var(--space-9) + var(--overscan-y) + var(--safe-top));
+  right: calc(var(--page-gutter) + var(--overscan-x) + var(--safe-right));
+  inline-size: min(420px, calc(100% - 2 * var(--page-gutter) - 2 * var(--overscan-x) - var(--safe-left) - var(--safe-right)));
+  max-block-size: calc(100% - 2 * var(--space-9) - 2 * var(--overscan-y) - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
   padding: var(--space-4);
   border: 1px solid var(--border);
@@ -15,7 +16,7 @@
 
   [dir="rtl"] & {
     right: auto;
-    left: calc(var(--page-gutter) + var(--safe-left));
+    left: calc(var(--page-gutter) + var(--overscan-x) + var(--safe-left));
   }
 }
 

@@ -460,12 +460,13 @@ function focusedLink(): string | null {
  * to a second.
  * A page rewriting its own query string in place (search boxes, filters: a REPLACE on the same
  * path) isn't a new page: scroll and focus stay where they are, or typing in a search field
- * would lose focus after every keystroke.
+ * would lose focus after every keystroke. Neither is the entry an open dialog adds to the same
+ * address (`useBackToClose`): a dialog that closes gives focus back itself.
  */
 function useScrollRestoration() {
   const location = useLocation();
   const type = useNavigationType();
-  const lastPath = useRef(location.pathname);
+  const last = useRef<{ pathname: string; address: string; overlay: boolean } | null>(null);
 
   useEffect(() => {
     if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -474,10 +475,15 @@ function useScrollRestoration() {
   useEffect(() => {
     const key = `scroll:${location.key}`;
     let frame = 0;
-    const samePage = type === NavigationType.Replace && location.pathname === lastPath.current;
-    lastPath.current = location.pathname;
-    if (samePage) {
-      // The page updated its own URL state; leave scroll and focus alone.
+    const { pathname } = location;
+    const address = pathname + location.search + location.hash;
+    const overlay = Boolean((location.state as { overlay?: number } | null)?.overlay);
+    const from = last.current;
+    last.current = { pathname, address, overlay };
+    const rewrote = type === NavigationType.Replace && pathname === from?.pathname;
+    const overlayOnly = type === NavigationType.Pop && address === from?.address && (overlay || from.overlay);
+    if (rewrote || overlayOnly) {
+      // The same page as before; leave scroll and focus alone.
     } else if (type === NavigationType.Pop) {
       const target = Number(sessionStorage.getItem(key) ?? 0);
       const href = sessionStorage.getItem(`focus:${location.key}`);
@@ -491,7 +497,7 @@ function useScrollRestoration() {
         if ((!scrolled || (href && !link)) && performance.now() - started < 1000) frame = requestAnimationFrame(attempt);
       };
       attempt();
-    } else if (!(location.state as { overlay?: number } | null)?.overlay) {
+    } else if (!overlay) {
       window.scrollTo(0, 0);
       document.getElementById("main")?.focus({ preventScroll: true });
     }
@@ -499,16 +505,16 @@ function useScrollRestoration() {
     // The last position seen while this entry was current. The cleanup runs after the next
     // page has rendered, when the browser may already have clamped `scrollY` to a shorter
     // document, so `window.scrollY` there would be wrong.
-    let last = window.scrollY;
+    let scrollY = window.scrollY;
     let lastFocus = focusedLink();
     const onFocus = () => {
       lastFocus = focusedLink() ?? lastFocus;
     };
     document.addEventListener("focusin", onFocus);
     const save = () => {
-      last = window.scrollY;
+      scrollY = window.scrollY;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => sessionStorage.setItem(key, String(last)), 100);
+      timer = window.setTimeout(() => sessionStorage.setItem(key, String(scrollY)), 100);
     };
     window.addEventListener("scroll", save, { passive: true });
     return () => {
@@ -516,8 +522,8 @@ function useScrollRestoration() {
       window.clearTimeout(timer);
       window.removeEventListener("scroll", save);
       document.removeEventListener("focusin", onFocus);
-      sessionStorage.setItem(key, String(last));
+      sessionStorage.setItem(key, String(scrollY));
       if (lastFocus) sessionStorage.setItem(`focus:${location.key}`, lastFocus);
     };
-  }, [location.key, location.pathname, type, location.state]);
+  }, [location, type]);
 }

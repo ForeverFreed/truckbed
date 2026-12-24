@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { useMostPlayed, useUserTotals, type Period, type RankedTitle, type UserTotals } from "@/api/history";
 import { useUsers } from "@/api/queries";
 import { DataTable, type Column } from "@/components/DataTable";
@@ -30,7 +30,6 @@ export default function StatisticsPage() {
 
 function Overview() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [period, setPeriod] = usePeriod();
   const totals = useUserTotals(period);
   const [visible, setVisible] = useState(["user", "plays", "time", "last"]);
@@ -77,7 +76,7 @@ function Overview() {
             count={users.length}
             rowAt={(i) => users[i]}
             rowKey={(u) => u.userId}
-            onRowOpen={(u) => void navigate(`/admin/statistics/${u.userId}${period ? `?days=${period}` : ""}`)}
+            rowTo={(u) => `/admin/statistics/${u.userId}${period ? `?days=${period}` : ""}`}
             storageKey="statistics-users"
           />
         )}

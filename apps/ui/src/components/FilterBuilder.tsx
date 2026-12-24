@@ -255,27 +255,34 @@ function TextValue({ value, onChange }: { value: string; onChange: (v: string) =
 }
 
 /**
- * A number field that keeps what you type ("2." on the way to "2.5") and reports the number,
- * or `null` while it's empty or not a number yet.
+ * A number field that keeps what you type ("2.0" on the way to "2.05") and reports the number, or
+ * `null` while it's empty or not a number yet. Left alone, it shows the number that applies.
  */
-function NumberInput({ value, decimals, max, onChange }: { value: number | null; decimals: boolean; max?: number; onChange: (n: number | null) => void }) {
+function NumberInput({ value, decimals, max = Infinity, onChange }: { value: number | null; decimals: boolean; max?: number; onChange: (n: number | null) => void }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState(value === null ? "" : String(value));
+  /** The number a text stands for, as it comes back from the URL. */
+  const applied = (v: string) => {
+    const n = Number(v);
+    if (v.trim() === "" || !Number.isFinite(n) || n < 0) return "";
+    return String(Math.min(max, decimals ? Math.round(n * 100) / 100 : Math.round(n)));
+  };
+  const [draft, setDraft] = useDraft(value === null ? "" : String(value), (v) => onChange(v === "" ? null : Number(v)));
+  const [text, setText] = useState(draft);
   return (
     <TextInput
       aria-label={t("filters.value")}
       type="number"
       inputMode={decimals ? "decimal" : "numeric"}
       min={0}
-      max={max}
+      max={Number.isFinite(max) ? max : undefined}
       step={decimals ? "0.1" : "1"}
-      value={draft}
+      value={applied(text) === draft ? text : draft}
       onChange={(e) => {
-        setDraft(e.target.value);
-        const n = Number(e.target.value);
-        if (e.target.value.trim() === "" || !Number.isFinite(n) || n < 0) onChange(null);
-        else onChange(decimals ? Math.min(max ?? Infinity, n) : Math.round(n));
+        setText(e.target.value);
+        const next = applied(e.target.value);
+        if (next !== draft) setDraft(next);
       }}
+      onBlur={() => setText(draft)}
     />
   );
 }

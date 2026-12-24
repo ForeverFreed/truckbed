@@ -54,7 +54,8 @@ test("first-run setup keeps what was typed when a refetch fails", async ({ page 
   await failed;
   await settled(page);
 
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  // The form's own error region is there all the time, with nothing in it.
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
   await expect(username).toHaveValue("owner");
 });
 

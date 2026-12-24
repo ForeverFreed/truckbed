@@ -23,6 +23,7 @@ import { codecName, containerName, episodeLabel, joinMeta } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
 import { queueMessages } from "@/lib/playerMessages";
 import { useUser } from "@/lib/session";
+import { isSingleKey, useShortcutsEnabled } from "@/lib/shortcuts";
 import { arrowDir, closeOverlay, moveFocus } from "@/lib/spatialNav";
 import { isTv } from "@/lib/tv";
 import { bestVersion } from "@/lib/versions";
@@ -635,10 +636,13 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   // browser leaves full screen first, and open menus close themselves. Other keys:
   // `handlePlayerKey`.
   const messageShowing = messages.length > 0;
+  const singleKeys = useShortcutsEnabled();
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     lastInput.current = "key";
     setIdle(false);
     if (e.defaultPrevented) return;
+    // The viewer turned them off (DESIGN.md §10): these keys do nothing here either.
+    if (!singleKeys && isSingleKey(e)) return;
     if ((e.key === "i" || e.key === "I") && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       setIdle(false);
@@ -719,7 +723,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       {castAvailable && (
         <IconButton icon={Cast} label={t("player.cast")} onClick={() => player?.cast?.prompt()} variant="overlay" size="lg" />
       )}
-      <IconButton icon={Info} label={t("player.playbackInfo")} pressed={showPlaybackInfo} onClick={() => setShowPlaybackInfo((v) => !v)} variant="overlay" size="lg" aria-keyshortcuts="I" />
+      <IconButton icon={Info} label={t("player.playbackInfo")} pressed={showPlaybackInfo} onClick={() => setShowPlaybackInfo((v) => !v)} variant="overlay" size="lg" aria-keyshortcuts={singleKeys ? "I" : undefined} />
     </div>
   );
 

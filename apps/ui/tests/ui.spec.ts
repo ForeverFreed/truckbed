@@ -30,7 +30,7 @@ test("sign-in screen", async ({ page }, info) => {
   await page.getByLabel("Username or email").fill("nobody");
   await page.getByLabel("Password").fill("wrong-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Wrong username or password");
+  await expect(page.locator("form").getByRole("alert")).toContainText("Wrong username or password");
   expect(errors).toEqual([]);
 });
 
