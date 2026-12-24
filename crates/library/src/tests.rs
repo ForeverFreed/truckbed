@@ -738,19 +738,38 @@ async fn a_file_that_fails_for_now_is_tried_once_per_scan() {
     })
     .await
     .expect("the worker never read that it's paused");
-    for expected in [2, 4, 6] {
-        f.scan().await;
-        f.manager.set_index_paused(false).await.unwrap();
+    let idle_after = async |manager: &LibraryManager, expected: usize| {
         tokio::time::timeout(Duration::from_secs(10), async {
-            while runs() < expected || f.manager.index_status().phase.is_some() {
+            while runs() < expected || manager.index_status().phase.is_some() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         })
         .await
         .unwrap_or_else(|_| panic!("{} runs of ffprobe, expected {expected}", runs()));
         assert_eq!(runs(), expected);
+    };
+    for expected in [2, 4, 6] {
+        f.scan().await;
+        f.manager.set_index_paused(false).await.unwrap();
+        idle_after(&f.manager, expected).await;
     }
     assert_eq!(f.analysis().await, (2, 0));
+
+    // Scans of another library say nothing about these files.
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("Clue (1985).mkv"), b"not a video").unwrap();
+    let other = libraries::create(
+        &f.db,
+        "Other",
+        LibraryKind::Movies,
+        &[folder.path().to_string_lossy().into_owned()],
+    )
+    .await
+    .unwrap();
+    for expected in [7, 8] {
+        f.manager.scan(other, false).await.unwrap();
+        idle_after(&f.manager, expected).await;
+    }
 }
 
 /// An episode is missing and still holds its number, two copies of it arrive in one scan and

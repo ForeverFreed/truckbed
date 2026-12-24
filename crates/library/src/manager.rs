@@ -84,6 +84,15 @@ pub enum IndexPhase {
     Keyframes,
 }
 
+/// Why the index worker reads nothing although files wait: it goes on after the next scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexStop {
+    /// ffprobe couldn't be started.
+    FfprobeMissing,
+    /// The files that wait couldn't be read for a reason that may pass.
+    FilesUnreadable,
+}
+
 /// The index worker's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndexStatus {
@@ -91,6 +100,8 @@ pub struct IndexStatus {
     pub paused: bool,
     /// What it's doing now; `None` when paused or when nothing is left to do.
     pub phase: Option<IndexPhase>,
+    /// Why it stopped with files left to read; `None` while it runs or is paused.
+    pub stopped: Option<IndexStop>,
     /// Whether keyframes are indexed at all (`library.extract_keyframes`).
     pub keyframes: bool,
 }
@@ -138,43 +149,77 @@ struct Inner {
     scan_lock: tokio::sync::Mutex<()>,
     /// Whether the index worker is paused.
     index_paused: watch::Sender<bool>,
-    index_phase: RwLock<Option<IndexPhase>>,
+    /// What the index worker is doing, or why it stopped early.
+    index_state: RwLock<Result<Option<IndexPhase>, IndexStop>>,
     /// Wakes the index worker when there may be new files.
     index_wake: Notify,
     /// Counts those wake-ups, so the slow keyframe pass notices new files to analyze first.
     index_generation: AtomicU64,
-    /// Counts the scans: each lets the index worker try again what it gave up on.
-    scans: AtomicU64,
+    /// Counts each library's scans: each lets the index worker try again what it gave up on
+    /// in that library.
+    scans: Mutex<HashMap<i64, u64>>,
 }
 
 /// What the index worker leaves alone until the next scan: reads that failed for a reason
 /// that isn't the file's fault, so nothing is stored about it.
 #[derive(Debug, Default)]
 struct GivenUp {
-    /// The scan ([`Inner::scans`]) these are from.
-    scan: u64,
-    files: HashSet<i64>,
-    /// ffprobe couldn't be started, so no file can be read.
+    /// The scans ([`Inner::scans`]) these are from.
+    scans: HashMap<i64, u64>,
+    /// By library.
+    files: HashMap<i64, HashSet<i64>>,
+    /// ffprobe couldn't be started, so no file can be read until some library is scanned.
     no_ffprobe: bool,
 }
 
 impl GivenUp {
-    /// Notes a failed read. Logged once per scan: a disk that is away fails every file on it.
-    fn add(&mut self, file: &MediaFile, error: &ProbeError) {
+    /// Drops what is from before the libraries' latest scans.
+    fn renew(&mut self, scans: HashMap<i64, u64>) {
+        if self.scans == scans {
+            return;
+        }
+        self.files
+            .retain(|library, _| self.scans.get(library) == scans.get(library));
+        self.no_ffprobe = false;
+        self.scans = scans;
+    }
+
+    fn has(&self, library_id: i64, file: &MediaFile) -> bool {
+        self.files
+            .get(&library_id)
+            .is_some_and(|files| files.contains(&file.id))
+    }
+
+    /// Why files are left when there is nothing more to do.
+    fn reason(&self) -> Option<IndexStop> {
+        if self.no_ffprobe {
+            Some(IndexStop::FfprobeMissing)
+        } else if self.files.values().any(|files| !files.is_empty()) {
+            Some(IndexStop::FilesUnreadable)
+        } else {
+            None
+        }
+    }
+
+    /// Notes a failed read of a library's file. Logged once per scan: a disk that is away
+    /// fails every file on it.
+    fn add(&mut self, library_id: i64, file: &MediaFile, error: &ProbeError) {
         if let ProbeError::Spawn { .. } = error {
             tracing::warn!("the library index stops until the next scan: {error}");
             self.no_ffprobe = true;
             return;
         }
-        if self.files.is_empty() {
+        let files = self.files.entry(library_id).or_default();
+        if files.is_empty() {
             tracing::warn!(
+                library_id,
                 path = %file.path,
-                "couldn't be read; this file, and others that fail like it (debug log), are tried again after the next scan: {error}"
+                "couldn't be read; this file, and others that fail like it (debug log), are tried again after the library's next scan: {error}"
             );
         } else {
             tracing::debug!(path = %file.path, "couldn't be read: {error}");
         }
-        self.files.insert(file.id);
+        files.insert(file.id);
     }
 }
 
@@ -249,10 +294,10 @@ impl LibraryManager {
                 status: RwLock::new(None),
                 scan_lock: tokio::sync::Mutex::new(()),
                 index_paused: watch::Sender::new(false),
-                index_phase: RwLock::new(None),
+                index_state: RwLock::new(Ok(None)),
                 index_wake: Notify::new(),
                 index_generation: AtomicU64::new(0),
-                scans: AtomicU64::new(0),
+                scans: Mutex::default(),
             }),
         }
     }
@@ -384,7 +429,13 @@ impl LibraryManager {
             return Ok(ScanReport::default());
         };
         tracing::info!(library_id, name = %library.name, "scanning library");
-        self.inner.scans.fetch_add(1, Ordering::SeqCst);
+        *self
+            .inner
+            .scans
+            .lock()
+            .expect("scans lock")
+            .entry(library_id)
+            .or_default() += 1;
         bus.publish(Event::LibraryScanStarted { library_id });
         self.set_status(Some(TaskStatus {
             library_id,
@@ -494,14 +545,11 @@ impl LibraryManager {
     /// The index worker's state.
     pub fn index_status(&self) -> IndexStatus {
         let paused = *self.inner.index_paused.borrow();
+        let state = *self.inner.index_state.read().expect("status lock");
         IndexStatus {
             paused,
-            phase: self
-                .inner
-                .index_phase
-                .read()
-                .expect("status lock")
-                .filter(|_| !paused),
+            phase: state.ok().flatten().filter(|_| !paused),
+            stopped: state.err().filter(|_| !paused),
             keyframes: self.inner.options.extract_keyframes,
         }
     }
@@ -540,20 +588,20 @@ impl LibraryManager {
             match self.index_pass(&mut given_up).await {
                 Ok(true) => {}
                 Ok(false) => {
-                    self.set_index_phase(None);
+                    self.set_index_state(given_up.reason().map_or(Ok(None), Err));
                     self.inner.index_wake.notified().await;
                 }
                 Err(e) => {
                     tracing::error!("library index: {e}");
-                    self.set_index_phase(None);
+                    self.set_index_state(Ok(None));
                     tokio::time::sleep(Duration::from_secs(30)).await;
                 }
             }
         }
     }
 
-    fn set_index_phase(&self, phase: Option<IndexPhase>) {
-        *self.inner.index_phase.write().expect("status lock") = phase;
+    fn set_index_state(&self, state: Result<Option<IndexPhase>, IndexStop>) {
+        *self.inner.index_state.write().expect("status lock") = state;
     }
 
     fn index_is_paused(&self) -> bool {
@@ -574,16 +622,10 @@ impl LibraryManager {
     /// Does the next piece of index work: every file waiting to be analyzed, or else the
     /// keyframes of the videos. `false`: nothing is left to do before the next scan. A pause
     /// ends it early. What it can't read for now goes into `given_up`, and what is in there
-    /// from the same scan isn't tried again.
+    /// isn't tried again before its library is scanned.
     async fn index_pass(&self, given_up: &mut GivenUp) -> Result<bool, DbError> {
         let db = &self.inner.db;
-        let scan = self.inner.scans.load(Ordering::SeqCst);
-        if given_up.scan != scan {
-            *given_up = GivenUp {
-                scan,
-                ..Default::default()
-            };
-        }
+        given_up.renew(self.inner.scans.lock().expect("scans lock").clone());
         if given_up.no_ffprobe {
             return Ok(false);
         }
@@ -595,10 +637,10 @@ impl LibraryManager {
                 return Ok(true);
             }
             let mut files = items::files_needing_probe(db, lib.id).await?;
-            files.retain(|f| !given_up.files.contains(&f.id));
+            files.retain(|f| !given_up.has(lib.id, f));
             if !files.is_empty() {
-                self.set_index_phase(Some(IndexPhase::Analyzing));
-                self.probe_files(files, true, given_up).await?;
+                self.set_index_state(Ok(Some(IndexPhase::Analyzing)));
+                self.probe_files(lib.id, files, true, given_up).await?;
                 if given_up.no_ffprobe {
                     return Ok(false);
                 }
@@ -610,7 +652,7 @@ impl LibraryManager {
         }
         for lib in &libs {
             for file in items::files_needing_keyframes(db, lib.id).await? {
-                if given_up.files.contains(&file.id) {
+                if given_up.has(lib.id, &file) {
                     continue;
                 }
                 // Files a scan just found are analyzed first: that's quick, and titles
@@ -620,8 +662,8 @@ impl LibraryManager {
                 {
                     return Ok(true);
                 }
-                self.set_index_phase(Some(IndexPhase::Keyframes));
-                self.index_keyframes(&file, given_up).await;
+                self.set_index_state(Ok(Some(IndexPhase::Keyframes)));
+                self.index_keyframes(lib.id, &file, given_up).await;
                 if given_up.no_ffprobe {
                     return Ok(false);
                 }
@@ -630,12 +672,13 @@ impl LibraryManager {
         Ok(false)
     }
 
-    /// Analyzes files with ffprobe, a few at a time, and stores what it finds, or that
+    /// Analyzes a library's files with ffprobe, a few at a time, and stores what it finds, or that
     /// ffprobe refused one. Files that failed for another reason stay waiting and go into
     /// `given_up`; when ffprobe can't be started, the rest isn't tried. `stop_on_pause`: a
     /// pause of the index ends it, leaving the rest waiting.
     async fn probe_files(
         &self,
+        library_id: i64,
         files: Vec<MediaFile>,
         stop_on_pause: bool,
         given_up: &mut GivenUp,
@@ -658,7 +701,7 @@ impl LibraryManager {
             };
             done?;
             if let Some(error) = self.store_probe(&file, &analysis).await? {
-                given_up.add(&file, error);
+                given_up.add(library_id, &file, error);
                 if given_up.no_ffprobe {
                     return Ok(());
                 }
@@ -751,7 +794,8 @@ impl LibraryManager {
         let mut given_up = GivenUp::default();
         for lib in libraries::list(&self.inner.db).await? {
             let files = items::files_needing_probe(&self.inner.db, lib.id).await?;
-            self.probe_files(files, false, &mut given_up).await?;
+            self.probe_files(lib.id, files, false, &mut given_up)
+                .await?;
             if given_up.no_ffprobe {
                 break;
             }
@@ -761,7 +805,7 @@ impl LibraryManager {
 
     /// Builds and stores one file's keyframe index, unless the index is paused meanwhile. A
     /// file that can't be opened, or an ffprobe that can't be started, goes into `given_up`.
-    async fn index_keyframes(&self, file: &MediaFile, given_up: &mut GivenUp) {
+    async fn index_keyframes(&self, library_id: i64, file: &MediaFile, given_up: &mut GivenUp) {
         let db = &self.inner.db;
         let has_video = items::streams(db, file.id)
             .await
@@ -780,7 +824,7 @@ impl LibraryManager {
                 Some(Ok(k)) => k,
                 Some(Err(e)) => {
                     if matches!(e, ProbeError::Spawn { .. }) || !can_be_opened(&file.path).await {
-                        given_up.add(file, &e);
+                        given_up.add(library_id, file, &e);
                         return;
                     }
                     tracing::warn!(path = %file.path, "keyframe extraction failed: {e}");

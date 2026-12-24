@@ -10,12 +10,12 @@ use truckbed_core::events::Event;
 use truckbed_core::model::Permission;
 use truckbed_db::libraries::{self, SaveError};
 use truckbed_library::IndexPhase as WorkerPhase;
-use truckbed_library::Phase;
+use truckbed_library::{IndexStop, Phase};
 
 use crate::dto::{
     CreateLibraryRequest, DirectoryEntry, DirectoryListing, DirectoryParams, IndexActivity,
-    IndexPhase, IndexState, LibraryActivity, LibraryDto, ScanParams, TaskDto, TaskPhase,
-    UpdateLibraryRequest,
+    IndexPhase, IndexState, IndexStopped, LibraryActivity, LibraryDto, ScanParams, TaskDto,
+    TaskPhase, UpdateLibraryRequest,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
@@ -275,6 +275,10 @@ async fn index_now(state: &AppState) -> ApiResult<IndexActivity> {
         phase: status.phase.map(|p| match p {
             WorkerPhase::Analyzing => IndexPhase::Analyzing,
             WorkerPhase::Keyframes => IndexPhase::Keyframes,
+        }),
+        stopped: status.stopped.filter(|_| left > 0).map(|s| match s {
+            IndexStop::FfprobeMissing => IndexStopped::FfprobeMissing,
+            IndexStop::FilesUnreadable => IndexStopped::FilesUnreadable,
         }),
         files: progress.files,
         analyzed: progress.analyzed,

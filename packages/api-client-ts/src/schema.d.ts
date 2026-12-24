@@ -3453,11 +3453,14 @@ export interface components {
             keyframes?: number | null;
             phase?: components["schemas"]["IndexPhase"] | null;
             state: components["schemas"]["IndexState"];
+            stopped?: components["schemas"]["IndexStopped"] | null;
         };
         /** @enum {string} */
         IndexPhase: "analyzing" | "keyframes";
         /** @enum {string} */
         IndexState: "running" | "paused" | "done";
+        /** @enum {string} */
+        IndexStopped: "ffprobeMissing" | "filesUnreadable";
         InviteCreated: {
             /** @description Why emailing it failed (the invite still works). */
             emailError?: string | null;

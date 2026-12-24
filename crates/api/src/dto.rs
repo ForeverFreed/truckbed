@@ -553,6 +553,9 @@ pub struct IndexActivity {
     pub state: IndexState,
     /// What it's reading files for right now.
     pub phase: Option<IndexPhase>,
+    /// Why it reads nothing although files are left (its state is `running`). It goes on
+    /// after the next scan. `None`: it didn't stop.
+    pub stopped: Option<IndexStopped>,
     /// Files in every library.
     pub files: u64,
     /// Files whose tracks are known (or that couldn't be read).
@@ -565,12 +568,22 @@ pub struct IndexActivity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum IndexState {
-    /// Reading files.
+    /// Reading files, or waiting to: see `stopped`.
     Running,
     /// An admin paused it; it stays paused until resumed.
     Paused,
     /// Every file is read.
     Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum IndexStopped {
+    /// ffprobe can't be started.
+    FfprobeMissing,
+    /// The files left can't be read for now: a disk is away, or ffprobe was stopped or took
+    /// too long.
+    FilesUnreadable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]

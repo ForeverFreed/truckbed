@@ -10497,6 +10497,17 @@
           },
           "state": {
             "$ref": "#/components/schemas/IndexState"
+          },
+          "stopped": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IndexStopped",
+                "description": "Why it reads nothing although files are left (its state is `running`). It goes on\nafter the next scan. `None`: it didn't stop."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10513,6 +10524,13 @@
           "running",
           "paused",
           "done"
+        ]
+      },
+      "IndexStopped": {
+        "type": "string",
+        "enum": [
+          "ffprobeMissing",
+          "filesUnreadable"
         ]
       },
       "InviteCreated": {
