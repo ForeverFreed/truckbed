@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
@@ -683,31 +683,50 @@ impl LibraryManager {
         stop_on_pause: bool,
         given_up: &mut GivenUp,
     ) -> Result<(), DbError> {
+        // Set to end early: what is in flight finishes, and the rest isn't started.
+        let stop = AtomicBool::new(false);
+        // Each file is analyzed and stored in its own future, and nothing else is awaited
+        // between their results: one that isn't polled could hold a database connection the
+        // others wait for.
         let mut results = futures::stream::iter(files)
-            .map(|file| async move {
-                let analysis = self.analysis(&file);
-                let probe = self.probe(&file, &analysis);
-                let done = if stop_on_pause {
-                    self.unless_paused(probe).await
-                } else {
-                    Some(probe.await)
-                };
-                (file, analysis, done)
+            .map(|file| {
+                let stop = &stop;
+                async move {
+                    if stop.load(Ordering::SeqCst) || (stop_on_pause && self.index_is_paused()) {
+                        return Ok(None);
+                    }
+                    let analysis = self.analysis(&file);
+                    let probe = self.probe(&file, &analysis);
+                    let done = if stop_on_pause {
+                        self.unless_paused(probe).await
+                    } else {
+                        Some(probe.await)
+                    };
+                    match done {
+                        Some(done) => done?,
+                        None => return Ok(None),
+                    }
+                    let failed = self.store_probe(&file, &analysis).await?.is_some();
+                    Ok(failed.then_some((file, analysis)))
+                }
             })
             .buffer_unordered(self.inner.options.probe_concurrency.max(1));
-        while let Some((file, analysis, done)) = results.next().await {
-            let Some(done) = done else {
-                return Ok(());
-            };
-            done?;
-            if let Some(error) = self.store_probe(&file, &analysis).await? {
-                given_up.add(library_id, &file, error);
-                if given_up.no_ffprobe {
-                    return Ok(());
+        let mut result = Ok(());
+        while let Some(failed) = results.next().await {
+            match failed {
+                Ok(Some((file, analysis))) => {
+                    if let Some(Some(Err(error))) = analysis.probed.get() {
+                        given_up.add(library_id, &file, error);
+                    }
                 }
+                Ok(None) => {}
+                Err(e) => result = Err(e),
+            }
+            if given_up.no_ffprobe || result.is_err() {
+                stop.store(true, Ordering::SeqCst);
             }
         }
-        Ok(())
+        result
     }
 
     /// The analysis of a file that is running now, or a new one.

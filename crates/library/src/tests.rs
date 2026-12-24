@@ -1187,3 +1187,19 @@ echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"}],"format"
     assert!(running.iter().all(|n| *n <= limit), "{running:?}");
     assert_eq!(f.analysis().await, (0, 0));
 }
+
+/// Files are analyzed and stored at the same time without waiting for each other, even with
+/// the one database connection these tests have.
+#[tokio::test]
+async fn analyses_do_not_block_each_other() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    for n in 0..60 {
+        f.add(&format!("Movie {n}.mkv"));
+    }
+    f.scan().await;
+    f.with_ffprobe(refusing_ffprobe())
+        .analyse_pending()
+        .await
+        .unwrap();
+    assert_eq!(f.analysis().await, (0, 60));
+}
