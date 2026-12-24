@@ -39,6 +39,7 @@ fn spec() -> SessionSpec {
         start_ms: 0,
         duration_ms: 600_000,
         keyframes_ms: None,
+        seeks_by_position: false,
         source_width: 1920,
         source_height: 1080,
         source_codec: "hevc".into(),

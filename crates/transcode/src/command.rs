@@ -342,6 +342,9 @@ pub struct JobSpec<'a> {
     pub job_id: u32,
     pub start_index: usize,
     pub start_ms: i64,
+    /// Re-encoded video: how far before the start to begin reading. Everything before the
+    /// start is decoded and dropped.
+    pub preroll_ms: i64,
     pub segment_secs: f64,
     pub source_width: u32,
     pub source_height: u32,
@@ -402,14 +405,12 @@ impl JobSpec<'_> {
             a.extend(self.encoder.input_args(target));
         }
         a.extend(strings(&INPUT_PROTOCOLS));
-        if self.start_ms > 0 {
+        let preroll_ms = if copy_video { 0 } else { self.preroll_ms };
+        let read_from = self.start_ms - preroll_ms;
+        if read_from > 0 {
             // Copy jobs seek just past the boundary keyframe so the demuxer doesn't go one
             // GOP back for a frame that's a millisecond earlier.
-            let at = if copy_video {
-                self.start_ms + 1
-            } else {
-                self.start_ms
-            };
+            let at = if copy_video { read_from + 1 } else { read_from };
             a.extend(["-ss".into(), secs(at)]);
             if copy_video {
                 a.push("-noaccurate_seek".into());
@@ -420,7 +421,7 @@ impl JobSpec<'_> {
             // The input seek lands on the keyframe before the start; decoded video is trimmed
             // to the start, but stream-copied audio would keep the packets in between (seconds
             // early, out of sync). Dropping everything before the start fixes that.
-            a.extend(["-ss".into(), "0".into()]);
+            a.extend(["-ss".into(), secs(preroll_ms)]);
         }
         a.extend(strings(&["-map_metadata", "-1", "-map_chapters", "-1"]));
 
@@ -449,7 +450,7 @@ impl JobSpec<'_> {
                         offset_ms: d.subtitle_offset_ms,
                     },
                     Burn::TextStream { .. } | Burn::TextFile { .. } => Overlay::Text {
-                        start_secs: self.start_ms as f64 / 1000.0,
+                        start_secs: read_from as f64 / 1000.0,
                         offset_ms: d.subtitle_offset_ms,
                     },
                 });
@@ -673,6 +674,7 @@ mod tests {
             job_id: 3,
             start_index: 2,
             start_ms: 12_000,
+            preroll_ms: 0,
             segment_secs: 6.0,
             keyframes: Keyframes::Fixed,
             source_width: 1920,
@@ -685,7 +687,7 @@ mod tests {
         };
         let s = joined(&spec);
         assert!(
-            s.contains("-protocol_whitelist file,pipe -ss 12.000 -i /m/a.mkv -ss 0 "),
+            s.contains("-protocol_whitelist file,pipe -ss 12.000 -i /m/a.mkv -ss 0.000 "),
             "{s}"
         );
         assert!(!s.contains("noaccurate"));
@@ -719,6 +721,7 @@ mod tests {
             job_id: 1,
             start_index: 2,
             start_ms: 20_875,
+            preroll_ms: 0,
             segment_secs: 6.0,
             keyframes: Keyframes::Fixed,
             source_width: 1920,
@@ -783,5 +786,18 @@ mod tests {
         assert!(s.contains(
             "[0:0]setpts=PTS+12.000/TB,subtitles=burn.ass:fontsdir=fonts,setpts=PTS-12.000/TB,format=yuv420p[vout]"
         ), "{s}");
+
+        // Reading from before the start: dropped from the output, and the subtitles follow
+        // the time reading starts at.
+        spec.preroll_ms = 2_500;
+        let s = joined(&spec);
+        assert!(s.contains("-ss 9.500 -i /m/a.mkv -ss 2.500 "), "{s}");
+        assert!(s.contains("setpts=PTS+9.500/TB,subtitles="), "{s}");
+        assert!(s.contains("-output_ts_offset 22.000 "), "{s}");
+        // From the very start of the file: nothing to seek to.
+        spec.preroll_ms = 12_000;
+        let s = joined(&spec);
+        assert!(s.contains("file,pipe -i /m/a.mkv -ss 12.000 "), "{s}");
+        assert!(s.contains("[0:0]subtitles=burn.ass"), "{s}");
     }
 }

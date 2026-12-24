@@ -11,6 +11,7 @@ mod direct_play;
 mod flows;
 mod history;
 mod items;
+mod keyframe_index;
 mod languages;
 mod limits;
 mod messages;

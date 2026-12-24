@@ -111,8 +111,10 @@ impl Prober {
         parse_probe(&output.stdout)
     }
 
-    /// Presentation times (ms) of every keyframe of the first video stream. Reads packet
-    /// headers only (no decoding), but it does read the whole file once.
+    /// Presentation times (ms) of every keyframe of the first video stream, counted from the
+    /// file's start time: ffmpeg seeks and writes on that timeline too, and files from discs
+    /// and broadcasts (MPEG-TS) rarely start at 0. Reads packet headers only (no decoding),
+    /// but it does read the whole file once.
     pub async fn keyframes(&self, path: &Path, timeout: Duration) -> Result<Vec<i64>, ProbeError> {
         let mut child = Command::new(&self.ffprobe)
             .args([
@@ -121,9 +123,9 @@ impl Prober {
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "packet=pts_time,flags",
+                "packet=pts_time,flags:format=start_time",
                 "-of",
-                "csv=print_section=0",
+                "csv",
             ])
             .args(INPUT_PROTOCOLS)
             .arg(path)
@@ -140,19 +142,20 @@ impl Prober {
         let read = async {
             let mut lines = BufReader::new(stdout).lines();
             let mut keyframes = Vec::new();
+            let mut start = 0.0;
             while let Some(line) = lines
                 .next_line()
                 .await
                 .map_err(|e| ProbeError::Parse(e.to_string()))?
             {
                 let mut parts = line.split(',');
-                let (Some(pts), Some(flags)) = (parts.next(), parts.next()) else {
-                    continue;
-                };
-                if flags.contains('K')
-                    && let Ok(seconds) = pts.parse::<f64>()
-                {
-                    keyframes.push((seconds * 1000.0).round() as i64);
+                match (parts.next(), parts.next(), parts.next()) {
+                    (Some("packet"), Some(pts), Some(flags)) if flags.contains('K') => {
+                        keyframes.extend(pts.parse::<f64>());
+                    }
+                    // After the packets; "N/A" when the file doesn't say.
+                    (Some("format"), Some(at), _) => start = at.parse::<f64>().unwrap_or(0.0),
+                    _ => {}
                 }
             }
             let status = child
@@ -162,6 +165,10 @@ impl Prober {
             if !status.success() {
                 return Err(ProbeError::Failed(format!("ffprobe exited with {status}")));
             }
+            let mut keyframes: Vec<i64> = keyframes
+                .into_iter()
+                .map(|at| ((at - start) * 1000.0).round() as i64)
+                .collect();
             keyframes.sort_unstable();
             keyframes.dedup();
             Ok(keyframes)
@@ -604,10 +611,22 @@ mod tests {
             .keyframes(&one, Duration::from_secs(60))
             .await
             .unwrap();
-        // Keyframe times are raw PTS: x264 with B-frames in MKV starts at ~21 ms, not 0.
-        // HLS segment alignment must use them relative to the stream's start time.
+        // x264 with B-frames in MKV starts at ~21 ms, after the sound.
         assert!(keyframes[0] < 100, "{keyframes:?}");
         assert!(keyframes.len() >= 2, "{keyframes:?}");
         assert!(keyframes.windows(2).all(|w| w[0] < w[1]));
+
+        // One clip with its first timestamp at 0, 1.4 s and 100 s has the same keyframes.
+        for clip in ["from-zero.mkv", "late-start.ts", "far-start.ts"] {
+            let keyframes = prober
+                .keyframes(&root.join("conversion").join(clip), Duration::from_secs(60))
+                .await
+                .unwrap();
+            assert_eq!(keyframes.len(), 6, "{clip}: {keyframes:?}");
+            for (i, at) in keyframes.iter().enumerate() {
+                let expected = i as i64 * 2000;
+                assert!((at - expected).abs() < 100, "{clip}: {keyframes:?}");
+            }
+        }
     }
 }

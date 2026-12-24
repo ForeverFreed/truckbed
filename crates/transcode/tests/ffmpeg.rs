@@ -112,6 +112,7 @@ fn spec(
         start_ms: 0,
         duration_ms: file.duration_ms.unwrap(),
         keyframes_ms: Some(keyframes),
+        seeks_by_position: decision::seeks_by_position(file.container.as_deref()),
         source_width: video.width.unwrap() as u32,
         source_height: video.height.unwrap() as u32,
         source_codec: video.codec.clone().unwrap(),
@@ -382,6 +383,131 @@ async fn aac_is_copied_out_of_mpeg_ts() {
             );
         }
         m.stop(&s.id).await;
+    }
+}
+
+/// The picture of the `conversion/*-start.ts` clips at `at_ms` on the playlist's timeline,
+/// small and gray. It's read from the clip they were copied from, which can be sought in.
+fn source_picture(at_ms: i64) -> Vec<u8> {
+    let path = sample("conversion/from-zero.mkv");
+    let out = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-ss",
+            &format!("{:.3}", at_ms as f64 / 1000.0),
+        ])
+        .arg("-i")
+        .arg(path)
+        .args(["-frames:v", "1", "-vf", "scale=96:54"])
+        .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        .output()
+        .unwrap();
+    assert_eq!(out.stdout.len(), 96 * 54, "no picture at {at_ms} ms");
+    out.stdout
+}
+
+/// A served segment is what the plan says: it starts at its time and shows the source's
+/// picture of that time rather than one from a segment before or after. Its sound may start up
+/// to half a second before the picture: MPEG-TS stores it ahead, and a job started by a seek
+/// copies all it finds there.
+fn assert_is_segment(what: &str, r: &Rendition, init: &Path, segment: &Path, i: usize) {
+    let at = r.plan.start_ms(i);
+    let what = format!("{what}: segment {i} of {}", r.id);
+    let got = start_of(init, segment);
+    assert!((got - at).abs() < 200, "{what} starts at {got}, not {at}");
+    let tracks = mp4::parse_init(&std::fs::read(init).unwrap());
+    let times = mp4::decode_times(&std::fs::read(segment).unwrap());
+    let sound = tracks.iter().find(|t| !t.is_video()).unwrap();
+    let (_, time) = times
+        .iter()
+        .find(|(id, _)| *id == sound.id)
+        .unwrap_or_else(|| panic!("{what} is silent"));
+    let heard = (time * 1000 / u64::from(sound.timescale)) as i64 - MEDIA_TIME_OFFSET_MS;
+    assert!(
+        (at - 500..at + 200).contains(&heard),
+        "{what}: sound from {heard}, picture from {at}"
+    );
+    let shown = gray_frame(init, segment, 0.2, "scale=96:54");
+    assert!(!shown.is_empty(), "{what} has no picture 0.2 s in");
+    let difference = |at_ms: i64| {
+        let source = source_picture(at_ms);
+        let sum: u64 = source
+            .iter()
+            .zip(&shown)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        sum as f64 / shown.len() as f64
+    };
+    let right = difference(at + 200);
+    for other in [at - 1800, at + 2200] {
+        if other >= 0 && other < r.plan.start_ms(r.plan.len() - 1) + 1000 {
+            let wrong = difference(other);
+            assert!(
+                right * 2.0 < wrong,
+                "{what} shows {other} ms ({wrong:.1}) as much as its own time ({right:.1})"
+            );
+        }
+    }
+}
+
+/// Files that start at 0 and files that don't: after a start, a seek, a quality switch and a
+/// segment made again, every segment is the part of the film the playlist says it is.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn the_timeline_holds_wherever_a_file_starts() {
+    let work = tempfile::tempdir().unwrap();
+    for clip in ["from-zero.mkv", "late-start.ts", "far-start.ts"] {
+        let path = sample("conversion").join(clip);
+        let (file, streams, keyframes) = probe(&path).await;
+        // Copied (a segment per keyframe, every 2 s), and converted in segments that start
+        // between keyframes, with and without knowing where those are.
+        for (mode, indexed, segments) in [
+            (PlayMode::Remux, true, 6),
+            (PlayMode::Transcode, true, 4),
+            (PlayMode::Transcode, false, 4),
+        ] {
+            let what = format!("{clip}, {mode:?}, indexed: {indexed}");
+            let m = deleting_manager_with(work.path(), Duration::from_secs(60), 3).await;
+            let req = Request {
+                has_keyframes: indexed,
+                force_transcode: mode == PlayMode::Transcode,
+                ..Default::default()
+            };
+            let caps = ClientCapabilities::default();
+            let d = decision::decide(&file, &streams, &caps, &req).unwrap();
+            assert_eq!(d.mode, mode, "{what}");
+            let mut sp = spec(&file, &streams, keyframes.clone(), d);
+            if !indexed {
+                sp.keyframes_ms = None;
+            }
+            // Started in the middle, then back to the start and through the whole clip, each
+            // segment in the other quality than the one before.
+            sp.start_ms = 9_100;
+            sp.duration_ms = 12_000;
+            let s = m.create(sp).await.unwrap();
+            let rs = [s.top().clone(), s.renditions()[1].clone()];
+            assert_eq!(s.plan.len(), segments, "{what}: {:?}", s.plan);
+            for i in [s.plan.index_at(9_100)].into_iter().chain(0..segments) {
+                let r = &rs[i % 2];
+                let init = r.init_segment().await.unwrap();
+                let segment = r
+                    .segment(i)
+                    .await
+                    .unwrap_or_else(|e| panic!("{what}: {i}: {e}"));
+                assert_is_segment(&what, r, &init, &segment, i);
+            }
+            // Long deleted by now, and made again.
+            let (r, last) = (&rs[0], segments - 1);
+            r.segment(last).await.unwrap();
+            wait_for_old_segments_to_go(r, last, Duration::from_secs(20)).await;
+            let init = r.init_segment().await.unwrap();
+            for i in [1, 0] {
+                let again = r.segment(i).await.unwrap();
+                assert_is_segment(&what, r, &init, &again, i);
+            }
+            m.stop_all().await;
+        }
     }
 }
 
@@ -1193,10 +1319,18 @@ fn long_clip(dir: &Path) -> PathBuf {
 }
 
 async fn deleting_manager(dir: &Path, rendition_idle: Duration) -> TranscodeManager {
+    deleting_manager_with(dir, rendition_idle, 2).await
+}
+
+async fn deleting_manager_with(
+    dir: &Path,
+    rendition_idle: Duration,
+    segment_secs: u32,
+) -> TranscodeManager {
     TranscodeManager::start(
         TranscodeConfig {
             work_dir: dir.to_path_buf(),
-            segment_secs: 2,
+            segment_secs,
             keep_behind: KEEP_BEHIND,
             throttle_ahead: THROTTLE_AHEAD,
             rendition_idle,

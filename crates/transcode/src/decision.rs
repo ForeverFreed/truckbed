@@ -230,6 +230,13 @@ pub fn container_name(format: &str, streams: &[MediaStream]) -> &'static str {
     }
 }
 
+/// Whether a seek in this container (an ffprobe format name) finds a position in the file
+/// rather than a keyframe: MPEG transport and program streams have no index. Video read from
+/// there has no picture until the next keyframe.
+pub fn seeks_by_position(format: Option<&str>) -> bool {
+    format.is_some_and(|f| f.split(',').any(|name| matches!(name, "mpegts" | "mpeg")))
+}
+
 /// Codecs that can go into fMP4 HLS segments as they are.
 fn copyable_video(codec: &str) -> bool {
     matches!(codec, "h264" | "hevc" | "av1")
@@ -987,6 +994,15 @@ mod tests {
             ),
             Err(DecisionError::UnsupportedSubtitle)
         );
+    }
+
+    #[test]
+    fn mpeg_streams_have_no_index() {
+        assert!(seeks_by_position(Some("mpegts")) && seeks_by_position(Some("mpeg")));
+        for other in ["matroska,webm", "mov,mp4,m4a,3gp,3g2,mj2", "avi"] {
+            assert!(!seeks_by_position(Some(other)), "{other}");
+        }
+        assert!(!seeks_by_position(None));
     }
 
     #[test]

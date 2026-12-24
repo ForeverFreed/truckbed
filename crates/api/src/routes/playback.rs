@@ -379,6 +379,7 @@ pub async fn start_playback(
             start_ms: req.start_ms.clamp(0, duration_ms),
             duration_ms,
             keyframes_ms: keyframes,
+            seeks_by_position: decision::seeks_by_position(file.container.as_deref()),
             source_width: video.and_then(|v| v.width).unwrap_or(0).max(0) as u32,
             source_height: video.and_then(|v| v.height).unwrap_or(0).max(0) as u32,
             source_codec: video.and_then(|v| v.codec.clone()).unwrap_or_default(),

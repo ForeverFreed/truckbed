@@ -151,6 +151,9 @@ pub struct SessionSpec {
     pub duration_ms: i64,
     /// Source keyframes (ms), required when video is copied.
     pub keyframes_ms: Option<Vec<i64>>,
+    /// A seek in the source finds a position in the file, not a keyframe
+    /// ([`crate::decision::seeks_by_position`]).
+    pub seeks_by_position: bool,
     pub source_width: u32,
     pub source_height: u32,
     /// Video codec (ffprobe name) and bit depth of the source.
@@ -286,6 +289,21 @@ impl Failures {
     }
 }
 
+/// How far before `start_ms` to start reading a file whose seeks land between keyframes, so
+/// there is a picture from the start on: a little before the last of `keyframes` (ascending)
+/// up to there, or far enough for most files when they aren't known.
+fn preroll_ms(keyframes: &[i64], start_ms: i64) -> i64 {
+    const UNKNOWN: i64 = 10_000;
+    /// Decode times, which such a seek goes by, sit some frames before presentation times.
+    const MARGIN: i64 = 200;
+    let before = match keyframes.partition_point(|k| *k <= start_ms) {
+        0 if keyframes.is_empty() => UNKNOWN,
+        0 => start_ms,
+        n => start_ms - keyframes[n - 1] + MARGIN,
+    };
+    before.min(start_ms)
+}
+
 /// Which of a rendition's `ready` segments to delete. Kept is what overlaps the time from
 /// `keep_behind` before `position_ms` (the start of the segment last asked for) to `ahead`
 /// after it, or to the job's `frontier` where that is further. Times are looked up in
@@ -339,6 +357,8 @@ pub struct Rendition {
     /// manager): a 4K tone-mapped rendition known to run at 0.4x is flagged before it runs.
     speeds: Arc<StdMutex<HashMap<String, f64>>>,
     input: PathBuf,
+    /// Set where a seek lands between keyframes: the source's keyframes (ms), as far as known.
+    positioned: Option<Arc<[i64]>>,
     dir: PathBuf,
     config: TranscodeConfig,
     /// Current encoder. If it fails before producing anything it is switched to its own
@@ -646,13 +666,18 @@ impl Rendition {
         let id = st.next_job;
         st.next_job += 1;
         let encoder = self.encoder();
+        let start_ms = self.plan.start_ms(index);
         let spec = JobSpec {
             input: &self.input,
             decision: &self.decision,
             encoder: encoder.as_ref(),
             job_id: id,
             start_index: index,
-            start_ms: self.plan.start_ms(index),
+            start_ms,
+            preroll_ms: self
+                .positioned
+                .as_deref()
+                .map_or(0, |keyframes| preroll_ms(keyframes, start_ms)),
             segment_secs: f64::from(self.config.segment_secs),
             source_width: self.source_width,
             source_height: self.source_height,
@@ -1474,6 +1499,9 @@ impl TranscodeManager {
         // Absolute: jobs run with the rendition folder as their working directory.
         let root = std::path::absolute(&config.work_dir)?.join(format!("session-{id}"));
         let position = Arc::new(AtomicUsize::new(plan.index_at(spec.start_ms.max(0))));
+        let positioned: Option<Arc<[i64]>> = spec
+            .seeks_by_position
+            .then(|| spec.keyframes_ms.as_deref().unwrap_or_default().into());
         let session_access = Arc::new(StdMutex::new(Instant::now()));
         let mut renditions = Vec::with_capacity(decisions.len());
         for (i, decision) in decisions.into_iter().enumerate() {
@@ -1520,6 +1548,7 @@ impl TranscodeManager {
                 session_access: session_access.clone(),
                 speeds: self.0.speeds.clone(),
                 input: spec.input.clone(),
+                positioned: positioned.clone(),
                 dir,
                 config: config.clone(),
                 encoder: StdMutex::new(self.0.encoder.clone()),
@@ -1779,6 +1808,21 @@ mod tests {
     }
 
     #[test]
+    fn reading_starts_before_the_last_keyframe() {
+        let keyframes = [23, 2023, 4023];
+        assert_eq!(preroll_ms(&keyframes, 3000), 1177);
+        assert_eq!(preroll_ms(&keyframes, 4023), 200);
+        assert_eq!(preroll_ms(&keyframes, 9000), 5177);
+        // Never before the start of the file.
+        assert_eq!(preroll_ms(&keyframes, 100), 100);
+        assert_eq!(preroll_ms(&keyframes, 10), 10);
+        // Keyframes that aren't known.
+        assert_eq!(preroll_ms(&[], 30_000), 10_000);
+        assert_eq!(preroll_ms(&[], 6_000), 6_000);
+        assert_eq!(preroll_ms(&[], 0), 0);
+    }
+
+    #[test]
     fn failures_are_retried_twice_a_minute() {
         let start = Instant::now();
         let at = |secs| start + Duration::from_secs(secs);
@@ -1859,6 +1903,7 @@ mod tests {
                 start_ms: 0,
                 duration_ms: 600_000,
                 keyframes_ms: None,
+                seeks_by_position: false,
                 source_width: 1280,
                 source_height: 720,
                 source_codec: "h264".into(),
