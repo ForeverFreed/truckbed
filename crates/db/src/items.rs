@@ -1589,6 +1589,7 @@ async fn upsert_file_on(
             sqlx::query(
                 "UPDATE media_files SET item_id = ?, size = ?, mtime_ms = ?, missing_since = NULL,
                     probed_at    = CASE WHEN ? THEN NULL ELSE probed_at END,
+                    probe_error  = CASE WHEN ? THEN NULL ELSE probe_error END,
                     keyframes    = CASE WHEN ? THEN NULL ELSE keyframes END,
                     keyframes_at = CASE WHEN ? THEN NULL ELSE keyframes_at END,
                     updated_at = ?
@@ -1597,6 +1598,7 @@ async fn upsert_file_on(
             .bind(item_id)
             .bind(size)
             .bind(mtime_ms)
+            .bind(changed)
             .bind(changed)
             .bind(changed)
             .bind(changed)
@@ -1857,7 +1859,8 @@ pub async fn probe_error_count(db: &Db, library_id: i64) -> Result<u64> {
     Ok(count.max(0) as u64)
 }
 
-/// Records that probing failed, so the file isn't retried until it changes.
+/// Records that ffprobe refused the file, so it isn't retried until it changes or
+/// [`clear_probe_errors`] is called.
 pub async fn set_probe_error(db: &Db, file_id: i64, error: &str) -> Result<()> {
     sqlx::query(
         "UPDATE media_files SET probed_at = ?, probe_error = ?, updated_at = ? WHERE id = ?",
@@ -1866,6 +1869,19 @@ pub async fn set_probe_error(db: &Db, file_id: i64, error: &str) -> Result<()> {
     .bind(error)
     .bind(now_ms())
     .bind(file_id)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// Makes the files of a library that ffprobe refused wait to be analyzed again.
+pub async fn clear_probe_errors(db: &Db, library_id: i64) -> Result<()> {
+    sqlx::query(
+        "UPDATE media_files SET probed_at = NULL, probe_error = NULL, probe_metadata_at = NULL
+         WHERE probe_error IS NOT NULL
+           AND item_id IN (SELECT id FROM items WHERE library_id = ?)",
+    )
+    .bind(library_id)
     .execute(db.pool())
     .await?;
     Ok(())
@@ -3234,8 +3250,12 @@ mod tests {
 
         let (_, change) = upsert_file(&db, item, "/m/a.mkv", 100, 1).await.unwrap();
         assert_eq!(change, FileChange::Unchanged);
+        set_probe_error(&db, file, "refused").await.unwrap();
+        assert_eq!(probe_error_count(&db, lib).await.unwrap(), 1);
         let (_, change) = upsert_file(&db, item, "/m/a.mkv", 101, 2).await.unwrap();
         assert_eq!(change, FileChange::Modified);
+        let changed = super::file(&db, file).await.unwrap().unwrap();
+        assert_eq!((changed.probed_at, changed.probe_error), (None, None));
         assert!(
             keyframes(&db, file).await.unwrap().is_none(),
             "change resets keyframes"

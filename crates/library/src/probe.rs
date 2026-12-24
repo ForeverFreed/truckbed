@@ -25,10 +25,22 @@ pub enum ProbeError {
     },
     #[error("ffprobe timed out after {0:?}")]
     Timeout(Duration),
+    #[error("ffprobe was stopped before it finished ({0})")]
+    Stopped(std::process::ExitStatus),
     #[error("ffprobe failed: {0}")]
     Failed(String),
     #[error("unreadable ffprobe output: {0}")]
     Parse(String),
+}
+
+impl ProbeError {
+    /// Whether ffprobe ran and refused the file. The other failures say nothing about it.
+    pub fn is_refusal(&self) -> bool {
+        match self {
+            Self::Failed(_) | Self::Parse(_) => true,
+            Self::Spawn { .. } | Self::Timeout(_) | Self::Stopped(_) => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +98,10 @@ impl Prober {
                 path: self.ffprobe.clone(),
                 source,
             })?;
+        if output.status.code().is_none() {
+            // Killed by a signal: a server shutting down, or out of memory.
+            return Err(ProbeError::Stopped(output.status));
+        }
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(ProbeError::Failed(

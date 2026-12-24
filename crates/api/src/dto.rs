@@ -512,7 +512,8 @@ pub struct UpdateLibraryRequest {
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
 pub struct ScanParams {
-    /// Re-fetch metadata for every item, not just new ones.
+    /// Re-fetch metadata for every item, not just new ones, and analyze the files again that
+    /// couldn't be.
     #[serde(default)]
     pub refresh_metadata: bool,
 }
@@ -1148,7 +1149,7 @@ pub struct MediaFileDto {
     pub container: Option<String>,
     pub duration_ms: Option<i64>,
     pub bitrate: Option<i64>,
-    /// Set when ffprobe couldn't read the file.
+    /// Set when ffprobe refused the file.
     pub probe_error: Option<String>,
     pub streams: Vec<StreamDto>,
     pub external_subtitles: Vec<ExternalSubtitleDto>,

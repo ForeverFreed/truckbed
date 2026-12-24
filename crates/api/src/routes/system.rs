@@ -75,7 +75,7 @@ pub async fn problems(
             }
         }
         // What the last scan couldn't read or look up (the next clean scan clears it), and
-        // files the index couldn't analyze (until they change).
+        // files ffprobe refused (until they change, or a scan refreshes all metadata).
         let failures = lib.last_scan_failures
             + items::probe_error_count(&state.db, lib.id)
                 .await

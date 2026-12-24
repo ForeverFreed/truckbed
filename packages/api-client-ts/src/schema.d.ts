@@ -3807,7 +3807,7 @@ export interface components {
              *     file details).
              */
             path?: string | null;
-            /** @description Set when ffprobe couldn't read the file. */
+            /** @description Set when ffprobe refused the file. */
             probeError?: string | null;
             /**
              * Format: int64
@@ -6458,7 +6458,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description This client can't play the file */
+            /** @description This client can't play the file; `not_analysed`: the server can't read it */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6476,7 +6476,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Too many videos are being converted, of this encoder kind on the server or by this user */
+            /** @description Too many videos are being converted, of this encoder kind on the server or by this user; `analysis_unavailable`: the file hasn't been analyzed yet and can't be for now (its disk is away, or ffprobe doesn't run) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6852,7 +6852,10 @@ export interface operations {
     scan_all: {
         parameters: {
             query?: {
-                /** @description Re-fetch metadata for every item, not just new ones. */
+                /**
+                 * @description Re-fetch metadata for every item, not just new ones, and analyze the files again that
+                 *     couldn't be.
+                 */
                 refreshMetadata?: boolean;
             };
             header?: never;
@@ -7227,7 +7230,10 @@ export interface operations {
     scan_library: {
         parameters: {
             query?: {
-                /** @description Re-fetch metadata for every item, not just new ones. */
+                /**
+                 * @description Re-fetch metadata for every item, not just new ones, and analyze the files again that
+                 *     couldn't be.
+                 */
                 refreshMetadata?: boolean;
             };
             header?: never;

@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(unix)]
+use std::time::Duration;
 
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, ItemKind, LibraryAccess, LibraryKind};
@@ -22,7 +24,61 @@ struct Fixture {
     user: i64,
 }
 
+/// Stands in for an ffprobe that runs and refuses every file: this test binary, which exits
+/// with an error for options it doesn't know.
+pub(crate) fn refusing_ffprobe() -> String {
+    std::env::current_exe()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Writes a shell script to stand in for ffprobe. A shell of its own writes it: a file this
+/// process had open for writing could still be open in a child another test is starting, and
+/// can't be run until it isn't.
+#[cfg(unix)]
+fn ffprobe_script(dir: &Path, script: &str) -> String {
+    let path = dir.join("ffprobe");
+    let status = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$0\" && chmod 755 \"$0\"",
+        ])
+        .arg(&path)
+        .arg(script)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    path.to_string_lossy().into_owned()
+}
+
 impl Fixture {
+    /// A manager over the same library that runs `ffprobe`.
+    fn with_ffprobe(&self, ffprobe: impl Into<String>) -> LibraryManager {
+        LibraryManager::new(
+            self.db.clone(),
+            EventBus::default(),
+            ScanOptions {
+                ffprobe_path: ffprobe.into(),
+                ..Default::default()
+            },
+            Arc::new(NoMetadata),
+        )
+    }
+
+    /// `(files waiting to be analyzed, files that ffprobe refused)`.
+    async fn analysis(&self) -> (usize, u64) {
+        (
+            items::files_needing_probe(&self.db, self.library)
+                .await
+                .unwrap()
+                .len(),
+            items::probe_error_count(&self.db, self.library)
+                .await
+                .unwrap(),
+        )
+    }
+
     /// A library over an empty folder, and an account to watch it with.
     async fn new(kind: LibraryKind) -> Self {
         let dir = tempfile::tempdir().unwrap();
@@ -558,4 +614,111 @@ async fn an_item_that_is_still_found_is_not_taken_over() {
     assert_eq!(f.item_of(&b).await, alien);
     assert_ne!(f.item_of(&a).await, alien);
     assert_eq!(f.watched(alien).await, state);
+}
+
+#[tokio::test]
+async fn an_ffprobe_that_does_not_start_stores_nothing() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    f.add(ALIEN);
+    f.add(BRAZIL);
+    f.scan().await;
+    f.with_ffprobe("/nonexistent/ffprobe")
+        .analyse_pending()
+        .await
+        .unwrap();
+    assert_eq!(f.analysis().await, (2, 0), "both still wait");
+
+    // Fixed, it reads what waited.
+    #[cfg(unix)]
+    {
+        let bin = tempfile::tempdir().unwrap();
+        let working = ffprobe_script(
+            bin.path(),
+            r#"echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"}],"format":{"format_name":"matroska","duration":"60.0"}}'"#,
+        );
+        f.with_ffprobe(working).analyse_pending().await.unwrap();
+        assert_eq!(f.analysis().await, (0, 0));
+        let alien = f.item_of(ALIEN).await;
+        let files = items::files_for_item(&f.db, alien).await.unwrap();
+        assert_eq!(files[0].duration_ms, Some(60_000));
+    }
+}
+
+#[tokio::test]
+async fn a_refused_file_is_tried_again_when_all_metadata_is_refreshed() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    f.add(ALIEN);
+    f.scan().await;
+    f.with_ffprobe(refusing_ffprobe())
+        .analyse_pending()
+        .await
+        .unwrap();
+    assert_eq!(f.analysis().await, (0, 1), "ffprobe's verdict is stored");
+    f.scan().await;
+    assert_eq!(f.analysis().await, (0, 1), "and holds");
+    f.manager.scan(f.library, true).await.unwrap();
+    assert_eq!(f.analysis().await, (1, 0));
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_opened_is_not_refused() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    f.add(ALIEN);
+    f.scan().await;
+    // The disk goes away between the scan and the analysis.
+    f.remove(ALIEN);
+    f.with_ffprobe(refusing_ffprobe())
+        .analyse_pending()
+        .await
+        .unwrap();
+    assert_eq!(f.analysis().await, (1, 0));
+}
+
+/// The index worker tries a file that fails for now once per scan, and is idle in between.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_that_fails_for_now_is_tried_once_per_scan() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    f.add(ALIEN);
+    f.add(BRAZIL);
+    // Notes each run, then is killed before it says anything about the file.
+    let bin = tempfile::tempdir().unwrap();
+    let ffprobe = ffprobe_script(bin.path(), "echo run >> \"$0.log\"; kill -9 $$");
+    let runs = || {
+        std::fs::read_to_string(bin.path().join("ffprobe.log"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    // Paused until the first scan is done, so no pass of the worker overlaps it.
+    f.manager.set_index_paused(true).await.unwrap();
+    f.manager = LibraryManager::start(
+        f.db.clone(),
+        EventBus::default(),
+        ScanOptions {
+            ffprobe_path: ffprobe,
+            ..Default::default()
+        },
+        Arc::new(NoMetadata),
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !f.manager.index_status().paused {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the worker never read that it's paused");
+    for expected in [2, 4, 6] {
+        f.scan().await;
+        f.manager.set_index_paused(false).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while runs() < expected || f.manager.index_status().phase.is_some() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{} runs of ffprobe, expected {expected}", runs()));
+        assert_eq!(runs(), expected);
+    }
+    assert_eq!(f.analysis().await, (2, 0));
 }

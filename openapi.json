@@ -1435,7 +1435,7 @@
             }
           },
           "422": {
-            "description": "This client can't play the file",
+            "description": "This client can't play the file; `not_analysed`: the server can't read it",
             "content": {
               "application/json": {
                 "schema": {
@@ -1455,7 +1455,7 @@
             }
           },
           "503": {
-            "description": "Too many videos are being converted, of this encoder kind on the server or by this user",
+            "description": "Too many videos are being converted, of this encoder kind on the server or by this user; `analysis_unavailable`: the file hasn't been analyzed yet and can't be for now (its disk is away, or ffprobe doesn't run)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1964,7 +1964,7 @@
           {
             "name": "refreshMetadata",
             "in": "query",
-            "description": "Re-fetch metadata for every item, not just new ones.",
+            "description": "Re-fetch metadata for every item, not just new ones, and analyze the files again that\ncouldn't be.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -2746,7 +2746,7 @@
           {
             "name": "refreshMetadata",
             "in": "query",
-            "description": "Re-fetch metadata for every item, not just new ones.",
+            "description": "Re-fetch metadata for every item, not just new ones, and analyze the files again that\ncouldn't be.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -11442,7 +11442,7 @@
               "string",
               "null"
             ],
-            "description": "Set when ffprobe couldn't read the file."
+            "description": "Set when ffprobe refused the file."
           },
           "size": {
             "type": [

@@ -663,6 +663,48 @@ mod tests {
         db.close().await;
     }
 
+    /// The probe error migration (0025) makes every file with a stored error wait to be
+    /// analyzed again, and leaves the analyzed ones as they are.
+    #[tokio::test]
+    async fn files_with_a_stored_probe_error_wait_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truckbed.db");
+        let old = create_before(&path, 25).await;
+        for statement in [
+            "INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (1, 'Films', 'movies', 1, 1)",
+            "INSERT INTO items (id, library_id, kind, identity, title, sort_title, created_at, updated_at)
+             VALUES (1, 1, 'movie', 'a', 'A', 'a', 1, 1)",
+            "INSERT INTO media_files (id, item_id, path, size, mtime_ms, probed_at, probe_error,
+                 probe_metadata_at, created_at, updated_at) VALUES
+                (1, 1, '/a.mkv', 1, 1, 5, NULL, 5, 1, 1),
+                (2, 1, '/b.mkv', 1, 1, 6, 'cannot run ffprobe', NULL, 1, 1),
+                (3, 1, '/c.mkv', 1, 1, 7, 'ffprobe timed out', 3, 1, 1)",
+        ] {
+            sqlx::query(statement).execute(&old).await.unwrap();
+        }
+        old.close().await;
+
+        let db = Db::open(&path).await.unwrap();
+        type Row = (i64, Option<i64>, Option<String>, Option<i64>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT id, probed_at, probe_error, probe_metadata_at FROM media_files ORDER BY id",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (1, Some(5), None, Some(5)),
+                (2, None, None, None),
+                (3, None, None, None)
+            ]
+        );
+        let waiting = items::files_needing_probe(&db, 1).await.unwrap();
+        assert_eq!(waiting.iter().map(|f| f.id).collect::<Vec<_>>(), [2, 3]);
+        db.close().await;
+    }
+
     /// Deleting a parent row makes SQLite look up its child rows by the foreign-key column,
     /// which scans the whole child table unless an index starts with that column.
     #[tokio::test]
