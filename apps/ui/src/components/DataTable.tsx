@@ -43,6 +43,8 @@ export type Column<T> = {
   required?: boolean;
   /** The first column's is in a link where rows open a page: no links or buttons in it. */
   render: (row: T) => ReactNode;
+  /** The first column's controls where rows open a page (a menu button, say): beside its link. */
+  actions?: (row: T) => ReactNode;
 };
 
 /** The widest a column can be dragged or keyed to, in px. */
@@ -338,12 +340,19 @@ export function DataTable<T>({
                   </div>
                 )}
                 {shown.map((c, i) => (
-                  <div key={c.id} role={cell} className={cx(s.cell, i === 0 && to !== undefined && s.linkCell, c.align === "end" && s.end, c.mono && s.mono)}>
+                  <div
+                    key={c.id}
+                    role={cell}
+                    className={cx(s.cell, i === 0 && to !== undefined && s.linkCell, i === 0 && to !== undefined && c.actions && s.actionsCell, c.align === "end" && s.end, c.mono && s.mono)}
+                  >
                     {i === 0 && to !== undefined ? (
-                      // The row is the tab stop; a plain click is the row's too, as it may select.
-                      <Link to={to} tabIndex={-1} className={s.rowLink} data-row-link="" onClick={(e) => (e.ctrlKey || e.metaKey ? e.stopPropagation() : e.preventDefault())}>
-                        {c.render(row)}
-                      </Link>
+                      <>
+                        {/* The row is the tab stop; a plain click is the row's too, as it may select. */}
+                        <Link to={to} tabIndex={-1} className={s.rowLink} data-row-link="" onClick={(e) => (e.ctrlKey || e.metaKey ? e.stopPropagation() : e.preventDefault())}>
+                          {c.render(row)}
+                        </Link>
+                        {c.actions?.(row)}
+                      </>
                     ) : (
                       c.render(row)
                     )}

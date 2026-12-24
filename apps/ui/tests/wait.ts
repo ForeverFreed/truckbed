@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * Waits for the page instead of for a fixed time, so the tests neither waste time on a fast
@@ -46,4 +46,13 @@ export async function idle(page: Page) {
         requestAnimationFrame(() => requestAnimationFrame(() => requestIdleCallback(() => resolve())));
       }),
   );
+}
+
+/**
+ * A dialog, sheet or menu is open and has taken focus: from then on Esc, Back and a press
+ * outside are its own. A key pressed in the frame before closes what is under it instead.
+ */
+export async function opened(overlay: Locator) {
+  await expect(overlay).toBeVisible();
+  await expect.poll(() => overlay.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 }

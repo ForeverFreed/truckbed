@@ -14,13 +14,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A playback's title, then the menu with what can be done with it. */
-.playback {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
+/* The menu with what can be done with a playback, beside its title. */
 .playbackMenu {
   flex: none;
 }

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { signIn, signInAs } from "./fixtures";
 import { saveBar } from "./settings";
-import { idle, settled } from "./wait";
+import { idle, opened, settled } from "./wait";
 
 /**
  * Where focus goes when a dialog closes (DESIGN.md §6.7, §12.4): back to what opened it, however
@@ -132,7 +132,7 @@ test("a dialog over a dialog gives focus back one step at a time", async ({ page
   await browse.focus();
   await page.keyboard.press("Enter");
   const inner = page.getByRole("dialog", { name: "Choose a folder" });
-  await expect(inner).toBeVisible();
+  await opened(inner);
   await page.keyboard.press("Escape");
   await expect(inner).toHaveCount(0);
   await expect(browse).toBeFocused();

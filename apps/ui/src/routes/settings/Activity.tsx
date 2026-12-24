@@ -81,19 +81,17 @@ export default function Activity() {
     {
       id: "what",
       label: t("activity.colWhat"),
-      width: phone ? 180 : 200,
+      width: 180,
       required: true,
-      // Next to the title, so what can be done is on screen whatever columns follow.
       render: (x) => (
-        <span className={s.playback}>
-          <span className={s.truncate} title={titleOf(x)}>
-            {titleOf(x)}
-          </span>
-          <PlaybackMenu session={x} onMessage={() => setMessaging(x)} onStop={() => setStopping(x)} />
+        <span className={s.truncate} title={titleOf(x)}>
+          {titleOf(x)}
         </span>
       ),
+      // Next to the title, so what can be done is on screen whatever columns follow.
+      actions: (x) => <PlaybackMenu session={x} onMessage={() => setMessaging(x)} onStop={() => setStopping(x)} />,
     },
-    { id: "who", label: t("activity.colWho"), width: 130, render: (x) => x.username ?? "" },
+    { id: "who", label: t("activity.colWho"), width: 120, render: (x) => x.username ?? "" },
     { id: "state", label: t("admin.activity.colState"), width: 120, render: (x) => <Badge tone={STATES[x.state].tone}>{t(STATES[x.state].label)}</Badge> },
     {
       id: "network",
@@ -132,7 +130,7 @@ export default function Activity() {
     {
       id: "how",
       label: t("activity.colHow"),
-      width: 170,
+      width: 160,
       render: (x) =>
         x.mode === "direct"
           ? t("activity.direct")

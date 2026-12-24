@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
 import { openPlayer, setUp, signIn } from "./fixtures";
-import { idle, settled } from "./wait";
+import { idle, opened, settled } from "./wait";
 
 /**
  * Touch (DESIGN.md §12.2) on a phone (the xs tier: touch, coarse pointer): pull-to-refresh,
@@ -279,7 +279,7 @@ test("a tap on the picture plays and pauses nothing; a mouse click on it does", 
   // A tap beside an open menu closes the menu and nothing else.
   await page.getByRole("button", { name: "Quality" }).tap();
   const sheet = page.getByRole("dialog", { name: "Quality" });
-  await expect(sheet).toBeVisible();
+  await opened(sheet);
   await touch(page, { x: middle.x, y: 150 });
   await expect(sheet).toHaveCount(0);
   await shown();

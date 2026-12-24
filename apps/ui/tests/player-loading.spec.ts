@@ -151,12 +151,17 @@ test("a title that is gone says so, with Back and no Try again", async ({ page }
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("Play while the server can't be reached says so, and plays when it's back", async ({ page }, info) => {
-  await atMovie(page, info, "offline");
+test("a player opened while the server can't be reached says so, and plays when it's back", async ({ page }, info) => {
+  const movie = await atMovie(page, info, "offline");
   await page.route("**/health", (route) => route.abort("connectionrefused"));
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
   await expect(page.getByText("Can't reach the server. Retrying…")).toBeVisible();
-  await play(page);
+  // Play is off while the server is away: the player is reached by its address, as Forward does.
+  await page.evaluate((id) => {
+    history.pushState({ ...(history.state as object), idx: 2, key: "player" }, "", `/play/${id}`);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }, movie);
+  await expect(page).toHaveURL(/\/play\/\d+/);
   await expect(page.getByRole("status").filter({ hasText: "Can't reach the server. Retrying…" })).toBeVisible();
   await expect(page.getByText(GONE)).toHaveCount(0);
   await expect(backButton(page)).toBeVisible();

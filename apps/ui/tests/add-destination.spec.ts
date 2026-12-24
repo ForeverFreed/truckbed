@@ -87,5 +87,6 @@ test("a destination that couldn't be added is said after its dialog closed, and 
   create.release(refuse(500, "internal", "disk on fire"));
   await expect(page.getByRole("region", { name: /^Notifications/ }).getByRole("listitem").filter({ hasText: "The server ran into a problem." })).toBeVisible();
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Attic");
-  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  // The form's own error region is there all the time, with nothing in it.
+  await expect(dialog.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
 });

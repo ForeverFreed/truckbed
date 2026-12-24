@@ -200,7 +200,8 @@ test("a library the server refuses is said in its dialog, which keeps what was t
   await dialog.getByLabel("Name", { exact: true }).fill("Films");
   await dialog.getByLabel("Folder 1").fill("/media/films");
   await dialog.getByRole("button", { name: "Add and scan" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("`/media/films` doesn't exist");
+  // The form's own error region is there too, empty: the refusal is at the folders.
+  await expect(dialog.getByRole("alert").filter({ hasText: /\S/ })).toContainText("`/media/films` doesn't exist");
   await expect(dialog.getByLabel("Folder 1")).toHaveValue("/media/films");
   await expect(toast(page, /doesn't exist/)).toHaveCount(0);
 });

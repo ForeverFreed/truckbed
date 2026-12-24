@@ -184,6 +184,18 @@
   overflow: visible;
 }
 
+/* With controls beside the link: the link takes the room they leave. */
+.actionsCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.actionsCell > .rowLink {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
 .rowLink {
   display: block;
   overflow: hidden;
