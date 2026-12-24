@@ -682,6 +682,16 @@ async fn subtitles_convert_to_webvtt() {
             .contains("Café crème")
     );
 
+    // UTF-16, which ffmpeg turns into UTF-8 by itself.
+    for (name, expect) in [("utf16le", "Привет, 你好"), ("utf16be", "Καλημέρα")] {
+        let input = sample("conversion").join(format!("{name}.srt"));
+        convert("ffmpeg", &input, None, Target::WebVtt, &vtt(name), t)
+            .await
+            .unwrap();
+        let text = std::fs::read_to_string(vtt(name)).unwrap();
+        assert!(text.contains(expect), "{name}: {text}");
+    }
+
     // Failures don't leave partial files behind.
     let err = convert("ffmpeg", &one, Some(0), Target::WebVtt, &vtt("video"), t).await;
     assert!(err.is_err());

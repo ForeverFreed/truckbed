@@ -260,6 +260,14 @@ pub async fn convert_cached(
     .await
 }
 
+/// The encoding ffmpeg must be told an external subtitle file is in; `None` for the ones it
+/// reads by itself: UTF-8, and UTF-16 with a byte-order mark, which it turns into UTF-8 before
+/// it would apply a declared encoding on top. Anything else is most often Windows-1252.
+fn declared_encoding(text: &[u8]) -> Option<&'static str> {
+    let utf16 = text.starts_with(&[0xFF, 0xFE]) || text.starts_with(&[0xFE, 0xFF]);
+    (!utf16 && std::str::from_utf8(text).is_err()).then_some("WINDOWS-1252")
+}
+
 /// Target of a [`convert`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -302,11 +310,9 @@ pub async fn convert(
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"]);
     if stream.is_none() && target != Target::Sup {
-        // External files from the wild: not UTF-8 is most often Windows-1252.
         let bytes = tokio::fs::read(input).await?;
-        let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-        if std::str::from_utf8(text).is_err() {
-            cmd.args(["-sub_charenc", "WINDOWS-1252"]);
+        if let Some(encoding) = declared_encoding(&bytes) {
+            cmd.args(["-sub_charenc", encoding]);
         }
     }
     cmd.args(INPUT_PROTOCOLS).arg("-i").arg(input);
@@ -461,6 +467,15 @@ mod tests {
         follower().await.unwrap();
         assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 2);
         assert!(!IN_FLIGHT.contains(out));
+    }
+
+    #[test]
+    fn only_legacy_encodings_are_declared() {
+        assert_eq!(declared_encoding("Café".as_bytes()), None);
+        assert_eq!(declared_encoding(b"\xEF\xBB\xBFCaf\xC3\xA9"), None);
+        assert_eq!(declared_encoding(b"\xFF\xFEC\0a\0f\0\xE9\0"), None);
+        assert_eq!(declared_encoding(b"\xFE\xFF\0C\0a\0f\0\xE9"), None);
+        assert_eq!(declared_encoding(b"Caf\xE9"), Some("WINDOWS-1252"));
     }
 
     #[test]
