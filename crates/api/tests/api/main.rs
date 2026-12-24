@@ -22,6 +22,7 @@ mod messages;
 mod metrics;
 mod missing;
 mod notifications;
+mod ownership;
 mod playlists;
 mod plugins;
 mod revocation;
