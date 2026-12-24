@@ -247,7 +247,10 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
   const [topic, setTopic] = useState(destination?.topic ?? "");
   const [chatId, setChatId] = useState(destination?.chatId ?? "");
   const [email, setEmail] = useState(destination?.email ?? "");
-  const [secret, setSecret] = useState("");
+  // One draft per kind: what was typed for one service must never be sent to another.
+  const [secrets, setSecrets] = useState<Partial<Record<DestinationKind, string>>>({});
+  const secret = secrets[kind] ?? "";
+  const setSecret = (value: string) => setSecrets({ ...secrets, [kind]: value });
   const [clearSecret, setClearSecret] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const pending = create.isPending || update.isPending;
@@ -330,7 +333,10 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
           <RadioGroup<DestinationKind>
             label={t("admin.notifications.kindLabel")}
             value={kind}
-            onValueChange={setKind}
+            onValueChange={(k) => {
+              setKind(k);
+              setErrors({ ...errors, secret: undefined });
+            }}
             options={options.kinds.map((k) => {
               const unavailable = k === "email" && !options.emailAvailable;
               return {
