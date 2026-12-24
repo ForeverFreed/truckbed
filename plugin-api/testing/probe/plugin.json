@@ -16,6 +16,7 @@
     { "name": "counter", "title": "Count in memory" },
     { "name": "stdout", "title": "Print" },
     { "name": "spin", "title": "Loop forever" },
+    { "name": "sleep", "title": "Sleep for an hour" },
     { "name": "alloc", "title": "Allocate forever" },
     { "name": "out_of_bounds", "title": "Read out of bounds" },
     { "name": "panic", "title": "Panic" },

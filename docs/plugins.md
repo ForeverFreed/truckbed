@@ -24,9 +24,13 @@ Four plugins come with the source, in [`plugin-api/examples`](../plugin-api/exam
 
 A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees, whether it answers requests and at which addresses, what it adds to the app, and whether it brings scripts, with a warning), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running. An update that starts to answer requests (a plugin installed before it had routes, or before the server knew about routes) counts as asking for more. Changing the list of routes of a plugin already approved to answer requests doesn't. In the same way, an update that starts to add slots or pages, or starts to bring scripts, waits for approval; one that changes the slots or pages of a plugin already approved to add to the app doesn't.
 
+Installing, updating or removing a plugin leaves the others running, with their state in memory and the events waiting for them. So does Rescan for every plugin whose file is the same.
+
 Removing a plugin deletes its file, its stored data and its approval. Its settings stay in `truckbed.toml` until removed there.
 
 A plugin that crashes (a panic, running out of time or memory) is restarted on its next call. After three crashes in a row it's turned off, and the dashboard shows the last error.
+
+Turning a plugin off, changing its settings, updating it and removing it stop the call it's in the middle of; nothing waits for a task to finish. That isn't counted as a crash. An event it was in the middle of isn't sent again.
 
 ### States
 
@@ -115,7 +119,7 @@ Property names are `snake_case`. Anything else in the schema is refused when the
 
 ## Events
 
-Subscribing to an event means it's delivered to `on-event` with its kind and a JSON payload. Kinds are `snake_case`; the payload's keys are `camelCase`, like the HTTP API's. Each plugin gets its events one at a time, in order; if a plugin falls more than 256 events behind, newer ones are dropped for it (and logged).
+Subscribing to an event means it's delivered to `on-event` with its kind and a JSON payload. Kinds are `snake_case`; the payload's keys are `camelCase`, like the HTTP API's. Each plugin gets its events one at a time, in order; if a plugin falls more than 256 events behind, newer ones are dropped for it (and logged). An update takes over the events still waiting; the ones waiting when a plugin is turned off or removed are dropped (and logged).
 
 | Kind | Fields |
 |---|---|
@@ -182,7 +186,7 @@ At most 64 routes.
 | 401 `unauthorized` | Not signed in. |
 | 404 `not_found` | No such plugin, or a method and path its manifest doesn't list. The plugin isn't asked. |
 | 403 `forbidden` | The route's permission isn't one the caller's role holds. |
-| 503 `plugin_unavailable` | The plugin is off, waits for approval of an update, or needs settings. |
+| 503 `plugin_unavailable` | The plugin is off, waits for approval of an update, or needs settings, or it was turned off or restarted before it answered. |
 | 413 `payload_too_large` | The body is over 1 MiB. |
 | 503 `plugin_busy` | The plugin was busy with other calls for 10 s. |
 | 502 `plugin_failed` | The plugin returned an error, crashed or ran out of time (a crash counts towards turning it off; an error doesn't), or answered what it may not: a redirect, a status outside 200-599, more than 16 MiB. |
@@ -405,10 +409,10 @@ Other open clients see a plugin's new extensions at their next load or when they
 |---|---|
 | Plugin file | 64 MiB |
 | Memory per plugin | 128 MiB |
-| Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 45 s (after waiting at most 10 s for the plugin to be free) |
+| Time per call | manifest 5 s, event 60 s, metadata lookup 60 s, task 10 min, route 45 s (after waiting at most 10 s for the plugin to be free). Waiting counts: a plugin that sleeps past its time is stopped like one that computes, which counts as a crash |
 | Routes | 64 per plugin; requests up to 1 MiB, answers up to 16 MiB |
 | UI | one entry per slot, 8 pages and 4 scripts per plugin; titles of 60 (slots) and 40 (pages) characters; slot answers up to 512 KiB, with 50 items and 3 actions per item shown ([what the app does](#slots)); a page's document and a script up to 2 MiB; a page's requests through the bridge up to 1 MiB, answers up to 16 MiB, 6 at once; 5 toasts in 10 seconds |
-| HTTP | 30 s per request, 16 MiB per response, 5 redirects; `http`/`https` only |
+| HTTP | 30 s per request, and none runs into the last 5 s of its call: the plugin gets an error and can still finish; 16 MiB per response, 5 redirects; `http`/`https` only |
 | Storage | keys up to 256 bytes, values up to 1 MiB, 10 000 keys |
 | Log lines | 4 KiB; `stdout` and `stderr` go to the server log too |
 

@@ -28,8 +28,8 @@
 //!
 //! The server runs each plugin in its own sandbox and calls it one call at a time, so plain
 //! `static` state (a `Mutex`, `OnceLock`) is fine. The sandbox may be restarted at any time
-//! (after an error, an update, a settings change), so keep anything that must survive in
-//! [`storage`].
+//! (after a crash, an update, a settings change), in the middle of a call too, so keep
+//! anything that must survive in [`storage`].
 
 #[doc(hidden)]
 pub mod bindings {

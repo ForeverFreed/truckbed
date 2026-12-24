@@ -77,6 +77,11 @@ impl Plugin for Probe {
             "spin" => loop {
                 std::hint::spin_loop();
             },
+            // Waits in the host: no wasm runs meanwhile.
+            "sleep" => {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+                Ok(())
+            }
             "alloc" => {
                 let mut blocks = Vec::new();
                 loop {
@@ -103,6 +108,9 @@ impl Plugin for Probe {
     fn lookup(query: LookupQuery) -> Result<Option<ItemMetadata>, String> {
         if query.title == "Unknown" {
             return Ok(None);
+        }
+        if query.title == "Unavailable" {
+            return Err("the probe has no answer right now".into());
         }
         Ok(Some(ItemMetadata {
             ids: vec![("probe".into(), query.title.to_lowercase())],

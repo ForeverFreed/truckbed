@@ -5348,7 +5348,7 @@
             }
           },
           "503": {
-            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "description": "`plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5459,7 +5459,7 @@
             }
           },
           "503": {
-            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "description": "`plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5570,7 +5570,7 @@
             }
           },
           "503": {
-            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "description": "`plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5670,7 +5670,7 @@
             }
           },
           "503": {
-            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "description": "`plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5781,7 +5781,7 @@
             }
           },
           "503": {
-            "description": "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`",
+            "description": "`plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled`",
             "content": {
               "application/json": {
                 "schema": {

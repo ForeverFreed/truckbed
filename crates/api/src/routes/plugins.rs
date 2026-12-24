@@ -871,7 +871,7 @@ static ROUTE_RESPONSE_HEADERS: [HeaderName; 6] = [
         (status = 404, description = "No such plugin, or a method and path its manifest doesn't list", body = truckbed_core::ApiErrorBody),
         (status = 413, description = "The body is larger than 1 MiB", body = truckbed_core::ApiErrorBody),
         (status = 502, description = "`plugin_failed`: the plugin returned an error, crashed, ran out of time or gave an answer it may not (a redirect, more than 16 MiB)", body = truckbed_core::ApiErrorBody),
-        (status = 503, description = "`plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled`", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "`plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn plugin_http(
     State(state): State<AppState>,
@@ -944,7 +944,7 @@ pub async fn plugin_http(
         RouteError::Failed(CallError::Plugin(message)) => {
             plugin_failed(format!("the plugin couldn't answer: {message}"))
         }
-        RouteError::Failed(e @ CallError::Trap(_)) => plugin_failed(e.to_string()),
+        RouteError::Failed(e) => plugin_failed(e.to_string()),
     })?;
     route_response(answer)
 }
@@ -977,7 +977,7 @@ fn unavailable(state: PluginState) -> ApiError {
         PluginState::Disabled => "the plugin is turned off",
         PluginState::NeedsApproval => "the plugin waits for an admin to approve its update",
         PluginState::Misconfigured => "the plugin's settings need attention",
-        PluginState::Enabled => "the plugin isn't running",
+        PluginState::Enabled => "the plugin was restarted; try again",
     };
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "plugin_unavailable", why)
 }

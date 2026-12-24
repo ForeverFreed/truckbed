@@ -856,6 +856,55 @@ async fn slow_and_busy_plugin_routes() {
     );
 }
 
+/// Saving a plugin's settings holds the server's settings lock, so it mustn't wait for the
+/// plugin's call: that one is stopped.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn saving_settings_does_not_wait_for_a_running_call() {
+    let h = harness(true).await;
+    let admin = running_probe(&h).await;
+    let slow = spawn_get(&h, "/api/v1/plugins/probe/http/slow", &admin);
+    wait_for(
+        "the slow call to start",
+        Duration::from_secs(10),
+        async || match probe_calls(&h).await {
+            1 => Ok(()),
+            n => Err(format!("{n} calls")),
+        },
+    )
+    .await;
+    let save = h.send(
+        Method::PUT,
+        "/api/v1/plugins/probe/settings",
+        Some(&admin),
+        Some(json!({"count": 4})),
+        &[],
+    );
+    let r = tokio::time::timeout(Duration::from_secs(10), save)
+        .await
+        .expect("the settings are saved while the call runs");
+    assert_eq!(r.json_ok()["values"]["count"], 4);
+    let (status, body) = slow.await.unwrap();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["code"], "plugin_unavailable");
+
+    // It isn't the plugin's failure: no problem is listed, and it runs with the new values.
+    let p = h
+        .send(
+            Method::GET,
+            "/api/v1/plugins/probe",
+            Some(&admin),
+            None,
+            &[],
+        )
+        .await
+        .json_ok();
+    assert_eq!(
+        (p["state"].clone(), p["error"].clone()),
+        (json!("enabled"), Value::Null)
+    );
+}
+
 /// A plugin built against interface 1.0 (no routes) installs and runs as before.
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
