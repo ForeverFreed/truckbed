@@ -394,6 +394,7 @@ fn library_scope(current: &CurrentUser, library_id: Option<i64>) -> ApiResult<Op
         (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "`libraryId` names no library you can see", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn resume(
     State(state): State<AppState>,
@@ -424,6 +425,7 @@ pub async fn resume(
         (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "`libraryId` names no library you can see", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn latest(
     State(state): State<AppState>,

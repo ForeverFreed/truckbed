@@ -673,10 +673,6 @@ fn without_ids(mut body: Value) -> Value {
     body
 }
 
-/// The table's operations whose contract doesn't list the 404 they refuse with, which fails
-/// any test that gets it: their rows run in a test of their own.
-const UNDOCUMENTED: [&str; 2] = ["GET /api/v1/items/latest", "GET /api/v1/items/resume"];
-
 /// Asks for every row as the limited account, and then as the admin.
 async fn refuses(rows: impl Fn() -> Vec<Row>) {
     let w = world().await;
@@ -734,27 +730,10 @@ async fn refuses(rows: impl Fn() -> Vec<Row>) {
 
 #[tokio::test]
 async fn another_library_is_as_good_as_nothing_on_every_route() {
-    refuses(|| {
-        let mut rows = rows();
-        rows.retain(|row| !UNDOCUMENTED.contains(&row.operation));
-        rows
-    })
-    .await;
+    refuses(rows).await;
 }
 
 #[tokio::test]
-#[ignore = "the contract lists no 404 for `libraryId` on GET /items/latest and /items/resume"]
-async fn another_library_is_as_good_as_nothing_on_the_home_rows() {
-    refuses(|| {
-        let mut rows = rows();
-        rows.retain(|row| UNDOCUMENTED.contains(&row.operation));
-        rows
-    })
-    .await;
-}
-
-#[tokio::test]
-#[ignore = "an account can move and remove the entry of a title whose library it can't see"]
 async fn a_hidden_playlist_entry_is_as_good_as_nothing() {
     let w = world().await;
     let h = &w.h;

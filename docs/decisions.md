@@ -126,9 +126,9 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-06, destinations and events 2026-12-07*
 
-- **Decision:** notifications are part of the server, with their own page (Server → Notifications, `manage_settings`). They need no plugin.
+- **Decision:** notifications are part of the server, with their own page (Server → Notifications, the `notifications` settings area). They need no plugin.
 - **Rejected:** shipping them as bundled plugins on the event hooks, and a core system that plugins add destinations to.
-- **A saved secret goes only where it was entered for:** changing an ntfy destination's server asks for its access token again. The same for the email settings' password when the mail server changes *(planned)*.
+- **A saved secret goes only where it was entered for:** changing an ntfy destination's server asks for its access token again. The same for the email settings' password when the mail server's address, port or connection security changes.
 - **Destinations:** up to 50 named destinations, each with its own list of events and an on/off switch. Kinds: Discord (webhook), ntfy, Telegram (bot), email (the server's SMTP setup) and a generic webhook (JSON `POST`). Each has a Send test button.
 - **Rejected:** one destination per kind with one shared list of events. Playback to one place and problems to another needs a list per destination.
 - **Events that can notify:** playback started, playback stopped, titles added to a library (one notification per scan, not one per file), a sign-up, an invite used, a sign-in lockout, a failed scan, a failed transcode, and a plugin stopped after crashing.
@@ -153,7 +153,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-07*
 
 - **Decision:** the app shell, the signed-out pages and the browser tab show `server.name`. An uploaded logo replaces TruckBed's mark in the same places. The About page keeps TruckBed's name and notices, and first-run setup keeps TruckBed's name.
-- **The logo** is a PNG, JPEG or WebP file of at most 1 MiB, uploaded on Server → Appearance (`manage_settings`). It is checked by its content and kept in the data folder as a PNG of at most 1024 × 256. Anyone can fetch it, since the sign-in page shows it.
+- **The logo** is a PNG, JPEG or WebP file of at most 1 MiB, uploaded on Server → Appearance (the `appearance` settings area). It is checked by its content and kept in the data folder as a PNG of at most 1024 × 256. Anyone can fetch it, since the sign-in page shows it.
 - **Not offered:** SVG logos (a file anyone can fetch from the server's own address must not be able to carry scripts), a logo per theme, and replacing the favicon or the installed app's icon.
 - **Consequences:** `GET /system/info` says whether there is a logo. Open signed-in clients pick up a new one without a reload; the sign-in page shows it at its next load. A new `server.name` needs a restart.
 
@@ -198,7 +198,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision:** the server samples CPU, memory, GPU and bandwidth use every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30). Server → Metrics (`manage_settings`) graphs them over the last hour, day, week or 30 days.
+- **Decision:** the server samples CPU, memory, GPU and bandwidth use every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30). Server → Metrics (the `metrics` settings area) graphs them over the last hour, day, week or 30 days.
 - **What is measured:** CPU and memory as the server's environment reports them (in a container, the container's view and its memory limit). Bandwidth is the bytes the server itself sent and received over HTTP, counted as they flow, not a network interface's counters.
 - **GPU:** AMD from the kernel's sysfs files, NVIDIA through NVML when the container runtime provides it. Intel *(planned)*. With no readable card the GPU graphs aren't shown.
 - **Storage:** samples are rows in the database, written in batches. Samples older than a day are averaged into 5-minute points, so the full retention stays small. `GET /system/metrics` answers with at most about 360 points for a range.
@@ -345,20 +345,21 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** roles are named and configurable. Every account has exactly one. Two are built in: **Admin** (full access; only its name can change) and a **default role** (new accounts get it; editable). Neither can be deleted. Any other role is one somebody made, a restricted (kids) role included.
 - **A role holds** what takes effect today: its library access (every library, or a list), whether its accounts see file details, and its permissions. Settings for features that don't exist yet join it when the feature is built.
 - **Four permissions** split the admin's power; any role can hold any of them. `manage_users`: accounts, roles, invites, other people's devices and playbacks. `manage_libraries`: libraries, scans, the index, metadata refreshes, server paths.
-- `manage_settings`: settings, restart, log, problems, hardware, test email. `manage_plugins`: every plugin route.
+- `manage_plugins`: every plugin route. The settings are granted per area (below); in the API `manage_settings` stands for a role that holds every area, for clients that don't read the list.
 - **Library access** comes from the role. Per account, a mode says where the libraries come from: the role's (`role`), the role's plus the account's own list (`role_plus`), or only that list (`own`).
 - **Full library access:** the Admin role and every role with `manage_libraries` see every library, and their accounts take no list of their own. Managing libraries you can't see would make scans and the activity feed name things you can't open.
-- **No reaching past yourself:** nobody creates, edits, deletes or hands out (to an account or an invite) a role with a permission they don't hold, or changes, deletes, signs out or resets an account whose role has one. Nobody outside the Admin role changes their own role.
+- **No reaching past yourself:** nobody creates, edits, deletes or hands out (to an account or an invite) a role with a permission or settings area they don't hold, or changes, deletes, signs out or resets an account whose role has one. Nobody outside the Admin role changes their own role.
 - **The last admin:** at least one enabled account stays in the Admin role. The check and the write are one database transaction, as are the role checks above.
 - **A role in use stays:** a role with accounts or invites can't be deleted; move them first.
-- **Settings are granted per area** *(planned)*. The server gives control to its owner, so `manage_settings` becomes a list of areas instead of one switch: Server (with restart), Sign-in, Email, Library, Metadata, Transcoding, Playback, Plugins, Metrics, Logs, Notifications and Appearance (themes and branding). A role holds each area or not; the Admin role holds all of them.
-- **What follows from an area** *(planned)*: each settings route, page and menu entry asks for its own area. Import and export of the settings file cover only the areas the caller holds, and a file's plugin tables need `manage_plugins`, are checked against the plugin's schema and go into the settings log. The problems list and the hardware report are open to anyone with an area.
-- **Areas that reach further are marked** *(planned)* in the role editor: Email and Sign-in (a reset link for any account), Server (the public address and trusted proxies) and Transcoding (the program run as ffmpeg). Nobody grants an area they don't hold. A role that has `manage_settings` when the change arrives gets every area.
+- **Settings are granted per area.** The server gives control to its owner, so a role holds a list of settings areas instead of one switch: Server (with restart), Sign-in, Email, Library, Metadata, Transcoding, Playback, Plugins, Metrics, Logs, Notifications and Appearance (themes and branding). A role holds each area or not; the Admin role holds all of them.
+- **What follows from an area:** each settings route asks for its own area, and each page and menu entry will *(planned)*. Import and export of the settings file cover only the areas the caller holds, and a file's plugin tables need `manage_plugins`, are checked against the plugin's schema and go into the settings log. The problems list and the hardware report are open to anyone with an area.
+- **Areas that reach further are marked** *(planned)* in the role editor: Email and Sign-in (a reset link for any account), Server (the public address and trusted proxies) and Transcoding (the program run as ffmpeg).
+- **Nobody grants an area they don't hold.** A role that had the one settings switch when areas arrived got every area.
 - **Rejected:** keeping one switch and documenting it as full control, and a fixed list of fields only the Admin role may change.
 - **File details off is enforced by the server.** Such a caller gets no file name, path, size, container, bitrate or probe error, no codec, HDR or channel details, and no technical facts on cards. Filter menus list no such values.
 - **Sorting or filtering by a file detail** (size, resolution, codec, HDR) answers 403 for them: the order and the matches would tell what the fields don't.
 - **What the player needs stays:** file ids, durations, chapters, each stream's index, language, title and flags, a video stream's picture size (it labels versions and bounds the quality menu) and a subtitle's format. The playback answer is the same for everyone and names no file.
-- **Required two-step sign-in** set to `admins` covers every role that holds a permission.
+- **Required two-step sign-in** set to `admins` covers every role that holds a permission or a settings area.
 - **Open sign-up** gives the default role. `auth.signup_all_libraries` still decides whether such an account starts with the role's libraries or with none (mode `own`, empty list), so turning sign-up on never opens libraries by itself.
 - **Older clients:** the API keeps `role` (`admin` for the Admin role, else `user`), `allLibraries` and `libraryIds` (what the account sees after combining role and mode), and still takes them in requests ([compatibility policy](#api-and-bridge-compatibility-policy)).
 - **Unchanged means unchanged:** on an update the older fields change something only when they differ from what the account shows, so a client that sends an account back as it read it doesn't move it out of its role.
@@ -523,7 +524,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** the UI has eleven built-in themes, from the look it started with to animated ones, with dark, light and gray variants, plus a configurator for custom themes. The admin sets the server's theme and, per role, whether users choose their own.
 - **The eleven:** TruckBed Dark (the default), Light, Graphite, Midnight, Paper, Fjord, Forest and Amber (TruckBed Dark with an amber accent) are still; Aurora, Ember and Starfield are animated.
 - **Motion:** an animated theme moves the background behind the page and nothing else: cards, panels and text stay still. It may animate more than opacity and transform. On TVs and with reduced motion it falls back to a still variant.
-- **Custom themes** change colors only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with `manage_settings` makes them; they are server-wide and can be offered to roles like built-in ones.
+- **Custom themes** change colors only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with the `appearance` settings area makes them; they are server-wide and can be offered to roles like built-in ones.
 - **Match device:** the server's theme, and a user's, is either one theme or a pair, one dark and one light, that follows the device's light or dark setting.
 - **Four built-in themes** *(planned)*: TruckBed Dark, Light, Midnight and Aurora stay. The other seven are taken out before the first release, so a change to the look has four themes to hold in. A server, account or role that names a removed theme falls back to the default; custom themes are untouched.
 - **Per role:** whether its users choose their own theme, and which themes they may pick. The server's theme is what everyone else sees, signed-out pages included.

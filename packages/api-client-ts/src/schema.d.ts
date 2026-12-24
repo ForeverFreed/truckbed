@@ -1601,7 +1601,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Takes a title out of one of your playlists. The title stays in the library. */
+        /**
+         * Takes a title out of one of your playlists. The title stays in the library. An entry you
+         *     can't see is refused like one that isn't there.
+         */
         delete: operations["remove_from_playlist"];
         options?: never;
         head?: never;
@@ -1619,7 +1622,8 @@ export interface paths {
         put?: never;
         /**
          * Moves an entry of one of your playlists before another, or to the end. Entries you can't
-         *     see keep their places among the others.
+         *     see keep their places among the others, and can't be moved or named as the one to move
+         *     before.
          */
         post: operations["move_entry"];
         delete?: never;
@@ -6559,6 +6563,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description `libraryId` names no library you can see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
         };
     };
     match_items: {
@@ -6647,6 +6660,15 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `libraryId` names no library you can see */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

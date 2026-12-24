@@ -68,6 +68,16 @@ async fn own(state: &AppState, current: &CurrentUser, id: i64) -> ApiResult<Play
         .ok_or_else(|| ApiError::not_found("playlist"))
 }
 
+/// 404 for an entry whose title the account can't see, like one that isn't in the playlist:
+/// such an entry stays stored, and its owner can't move or remove it until they see it again.
+async fn seen_entry(state: &AppState, current: &CurrentUser, item_id: i64) -> ApiResult<()> {
+    match visible_item(state, current, item_id).await {
+        Ok(_) => Ok(()),
+        Err(e) if e.code() == "not_found" => Err(ApiError::not_found("playlist entry")),
+        Err(e) => Err(e),
+    }
+}
+
 /// Your playlists, by name. Counts and running times leave out the titles in libraries you
 /// can't see and the ones missing from disk.
 #[utoipa::path(get, path = "/playlists", tag = "playlists",
@@ -213,7 +223,8 @@ pub async fn add_to_playlist(
     }))
 }
 
-/// Takes a title out of one of your playlists. The title stays in the library.
+/// Takes a title out of one of your playlists. The title stays in the library. An entry you
+/// can't see is refused like one that isn't there.
 #[utoipa::path(delete, path = "/playlists/{id}/items/{item}", tag = "playlists",
     params(("id" = i64, Path, description = "Playlist id"), ("item" = i64, Path, description = "The entry's title (item id)")),
     responses(
@@ -227,6 +238,7 @@ pub async fn remove_from_playlist(
     PlaylistUser(current): PlaylistUser,
     Path((id, item_id)): Path<(i64, i64)>,
 ) -> ApiResult<StatusCode> {
+    seen_entry(&state, &current, item_id).await?;
     if playlists::remove(&state.db, current.user.id, id, item_id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -235,7 +247,8 @@ pub async fn remove_from_playlist(
 }
 
 /// Moves an entry of one of your playlists before another, or to the end. Entries you can't
-/// see keep their places among the others.
+/// see keep their places among the others, and can't be moved or named as the one to move
+/// before.
 #[utoipa::path(post, path = "/playlists/{id}/items/{item}/move", tag = "playlists", request_body = MoveEntryRequest,
     params(("id" = i64, Path, description = "Playlist id"), ("item" = i64, Path, description = "The entry's title (item id)")),
     responses(
@@ -251,6 +264,10 @@ pub async fn move_entry(
     Path((id, item_id)): Path<(i64, i64)>,
     Json(req): Json<MoveEntryRequest>,
 ) -> ApiResult<StatusCode> {
+    seen_entry(&state, &current, item_id).await?;
+    if let Some(before) = req.before {
+        seen_entry(&state, &current, before).await?;
+    }
     if playlists::move_entry(&state.db, current.user.id, id, item_id, req.before).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {

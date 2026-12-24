@@ -1345,6 +1345,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "`libraryId` names no library you can see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -1467,6 +1477,16 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`libraryId` names no library you can see",
             "content": {
               "application/json": {
                 "schema": {
@@ -6615,7 +6635,7 @@
         "tags": [
           "playlists"
         ],
-        "summary": "Takes a title out of one of your playlists. The title stays in the library.",
+        "summary": "Takes a title out of one of your playlists. The title stays in the library. An entry you\ncan't see is refused like one that isn't there.",
         "operationId": "remove_from_playlist",
         "parameters": [
           {
@@ -6679,7 +6699,7 @@
         "tags": [
           "playlists"
         ],
-        "summary": "Moves an entry of one of your playlists before another, or to the end. Entries you can't\nsee keep their places among the others.",
+        "summary": "Moves an entry of one of your playlists before another, or to the end. Entries you can't\nsee keep their places among the others, and can't be moved or named as the one to move\nbefore.",
         "operationId": "move_entry",
         "parameters": [
           {
