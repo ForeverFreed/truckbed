@@ -303,7 +303,10 @@ async fn remux_files_segments_by_keyframe() {
 async fn copied_video_is_announced_in_full() {
     let work = tempfile::tempdir().unwrap();
     let m = manager(work.path()).await;
-    for (clip, tag, level, codecs) in [("av1.mkv", "av01", "1", "av01.0.01M.10,mp4a.40.2")] {
+    for (clip, tag, level, codecs) in [
+        ("av1.mkv", "av01", "1", "av01.0.01M.10,mp4a.40.2"),
+        ("hevc.mkv", "hvc1", "63", "hvc1.1.6.L63.90,mp4a.40.2"),
+    ] {
         let path = sample("conversion").join(clip);
         let s = start(&m, &path, &every_codec_browser(), Request::default()).await;
         assert_eq!(s.decision().mode, PlayMode::Remux, "{clip}");

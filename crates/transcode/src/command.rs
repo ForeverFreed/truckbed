@@ -368,6 +368,10 @@ impl JobSpec<'_> {
                     "-c:v".into(),
                     "copy".into(),
                 ]);
+                // Apple's rules for HLS ask for this tag; the MP4 muxer's own choice is `hev1`.
+                if self.source_codec.eq_ignore_ascii_case("hevc") {
+                    a.extend(strings(&["-tag:v", "hvc1"]));
+                }
             }
             Some(target) => {
                 let video = format!("[0:{}]", d.video_index);
@@ -602,9 +606,16 @@ mod tests {
             "{s}"
         );
         assert!(!s.contains("-ss 0 "), "{s}");
-        assert!(s.contains("-map 0:0 -c:v copy"));
+        assert!(s.contains("-map 0:0 -c:v copy -map"), "{s}");
         assert!(s.contains("-c:a copy"));
         assert!(s.contains("-hls_time 0.1 "));
+
+        let hevc = JobSpec {
+            source_codec: "hevc",
+            ..spec.clone()
+        };
+        let s = joined(&hevc);
+        assert!(s.contains("-map 0:0 -c:v copy -tag:v hvc1 -map"), "{s}");
 
         let mut d2 = d.clone();
         d2.video = VideoPlan::Encode {
