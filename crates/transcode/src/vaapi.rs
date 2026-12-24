@@ -333,6 +333,8 @@ vainfo: Supported profile and entrypoints
             tonemap,
             segment_secs: 6.0,
             keyframes: Keyframes::Fixed,
+            segments: 5,
+            long_end: false,
             source_width: 3840,
             source_height: 2160,
             source_codec: codec.into(),
@@ -378,9 +380,16 @@ vainfo: Supported profile and entrypoints
         let args = v.encoder_args(&t).join(" ");
         assert!(args.contains("-c:v h264_vaapi"), "{args}");
         assert!(
-            args.contains("-g 144 -force_key_frames expr:gte(t,n_forced*6)"),
+            args.contains("-g 144 -force_key_frames expr:gte(t,n_forced*6)*lt(n_forced,5)"),
             "{args}"
         );
+        // A last segment longer than the others isn't cut by the GOP length.
+        let long = EncodeTarget {
+            long_end: true,
+            ..t
+        };
+        let args = v.encoder_args(&long).join(" ");
+        assert!(args.contains("-g 288 "), "{args}");
     }
 
     #[test]

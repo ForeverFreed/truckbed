@@ -10,6 +10,7 @@
 //! * [`vaapi`]: the VAAPI backend (AMD/Intel GPUs) and device probing.
 //! * [`nvenc`]: the NVENC backend (NVIDIA GPUs) and its probing.
 //! * [`subtitles`]: subtitle tracks, WebVTT conversion and burn-in preparation.
+//! * [`tail`]: where a file's video ends.
 //! * [`in_flight`]: merging identical runs in flight, of subtitle conversions and the like.
 
 pub mod command;
@@ -23,6 +24,7 @@ pub mod nvenc;
 pub mod session;
 pub mod slots;
 pub mod subtitles;
+pub mod tail;
 pub mod vaapi;
 
 pub use command::{EncoderKind, Software, VideoEncoder};

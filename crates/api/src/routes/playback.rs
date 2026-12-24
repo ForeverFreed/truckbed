@@ -358,8 +358,15 @@ pub async fn start_playback(
         .iter()
         .find(|s| Some(s.index) == d.audio_index)
         .and_then(|s| s.codec.clone());
+    let mut last_frame_ms = None;
     if matches!(d.video, VideoPlan::Encode { .. }) {
         info.encoder = Some(state.transcoder.encoder_name().to_owned());
+        last_frame_ms = truckbed_transcode::tail::last_frame_ms(
+            state.library.prober(),
+            std::path::Path::new(&file.path),
+            duration_ms,
+        )
+        .await;
     }
     let codec_switch = req.capabilities.codec_switch;
     let mode = d.mode;
@@ -378,6 +385,7 @@ pub async fn start_playback(
             decision: d,
             start_ms: req.start_ms.clamp(0, duration_ms),
             duration_ms,
+            last_frame_ms,
             keyframes_ms: keyframes,
             seeks_by_position: decision::seeks_by_position(file.container.as_deref()),
             source_width: video.and_then(|v| v.width).unwrap_or(0).max(0) as u32,

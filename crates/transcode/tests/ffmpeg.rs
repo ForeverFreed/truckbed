@@ -14,7 +14,7 @@ use truckbed_transcode::mp4;
 use truckbed_transcode::session::{Rendition, Session};
 use truckbed_transcode::vaapi::{self, Vaapi};
 use truckbed_transcode::{
-    Nvenc, SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder, nvenc,
+    Nvenc, SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder, nvenc, tail,
 };
 
 fn sample(rel: &str) -> PathBuf {
@@ -111,6 +111,7 @@ fn spec(
         decision: d,
         start_ms: 0,
         duration_ms: file.duration_ms.unwrap(),
+        last_frame_ms: None,
         keyframes_ms: Some(keyframes),
         seeks_by_position: decision::seeks_by_position(file.container.as_deref()),
         source_width: video.width.unwrap() as u32,
@@ -133,6 +134,12 @@ fn every_codec_browser() -> ClientCapabilities {
     }
 }
 
+/// When the video of `file` ends, as the playback route finds out.
+async fn last_frame(file: &MediaFile) -> Option<i64> {
+    let duration_ms = file.duration_ms.unwrap();
+    tail::last_frame_ms(&Prober::new("ffprobe"), Path::new(&file.path), duration_ms).await
+}
+
 /// Decides and starts the playback of `path` on a client with `caps`, as `req` asks.
 async fn start(
     m: &TranscodeManager,
@@ -146,7 +153,9 @@ async fn start(
         ..req
     };
     let d = decision::decide(&file, &streams, caps, &req).unwrap();
-    m.create(spec(&file, &streams, keyframes, d)).await.unwrap()
+    let mut spec = spec(&file, &streams, keyframes, d);
+    spec.last_frame_ms = last_frame(&file).await;
+    m.create(spec).await.unwrap()
 }
 
 /// One stream field of a media file, by ffprobe.
@@ -174,8 +183,20 @@ fn first_video_pts(init: &Path, segment: &Path) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-/// Presentation times (s) of the video in a served segment, by ffprobe.
+/// Presentation time (s) of the last sound in a served segment.
+fn last_audio_pts(init: &Path, segment: &Path) -> f64 {
+    packet_pts("a:0", init, segment)
+        .into_iter()
+        .fold(0.0, f64::max)
+}
+
+/// Presentation times (s) of the video in a served segment.
 fn video_pts(init: &Path, segment: &Path) -> Vec<f64> {
+    packet_pts("v:0", init, segment)
+}
+
+/// Presentation times (s) of one stream in a served segment, by ffprobe.
+fn packet_pts(stream: &str, init: &Path, segment: &Path) -> Vec<f64> {
     let dir = tempfile::tempdir().unwrap();
     let joined = dir.path().join("s.mp4");
     let mut bytes = std::fs::read(init).unwrap();
@@ -186,7 +207,7 @@ fn video_pts(init: &Path, segment: &Path) -> Vec<f64> {
             "-v",
             "error",
             "-select_streams",
-            "v:0",
+            stream,
             "-show_entries",
             "packet=pts_time",
         ])
@@ -484,7 +505,8 @@ async fn the_timeline_holds_wherever_a_file_starts() {
             // Started in the middle, then back to the start and through the whole clip, each
             // segment in the other quality than the one before.
             sp.start_ms = 9_100;
-            sp.duration_ms = 12_000;
+            // The sound of the .ts files goes on for 21 ms after 12 s, the video doesn't.
+            sp.last_frame_ms = last_frame(&file).await;
             let s = m.create(sp).await.unwrap();
             let rs = [s.top().clone(), s.renditions()[1].clone()];
             assert_eq!(s.plan.len(), segments, "{what}: {:?}", s.plan);
@@ -508,6 +530,47 @@ async fn the_timeline_holds_wherever_a_file_starts() {
             }
             m.stop_all().await;
         }
+    }
+}
+
+/// Sound that outlasts the video, across a segment boundary: the playlist lists no segment
+/// without video, which nothing would write, and the sound plays to its end.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn the_last_segment_listed_is_the_last_one_made() {
+    let path = sample("conversion/long-sound.mkv");
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    for has_keyframes in [false, true] {
+        let req = Request {
+            force_transcode: !has_keyframes,
+            ..Default::default()
+        };
+        let s = start(&m, &path, &ClientCapabilities::default(), req).await;
+        // The best quality, and one that is encoded under a copy.
+        for r in [s.top().clone(), s.renditions()[1].clone()] {
+            let last = r.plan.len() - 1;
+            let began = std::time::Instant::now();
+            // Asked for first, as after a seek to the end, and after a run from the start.
+            for i in [last, 0, last] {
+                let segment = r.segment(i).await.unwrap_or_else(|e| {
+                    panic!(
+                        "{}, segment {i} of {:?}: {e} after {:?}",
+                        r.id,
+                        r.plan,
+                        began.elapsed()
+                    )
+                });
+                let init = r.init_segment().await.unwrap();
+                assert_tracks_aligned(&init, &segment, r.plan.start_ms(i));
+                if i == last {
+                    let end =
+                        last_audio_pts(&init, &segment) - MEDIA_TIME_OFFSET_MS as f64 / 1000.0;
+                    assert!((13.8..14.1).contains(&end), "{}: sound to {end} s", r.id);
+                }
+            }
+        }
+        m.stop(&s.id).await;
     }
 }
 

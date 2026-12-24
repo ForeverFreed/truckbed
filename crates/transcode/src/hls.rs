@@ -15,12 +15,19 @@ pub struct SegmentPlan {
 }
 
 impl SegmentPlan {
-    /// Equal segments (the last may be shorter): used when video is re-encoded with keyframes
-    /// forced at every boundary.
-    pub fn fixed(duration_ms: i64, segment_ms: i64) -> Self {
+    /// Equal segments (the last may be shorter or longer): used when video is re-encoded with
+    /// keyframes forced at every boundary. A segment starts with a video frame, so none starts
+    /// after `last_frame_ms`, the time of the video's last frame where it's known: sound or
+    /// subtitles that go on after the video are part of the last segment.
+    pub fn fixed(duration_ms: i64, segment_ms: i64, last_frame_ms: Option<i64>) -> Self {
+        /// Frames are timed anew at a constant rate, which can move the last one a little.
+        const MARGIN_MS: i64 = 100;
         let duration_ms = duration_ms.max(1);
         let segment_ms = segment_ms.max(1);
-        let count = (duration_ms + segment_ms - 1) / segment_ms;
+        let mut count = (duration_ms + segment_ms - 1) / segment_ms;
+        if let Some(last) = last_frame_ms {
+            count = count.min((last - MARGIN_MS).max(0) / segment_ms + 1);
+        }
         Self {
             starts: (0..count).map(|i| i * segment_ms).collect(),
             duration_ms,
@@ -150,7 +157,7 @@ mod tests {
 
     #[test]
     fn fixed_plan() {
-        let p = SegmentPlan::fixed(75_055, 6_000);
+        let p = SegmentPlan::fixed(75_055, 6_000, None);
         assert_eq!(p.len(), 13);
         assert_eq!(p.start_ms(12), 72_000);
         assert_eq!(p.segment_duration_ms(12), 3_055);
@@ -160,6 +167,26 @@ mod tests {
         assert_eq!(p.index_at(80_000), 12);
         assert_eq!(p.nearest_index(11_959), 2);
         assert_eq!(p.nearest_index(12_095), 2);
+    }
+
+    #[test]
+    fn no_segment_starts_after_the_video() {
+        let starts = |duration, last| SegmentPlan::fixed(duration, 6_000, Some(last)).starts;
+        // The sound runs past a boundary the video doesn't reach: one longer segment.
+        assert_eq!(starts(3_600_300, 3_599_860).len(), 600);
+        let p = SegmentPlan::fixed(14_021, 6_000, Some(11_760));
+        assert_eq!((p.len(), p.segment_duration_ms(1)), (2, 8_021));
+        assert!(media_playlist(&p).contains("#EXT-X-TARGETDURATION:9\n"));
+        // Subtitles for minutes after it.
+        assert_eq!(starts(120_000, 11_760), [0, 6_000]);
+        // The video reaches it, by a few frames or by most of a segment.
+        assert_eq!(starts(14_021, 12_120), [0, 6_000, 12_000]);
+        assert_eq!(starts(14_021, 13_960), [0, 6_000, 12_000]);
+        // By a frame or two, which stay in the segment before.
+        assert_eq!(starts(12_080, 12_040), [0, 6_000]);
+        // The video is longer than the file says, or a single picture.
+        assert_eq!(starts(12_000, 14_000), [0, 6_000]);
+        assert_eq!(starts(200_000, 0), [0]);
     }
 
     #[test]
@@ -176,7 +203,7 @@ mod tests {
 
     #[test]
     fn playlists() {
-        let p = SegmentPlan::fixed(13_000, 6_000);
+        let p = SegmentPlan::fixed(13_000, 6_000, None);
         let m = media_playlist(&p);
         assert!(m.contains("#EXT-X-TARGETDURATION:6\n"));
         assert!(m.contains("#EXTINF:6.000,\n0.m4s\n"));

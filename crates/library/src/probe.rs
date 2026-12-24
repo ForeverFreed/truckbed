@@ -111,6 +111,52 @@ impl Prober {
         parse_probe(&output.stdout)
     }
 
+    /// Presentation time (ms) of the first video stream's last frame, counted from the file's
+    /// start time. Reads the last seconds of the file, or of what comes before a longer end
+    /// without video; `None` if there's no video there either.
+    pub async fn last_frame(
+        &self,
+        path: &Path,
+        duration_ms: i64,
+        timeout: Duration,
+    ) -> Result<Option<i64>, ProbeError> {
+        for back_ms in [5_000, 60_000] {
+            // Relative to the start time, like the answer.
+            let from = (duration_ms - back_ms).max(0);
+            let child = Command::new(&self.ffprobe)
+                .args(["-v", "error", "-select_streams", "v:0"])
+                .args(["-read_intervals", &format!("+{}ms%", from)])
+                .args([
+                    "-show_entries",
+                    "packet=pts_time,dts_time:format=start_time",
+                ])
+                .args(["-of", "csv"])
+                .args(INPUT_PROTOCOLS)
+                .arg(path)
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output();
+            let output = tokio::time::timeout(timeout, child)
+                .await
+                .map_err(|_| ProbeError::Timeout(timeout))?
+                .map_err(|source| ProbeError::Spawn {
+                    path: self.ffprobe.clone(),
+                    source,
+                })?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(ProbeError::Failed(
+                    stderr.trim().chars().take(500).collect(),
+                ));
+            }
+            let last = parse_last_frame(&String::from_utf8_lossy(&output.stdout));
+            if last.is_some() || from == 0 {
+                return Ok(last);
+            }
+        }
+        Ok(None)
+    }
+
     /// Presentation times (ms) of every keyframe of the first video stream, counted from the
     /// file's start time: ffmpeg seeks and writes on that timeline too, and files from discs
     /// and broadcasts (MPEG-TS) rarely start at 0. Reads packet headers only (no decoding),
@@ -245,6 +291,27 @@ struct Disposition {
 struct Tags {
     language: Option<String>,
     title: Option<String>,
+}
+
+/// The latest time in ffprobe's list of packets (`packet,<pts>,<dts>`; not every container has
+/// the first), less the start time in its last line (`format,<start>`).
+fn parse_last_frame(csv: &str) -> Option<i64> {
+    let (mut last, mut start) = (None, 0.0);
+    for line in csv.lines() {
+        let mut parts = line.split(',');
+        let kind = parts.next();
+        let mut time = || parts.next().and_then(|t| t.trim().parse::<f64>().ok());
+        match kind {
+            Some("packet") => {
+                if let Some(at) = time().or_else(&mut time) {
+                    last = Some(last.map_or(at, |last: f64| last.max(at)));
+                }
+            }
+            Some("format") => start = time().unwrap_or(0.0),
+            _ => {}
+        }
+    }
+    last.map(|last| ((last - start) * 1000.0).floor() as i64)
 }
 
 fn parse_rate(rate: &str) -> Option<f64> {
@@ -470,6 +537,22 @@ mod tests {
     }
 
     #[test]
+    fn the_last_frame_is_the_latest_time_from_the_start() {
+        // Frames are stored in decoding order.
+        let ts = "packet,111.360000,111.280000\npacket,111.480000,111.320000\n\
+                  packet,111.440000,111.360000\n\nformat,100.000000\n";
+        assert_eq!(parse_last_frame(ts), Some(11_480));
+        // AVI has decoding times only.
+        let avi = "packet,N/A,19.953267\npacket,N/A,19.986633\nformat,0.000000\n";
+        assert_eq!(parse_last_frame(avi), Some(19_986));
+        assert_eq!(
+            parse_last_frame("packet,2.5,2.5\nformat,N/A\n"),
+            Some(2_500)
+        );
+        assert_eq!(parse_last_frame("format,0.000000\n"), None);
+    }
+
+    #[test]
     fn rejects_garbage() {
         assert!(parse_probe(b"not json").is_err());
     }
@@ -615,6 +698,24 @@ mod tests {
         assert!(keyframes[0] < 100, "{keyframes:?}");
         assert!(keyframes.len() >= 2, "{keyframes:?}");
         assert!(keyframes.windows(2).all(|w| w[0] < w[1]));
+
+        // Where the video ends, not the file: 12 s of video in 14 s of sound.
+        for (clip, duration, last) in [
+            ("long-sound.mkv", 14_021, 11_962),
+            ("from-zero.mkv", 12_000, 11_981),
+            ("late-start.ts", 12_021, 11_980),
+            ("far-start.ts", 12_021, 11_980),
+            // A length that goes far beyond the video, as with a late subtitle.
+            ("long-sound.mkv", 40_000, 11_962),
+        ] {
+            let path = root.join("conversion").join(clip);
+            let found = prober
+                .last_frame(&path, duration, Duration::from_secs(10))
+                .await
+                .unwrap()
+                .unwrap_or_else(|| panic!("{clip}: no video found"));
+            assert!((found - last).abs() < 60, "{clip}: {found}, not {last}");
+        }
 
         // One clip with its first timestamp at 0, 1.4 s and 100 s has the same keyframes.
         for clip in ["from-zero.mkv", "late-start.ts", "far-start.ts"] {

@@ -136,6 +136,11 @@ pub struct EncodeTarget {
     pub segment_secs: f64,
     /// Where keyframes (and so segment boundaries) go.
     pub keyframes: Keyframes,
+    /// How many segments the job has to write, with [`Keyframes::Fixed`]: the last one runs
+    /// to the end, however long that is.
+    pub segments: usize,
+    /// That last segment is longer than the others, so nothing but a forced keyframe may cut it.
+    pub long_end: bool,
     pub source_width: u32,
     pub source_height: u32,
     /// Source codec (ffprobe name) and bit depth: decides GPU or CPU decoding.
@@ -174,15 +179,20 @@ impl EncodeTarget {
     /// `-force_key_frames` value.
     pub fn force_key_frames(&self) -> String {
         match self.keyframes {
-            Keyframes::Fixed => format!("expr:gte(t,n_forced*{})", self.segment_secs),
+            Keyframes::Fixed => format!(
+                "expr:gte(t,n_forced*{})*lt(n_forced,{})",
+                self.segment_secs, self.segments
+            ),
             Keyframes::Source => "source".into(),
         }
     }
 
-    /// GOP length cap in frames: one segment, or (following the source, whose GOPs can be
-    /// long) far enough out that only the forced keyframes count.
+    /// GOP length cap in frames: one segment (two where the last one is longer than that), or,
+    /// following the source, whose GOPs can be long, far enough out that only the forced
+    /// keyframes count.
     pub fn gop_frames(&self) -> u64 {
         let secs = match self.keyframes {
+            Keyframes::Fixed if self.long_end => self.segment_secs * 2.0,
             Keyframes::Fixed => self.segment_secs,
             Keyframes::Source => 600.0,
         };
@@ -341,6 +351,10 @@ pub struct JobSpec<'a> {
     pub encoder: &'a dyn VideoEncoder,
     pub job_id: u32,
     pub start_index: usize,
+    /// Segments from there to the end of the plan.
+    pub segments: usize,
+    /// The plan's last segment is longer than the others.
+    pub long_end: bool,
     pub start_ms: i64,
     /// Re-encoded video: how far before the start to begin reading. Everything before the
     /// start is decoded and dropped.
@@ -394,6 +408,8 @@ impl JobSpec<'_> {
                 tonemap: *tonemap,
                 segment_secs: self.segment_secs,
                 keyframes: self.keyframes,
+                segments: self.segments,
+                long_end: self.long_end,
                 source_width: self.source_width,
                 source_height: self.source_height,
                 source_codec: self.source_codec.to_owned(),
@@ -673,6 +689,8 @@ mod tests {
             encoder: &enc,
             job_id: 3,
             start_index: 2,
+            segments: 5,
+            long_end: false,
             start_ms: 12_000,
             preroll_ms: 0,
             segment_secs: 6.0,
@@ -695,7 +713,7 @@ mod tests {
             "[0:0]{SOFTWARE_TONEMAP},format=yuv420p,scale=1280:720:flags=bicubic,format=yuv420p[vout]"
         )));
         assert!(s.contains("-maxrate 4000000 -bufsize 8000000"));
-        assert!(s.contains("expr:gte(t,n_forced*6)"));
+        assert!(s.contains("expr:gte(t,n_forced*6)*lt(n_forced,5)"));
         assert!(s.contains("-map 0:2 -c:a aac -ac 2 -b:a 192000"));
         assert!(s.contains("-output_ts_offset 22.000 -f hls -hls_time 6 "));
         // Output paths use the platform's separator (`\` on Windows).
@@ -720,6 +738,8 @@ mod tests {
             encoder: &enc,
             job_id: 1,
             start_index: 2,
+            segments: 5,
+            long_end: false,
             start_ms: 20_875,
             preroll_ms: 0,
             segment_secs: 6.0,

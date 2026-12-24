@@ -38,6 +38,7 @@ fn spec() -> SessionSpec {
         },
         start_ms: 0,
         duration_ms: 600_000,
+        last_frame_ms: None,
         keyframes_ms: None,
         seeks_by_position: false,
         source_width: 1920,

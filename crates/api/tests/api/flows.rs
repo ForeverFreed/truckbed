@@ -881,6 +881,57 @@ async fn hls_converted_hdr_is_sdr_at_a_size_the_processor_keeps_up_with() {
     s.h.state.transcoder.stop_all().await;
 }
 
+/// A film whose sound outlasts its video, across a segment boundary, plays to its last segment.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_a_film_ends_with_its_last_listed_segment() {
+    let media = std::env::var("TRUCKBED_SAMPLE_MEDIA")
+        .expect("TRUCKBED_SAMPLE_MEDIA points at the sample media (dev/truckbed gen-media)");
+    let clip = std::path::Path::new(&media).join("conversion/long-sound.mkv");
+    let h = Harness::builder().ffprobe("ffprobe").build().await;
+    let admin = h.admin().await;
+    let films = tempfile::tempdir().unwrap();
+    let folder = films.path().join("Long Sound (2020)");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::copy(&clip, folder.join("Long Sound (2020).mkv")).unwrap();
+    let created = h
+        .post(
+            "/api/v1/libraries",
+            Some(&admin),
+            json!({"name": "Films", "kind": "movies", "paths": [films.path().to_string_lossy()]}),
+        )
+        .await;
+    let lib = created.json_at(StatusCode::CREATED)["id"].as_i64().unwrap();
+    h.state.library.scan(lib, false).await.unwrap();
+    let page = h
+        .get(&format!("/api/v1/libraries/{lib}/items"), Some(&admin))
+        .await
+        .json_ok();
+    let film = page["items"][0]["id"].as_i64().unwrap();
+    let info = h
+        .post(
+            &format!("/api/v1/items/{film}/playback"),
+            Some(&admin),
+            json!({"capabilities": browser_caps(), "forceTranscode": true}),
+        )
+        .await
+        .json_ok();
+    let master_url = info["url"].as_str().unwrap();
+    let base = master_url.trim_end_matches("master.m3u8");
+    let master = String::from_utf8(h.get(master_url, Some(&admin)).await.body).unwrap();
+    let variant = master.lines().find(|l| l.ends_with("index.m3u8")).unwrap();
+    let folder = format!("{base}{}", variant.trim_end_matches("index.m3u8"));
+    let playlist = h.get(&format!("{folder}index.m3u8"), Some(&admin)).await;
+    let playlist = String::from_utf8(playlist.body).unwrap();
+    let segments: Vec<&str> = playlist.lines().filter(|l| l.ends_with(".m4s")).collect();
+    assert_eq!(segments, ["0.m4s", "1.m4s"], "{playlist}");
+    for name in segments {
+        let r = h.get(&format!("{folder}{name}"), Some(&admin)).await;
+        assert_eq!(r.status, StatusCode::OK, "{name}");
+    }
+    h.state.transcoder.stop_all().await;
+}
+
 #[tokio::test]
 #[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn a_legacy_codec_is_transcoded_from_mid_file() {

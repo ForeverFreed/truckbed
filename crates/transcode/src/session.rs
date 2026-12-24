@@ -149,6 +149,9 @@ pub struct SessionSpec {
     pub decision: Decision,
     pub start_ms: i64,
     pub duration_ms: i64,
+    /// When the video's last frame is shown, if known ([`crate::tail`]): the sound can go on
+    /// for longer, and a converted video has no segments after it.
+    pub last_frame_ms: Option<i64>,
     /// Source keyframes (ms), required when video is copied.
     pub keyframes_ms: Option<Vec<i64>>,
     /// A seek in the source finds a position in the file, not a keyframe
@@ -673,6 +676,9 @@ impl Rendition {
             encoder: encoder.as_ref(),
             job_id: id,
             start_index: index,
+            segments: self.plan.len() - index,
+            long_end: self.plan.segment_duration_ms(self.plan.len() - 1)
+                > i64::from(self.config.segment_secs) * 1000,
             start_ms,
             preroll_ms: self
                 .positioned
@@ -1463,6 +1469,7 @@ impl TranscodeManager {
             (VideoPlan::Encode { .. }, _) => Some(SegmentPlan::fixed(
                 spec.duration_ms,
                 i64::from(config.segment_secs) * 1000,
+                spec.last_frame_ms,
             )),
         }
         .ok_or_else(|| SessionError::Failed("no keyframe index for stream copy".into()))?;
@@ -1719,7 +1726,7 @@ mod tests {
 
     /// Ten minutes in 6 s segments: 0 to 99.
     fn ten_minutes() -> SegmentPlan {
-        SegmentPlan::fixed(600_000, 6_000)
+        SegmentPlan::fixed(600_000, 6_000, None)
     }
 
     #[test]
@@ -1902,6 +1909,7 @@ mod tests {
                 },
                 start_ms: 0,
                 duration_ms: 600_000,
+                last_frame_ms: None,
                 keyframes_ms: None,
                 seeks_by_position: false,
                 source_width: 1280,
