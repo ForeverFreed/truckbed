@@ -3,15 +3,15 @@ name: CI
 # What runs when:
 # - pushes and PRs that only touch docs or the issue forms don't run CI;
 # - the Linux checks, the Windows job and a test build of the release image run on every other
-#   push to main and PR; the Windows job also runs weekly, so a new toolchain or runner image
-#   shows up without a push;
+#   push to main and PR, on version tags and on demand; the Windows job also runs weekly, so a
+#   new toolchain or runner image shows up without a push;
 # - the quick check (lints, Rust tests, codegen drift, the UI build) runs on x86_64 and aarch64,
 #   on the runner's own toolchain; the dev image part (the tests that run the real ffmpeg, the
 #   license notices, the browser tests) runs on x86_64 only, since it exercises the UI and the
 #   tools, not the architecture;
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
-#   for version tags (v*) and on demand.
+#   for version tags (v*) and on demand, and only when every job above has passed.
 # `dev/truckbed check` runs the same Linux checks locally before every push (the quick check on
 # the host, then the dev image part), and lints the Windows build, which the Windows job here
 # builds and tests. The Rust and Node versions come from rust-toolchain.toml and .node-version.
@@ -200,7 +200,7 @@ jobs:
   # build reads would only show at release time. This builds it for amd64 without publishing it,
   # then starts it and waits for its HEALTHCHECK.
   image-build:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -229,7 +229,9 @@ jobs:
           exit 1
 
   image:
-    needs: [check, browser]
+    # Everything that can reject a release. A job listed here that a trigger skips would skip this
+    # one too, so each of them runs on version tags and on demand.
+    needs: [check, browser, windows, advisories, image-build]
     if: >-
       startsWith(github.ref, 'refs/tags/v')
       || (github.event_name == 'workflow_dispatch' && inputs.image)
