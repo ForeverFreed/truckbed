@@ -8,9 +8,12 @@ import { FormError } from "@/components/Field";
 import { Notice } from "@/components/Notice";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
-import { useCan } from "@/lib/session";
+import { useAccess } from "@/lib/session";
+import { canRestart } from "@/lib/settingsEntries";
+import { managedFields } from "@/lib/settingsSchema";
 import { settle } from "@/lib/settle";
 import s from "./Settings.module.css";
+import "@/i18n/admin";
 
 /**
  * Restarting the server (DESIGN.md §11: changes that need a restart say so and offer it).
@@ -55,31 +58,37 @@ export function RestartButton({ variant = "secondary" }: { variant?: "primary" |
   );
 }
 
-/** Above every Server page while saved changes wait for a restart. */
+/**
+ * Above every Server page while saved changes wait for a restart, for whoever can restart the
+ * server or manages a setting that needs one.
+ */
 export function RestartNotice() {
   const { t } = useTranslation();
+  const can = useAccess();
   const view = useSettings().data;
-  if (!view?.restartRequired) return null;
+  if (!view?.restartRequired || !(can("server") || managedFields(view, can).some((f) => f.restart))) return null;
   return (
-    <Notice role="status" icon={TriangleAlert} className={s.areaNotice} action={view.canRestart && <RestartButton />}>
-      {view.canRestart ? t("restart.pending") : t("restart.pendingManual")}
+    <Notice role="status" icon={TriangleAlert} className={s.areaNotice} action={canRestart(view, can) && <RestartButton />}>
+      {!can("server") ? t("admin.restart.pendingAsk") : view.canRestart ? t("restart.pending") : t("restart.pendingManual")}
     </Notice>
   );
 }
 
 /**
  * Above every Server page after a setting marked `x-rescan` changed (metadata language,
- * TMDB, artwork): titles already in the libraries keep their old details until their metadata
- * is refreshed. While a restart is pending the refresh would still use the old settings, so
- * the notice only says what to do afterwards.
+ * TMDB, artwork), for whoever manages the libraries or such a setting: titles already in the
+ * libraries keep their old details until their metadata is refreshed. While a restart is
+ * pending the refresh would still use the old settings, so the notice only says what to do
+ * afterwards.
  */
 export function RefreshMetadataNotice() {
   const { t } = useTranslation();
+  const can = useAccess();
   const view = useSettings().data;
   const { refreshAll } = useLibraryMutations();
   // The refresh is library work: without that permission the notice only says what's needed.
-  const refreshes = useCan("manage_libraries");
-  if (!view?.metadataRefreshSuggested) return null;
+  const refreshes = can("manage_libraries");
+  if (!view?.metadataRefreshSuggested || !(refreshes || managedFields(view, can).some((f) => f.rescan))) return null;
   const waiting = view.restartRequired;
   return (
     <Notice

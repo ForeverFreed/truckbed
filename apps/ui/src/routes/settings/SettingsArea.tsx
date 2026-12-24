@@ -35,6 +35,7 @@ export function SettingsArea({
   pages,
   entries,
   loading,
+  failed,
   denied,
   notice,
   phoneFooter,
@@ -48,8 +49,10 @@ export function SettingsArea({
   base: string;
   pages: AreaPage[];
   entries: SearchEntry[];
-  /** Pages may still be appearing (schema loading): don't call an unknown page missing yet. */
+  /** Pages may still be appearing (the settings are loading): the list waits, and no page is called missing yet. */
   loading?: boolean;
+  /** What to show when some pages couldn't be found out: in place of a page that isn't in `pages`. */
+  failed?: ReactNode;
   /** Whether a page that isn't in `pages` exists for other users: it says "no access", not "nothing here". */
   denied?: (page: string) => boolean;
   /** Shown above every page (e.g. the restart notice). */
@@ -69,9 +72,21 @@ export function SettingsArea({
   const up = !page ? parent : sub ? { to: `${base}/${page}`, label: current?.label ?? title } : { to: base, label: backLabel ?? title };
   usePageBack(phone ? (up ?? null) : null);
 
-  if (!page && !phone && pages[0]) return <Navigate to={`${base}/${pages[0].id}${q ? `?q=${encodeURIComponent(q)}` : ""}`} replace />;
+  const skeleton = (
+    <Delayed>
+      <SkeletonText lines={6} />
+    </Delayed>
+  );
+  if (!page && !phone) {
+    // The area's first page, once it's known which that is.
+    if (loading) return <div className={s.loading}>{skeleton}</div>;
+    if (pages[0]) return <Navigate to={`${base}/${pages[0].id}${q ? `?q=${encodeURIComponent(q)}` : ""}`} replace />;
+  }
 
   const results = q.trim() ? <Results query={q} base={base} pages={pages} entries={entries} /> : null;
+  /** The page list, whole: it never grows under someone's finger while the settings load. */
+  const list = (compact: boolean) =>
+    loading ? skeleton : <PageList pages={pages} base={base} compact={compact} label={t("settings.pagesOf", { area: title })} />;
 
   if (!page)
     // Phones: the area's index is its page list (with search).
@@ -80,22 +95,22 @@ export function SettingsArea({
         <SearchBox label={t("settings.searchLabel", { area: title })} />
         {results ?? (
           <>
-            <PageList pages={pages} base={base} label={t("settings.pagesOf", { area: title })} />
+            {list(false)}
+            {failed}
             {phoneFooter}
           </>
         )}
       </Page>
     );
 
+  const missing = !pages.some((p) => p.id === page);
   const body = current ? (
     <Suspense fallback={null}>{current.content}</Suspense>
   ) : loading ? (
-    <Delayed>
-      <div className={s.loading}>
-        <SkeletonText lines={6} />
-      </div>
-    </Delayed>
-  ) : !pages.some((p) => p.id === page) && denied?.(page) ? (
+    <div className={s.loading}>{skeleton}</div>
+  ) : missing && failed ? (
+    failed
+  ) : missing && denied?.(page) ? (
     <PermissionDenied />
   ) : (
     <NotFound title={t("states.pageNotFoundTitle")} body={t("states.pageNotFoundBody")} />
@@ -107,7 +122,7 @@ export function SettingsArea({
         <aside className={s.subnav} aria-label={t("settings.areaNav", { area: title })}>
           <p className={s.areaTitle}>{title}</p>
           <SearchBox label={t("settings.searchLabel", { area: title })} />
-          <PageList pages={pages} base={base} compact label={t("settings.pagesOf", { area: title })} />
+          {list(true)}
         </aside>
       )}
       <div className={s.content}>

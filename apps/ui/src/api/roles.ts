@@ -1,5 +1,6 @@
 import type { components } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import type { Permission, SettingsArea } from "@/lib/session";
 import { api, call } from "./client";
 import { keys } from "./keys";
 import { scopes } from "./scopes";
@@ -12,9 +13,11 @@ import { scopes } from "./scopes";
 type Schemas = components["schemas"];
 export type Role = Schemas["RoleDto"];
 export type LibraryAccess = Schemas["LibraryAccess"];
-/** A role's settings as its form holds them. */
-export type RoleInput = Required<Omit<Schemas["CreateRoleRequest"], "settingsAreas">> &
-  Pick<Schemas["CreateRoleRequest"], "settingsAreas">;
+/** A role's settings as its form holds them. The settings go area by area, so `permissions` never carries `manage_settings`. */
+export type RoleInput = Required<Omit<Schemas["CreateRoleRequest"], "permissions" | "settingsAreas">> & {
+  permissions: Permission[];
+  settingsAreas: SettingsArea[];
+};
 
 /** Every role: Admin, the default role, then the others by name. */
 export function useRoles(enabled = true) {

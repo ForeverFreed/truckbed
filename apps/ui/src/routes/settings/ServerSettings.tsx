@@ -1,13 +1,14 @@
 import type { HardwareInfo } from "@truckbed/api-client";
 import { Activity, Bell, ChartColumn, Cpu, FolderCog, Gauge, Info, MonitorPlay, Network, Palette, Puzzle, ScrollText, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
-import { lazy, type ReactNode } from "react";
+import { lazy } from "react";
 import { useTranslation } from "react-i18next";
 import { useHardware, useSettings } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Facts } from "@/components/Facts";
+import { ErrorState } from "@/components/States";
 import { TestEmailButton } from "@/components/TestEmail";
 import { Page } from "@/components/Page";
-import { useCan, usePermissions } from "@/lib/session";
+import { useAccess } from "@/lib/session";
 import { isServerPage, serverEntries, serverPages } from "@/lib/settingsEntries";
 import shared from "@/styles/shared.module.css";
 import { RefreshMetadataNotice, RestartNotice } from "./Restart";
@@ -28,25 +29,25 @@ const StatisticsPage = lazy(() => import("@/routes/admin/Statistics"));
 const MetricsPage = lazy(() => import("./Metrics"));
 const NotificationsPage = lazy(() => import("@/routes/admin/Notifications"));
 
+/** A page that is its settings form and nothing else. */
+const settingsPage = (id: string, title: string) => (
+  <Page title={title}>
+    <SettingsForm category={id} page={id} />
+  </Page>
+);
+
 /**
  * The Server area (DESIGN.md §11): one page per settings category, plus the pages that manage
  * things (themes, libraries, users, roles, plugins, notification destinations) and the
  * operations pages (activity, statistics, metrics, logs, about). It shows the pages the user's
- * permissions open (`serverPages`), each with the parts they cover; a known page the role
- * doesn't open says so. Categories the UI doesn't know yet get a page of their own from the
- * schema.
+ * permissions and settings areas open (`serverPages`), each with the parts they cover; a known
+ * page the role doesn't open says so. Categories the UI doesn't know yet get a page of their own
+ * from the schema.
  */
 export default function ServerSettings() {
   const { t } = useTranslation();
-  const can = usePermissions();
-  const manageSettings = can("manage_settings");
-  const settings = useSettings(manageSettings);
-  /** A page that is its settings form and nothing else. */
-  const settingsPage = (id: string, title: string) => (
-    <Page title={title}>
-      <CategorySettings category={id} />
-    </Page>
-  );
+  const can = useAccess();
+  const settings = useSettings();
   const known: Record<string, Pick<AreaPage, "icon" | "content" | "subpages">> = {
     general: { icon: SlidersHorizontal, content: settingsPage("general", t("server.general")) },
     // The server's theme and the custom themes; `/admin/appearance/:id` is the theme configurator.
@@ -55,7 +56,7 @@ export default function ServerSettings() {
       icon: FolderCog,
       content: can("manage_libraries") ? (
         <AdminLibraries>
-          <CategorySettings category="libraries" title={t("server.librarySettings")} />
+          <SettingsForm category="libraries" page="libraries" title={t("server.librarySettings")} />
         </AdminLibraries>
       ) : (
         settingsPage("libraries", t("server.libraries"))
@@ -65,11 +66,11 @@ export default function ServerSettings() {
       icon: Users,
       content: can("manage_users") ? (
         <AdminUsers>
-          <CategorySettings category="users" title={t("server.userSettings")} sectionActions={{ email: <TestEmailButton /> }} />
+          <SettingsForm category="users" page="users" title={t("server.userSettings")} sectionActions={{ email: <TestEmailButton /> }} />
         </AdminUsers>
       ) : (
         <Page title={t("server.users")}>
-          <CategorySettings category="users" sectionActions={{ email: <TestEmailButton /> }} />
+          <SettingsForm category="users" page="users" sectionActions={{ email: <TestEmailButton /> }} />
         </Page>
       ),
     },
@@ -101,10 +102,11 @@ export default function ServerSettings() {
       base="/admin"
       pages={pages}
       entries={entries}
-      loading={settings.isLoading}
+      loading={can("any_area") && settings.isPending}
+      failed={settings.error && !settings.data ? <ErrorState error={settings.error} onRetry={() => void settings.refetch()} /> : undefined}
       denied={isServerPage}
       notice={
-        manageSettings && (
+        can("any_area") && (
           <>
             <RestartNotice />
             <RefreshMetadataNotice />
@@ -113,14 +115,6 @@ export default function ServerSettings() {
       }
     />
   );
-}
-
-/**
- * A category's settings form, for a role that manages settings. On a page that also manages
- * things, someone without that permission gets the rest of the page.
- */
-function CategorySettings({ category, title, sectionActions }: { category: string; title?: string; sectionActions?: Record<string, ReactNode> }) {
-  return useCan("manage_settings") ? <SettingsForm category={category} page={category} title={title} sectionActions={sectionActions} /> : null;
 }
 
 function TranscodingPage() {

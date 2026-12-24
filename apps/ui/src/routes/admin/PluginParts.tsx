@@ -16,7 +16,7 @@ import { Menu, MenuItem, MenuLinkItem, MenuSeparator } from "@/components/Menu";
 import { Notice } from "@/components/Notice";
 import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
-import { useCan } from "@/lib/session";
+import { useHolds, type Permission } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
@@ -97,9 +97,8 @@ export function PluginProblem({ plugin: p, here }: { plugin: Plugin; here?: bool
 const PERMISSION_LABEL = {
   manage_users: "admin.roles.perm.manage_users",
   manage_libraries: "admin.roles.perm.manage_libraries",
-  manage_settings: "admin.roles.perm.manage_settings",
   manage_plugins: "admin.roles.perm.manage_plugins",
-} as const satisfies Record<NonNullable<PluginRoute["permission"]>, string>;
+} as const satisfies Record<Permission, string>;
 
 /** Where a slot shows, in words (`manifest::UI_SLOTS`). */
 const SLOT_LABEL = {
@@ -109,10 +108,15 @@ const SLOT_LABEL = {
 /** A route's address in mono, and who may call it under it. */
 function RouteLine({ methods, path, permission }: { methods: string[]; path: string; permission: PluginRoute["permission"] | undefined }) {
   const { t } = useTranslation();
+  const who = !permission
+    ? t("admin.plugins.routeAnyone")
+    : permission === "manage_settings"
+      ? t("admin.plugins.routeNeedsEveryArea")
+      : t("admin.plugins.routeNeeds", { permission: t(PERMISSION_LABEL[permission]) });
   return (
     <>
       <code className={s.host}>{`${methods.join(", ")} ${path}`}</code>
-      <span className={s.routeWho}>{permission ? t("admin.plugins.routeNeeds", { permission: t(PERMISSION_LABEL[permission]) }) : t("admin.plugins.routeAnyone")}</span>
+      <span className={s.routeWho}>{who}</span>
     </>
   );
 }
@@ -267,12 +271,12 @@ const ALLOW_SCRIPTS_SETTING = "/admin/plugins?field=plugins.allow_scripts";
 /**
  * The warning a plugin with scripts carries wherever it can be approved: its scripts run in the
  * app with the full access of whoever is signed in. Says too when `plugins.allow_scripts` is off,
- * with a way to the setting for a role that manages server settings.
+ * with a way to the setting for someone who may change it (the `plugins` area).
  */
 export function ScriptsWarning({ plugin: p, onOpenSetting }: { plugin: Plugin; onOpenSetting?: () => void }) {
   const { t } = useTranslation();
   const plugins = usePlugins(p.capabilities.scripts);
-  const managesSettings = useCan("manage_settings");
+  const managesSettings = useHolds("plugins");
   if (!p.capabilities.scripts) return null;
   const off = plugins.data?.allowScripts === false;
   return (

@@ -4,7 +4,7 @@ import type { LibraryAccess, Role } from "@/api/roles";
 import { Field } from "@/components/Field";
 import { Select } from "@/components/Select";
 import { Checkbox, RadioGroup } from "@/components/Toggle";
-import type { Permission } from "@/lib/session";
+import { useReach } from "@/lib/session";
 import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
@@ -17,9 +17,6 @@ import "@/i18n/admin";
 
 /** A role whose accounts always see every library: Admin, and any that manages libraries. */
 export const hasFullAccess = (role: Role) => role.builtin === "admin" || role.permissions.includes("manage_libraries");
-
-/** Whether someone with these permissions may give out or change this role: it holds nothing they lack. */
-export const withinReach = (permissions: Permission[], can: (permission: Permission) => boolean) => permissions.every(can);
 
 /** Tick or untick one library in a list of ids. */
 const toggleLibrary = (ids: number[], id: number, on: boolean) => (on ? [...ids.filter((x) => x !== id), id] : ids.filter((x) => x !== id));
@@ -38,23 +35,23 @@ export function LibraryChecklist({ libraries, ids, onChange }: { libraries: Libr
 }
 
 /**
- * The role picker. Roles that hold a permission the signed-in user lacks are listed but can't
- * be picked; `locked` says why the role can't change at all (your own, outside the Admin role).
+ * The role picker. Roles that hold a permission or a settings area the signed-in user lacks are
+ * listed but can't be picked; `locked` says why the role can't change at all (your own, outside
+ * the Admin role).
  */
 export function RoleField({
   roles,
   value,
   onChange,
-  can,
   locked,
 }: {
   roles: Role[] | undefined;
   value: number | undefined;
   onChange: (roleId: number) => void;
-  can: (permission: Permission) => boolean;
   locked?: string;
 }) {
   const { t } = useTranslation();
+  const inReach = useReach();
   return (
     <Field label={t("admin.users.role")} helper={locked}>
       {(p) => (
@@ -64,7 +61,7 @@ export function RoleField({
           onValueChange={(v) => onChange(Number(v))}
           disabled={!roles || Boolean(locked)}
           options={(roles ?? []).map((r) => {
-            const reachable = withinReach(r.permissions, can);
+            const reachable = inReach(r);
             return { value: String(r.id), label: r.name, disabled: !reachable, description: reachable ? undefined : t("admin.access.cantAssign") };
           })}
         />

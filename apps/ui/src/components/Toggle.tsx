@@ -45,7 +45,7 @@ export function Switch({
   );
 }
 
-/** A checkbox with its label (Radix Checkbox). */
+/** A checkbox with its label (Radix Checkbox). Enter ticks it like Space does: it is a remote's OK (DESIGN.md §12.4). */
 export function Checkbox({
   checked,
   onCheckedChange,
@@ -67,6 +67,9 @@ export function Checkbox({
         className={s.checkbox}
         checked={checked}
         onCheckedChange={(v) => onCheckedChange(v === true)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.repeat) onCheckedChange(!checked);
+        }}
         disabled={disabled}
         aria-describedby={description ? `${id}-d` : undefined}
       >

@@ -1,16 +1,13 @@
 import type { SettingsView } from "@truckbed/api-client";
 import type { TFunction } from "i18next";
-import type { Permission } from "./session";
-import { extraCategories, settingFields } from "./settingsSchema";
+import type { Access, Need } from "./session";
+import { extraCategories, managedFields } from "./settingsSchema";
 
 /**
  * What the settings areas' search (DESIGN.md §11) and the command palette (§10) can find:
  * every option and managed thing, by page. One list, so both always agree.
  */
 export type SearchEntry = { page: string; id: string; title: string; description?: string; terms?: string[] };
-
-/** Whether the signed-in user's role holds a permission (`usePermissions`). */
-type Can = (permission: Permission) => boolean;
 
 /** My settings pages, in sub-nav order. */
 export const myPages = (t: TFunction) => [
@@ -53,35 +50,37 @@ export const myEntries = (t: TFunction, fileDetails: boolean): SearchEntry[] => 
 ];
 
 /**
- * Which permissions open each Server page: any one of them is enough. A page that manages
- * things and also holds settings (libraries, users, plugins) opens for either, and shows the
- * part the user's role covers. Categories the UI doesn't know are settings pages.
+ * What opens each Server page beside its settings: any one of these is enough. Every page opens
+ * too for a setting on it that the user manages (`managedFields`), and shows the parts their
+ * role covers. Which area a setting is in comes from the schema, so it isn't listed here.
+ * Categories the UI doesn't know are settings pages.
  */
 const SERVER_PAGES = {
-  general: ["manage_settings"],
-  appearance: ["manage_settings"],
-  libraries: ["manage_libraries", "manage_settings"],
-  users: ["manage_users", "manage_settings"],
+  general: [],
+  appearance: ["appearance"],
+  libraries: ["manage_libraries"],
+  users: ["manage_users"],
   roles: ["manage_users"],
-  transcoding: ["manage_settings"],
-  playback: ["manage_settings"],
-  networking: ["manage_settings"],
-  plugins: ["manage_plugins", "manage_settings"],
-  notifications: ["manage_settings"],
+  transcoding: [],
+  playback: [],
+  networking: [],
+  plugins: ["manage_plugins"],
+  notifications: ["notifications"],
   activity: ["manage_libraries", "manage_users"],
   statistics: ["manage_users"],
-  metrics: ["manage_settings"],
-  logs: ["manage_settings"],
-  about: ["manage_settings"],
-} as const satisfies Record<string, readonly Permission[]>;
+  metrics: ["metrics"],
+  logs: ["logs"],
+  about: ["any_area"],
+} as const satisfies Record<string, readonly Need[]>;
 
 type ServerPageId = keyof typeof SERVER_PAGES;
 
-/** Whether `id` is a Server page the UI knows (one that some permission opens). */
+/** Whether `id` is a Server page the UI knows (one that some role opens). */
 export const isServerPage = (id: string): id is ServerPageId => Object.prototype.hasOwnProperty.call(SERVER_PAGES, id);
 
 /** Server pages the user's role opens, in sub-nav order; categories the UI doesn't know follow. */
-export const serverPages = (t: TFunction, view: SettingsView | undefined, can: Can) => {
+export const serverPages = (t: TFunction, view: SettingsView | undefined, can: Access) => {
+  const withSettings = new Set(managedFields(view, can).map((f) => f.category));
   const labels: Record<ServerPageId, string> = {
     general: t("server.general"),
     appearance: t("server.appearance"),
@@ -99,40 +98,45 @@ export const serverPages = (t: TFunction, view: SettingsView | undefined, can: C
     logs: t("server.logs"),
     about: t("server.about"),
   };
-  const known = (Object.keys(SERVER_PAGES) as ServerPageId[]).filter((id) => SERVER_PAGES[id].some(can)).map((id) => ({ id, label: labels[id] }));
-  return [...known, ...(can("manage_settings") ? extraCategories(view, isServerPage).map((c) => ({ id: c.id, label: c.title })) : [])];
+  const opens = (id: ServerPageId) => {
+    const needs: readonly Need[] = SERVER_PAGES[id];
+    return needs.some(can) || withSettings.has(id);
+  };
+  const known = (Object.keys(SERVER_PAGES) as ServerPageId[]).filter(opens).map((id) => ({ id, label: labels[id] }));
+  return [...known, ...extraCategories(view, can, isServerPage).map((c) => ({ id: c.id, label: c.title }))];
 };
 
-/** What the Server area's search finds for this user: each entry needs the permission its page part does. */
-export const serverEntries = (t: TFunction, view: SettingsView | undefined, can: Can): SearchEntry[] => {
-  const entries: (SearchEntry & { needs: Permission })[] = [
-    ...(view
-      ? settingFields(view).map((f) => ({
-          page: f.category,
-          id: f.id,
-          title: f.title,
-          description: f.schema.description,
-          terms: [f.key, f.sectionTitle, f.schema["x-env"] ?? ""],
-          needs: "manage_settings" as const,
-        }))
-      : []),
-    { page: "appearance", id: "server-theme", title: t("server.serverTheme"), description: t("server.serverThemeHelp"), needs: "manage_settings" },
-    { page: "appearance", id: "custom-themes", title: t("server.customThemes"), terms: [t("server.newTheme")], needs: "manage_settings" },
+/** Whether the user can restart the server from here: their role allows it, and the server can. */
+export const canRestart = (view: SettingsView | undefined, can: Access): boolean => can("server") && view?.canRestart === true;
+
+/** What the Server area's search finds for this user: each entry needs what its page part does. */
+export const serverEntries = (t: TFunction, view: SettingsView | undefined, can: Access): SearchEntry[] => {
+  const settings: SearchEntry[] = managedFields(view, can).map((f) => ({
+    page: f.category,
+    id: f.id,
+    title: f.title,
+    description: f.schema.description,
+    terms: [f.key, f.sectionTitle, f.schema["x-env"] ?? ""],
+  }));
+  const entries: (SearchEntry & { needs: Need })[] = [
+    { page: "appearance", id: "server-theme", title: t("server.serverTheme"), description: t("server.serverThemeHelp"), needs: "appearance" },
+    { page: "appearance", id: "custom-themes", title: t("server.customThemes"), terms: [t("server.newTheme")], needs: "appearance" },
     { page: "libraries", id: "add-library", title: t("admin.libraries.add"), needs: "manage_libraries" },
     { page: "users", id: "add-user", title: t("admin.users.add"), needs: "manage_users" },
     { page: "users", id: "invite", title: t("admin.invites.create"), description: t("admin.invites.createBody"), terms: [t("admin.invites.title")], needs: "manage_users" },
     { page: "roles", id: "add-role", title: t("admin.roles.add"), description: t("admin.roles.addHelp"), needs: "manage_users" },
     { page: "plugins", id: "install-plugin", title: t("admin.plugins.install"), terms: [t("server.plugins")], needs: "manage_plugins" },
-    { page: "notifications", id: "add-destination", title: t("server.addDestination"), description: t("server.addDestinationHelp"), terms: [t("server.notifications")], needs: "manage_settings" },
+    { page: "notifications", id: "add-destination", title: t("server.addDestination"), description: t("server.addDestinationHelp"), terms: [t("server.notifications")], needs: "notifications" },
     { page: "activity", id: "scan-all", title: t("admin.libraries.scanAll"), terms: [t("activity.scans")], needs: "manage_libraries" },
     { page: "activity", id: "playback", title: t("activity.playbackTitle"), terms: [t("activity.stop"), t("activity.message")], needs: "manage_users" },
     { page: "statistics", id: "most-played", title: t("history.mostPlayed"), description: t("history.mostPlayedHelp"), needs: "manage_users" },
     { page: "statistics", id: "user-statistics", title: t("history.byUser"), description: t("history.byUserHelp"), terms: [t("history.listTitle")], needs: "manage_users" },
-    { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")], needs: "manage_settings" },
-    { page: "about", id: "restart", title: t("restart.now"), needs: "manage_settings" },
-    { page: "about", id: "export", title: t("about.export"), needs: "manage_settings" },
-    { page: "about", id: "import", title: t("about.import"), needs: "manage_settings" },
-    { page: "about", id: "history", title: t("about.historyTitle"), needs: "manage_settings" },
+    { page: "logs", id: "log", title: t("logs.title"), terms: [t("logs.download")], needs: "logs" },
+    ...(canRestart(view, can) ? [{ page: "about", id: "restart", title: t("restart.now"), needs: "server" as const }] : []),
+    { page: "about", id: "export", title: t("about.export"), needs: "any_area" },
+    { page: "about", id: "import", title: t("about.import"), needs: "any_area" },
+    { page: "about", id: "history", title: t("about.historyTitle"), needs: "any_area" },
   ];
-  return entries.filter((e) => can(e.needs)).map((e) => ({ page: e.page, id: e.id, title: e.title, description: e.description, terms: e.terms }));
+  const managed = entries.filter((e) => can(e.needs)).map((e) => ({ page: e.page, id: e.id, title: e.title, description: e.description, terms: e.terms }));
+  return [...settings, ...managed];
 };

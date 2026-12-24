@@ -1,7 +1,7 @@
 import { ApiError, retryAfter } from "@/api/client";
 import { i18n } from "@/i18n";
 
-/** Whether the signed-in user can read the server log (`manage_settings`): set by the app root. */
+/** Whether the signed-in user can read the server log (the `logs` area): set by the app root. */
 let readsServerLog = false;
 
 export function setReadsServerLog(on: boolean) {

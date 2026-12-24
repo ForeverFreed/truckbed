@@ -965,7 +965,6 @@ export const en = {
     importTitle: "Apply the settings in {{file}}?",
     importConsequence: "Settings it doesn't mention stay as they are. The whole file is checked first; nothing changes if any of it is invalid.",
     importConfirm: "Apply settings",
-    importInvalid: "This file can't be applied:",
     imported: "Settings imported",
     importedRestart: "Settings imported. Some apply after a restart.",
     historyTitle: "Settings history",

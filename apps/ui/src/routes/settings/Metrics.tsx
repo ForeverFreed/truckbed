@@ -34,7 +34,7 @@ function useRange(): [MetricsRange, (r: MetricsRange) => void] {
 }
 
 /**
- * Server → Metrics (DESIGN.md §11), for `manage_settings`: the server's processor, memory,
+ * Server → Metrics (DESIGN.md §11), for the `metrics` area: the server's processor, memory,
  * graphics card and network use over the last hour, day, week or 30 days, one graph each,
  * fetched again whenever the server takes a sample; then the `[metrics]` settings.
  */

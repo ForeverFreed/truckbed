@@ -179,7 +179,7 @@ export function useLiveEvents(userId: number, access: string, sees: { users: boo
 }
 
 /**
- * The live server log (`manage_settings`), while a log view is open: a second stream with `?logs=true`.
+ * The live server log (the `logs` area), while a log view is open: a second stream with `?logs=true`.
  * `onLine` gets every new line; `onReconnect` is called when the stream reopens after a drop
  * (lines may have been missed: refetch).
  */

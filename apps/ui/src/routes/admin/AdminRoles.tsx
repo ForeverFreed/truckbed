@@ -24,10 +24,11 @@ import { toast } from "@/components/Toast";
 import { Checkbox, RadioGroup, Switch } from "@/components/Toggle";
 import { errorText } from "@/lib/errors";
 import { joinMeta } from "@/lib/format";
-import { PERMISSIONS, usePermissions, type Permission } from "@/lib/session";
+import { PERMISSIONS, SETTINGS_AREAS, useAccess, useReach, type Permission, type SettingsArea } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import shared from "@/styles/shared.module.css";
-import { LibraryChecklist, withinReach } from "./RoleFields";
+import { AreaChecklist, EveryArea } from "./AreaChecklist";
+import { LibraryChecklist } from "./RoleFields";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 import "@/i18n/themes";
@@ -37,33 +38,33 @@ import "@/i18n/languages";
  * Server → Roles (DESIGN.md §11): what each kind of account sees and manages. A role holds its
  * accounts' libraries, whether they see file details, whether they have playlists, how many
  * streams from outside the local network each may run, which themes they may pick, their
- * default audio and subtitle languages, and up to four permissions. The built-in
- * Admin role only takes a new name; the default role (what new sign-ups get) can't be deleted,
- * and neither can a role that still has users. Nobody changes a role that holds a permission
- * their own role lacks, or gives such a permission out.
+ * default audio and subtitle languages, up to three permissions, and the settings areas its
+ * accounts may see and change. The built-in Admin role only takes a new name; the default role
+ * (what new sign-ups get) can't be deleted, and neither can a role that still has users. Nobody
+ * changes a role that holds a permission or an area their own role lacks, or gives one out.
  */
 
 const MAX_NAME = 64;
 /** The most remote streams a role can allow per account, as the server takes it. */
 const MAX_REMOTE_STREAMS = 100;
 
-/** A permission as a word in a list: "users", "libraries". */
+/** What a role can manage, in the order its line in the list names it. */
+const MANAGES = ["manage_users", "manage_libraries", "settings", "manage_plugins"] as const satisfies readonly (Permission | "settings")[];
+/** Each of them as a word in a list: "users", "libraries". */
 const SHORT = {
   manage_users: "admin.roles.short.manage_users",
   manage_libraries: "admin.roles.short.manage_libraries",
-  manage_settings: "admin.roles.short.manage_settings",
+  settings: "admin.roles.short.settings",
   manage_plugins: "admin.roles.short.manage_plugins",
-} as const satisfies Record<Permission, string>;
+} as const satisfies Record<Permission | "settings", string>;
 const LABEL = {
   manage_users: "admin.roles.perm.manage_users",
   manage_libraries: "admin.roles.perm.manage_libraries",
-  manage_settings: "admin.roles.perm.manage_settings",
   manage_plugins: "admin.roles.perm.manage_plugins",
 } as const satisfies Record<Permission, string>;
 const HELP = {
   manage_users: "admin.roles.permHelp.manage_users",
   manage_libraries: "admin.roles.permHelp.manage_libraries",
-  manage_settings: "admin.roles.permHelp.manage_settings",
   manage_plugins: "admin.roles.permHelp.manage_plugins",
 } as const satisfies Record<Permission, string>;
 
@@ -76,14 +77,21 @@ function librariesText(t: TFunction, role: Role, libraries: Library[]): string {
   return names.length === role.libraryIds.length && names.length <= 3 ? names.join(", ") : t("admin.users.libraryCount", { count: role.libraryIds.length });
 }
 
-function managesText(t: TFunction, role: Role): string {
-  const held = PERMISSIONS.filter((p) => role.permissions.includes(p));
-  return held.length === 0 ? t("admin.roles.managesNothing") : t("admin.roles.manages", { list: held.map((p) => t(SHORT[p])).join(", ") });
+/** What the role manages: its permissions, with the settings among them, all of them or how many areas. */
+function managesText(t: TFunction, role: Role): string[] {
+  const areas = role.settingsAreas.length;
+  const all = areas === SETTINGS_AREAS.length;
+  const held = MANAGES.filter((m) => (m === "settings" ? all : role.permissions.includes(m)));
+  const some = areas > 0 && !all;
+  return [
+    ...(held.length > 0 ? [t("admin.roles.manages", { list: held.map((m) => t(SHORT[m])).join(", ") })] : some ? [] : [t("admin.roles.managesNothing")]),
+    ...(some ? [t("admin.roles.someSettings", { count: areas, total: SETTINGS_AREAS.length })] : []),
+  ];
 }
 
 export default function AdminRoles() {
   const { t } = useTranslation();
-  const can = usePermissions();
+  const inReach = useReach();
   const roles = useRoles();
   const libraries = useLibraries().data ?? [];
   const remove = useDeleteRole();
@@ -113,7 +121,7 @@ export default function AdminRoles() {
       ) : (
         <ul className={s.list}>
           {roles.data.map((role) => {
-            const reachable = withinReach(role.permissions, can);
+            const reachable = inReach(role);
             const cantDelete = role.builtin
               ? t("admin.roles.cantDeleteBuiltIn")
               : role.userCount > 0
@@ -136,7 +144,7 @@ export default function AdminRoles() {
                       role.fileDetails ? t("admin.roles.detailsShown") : t("admin.roles.detailsHidden"),
                       !role.playlists && t("admin.roles.playlistsOff"),
                       role.remoteStreams > 0 && t("admin.roles.remoteStreamsCount", { count: role.remoteStreams }),
-                      managesText(t, role),
+                      ...managesText(t, role),
                       t("admin.roles.userCount", { count: role.userCount }),
                     ])}
                   </p>
@@ -195,7 +203,7 @@ export default function AdminRoles() {
 /** Create a role, or change one. The Admin role shows what it has and takes only a new name. */
 function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Library[]; onClose: () => void }) {
   const { t } = useTranslation();
-  const can = usePermissions();
+  const can = useAccess();
   const create = useCreateRole();
   const update = useUpdateRole();
   const admin = role?.builtin === "admin";
@@ -205,7 +213,8 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
   const [fileDetails, setFileDetails] = useState(role?.fileDetails ?? true);
   const [playlists, setPlaylists] = useState(role?.playlists ?? true);
   const [remoteStreams, setRemoteStreams] = useState(String(role?.remoteStreams ?? 0));
-  const [permissions, setPermissions] = useState<Permission[]>(role?.permissions ?? []);
+  const [permissions, setPermissions] = useState<Permission[]>(PERMISSIONS.filter((p) => role?.permissions.includes(p)));
+  const [areas, setAreas] = useState<SettingsArea[]>(role?.settingsAreas ?? []);
   const [chooseTheme, setChooseTheme] = useState(role?.chooseTheme ?? true);
   const [themeAccess, setThemeAccess] = useState<"all" | "some">(role?.allThemes === false ? "some" : "all");
   const [themeIds, setThemeIds] = useState<string[]>(role?.themeIds ?? []);
@@ -234,6 +243,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       libraryIds: allLibraries ? [] : libraryIds,
       fileDetails,
       permissions,
+      settingsAreas: areas,
       chooseTheme,
       allThemes: themeAccess === "all",
       themeIds,
@@ -290,12 +300,13 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
               <dt>{t("admin.roles.remoteStreams")}</dt>
               <dd>{t("admin.roles.remoteStreamsNoLimit")}</dd>
               <dt>{t("admin.roles.manageLabel")}</dt>
-              <dd>{PERMISSIONS.map((p) => t(SHORT[p])).join(", ")}</dd>
+              <dd>{MANAGES.map((m) => t(SHORT[m])).join(", ")}</dd>
               <dt>{t("admin.roles.themes")}</dt>
               <dd>{t("admin.roles.themesAny")}</dd>
               <dt>{t("languages.title")}</dt>
               <dd>{t("languages.none")}</dd>
             </Facts>
+            <EveryArea />
           </>
         ) : (
           <>
@@ -371,6 +382,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
                   />
                 );
               })}
+              <AreaChecklist value={areas} onChange={(area, on) => setAreas((held) => SETTINGS_AREAS.filter((a) => (a === area ? on : held.includes(a))))} />
             </fieldset>
           </>
         )}
