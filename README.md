@@ -144,6 +144,7 @@ The host builds into `target/`, the container into `dev/state/target`; dev data,
 
 ```sh
 dev/truckbed check quick # on the host, no Docker, about 40 s warm: fmt, clippy (Linux; Windows with MinGW-w64), licenses, plugins, tests, codegen drift, UI typecheck/lint/build. For each commit
+dev/truckbed check docs  # on the host: the two checks that read the docs, which CI runs for a docs-only change
 dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
 dev/truckbed check image # in the image: Windows clippy, real ffmpeg tests, license notices, browser tests
 dev/truckbed check       # the full check, before a push: the quick check, then the image part

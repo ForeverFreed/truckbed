@@ -9,6 +9,9 @@
 #                     the real ffmpeg and ffprobe, the license notices and the browser tests.
 #                     Runs only in the dev container (dev/truckbed check image), and builds
 #                     everything it uses itself.
+#   check.sh docs     only the two checks of the quick check that read the docs: the spelling,
+#                     and the settings' help links naming headings that exist. CI runs it for a
+#                     change that touches only docs (dev/truckbed check docs).
 #   check.sh          both parts, one after the other, in the dev container.
 # The full check, what must pass before a push, is `dev/truckbed check`: the quick check on the
 # host, then the image part in the dev container.
@@ -19,8 +22,8 @@ cd "$(dirname "$0")/../.."
 
 mode="${1:-full}"
 case "$mode" in
-    full | quick | image) ;;
-    *) echo "usage: check.sh [quick|image]" >&2; exit 2 ;;
+    full | quick | image | docs) ;;
+    *) echo "usage: check.sh [quick|image|docs]" >&2; exit 2 ;;
 esac
 
 step() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
@@ -46,6 +49,22 @@ windows_lint() {
 }
 # Why the quick check left the Windows lint out; empty when it ran.
 windows_skip=
+
+spelling() {
+    step "spelling (US English in docs, comments and copy)"
+    dev/scripts/check-spelling.sh
+}
+
+docs_part() {
+    spelling
+
+    step "the settings' help links name headings that exist"
+    local out test=config::tests::docs_links_name_existing_headings
+    out="$(cargo test -p truckbed-server --locked --lib -- --exact "$test")" || { echo "$out"; exit 1; }
+    echo "$out"
+    # A renamed test would match nothing, and cargo calls that a pass.
+    grep -q '^test result: ok\. 1 passed' <<<"$out" || { echo "the test $test didn't run" >&2; exit 1; }
+}
 
 quick_part() {
     step "toolchain versions (rust-toolchain.toml and .node-version against the Dockerfiles)"
@@ -82,8 +101,7 @@ quick_part() {
     fi
     echo "Rust $rust, Node $node"
 
-    step "spelling (US English in docs, comments and copy)"
-    dev/scripts/check-spelling.sh
+    spelling
 
     step "rustfmt"
     cargo fmt --all --check
@@ -187,6 +205,11 @@ case "$mode" in
         image_part
         prune
         step "dev image part passed"
+        ;;
+    docs)
+        docs_part
+        prune
+        step "docs checks passed"
         ;;
     full)
         quick_part

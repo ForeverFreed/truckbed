@@ -9,6 +9,8 @@
 #   dev/truckbed check image         -> in the container: the Windows-target clippy, the real-tool tests,
 #                                       the license notices and the browser tests, building all it uses
 #                                       itself
+#   dev/truckbed check docs          -> on the host: the two checks that read the docs (spelling, the
+#                                       settings' help links), as CI runs them for a docs-only change
 #   dev/truckbed check               -> everything CI runs: the quick check on the host, then the image part
 #   dev/truckbed ui-e2e [args]       -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built);
 #                                       Playwright arguments narrow it, e.g. tests/player.spec.ts
@@ -41,8 +43,8 @@ case "${1:-}" in
         exec docker build --network host --label "$HASH_LABEL=$(dockerfile_hash)" -t "$IMAGE" - <"$DEV_DIR/Dockerfile"
         ;;
     check)
-        if [[ "${2:-}" == quick ]]; then
-            exec "$DEV_DIR/scripts/check.sh" quick
+        if [[ "${2:-}" == quick || "${2:-}" == docs ]]; then
+            exec "$DEV_DIR/scripts/check.sh" "$2"
         fi
         ;;
 esac
@@ -110,7 +112,7 @@ case "${1:-}" in
                 docker run "${common[@]}" "$IMAGE" dev/scripts/check.sh image
                 printf '\n\033[1;35m==> %s\033[0m\n' "all checks passed"
                 ;;
-            *) echo "usage: dev/truckbed check [quick|image]" >&2; exit 2 ;;
+            *) echo "usage: dev/truckbed check [quick|image|docs]" >&2; exit 2 ;;
         esac
         ;;
     codegen)  shift; run "$IMAGE" dev/scripts/codegen.sh "$@" ;;
@@ -135,6 +137,6 @@ case "${1:-}" in
             -e TRUCKBED_API_PROXY="${TRUCKBED_API_PROXY:-http://host.docker.internal:8420}" \
             "$IMAGE" pnpm --filter @truckbed/ui dev --host 0.0.0.0 "$@"
         ;;
-    "") echo "usage: dev/truckbed <image|check [quick|image]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
+    "") echo "usage: dev/truckbed <image|check [quick|image|docs]|codegen|ui|ui-e2e|server|ui-dev|gen-media|command...>" >&2; exit 2 ;;
     *) run "$IMAGE" "$@" ;;
 esac
