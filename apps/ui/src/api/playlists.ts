@@ -2,7 +2,7 @@ import type { AddToPlaylistResult, PlaylistDetail } from "@truckbed/api-client";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
 import { keys } from "./keys";
-import { scopes } from "./scopes";
+import { isLastWrite, pendingWrites, scopes } from "./scopes";
 
 /**
  * Playlists (docs/decisions.md#playlists): the signed-in account's own ordered lists of movies
@@ -31,38 +31,60 @@ export function usePlaylist(id: number | undefined, enabled = true) {
   });
 }
 
-function useChanged() {
+/**
+ * After a write to the playlists: refetched once the last one waiting is over. A refetch between
+ * two would show the list without the later one for a moment.
+ */
+function useSettled() {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: keys.playlists.all });
+  return () => (isLastWrite(qc, scopes.playlists) ? qc.invalidateQueries({ queryKey: keys.playlists.all }) : undefined);
 }
 
+type Entries = PlaylistDetail["entries"];
+
+/** `entries` with the title `id` where it was in `before`: after the nearest one ahead of it there that is still in the list. */
+function putBack(entries: Entries, before: Entries, id: number): Entries {
+  const was = before.findIndex((e) => e.item.id === id);
+  const entry = before[was];
+  if (!entry) return entries;
+  const rest = entries.filter((e) => e.item.id !== id);
+  const ahead = new Set(before.slice(0, was).map((e) => e.item.id));
+  let at = 0;
+  rest.forEach((e, i) => {
+    if (ahead.has(e.item.id)) at = i + 1;
+  });
+  return [...rest.slice(0, at), entry, ...rest.slice(at)];
+}
+
+/** Whether a mutation's variables are a removal, a move or a return of the title `id`. */
+const changesEntry = (variables: unknown, id: number) => variables === id || (typeof variables === "object" && variables !== null && "itemId" in variables && variables.itemId === id);
+
 export function useCreatePlaylist() {
-  const changed = useChanged();
+  const settled = useSettled();
   return useMutation({
     scope: scopes.playlists,
     mutationFn: (name: string) => call(api.POST("/api/v1/playlists", { body: { name } })),
-    onSuccess: changed,
+    onSettled: settled,
   });
 }
 
 export function useRenamePlaylist() {
-  const changed = useChanged();
+  const settled = useSettled();
   return useMutation({
     scope: scopes.playlists,
     mutationFn: ({ id, name }: { id: number; name: string }) => call(api.PATCH("/api/v1/playlists/{id}", { params: { path: { id } }, body: { name } })),
-    onSuccess: changed,
+    onSettled: settled,
   });
 }
 
 export function useDeletePlaylist() {
   const qc = useQueryClient();
+  const settled = useSettled();
   return useMutation({
     scope: scopes.playlists,
     mutationFn: (id: number) => call(api.DELETE("/api/v1/playlists/{id}", { params: { path: { id } } })),
-    onSuccess: (_, id) => {
-      qc.removeQueries({ queryKey: keys.playlists.detail(id) });
-      return qc.invalidateQueries({ queryKey: keys.playlists.list });
-    },
+    onSuccess: (_, id) => qc.removeQueries({ queryKey: keys.playlists.detail(id) }),
+    onSettled: settled,
   });
 }
 
@@ -71,47 +93,45 @@ export function useDeletePlaylist() {
  * names or at the end. Answers how many were added and how many were there already.
  */
 export function useAddToPlaylist() {
-  const changed = useChanged();
+  const settled = useSettled();
   return useMutation({
     scope: scopes.playlists,
     mutationFn: ({ id, itemIds, before }: { id: number; itemIds: number[]; before?: number | null }): Promise<AddToPlaylistResult> =>
       call(api.POST("/api/v1/playlists/{id}/items", { params: { path: { id } }, body: { itemIds, before: before ?? null } })),
-    onSuccess: changed,
+    onSettled: settled,
   });
 }
 
-/** Writes that change one playlist's entries: removing and moving, in order, shown at once. */
+/**
+ * Writes that change one playlist's entries: removing and moving, in order, shown at once. One
+ * that fails puts only its own title back, and only when no later change to it waits.
+ */
 export function usePlaylistEntries(id: number) {
   const qc = useQueryClient();
   const key = keys.playlists.detail(id);
-  const mutationKey = ["playlist", id];
-  const changed = useChanged();
-  // Refetched once the last queued write is done: a refetch between two would show the list
-  // without the later one for a moment.
-  const settled = () => (qc.isMutating({ mutationKey }) <= 1 ? changed() : undefined);
-  /** Shows the entries as they will be, and puts them back if the server says no. */
-  const optimistic = async (change: (d: PlaylistDetail) => PlaylistDetail) => {
+  const settled = useSettled();
+  /** Shows the entries as they will be. */
+  const optimistic = async (change: (entries: Entries) => Entries) => {
     await qc.cancelQueries({ queryKey: key });
     const before = qc.getQueryData<PlaylistDetail>(key);
-    if (before) qc.setQueryData(key, change(before));
-    return { before };
+    if (before) qc.setQueryData(key, { ...before, entries: change(before.entries) });
+    return { before: before?.entries };
   };
-  const rollback = (_e: unknown, _v: unknown, ctx: { before?: PlaylistDetail } | undefined) => {
-    if (ctx?.before) qc.setQueryData(key, ctx.before);
+  const undo = (itemId: number, before: Entries | undefined) => {
+    const changes = pendingWrites(qc, scopes.playlists).filter((m) => changesEntry(m.state.variables, itemId));
+    if (before && changes.length <= 1) qc.setQueryData<PlaylistDetail>(key, (d) => d && { ...d, entries: putBack(d.entries, before, itemId) });
   };
   return {
     remove: useMutation({
       scope: scopes.playlists,
-      mutationKey,
       mutationFn: (itemId: number) => call(api.DELETE("/api/v1/playlists/{id}/items/{item}", { params: { path: { id, item: itemId } } })),
-      onMutate: (itemId) => optimistic((d) => ({ ...d, entries: d.entries.filter((e) => e.item.id !== itemId) })),
-      onError: rollback,
+      onMutate: (itemId) => optimistic((entries) => entries.filter((e) => e.item.id !== itemId)),
+      onError: (_e, itemId, context) => undo(itemId, context?.before),
       onSettled: settled,
     }),
     /** Puts a removed title back where it was: before `before`, or at the end. */
     restore: useMutation({
       scope: scopes.playlists,
-      mutationKey,
       mutationFn: ({ itemId, before }: { itemId: number; before: number | null }) =>
         call(api.POST("/api/v1/playlists/{id}/items", { params: { path: { id } }, body: { itemIds: [itemId], before } })),
       onSettled: settled,
@@ -119,11 +139,10 @@ export function usePlaylistEntries(id: number) {
     /** Moves an entry from one place in the list to another (`entries` is the list as it will be). */
     move: useMutation({
       scope: scopes.playlists,
-      mutationKey,
-      mutationFn: ({ itemId, before }: { itemId: number; before: number | null; entries: PlaylistDetail["entries"] }) =>
+      mutationFn: ({ itemId, before }: { itemId: number; before: number | null; entries: Entries }) =>
         call(api.POST("/api/v1/playlists/{id}/items/{item}/move", { params: { path: { id, item: itemId } }, body: { before } })),
-      onMutate: ({ entries }) => optimistic((d) => ({ ...d, entries })),
-      onError: rollback,
+      onMutate: ({ entries }) => optimistic(() => entries),
+      onError: (_e, { itemId }, context) => undo(itemId, context?.before),
       onSettled: settled,
     }),
   };

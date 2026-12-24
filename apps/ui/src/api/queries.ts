@@ -21,7 +21,7 @@ import { api, ApiError, call, callStatus } from "./client";
 import { keys } from "./keys";
 import { isLive, setStreamsPaused, waitForRestart } from "./live";
 import { reportsSettled } from "./playback";
-import { scopes } from "./scopes";
+import { isLastWrite, pendingWrites, scopes } from "./scopes";
 
 /**
  * TanStack Query hooks for every server read and write (DESIGN.md §18). Components never
@@ -329,12 +329,33 @@ export function useQuickSearch(q: string) {
 type ItemPage = components["schemas"]["ItemPage"];
 type NextEpisode = components["schemas"]["NextEpisodeResponse"];
 
+/** Rewrites the title `id` in every cache that shows it: details, cards, rows, grid pages, playlists and next-episode answers. */
+function changeTitle(qc: QueryClient, id: number, change: <T extends ItemSummary>(item: T) => T) {
+  const changed = <T extends ItemSummary>(item: T): T => (item.id === id ? change(item) : item);
+  qc.setQueryData<ItemDetail>(keys.items.detail(id), (d) => d && changed(d));
+  for (const prefix of keys.items.titleLists) qc.setQueriesData<ItemSummary[]>({ queryKey: prefix }, (list) => list?.map(changed));
+  qc.setQueriesData<ItemPage>({ queryKey: keys.items.libraryPages }, (page) => page && { ...page, items: page.items.map(changed) });
+  qc.setQueriesData<PlaylistDetail>({ queryKey: keys.playlists.details }, (p) => p && { ...p, entries: p.entries.map((e) => ({ ...e, item: changed(e.item) })) });
+  qc.setQueriesData<NextEpisode>({ queryKey: keys.items.nextEpisodes }, (n) => n && { ...n, episode: n.episode && changed(n.episode) });
+}
+
+/** What a mark changes of a title. */
+const withMark = <T extends ItemSummary>(item: T, mark: { played: boolean; unplayedCount: ItemSummary["unplayedCount"] }): T => ({
+  ...item,
+  userData: { ...item.userData, played: mark.played },
+  unplayedCount: mark.unplayedCount,
+});
+
+/** Whether a mutation's variables are a mark of the title `id`. */
+const marksTitle = (variables: unknown, id: number) => typeof variables === "object" && variables !== null && "id" in variables && variables.id === id;
+
 /**
- * Mark watched/unwatched. Optimistic (DESIGN.md §1.2): the title's details, cards, rows, grid
- * pages, playlists and next-episode answers show the change at once, and go back if the server
- * says no; everything about titles is refetched after. A series or season marked unwatched waits
- * for the refetch: how many episodes that leaves unwatched is the server's to say. Marks run one
- * at a time, so a rollback never undoes a later mark (Undo). The caller offers Undo (§6.7).
+ * Mark watched/unwatched. Optimistic (DESIGN.md §1.2): the title shows the change at once
+ * everywhere, and goes back if the server says no. A series or season marked unwatched waits for
+ * the refetch: how many episodes that leaves unwatched is the server's to say. Marks are saved one
+ * at a time while all of them show: one that fails takes back only its own title, and only when no
+ * later mark of it waits (Undo), and everything about titles is refetched after the last. The
+ * caller offers Undo (§6.7).
  */
 export function useSetPlayed() {
   const qc = useQueryClient();
@@ -346,25 +367,28 @@ export function useSetPlayed() {
     },
     onMutate: async ({ id, played }) => {
       await qc.cancelQueries({ queryKey: keys.items.all });
-      const before = qc.getQueriesData({ queryKey: keys.items.all });
-      const mark = <T extends ItemSummary>(item: T): T => {
-        if (item.id !== id) return item;
+      let before: Parameters<typeof withMark>[1] | undefined;
+      changeTitle(qc, id, (item) => {
         const series = item.kind === "series" || item.kind === "season";
         if (series && !played) return item;
-        return { ...item, userData: { ...item.userData, played }, unplayedCount: series ? 0 : item.unplayedCount };
-      };
-      qc.setQueryData<ItemDetail>(keys.items.detail(id), (d) => d && mark(d));
-      for (const prefix of keys.items.titleLists) qc.setQueriesData<ItemSummary[]>({ queryKey: prefix }, (list) => list?.map(mark));
-      qc.setQueriesData<ItemPage>({ queryKey: keys.items.libraryPages }, (page) => page && { ...page, items: page.items.map(mark) });
-      qc.setQueriesData<PlaylistDetail>({ queryKey: keys.playlists.details }, (p) => p && { ...p, entries: p.entries.map((e) => ({ ...e, item: mark(e.item) })) });
-      qc.setQueriesData<NextEpisode>({ queryKey: keys.items.nextEpisodes }, (n) => n && { ...n, episode: n.episode && mark(n.episode) });
+        const mark = { played, unplayedCount: series ? 0 : item.unplayedCount };
+        if (item.userData.played !== played || item.unplayedCount !== mark.unplayedCount) before ??= { played: item.userData.played, unplayedCount: item.unplayedCount };
+        return withMark(item, mark);
+      });
       return { before };
     },
-    onError: (_e, _vars, context) => {
-      for (const [key, data] of context?.before ?? []) qc.setQueryData(key, data);
+    onError: (_e, { id }, context) => {
+      const before = context?.before;
+      const marks = pendingWrites(qc, scopes.watched).filter((m) => marksTitle(m.state.variables, id));
+      if (before && marks.length <= 1) changeTitle(qc, id, (item) => withMark(item, before));
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.items.all }),
+    onSettled: () => watchedChanged(qc),
   });
+}
+
+/** After a write to the watched state: everything about titles is refetched once the last one waiting is over. */
+export function watchedChanged(qc: QueryClient) {
+  return isLastWrite(qc, scopes.watched) ? qc.invalidateQueries({ queryKey: keys.items.all }) : undefined;
 }
 
 export function useRefreshItem() {
@@ -397,19 +421,18 @@ async function inChunks(ids: number[], run: (chunk: number[]) => Promise<BulkRes
 /** Bulk actions for a selection: mark watched/unwatched, refresh metadata (`manage_libraries`). */
 export function useBulkActions() {
   const qc = useQueryClient();
-  const done = () => qc.invalidateQueries({ queryKey: keys.items.all });
   return {
     played: useMutation({
       scope: scopes.watched,
       mutationFn: ({ ids, played, onProgress }: { ids: number[]; played: boolean; onProgress?: (done: number) => void }) =>
         inChunks(ids, (chunk) => call(api.POST("/api/v1/items/bulk/played", { body: { ids: chunk, played } })), onProgress),
-      onSettled: done,
+      onSettled: () => watchedChanged(qc),
     }),
     refresh: useMutation({
       scope: scopes.libraries,
       mutationFn: ({ ids, onProgress }: { ids: number[]; onProgress?: (done: number) => void }) =>
         inChunks(ids, (chunk) => call(api.POST("/api/v1/items/bulk/refresh", { body: { ids: chunk } })), onProgress),
-      onSettled: done,
+      onSettled: () => qc.invalidateQueries({ queryKey: keys.items.all }),
     }),
   };
 }
@@ -463,11 +486,9 @@ export function usePreferences() {
  */
 export function useUpdatePreferences() {
   const qc = useQueryClient();
-  // This save is still pending while its callbacks run, so 1 means nothing waits behind it.
-  const isLatest = () => qc.isMutating({ mutationKey: keys.preferences }) <= 1;
+  const isLatest = () => isLastWrite(qc, scopes.preferences);
   const save = useMutation({
     scope: scopes.preferences,
-    mutationKey: keys.preferences,
     mutationFn: (body: UserPreferences) => call(api.PUT("/api/v1/me/preferences", { body })),
     onSuccess: (saved) => {
       if (isLatest()) qc.setQueryData(keys.preferences, saved);

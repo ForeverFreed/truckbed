@@ -7,6 +7,7 @@ import { keyedDebounce } from "@/lib/debounce";
 import { accessKey } from "@/lib/session";
 import { browserTimers } from "@/lib/timers";
 import { keys } from "./keys";
+import { pendingWrites, scopes } from "./scopes";
 
 /**
  * Live updates from `GET /api/v1/events` (Server-Sent Events). One stream for the whole app,
@@ -24,9 +25,17 @@ const URL_EVENTS = "/api/v1/events";
 /**
  * Invalidates a query key once its events pause for 1.5 s, and during a burst that doesn't
  * pause (a long scan adding titles) every 5 s, so the screen keeps up while the scan runs.
+ * While watched marks are being saved, titles are left to the last of them, which refetches them
+ * all: before that the server's answer lacks the marks still waiting.
  */
 const invalidator = (qc: QueryClient) =>
-  keyedDebounce((key: QueryKey) => void qc.invalidateQueries({ queryKey: key }), { wait: 1500, maxWait: 5000, timers: browserTimers });
+  keyedDebounce(
+    (key: QueryKey) => {
+      if (key[0] === keys.items.all[0] && pendingWrites(qc, scopes.watched).length > 0) return;
+      void qc.invalidateQueries({ queryKey: key });
+    },
+    { wait: 1500, maxWait: 5000, timers: browserTimers },
+  );
 
 function parse<T>(e: MessageEvent): T | null {
   try {

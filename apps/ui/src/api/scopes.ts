@@ -1,3 +1,5 @@
+import type { Mutation, QueryClient } from "@tanstack/react-query";
+
 /**
  * What each write changes. Mutations that share a scope run one at a time, in the order they were
  * made (TanStack Query's `scope`): the server gets the last choice last, and an older answer
@@ -47,3 +49,16 @@ export const scopes = {
   /** Playbacks on the server: stops and messages. */
   playbacks: { id: "playbacks" },
 };
+
+/** The writes of `scope` that aren't over: the one that runs and those waiting behind it. */
+export function pendingWrites(qc: QueryClient, scope: { id: string }): Mutation[] {
+  return qc.getMutationCache().findAll({ status: "pending", predicate: (m) => m.options.scope?.id === scope.id });
+}
+
+/**
+ * For a write's own callbacks (it is still pending in them): whether nothing of its scope waits
+ * behind it. A refetch after an earlier one would show the server's state without the changes
+ * still waiting, so what an optimistic write changed is refetched after the last one, whether
+ * that succeeds or not (`onSettled`).
+ */
+export const isLastWrite = (qc: QueryClient, scope: { id: string }) => pendingWrites(qc, scope).length <= 1;
