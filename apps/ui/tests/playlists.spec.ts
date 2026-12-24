@@ -190,6 +190,9 @@ test("entries move by menu, keys and drag, go with Undo, and the playlist is ren
   for (let step = 1; step <= 10; step += 1) await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + ((top.y + 4 - from.y) * step) / 10);
   await page.mouse.up();
   await expect.poll(serverOrder).toEqual([e1, hdr, one, e2]);
+  // The page shows the new order before the next step picks a row by its place.
+  await expect(rowAt(page, 1)).toContainText("Episode 1");
+  await expect(rowAt(page, 2)).toContainText("HDR Test Pattern");
 
   // Remove, then Undo puts it back where it was.
   await rowAt(page, 2).getByRole("button", { name: /^Actions for / }).click();
