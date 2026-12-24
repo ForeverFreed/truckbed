@@ -234,8 +234,9 @@
         },
         "scan_interval_minutes": {
           "default": 360,
-          "description": "Minutes between automatic scans of every library. 0 turns them off.",
+          "description": "Minutes between automatic scans of every library, up to a year (525600). 0 turns them off.",
           "format": "uint64",
+          "maximum": 525600,
           "minimum": 0,
           "title": "Scan every",
           "type": "integer",

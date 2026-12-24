@@ -119,6 +119,12 @@ pub enum SettingsError {
     Unsupported { key: String, message: String },
     #[error("invalid settings in [{table}]: {message}")]
     InvalidTable { table: String, message: String },
+    /// The save works only together with the environment variables set here.
+    #[error(
+        "the config file would stop the server from starting once its environment variables are \
+         removed: {0}"
+    )]
+    NeedsEnvironment(Box<SettingsError>),
     #[error("the config file isn't valid TOML: {0}")]
     File(String),
     #[error("cannot write the config file: {0}")]
@@ -384,10 +390,11 @@ impl SettingsRegistry {
     /// removes it (back to the default). Other sections, fields and comments in the file are
     /// kept. A secret sent back as [`MASK`] keeps its saved value.
     ///
-    /// The result (with environment variables on top) is validated before anything is
-    /// written, and the section's [`check_save`](SettingsSection::check_save) runs, so a bad
-    /// value never reaches the file. Returns the settings the file now gives, which apply
-    /// after a restart. Blocks: call it on a blocking thread.
+    /// The result is validated before anything is written, with environment variables on top
+    /// and as the file alone, and the section's [`check_save`](SettingsSection::check_save)
+    /// runs, so a bad value never reaches the file. (A section written by hand that already
+    /// needed its environment variables can still be saved.) Returns the settings the file now
+    /// gives, which apply after a restart. Blocks: call it on a blocking thread.
     pub fn save_section(
         &self,
         config_file: &Path,
@@ -406,7 +413,8 @@ impl SettingsRegistry {
         config_file: &Path,
         sections: &BTreeMap<String, Map<String, Value>>,
     ) -> Result<Loaded, SettingsError> {
-        let mut new_text = read_or_empty(config_file)?;
+        let old_text = read_or_empty(config_file)?;
+        let mut new_text = old_text.clone();
         for (key, values) in sections {
             if self.reserved.contains(key.as_str()) {
                 for (name, table) in values {
@@ -453,7 +461,15 @@ impl SettingsRegistry {
             .merge(Toml::string(&new_text))
             .merge(Environment(&self.sections));
         let loaded = self.load_from(&figment)?;
+        let alone = |text: &str| self.defaults().merge(Toml::string(text));
+        let (before, after) = (alone(&old_text), alone(&new_text));
         for (key, fields) in sections {
+            if let Some(entry) = self.sections.get(key.as_str())
+                && let Err(e) = (entry.extract)(&after)
+                && (entry.extract)(&before).is_ok()
+            {
+                return Err(SettingsError::NeedsEnvironment(Box::new(e)));
+            }
             if let (Some(entry), Some(values)) = (
                 self.sections.get(key.as_str()),
                 loaded.settings.section(key),
@@ -757,7 +773,10 @@ fn without_excerpt(message: &str) -> String {
         line.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit())
             .starts_with('|')
     };
-    let lines: Vec<&str> = message.lines().filter(|line| !quoted(line)).collect();
+    let lines: Vec<&str> = message
+        .lines()
+        .filter(|line| !quoted(line) && !line.trim().is_empty())
+        .collect();
     lines.join(": ")
 }
 
@@ -1216,6 +1235,9 @@ mod tests {
             if self.port == 0 {
                 return Err("port must not be 0".into());
             }
+            if self.name == "needs 9000" && self.port != 9000 {
+                return Err("name needs port 9000".into());
+            }
             Ok(())
         }
 
@@ -1665,6 +1687,44 @@ mod tests {
                 let saved = both().save_section(&path, "extras", &speed).unwrap();
                 assert_eq!(saved.settings.get::<Demo>().name, name, "{value}");
             }
+            Ok(())
+        });
+    }
+
+    /// The file has to load once an environment variable is gone. One that already doesn't
+    /// load without its environment can still be saved.
+    #[test]
+    fn a_save_leaves_a_file_that_loads_without_the_environment() {
+        Jail::expect_with(|jail| {
+            let path = jail.directory().join("truckbed.toml");
+            let reg = both();
+            let set = |v: Value| v.as_object().unwrap().clone();
+            jail.set_env("TRUCKBED__DEMO__PORT", "9000");
+            let needs = set(json!({"name": "needs 9000"}));
+            let import = "[demo]\nname = \"needs 9000\"\n";
+            for error in [
+                reg.save_section(&path, "demo", &needs).unwrap_err(),
+                reg.import_toml(&path, import).unwrap_err(),
+            ] {
+                let error = error.to_string();
+                assert!(
+                    error.contains("environment") && error.contains("name needs port 9000"),
+                    "{error}"
+                );
+                assert!(!path.exists(), "a refused save writes nothing");
+            }
+
+            // Written by hand: it loads here, and saves go on working.
+            jail.create_file("truckbed.toml", import)?;
+            reg.load(Some(&path)).unwrap();
+            for (section, fields) in [
+                ("extras", json!({"speed": 3})),
+                ("demo", json!({"name": "needs 9000"})),
+                ("demo", json!({"name": "free"})),
+            ] {
+                reg.save_section(&path, section, &set(fields)).unwrap();
+            }
+            assert!(reg.save_section(&path, "demo", &needs).is_err());
             Ok(())
         });
     }

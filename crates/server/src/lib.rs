@@ -255,7 +255,7 @@ pub fn restart_process() -> anyhow::Error {
 /// Sets up the global tracing subscriber. `RUST_LOG` overrides the configured level. Every
 /// line that passes the filter is also kept in the returned buffer (the dashboard's log view).
 ///
-/// A filter that doesn't parse is replaced by the default one, with a warning. When it came
+/// A filter that can't be used is replaced by the default one, with a warning. When it came
 /// from the settings, the problem to list in the dashboard is returned too.
 pub fn init_logging(
     logging: &LoggingSettings,
@@ -263,12 +263,17 @@ pub fn init_logging(
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
     let env = std::env::var("RUST_LOG").ok().filter(|v| !v.is_empty());
-    let wanted = env.as_deref().unwrap_or(&logging.level);
-    let (filter, invalid) = match EnvFilter::try_new(wanted) {
+    let wanted = match &env {
+        Some(env) => {
+            EnvFilter::try_new(env).map_err(|e| format!("`{env}` isn't a log filter: {e}"))
+        }
+        None => config::log_filter(&logging.level),
+    };
+    let (filter, invalid) = match wanted {
         Ok(filter) => (filter, None),
-        Err(e) => (
+        Err(reason) => (
             EnvFilter::new(LoggingSettings::default().level),
-            Some(format!("`{wanted}` isn't a log filter: {e}")),
+            Some(reason),
         ),
     };
     let buffer = truckbed_events::LogBuffer::default();

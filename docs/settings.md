@@ -165,8 +165,8 @@ very slow network shares); such files are converted instead when repackaging wou
 
 ## Watch folders for changes
 
-`library.watch_files`: default on. `library.scan_interval_minutes`: default 360, 0 for no
-periodic scans. Both apply after a restart.
+`library.watch_files`: default on. `library.scan_interval_minutes`: default 360, at most
+525600 (a year), 0 for no periodic scans. Both apply after a restart.
 
 With watching on, the server asks the operating system to report changes in every library
 folder (inotify on Linux, change notifications on Windows) and scans a library 15 seconds
@@ -374,7 +374,9 @@ be set per part of the server, e.g. `info,truckbed_transcode=debug` logs the ffm
 lines of each conversion. The `RUST_LOG` environment variable, when set, wins. Server → Logs
 shows the recent log live.
 
-A value that can't be read as a filter is refused when you save it. One that got into
+A word on its own has to be a level; a part of the server always comes with one
+(`truckbed_api=debug`). A value that can't be read as a filter, a misspelled level included,
+is refused when you save it. One that got into
 `truckbed.toml` another way doesn't stop the server: it starts with `info`, and the dashboard
 says so.
 

@@ -7,11 +7,13 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::LevelFilter;
 use truckbed_settings::{SettingsRegistry, SettingsSection};
 
 /// Every settings section the server knows about. Adding a section means registering it
@@ -182,7 +184,7 @@ impl MetricsSettings {
     pub fn config(&self) -> truckbed_metrics::MetricsConfig {
         truckbed_metrics::MetricsConfig {
             enabled: self.enabled,
-            sample_every: std::time::Duration::from_secs(self.sample_seconds.into()),
+            sample_every: Duration::from_secs(self.sample_seconds.into()),
             retention_days: self.retention_days,
             ..truckbed_metrics::MetricsConfig::default()
         }
@@ -487,8 +489,12 @@ pub struct LibrarySettings {
     pub watch_files: bool,
     /// Scan every
     ///
-    /// Minutes between automatic scans of every library. 0 turns them off.
-    #[schemars(extend("x-restart" = true, "x-docs" = "settings.md#watch-folders-for-changes"))]
+    /// Minutes between automatic scans of every library, up to a year (525600). 0 turns
+    /// them off.
+    #[schemars(
+        extend("x-restart" = true, "x-docs" = "settings.md#watch-folders-for-changes"),
+        range(max = 525600)
+    )]
     pub scan_interval_minutes: u64,
     /// Files analyzed at once
     ///
@@ -525,6 +531,16 @@ impl Default for LibrarySettings {
     }
 }
 
+const MAX_SCAN_INTERVAL_MINUTES: u64 = 365 * 24 * 60;
+
+impl LibrarySettings {
+    /// Time between automatic scans; `None` when they're off.
+    pub fn scan_interval(&self) -> Option<Duration> {
+        (self.scan_interval_minutes > 0)
+            .then(|| Duration::from_secs(self.scan_interval_minutes.saturating_mul(60)))
+    }
+}
+
 impl SettingsSection for LibrarySettings {
     const KEY: &'static str = "library";
     const TITLE: &'static str = "Libraries";
@@ -533,6 +549,11 @@ impl SettingsSection for LibrarySettings {
     fn validate(&self) -> Result<(), String> {
         if !(1..=32).contains(&self.probe_concurrency) {
             return Err("probe_concurrency must be between 1 and 32".into());
+        }
+        if self.scan_interval_minutes > MAX_SCAN_INTERVAL_MINUTES {
+            return Err(format!(
+                "scan_interval_minutes must be at most {MAX_SCAN_INTERVAL_MINUTES} (a year)"
+            ));
         }
         Ok(())
     }
@@ -828,10 +849,26 @@ impl SettingsSection for LoggingSettings {
 
     fn check_save(&self, fields: &Map<String, Value>) -> Result<(), String> {
         if fields.contains_key("level") {
-            EnvFilter::try_new(&self.level)
-                .map_err(|e| format!("level: `{}` isn't a log filter ({e})", self.level))?;
+            log_filter(&self.level).map_err(|e| format!("level: {e}"))?;
         }
         Ok(())
+    }
+}
+
+/// Reads `logging.level`. A word on its own has to be a level: `EnvFilter` would take a
+/// misspelled one as the name of a part of the server, and nothing else would be logged.
+pub fn log_filter(level: &str) -> Result<EnvFilter, String> {
+    let filter =
+        EnvFilter::try_new(level).map_err(|e| format!("`{level}` isn't a log filter: {e}"))?;
+    let unknown = level
+        .split(',')
+        .find(|part| !part.contains(['=', '[']) && part.parse::<LevelFilter>().is_err());
+    match unknown {
+        Some(word) => Err(format!(
+            "`{word}` isn't a level (error, warn, info, debug, trace or off); for one part of \
+             the server, add its level, e.g. truckbed_api=debug"
+        )),
+        None => Ok(filter),
     }
 }
 
@@ -1370,6 +1407,51 @@ mod tests {
         std::fs::write(&file, "[transcoding]\nabr_renditions = 9\n").unwrap();
         let e = registry().load(Some(&file)).unwrap_err().to_string();
         assert!(e.contains("abr_renditions must be between 1 and 5"), "{e}");
+    }
+
+    #[test]
+    fn the_scan_interval_is_at_most_a_year() {
+        let with = |scan_interval_minutes| LibrarySettings {
+            scan_interval_minutes,
+            ..Default::default()
+        };
+        let hours =
+            |settings: LibrarySettings| settings.scan_interval().map(|d| d.as_secs() / 3600);
+        assert!(with(0).validate().is_ok());
+        assert_eq!(hours(with(0)), None);
+        assert_eq!(hours(LibrarySettings::default()), Some(6));
+        assert!(with(525_600).validate().is_ok());
+        assert_eq!(hours(with(525_600)), Some(365 * 24));
+        for bad in [525_601, u64::MAX] {
+            assert_eq!(
+                with(bad).validate().unwrap_err(),
+                "scan_interval_minutes must be at most 525600 (a year)"
+            );
+            assert!(with(bad).scan_interval().is_some(), "and never overflows");
+        }
+    }
+
+    #[test]
+    fn a_misspelled_log_level_is_refused() {
+        for good in [
+            "info",
+            "WARN",
+            "off",
+            "info,truckbed_api=debug",
+            "info,truckbed_api[request{method}]=debug",
+            "truckbed_api=debug",
+        ] {
+            assert!(log_filter(good).is_ok(), "{good}");
+        }
+        for (bad, word) in [
+            ("inof", "`inof`"),
+            ("info,truckbed_api", "`truckbed_api`"),
+            ("truckbed_api=debug,wran", "`wran`"),
+            ("info,truckbed_api=loud", "`info,truckbed_api=loud`"),
+        ] {
+            let error = log_filter(bad).unwrap_err();
+            assert!(error.contains(word), "{bad}: {error}");
+        }
     }
 
     #[test]

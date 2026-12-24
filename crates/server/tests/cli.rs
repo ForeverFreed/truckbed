@@ -270,6 +270,17 @@ fn a_bad_log_filter_falls_back_to_info() {
     assert!(server.warned("logging.level can't be used"));
 }
 
+/// Read as the name of a part of the server, a misspelled level would silence the log.
+#[test]
+fn a_misspelled_log_level_in_the_file_falls_back_to_info() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Running::start(dir.path(), "logging.level = \"inof\"\n", &[]);
+    let problems = server.fallbacks();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0]["params"], json!({"setting": "logging.level"}));
+    assert!(server.warned("logging.level can't be used"));
+}
+
 /// `RUST_LOG` wins over the setting, and one that doesn't parse only leaves a warning: it
 /// isn't a setting the dashboard could change.
 #[test]
@@ -298,6 +309,7 @@ fn unusable_values_are_refused_when_saved_or_imported() {
     let toml =
         |setting: &str, value: &str| json!({"toml": format!("{setting} = {}\n", json!(value))});
     let level = "info,truckbed_api=loud";
+    let misspelled = json!({"level": "inof"});
     for (method, path, body, field) in [
         (
             "PUT",
@@ -306,6 +318,7 @@ fn unusable_values_are_refused_when_saved_or_imported() {
             "transcode_dir",
         ),
         ("PUT", "/settings/logging", json!({"level": level}), "level"),
+        ("PUT", "/settings/logging", misspelled, "level"),
         (
             "POST",
             "/settings/import",

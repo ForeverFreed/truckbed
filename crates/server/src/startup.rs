@@ -124,8 +124,7 @@ pub async fn start(
         ffprobe_path: library.ffprobe_path.clone(),
         probe_concurrency: library.probe_concurrency as usize,
         extract_keyframes: library.extract_keyframes,
-        scan_interval: (library.scan_interval_minutes > 0)
-            .then(|| Duration::from_secs(library.scan_interval_minutes * 60)),
+        scan_interval: library.scan_interval(),
         ..ScanOptions::default()
     };
     let manager =
