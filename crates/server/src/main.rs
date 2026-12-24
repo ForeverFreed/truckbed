@@ -38,7 +38,22 @@ enum Command {
     Healthcheck,
 }
 
+/// The stack every command runs on. Building the API's router needs more than the 1 MiB that
+/// Windows gives a program's first thread, so the size is set here instead of left to the
+/// system.
+const STACK_BYTES: usize = 8 * 1024 * 1024;
+
 fn main() -> anyhow::Result<()> {
+    let run = std::thread::Builder::new()
+        .name("main".to_owned())
+        .stack_size(STACK_BYTES)
+        .spawn(run)
+        .context("cannot start the main thread")?;
+    run.join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn run() -> anyhow::Result<()> {
     let Cli {
         config_dir,
         data_dir,
