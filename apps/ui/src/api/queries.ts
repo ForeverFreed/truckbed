@@ -16,6 +16,7 @@ import type {
 } from "@truckbed/api-client";
 import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
+import { applyChange } from "@/lib/preferences";
 import { binaryBody } from "./binaryBody";
 import { api, ApiError, call, callStatus } from "./client";
 import { keys } from "./keys";
@@ -480,16 +481,20 @@ export function usePreferences() {
 
 /**
  * Change preferences: applied locally at once (DESIGN.md §11: user preferences auto-save),
- * then saved; the server's copy wins if the save fails. Each save sends the whole object, so
- * saves run one at a time in the order they were made, and only the last one's answer is
- * applied: an earlier answer would undo the changes still waiting behind it.
+ * then saved; the server's copy wins if the save fails. The server takes the whole document, and
+ * this app's copy can be days old (a TV left open), so each save asks for the server's first and
+ * puts only its own change on it. Saves run one at a time in the order they were made, and only
+ * the last one's answer is applied: an earlier answer would undo the changes still waiting.
  */
 export function useUpdatePreferences() {
   const qc = useQueryClient();
   const isLatest = () => isLastWrite(qc, scopes.preferences);
   const save = useMutation({
     scope: scopes.preferences,
-    mutationFn: (body: UserPreferences) => call(api.PUT("/api/v1/me/preferences", { body })),
+    mutationFn: async ({ from, to }: { from: UserPreferences; to: UserPreferences }) => {
+      const newest = await call(api.GET("/api/v1/me/preferences"));
+      return call(api.PUT("/api/v1/me/preferences", { body: applyChange(from, to, newest) }));
+    },
     onSuccess: (saved) => {
       if (isLatest()) qc.setQueryData(keys.preferences, saved);
       // New default languages of one's own: the player reads what applies from the signed-in user.
@@ -517,7 +522,7 @@ export function useUpdatePreferences() {
     if (!current) return;
     const next = change(current);
     qc.setQueryData(keys.preferences, next);
-    save.mutate(next);
+    save.mutate({ from: current, to: next });
   };
   return { update, isPending: save.isPending, isSuccess: save.isSuccess, error: save.error };
 }

@@ -2,10 +2,12 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { onlineManager } from "@tanstack/react-query";
+import type { LibraryViewPrefs, UserPreferences } from "@truckbed/api-client";
 import type { Source } from "../src/api/eventStream";
 import { keys } from "../src/api/keys";
 import { createReachability } from "../src/api/reachability";
 import { keyedDebounce } from "../src/lib/debounce";
+import { applyChange } from "../src/lib/preferences";
 import type { Timers } from "../src/lib/timers";
 import { resolveBridge } from "../src/platform/bridge";
 
@@ -45,6 +47,31 @@ function fakeClock() {
     },
   };
 }
+
+const VIEW: LibraryViewPrefs = {
+  columns: [],
+  filters: { addedWithinDays: null, codecs: [], hdr: null, missingMetadata: null, played: null, resolutions: [] },
+  group: "none",
+  order: "asc",
+  sort: "title",
+  view: "grid",
+};
+const PREFERENCES: UserPreferences = {
+  audioLanguage: null,
+  autoplayNext: true,
+  density: "comfortable",
+  disclosure: {},
+  keyboardShortcuts: true,
+  libraries: {},
+  showTechBadges: false,
+  subtitleBackground: true,
+  subtitleColor: "white",
+  subtitleEdge: "outline",
+  subtitleLanguage: null,
+  subtitleMode: null,
+  subtitleSize: "medium",
+  theme: null,
+};
 
 /** Lets promise callbacks that are already due run (a macrotask turn, not a wait for time). */
 const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -318,6 +345,22 @@ test("every mutation says what it writes, so writes to one thing run in order", 
   }
   expect(mutations, "mutations found in src").toBeGreaterThan(50);
   expect(unscoped, "useMutation without `scope: scopes.…` (src/api/scopes.ts)").toEqual([]);
+});
+
+test("a preferences change is only what it changed, put on whatever copy is newest", () => {
+  const shown = { ...PREFERENCES, audioLanguage: "eng", disclosure: { techDetails: true }, libraries: { "1": VIEW, "2": VIEW } };
+  // The screen writes a whole group of fields and a whole map, with one thing changed in each.
+  const picked = { ...shown, audioLanguage: "fre", subtitleLanguage: shown.subtitleLanguage, disclosure: { ...shown.disclosure, advanced: true }, libraries: { ...shown.libraries, "2": { ...VIEW, sort: "rating" as const } } };
+  const newest = { ...shown, audioLanguage: "jpn", subtitleLanguage: "ger", density: "compact" as const, disclosure: { techDetails: false }, libraries: { "1": { ...VIEW, view: "list" as const }, "3": VIEW } };
+  expect(applyChange(shown, picked, newest)).toEqual({
+    ...newest,
+    audioLanguage: "fre",
+    disclosure: { techDetails: false, advanced: true },
+    libraries: { "1": { ...VIEW, view: "list" }, "2": { ...VIEW, sort: "rating" }, "3": VIEW },
+  });
+  // Nothing changed elsewhere: exactly what was picked. Setting something back to nothing counts as a change.
+  expect(applyChange(shown, picked, shown)).toEqual(picked);
+  expect(applyChange(shown, { ...shown, audioLanguage: null }, newest)).toEqual({ ...newest, audioLanguage: null });
 });
 
 test("a query key's prefix reaches only what is part of it", () => {
