@@ -24,7 +24,7 @@ use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, UserUpdate};
 use utoipa::ToSchema;
 
-use super::auth::{client_ip, device_name, sign_in};
+use super::auth::{client_ip, client_name, device_name, sign_in};
 use crate::accounts::Pending;
 use crate::dto::LoginResponse;
 use crate::error::{ApiError, ApiResult};
@@ -297,7 +297,7 @@ pub async fn signup(
         }
     }
     let device = device_name(&headers, req.device_name);
-    let client = req.client.unwrap_or_else(|| "unknown".into());
+    let client = client_name(req.client);
     sign_in(&state, user, &device, &client, StatusCode::CREATED).await
 }
 
@@ -906,7 +906,7 @@ pub async fn quick_connect_start(
             Pending::QuickConnect {
                 code: code.clone(),
                 device: device_name(&headers, req.device_name),
-                client: req.client.unwrap_or_else(|| "unknown".into()),
+                client: client_name(req.client),
                 approved_by: None,
             },
             QUICK_CONNECT_TTL,

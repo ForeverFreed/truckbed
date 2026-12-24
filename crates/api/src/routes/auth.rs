@@ -99,18 +99,28 @@ pub(crate) fn client_ip(
     crate::accounts::client_ip(headers, peer, &trusted)
 }
 
-/// The device name for the device list: what the client said, else its user agent.
-pub(crate) fn device_name(headers: &HeaderMap, given: Option<String>) -> String {
+/// A name a client gives for itself or its device: trimmed and cut to 80 characters, `None`
+/// when blank. It is kept in memory or in the database, also for callers without an account.
+fn given_name(given: Option<String>) -> Option<String> {
     given
         .map(|d| d.trim().chars().take(80).collect::<String>())
         .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| {
-            headers
-                .get(header::USER_AGENT)
-                .and_then(|v| v.to_str().ok())
-                .map(|ua| ua.chars().take(80).collect())
-                .unwrap_or_else(|| "Unknown device".into())
-        })
+}
+
+/// The client's name for the device list, e.g. `truckbed-tv`.
+pub(crate) fn client_name(given: Option<String>) -> String {
+    given_name(given).unwrap_or_else(|| "unknown".into())
+}
+
+/// The device name for the device list: what the client said, else its user agent.
+pub(crate) fn device_name(headers: &HeaderMap, given: Option<String>) -> String {
+    given_name(given).unwrap_or_else(|| {
+        headers
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .map(|ua| ua.chars().take(80).collect())
+            .unwrap_or_else(|| "Unknown device".into())
+    })
 }
 
 /// The user as the signed-in client sees themselves: with what the sign-in policy still
@@ -311,7 +321,7 @@ pub async fn login(
     }
 
     let device = device_name(&headers, req.device_name);
-    let client = req.client.unwrap_or_else(|| "unknown".into());
+    let client = client_name(req.client);
     if user.has_mfa() {
         let mut methods = Vec::new();
         if user.totp_enabled {

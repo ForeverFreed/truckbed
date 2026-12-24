@@ -1305,3 +1305,86 @@ async fn passkeys_register_and_sign_in() {
     assert_eq!(removed.status, StatusCode::NO_CONTENT);
     assert_eq!(h.login("sam", "user-password").await.status, StatusCode::OK);
 }
+
+/// The client's name is cut like the device's, wherever a request may bring one: nobody
+/// stores a megabyte by signing in, signing up or asking for a code.
+#[tokio::test]
+async fn client_names_are_trimmed_and_cut() {
+    let h = Harness::builder()
+        .account_policy(AccountPolicy {
+            open_signup: true,
+            ..AccountPolicy::default()
+        })
+        .build()
+        .await;
+    let admin = h.admin().await;
+    let (_, sam) = crate::common::user(&h, &admin, "sam", json!({})).await;
+    let long = format!("  {}", "é".repeat(100_000));
+    let cut = "é".repeat(80);
+    let clients = async |token: &str| -> Vec<String> {
+        h.get("/api/v1/me/sessions", Some(token))
+            .await
+            .json_ok()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["client"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let login = async |client: &str| {
+        h.post(
+            "/api/v1/auth/login",
+            None,
+            json!({"username": "sam", "password": crate::common::PASSWORD, "client": client}),
+        )
+        .await
+        .json_ok()
+    };
+    login(&long).await;
+    login("   ").await;
+    let names = clients(&sam).await;
+    assert!(names.contains(&cut), "sign-in: {} names", names.len());
+    assert!(names.iter().all(|c| c.chars().count() <= 80));
+    assert!(names.contains(&"unknown".to_owned()), "a blank one");
+
+    let signup = h
+        .post(
+            "/api/v1/auth/signup",
+            None,
+            json!({"username": "riley", "password": "riley-password", "client": long}),
+        )
+        .await
+        .json_at(StatusCode::CREATED);
+    let riley = signup["token"].as_str().unwrap();
+    assert_eq!(clients(riley).await, [cut.as_str()], "sign-up");
+
+    let start = h
+        .post(
+            "/api/v1/auth/quick-connect",
+            None,
+            json!({"deviceName": "TV", "client": long}),
+        )
+        .await
+        .json_ok();
+    h.post(
+        "/api/v1/me/quick-connect",
+        Some(riley),
+        json!({"code": start["code"]}),
+    )
+    .await
+    .json_ok();
+    let tv = h
+        .post(
+            "/api/v1/auth/quick-connect/poll",
+            None,
+            json!({"secret": start["secret"]}),
+        )
+        .await
+        .json_ok();
+    assert_eq!(
+        clients(tv["token"].as_str().unwrap()).await,
+        [cut.as_str(), cut.as_str()],
+        "quick connect"
+    );
+}
