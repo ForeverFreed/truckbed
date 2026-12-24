@@ -151,7 +151,8 @@ fn stream_field(path: &Path, stream: &str, field: &str) -> String {
         .arg(path)
         .output()
         .unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.trim().trim_end_matches(',').to_owned()
 }
 
 /// Start time (ms) of a served segment, read back from the file.
@@ -1057,6 +1058,29 @@ async fn transcode_slots_are_counted_and_taken_atomically() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(running <= 2, "{running} encoders in one session");
+    m.stop_all().await;
+}
+
+/// HDR that is converted comes out as SDR, also for a client that shows HDR.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn converted_hdr_is_sdr_for_a_client_that_shows_hdr() {
+    let path = sample("movies/HDR Test Pattern (2023)/HDR Test Pattern (2023).mkv");
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    let caps = ClientCapabilities {
+        hdr: true,
+        max_height: Some(480),
+        ..every_codec_browser()
+    };
+    let s = start(&m, &path, &caps, Request::default()).await;
+    assert_eq!(s.decision().mode, PlayMode::Transcode);
+    let init = s.init_segment().await.unwrap();
+    let seg = s.segment(0).await.unwrap();
+    assert_eq!(stream_field(&init, "v:0", "color_transfer"), "bt709");
+    // White at 203 nits, tone-mapped: a mid-bright picture, neither crushed nor blown out.
+    let luma = mean_luma(&init, &seg);
+    assert!((70.0..190.0).contains(&luma), "mean luma {luma}");
     m.stop_all().await;
 }
 

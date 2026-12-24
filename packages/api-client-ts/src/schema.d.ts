@@ -2732,7 +2732,8 @@ export interface components {
              */
             containers: string[];
             /**
-             * @description Can show HDR10/HLG. Without it, HDR video is tone-mapped to SDR.
+             * @description Can show HDR10/HLG: HDR video may be sent as it is. Without it, HDR video is converted
+             *     to SDR. A video converted for another reason is always SDR.
              * @default false
              */
             hdr: boolean;
@@ -5332,7 +5333,7 @@ export interface components {
             codec: string;
             /** Format: int32 */
             height: number;
-            /** @description HDR source shown on an SDR client. */
+            /** @description HDR source, converted to SDR: a converted video is always SDR. */
             tonemap: boolean;
             /** Format: int32 */
             width: number;

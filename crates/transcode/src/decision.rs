@@ -21,7 +21,8 @@ pub struct ClientCapabilities {
     pub audio_codecs: Vec<String>,
     /// Plays HLS with fMP4 segments (natively or through Media Source Extensions).
     pub hls: bool,
-    /// Can show HDR10/HLG. Without it, HDR video is tone-mapped to SDR.
+    /// Can show HDR10/HLG: HDR video may be sent as it is. Without it, HDR video is converted
+    /// to SDR. A video converted for another reason is always SDR.
     pub hdr: bool,
     pub max_height: Option<u32>,
     /// Total bits per second the connection should carry.
@@ -108,7 +109,7 @@ pub enum VideoPlan {
         height: u32,
         /// Peak bits per second.
         bitrate: u64,
-        /// HDR source shown on an SDR client.
+        /// HDR source, converted to SDR: a converted video is always SDR.
         tonemap: bool,
     },
 }
@@ -498,7 +499,8 @@ pub fn decide(
             width: target_w,
             height: target_h,
             bitrate,
-            tonemap: video.hdr.is_some() && !caps.hdr,
+            // The output is 8-bit H.264, whatever the client could show.
+            tonemap: video.hdr.is_some(),
         },
         audio_index: audio.map(|a| a.index),
         audio: audio_plan(&audio_reasons),
@@ -784,6 +786,49 @@ mod tests {
         assert!(matches!(d.video, VideoPlan::Encode { bitrate, .. } if bitrate == 1_360_000));
         let d = decide(&file("mov,mp4"), &s, &browser(), &remote(8)).unwrap();
         assert_eq!(d.mode, PlayMode::Direct);
+    }
+
+    #[test]
+    fn converted_hdr_is_tone_mapped_for_every_client() {
+        let mut v = stream(0, StreamKind::Video, "hevc");
+        v.width = Some(3840);
+        v.height = Some(2160);
+        v.bit_depth = Some(10);
+        v.hdr = Some("hdr10".into());
+        let s = [v, stream(1, StreamKind::Audio, "aac")];
+        let hdr = ClientCapabilities {
+            video_codecs: vec!["h264".into(), "hevc".into()],
+            hdr: true,
+            ..browser()
+        };
+        let mkv = file("matroska,webm");
+        // Shown as it is where it can be copied...
+        let d = decide(&mkv, &s, &hdr, &keyed()).unwrap();
+        assert_eq!((d.mode, &d.video), (PlayMode::Remux, &VideoPlan::Copy));
+        // ... and SDR in every quality once it's converted: the output is 8-bit H.264.
+        let req = Request {
+            force_transcode: true,
+            ..keyed()
+        };
+        let d = decide(&mkv, &s, &hdr, &req).unwrap();
+        assert!(!d.reasons.contains(&Reason::HdrNotSupported));
+        let source = crate::ladder::LadderSource {
+            width: 3840,
+            height: 2160,
+            hdr: true,
+            bitrate: Some(60_000_000),
+            h264: false,
+            codec_switch: true,
+        };
+        let ladder = crate::ladder::ladder(&d, &source, 4);
+        assert_eq!(ladder.len(), 4);
+        for rung in ladder {
+            assert!(
+                matches!(rung.video, VideoPlan::Encode { tonemap: true, .. }),
+                "{:?}",
+                rung.video
+            );
+        }
     }
 
     #[test]

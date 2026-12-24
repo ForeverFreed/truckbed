@@ -27,8 +27,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::playbacks::{NewPlayback, Playback, Playbacks, RemotePlace, finish};
 use crate::state::{AppState, CurrentUser, ManageSettings, ManageUsers};
 
-/// HDR shown on an SDR client without GPU tone-mapping is tone-mapped on the CPU: re-encode
-/// at most this high, or the encoder can't keep up with playback (1080p x264 on one core
+/// HDR that is converted without GPU tone-mapping is tone-mapped on the CPU: re-encode at most
+/// this high, or the encoder can't keep up with playback (1080p x264 on one core
 /// still runs ahead of realtime).
 const CPU_TONEMAP_MAX_HEIGHT: u32 = 1080;
 
@@ -232,7 +232,7 @@ pub async fn start_playback(
         .find(|s| s.kind == Some(StreamKind::Video))
         .is_some_and(|s| s.hdr.is_some());
     let gpu_tonemap = state.hardware.gpu.as_ref().is_some_and(|c| c.tonemap);
-    if source_hdr && !req.capabilities.hdr && !gpu_tonemap {
+    if source_hdr && !gpu_tonemap {
         height_cap = Some(height_cap.unwrap_or(u32::MAX).min(CPU_TONEMAP_MAX_HEIGHT));
     }
     let mut d = decision::decide(

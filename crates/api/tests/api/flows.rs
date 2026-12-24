@@ -853,6 +853,34 @@ async fn hls_sessions_are_private_listed_for_admins_and_stoppable() {
     h.state.transcoder.stop_all().await;
 }
 
+/// Tone-mapping 4K on the processor doesn't keep up with playback: without a graphics card
+/// that does it, HDR is converted to 1080p at most, for a client that shows HDR as well.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn hls_converted_hdr_is_sdr_at_a_size_the_processor_keeps_up_with() {
+    let s = Samples::new().await;
+    let hdr = s.find("HDR Test Pattern");
+    for shows_hdr in [false, true] {
+        let mut caps = browser_caps();
+        caps["videoCodecs"] = json!(["h264", "hevc"]);
+        caps["hdr"] = json!(shows_hdr);
+        let info = s
+            .play(
+                hdr,
+                &s.guest,
+                json!({"capabilities": caps, "forceTranscode": true}),
+            )
+            .await;
+        assert_eq!(info["mode"], "transcode");
+        assert_eq!(
+            (&info["video"]["height"], &info["video"]["tonemap"]),
+            (&json!(1080), &json!(true)),
+            "shows HDR: {shows_hdr}: {info}"
+        );
+    }
+    s.h.state.transcoder.stop_all().await;
+}
+
 #[tokio::test]
 #[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
 async fn a_legacy_codec_is_transcoded_from_mid_file() {

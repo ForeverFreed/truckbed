@@ -8580,7 +8580,7 @@
           },
           "hdr": {
             "type": "boolean",
-            "description": "Can show HDR10/HLG. Without it, HDR video is tone-mapped to SDR.",
+            "description": "Can show HDR10/HLG: HDR video may be sent as it is. Without it, HDR video is converted\nto SDR. A video converted for another reason is always SDR.",
             "default": false
           },
           "hls": {
@@ -15204,7 +15204,7 @@
               },
               "tonemap": {
                 "type": "boolean",
-                "description": "HDR source shown on an SDR client."
+                "description": "HDR source, converted to SDR: a converted video is always SDR."
               },
               "width": {
                 "type": "integer",
