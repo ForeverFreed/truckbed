@@ -21,6 +21,7 @@ import { RadioGroup } from "@/components/Toggle";
 import { errorText, refusalText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import { FolderPicker } from "./FolderPicker";
@@ -64,7 +65,8 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
 
   const list = libs.data ?? [];
   const nameOf = (id: number) => list.find((l) => l.id === id)?.name ?? "";
-  const failed = (e: unknown) => toast({ title: errorText(e), tone: "error" });
+  // Said wherever the admin is by then: these outlive the page.
+  const start = (run: Promise<unknown>) => settle(run, () => {}, (e) => toast({ title: errorText(e), tone: "error" }));
 
   return (
     <Page
@@ -72,7 +74,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
       actions={
         <>
           {list.length > 0 && (
-            <Button variant="secondary" onClick={() => m.scanAll.mutate(undefined, { onError: failed })} loading={m.scanAll.isPending}>
+            <Button variant="secondary" onClick={() => start(m.scanAll.mutateAsync())} loading={m.scanAll.isPending}>
               {t("admin.libraries.scanAll")}
             </Button>
           )}
@@ -125,7 +127,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
                   <Button
                     size="sm"
                     disabled={running || queued}
-                    onClick={() => m.scan.mutate({ id: lib.id, refreshMetadata: false }, { onError: failed })}
+                    onClick={() => start(m.scan.mutateAsync({ id: lib.id, refreshMetadata: false }))}
                   >
                     {t("admin.libraries.scan")}
                   </Button>
@@ -133,7 +135,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
                     <MenuItem onSelect={() => setEditing(lib)}>{t("admin.libraries.edit")}</MenuItem>
                     <MenuItem
                       disabled={running || queued}
-                      onSelect={() => m.scan.mutate({ id: lib.id, refreshMetadata: true }, { onError: failed })}
+                      onSelect={() => start(m.scan.mutateAsync({ id: lib.id, refreshMetadata: true }))}
                     >
                       {t("admin.libraries.refreshMetadata")}
                     </MenuItem>
@@ -185,6 +187,7 @@ const namesFolder = (error: string, path: string) => error.includes(`\`${path}\`
 function LibraryDialog({ onClose, library }: { onClose: () => void; library?: Library }) {
   const { t } = useTranslation();
   const m = useLibraryMutations();
+  const stillOpen = useStillMounted();
   const [name, setName] = useState(library?.name ?? "");
   const [kind, setKind] = useState<LibraryKind>(library?.kind ?? "movies");
   const [paths, setPaths] = useState<string[]>(library?.paths?.length ? library.paths : [""]);
@@ -200,15 +203,16 @@ function LibraryDialog({ onClose, library }: { onClose: () => void; library?: Li
     if (clean.length === 0) errs.paths = t("admin.libraries.folderRequired");
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    const done = {
-      onSuccess: () => {
-        onClose();
-        toast({ title: library ? t("admin.libraries.saved", { name: name.trim() }) : t("admin.libraries.added", { name: name.trim() }) });
-      },
-      onError: (err: unknown) => setErrors({ [hasCode(err, "invalid_folder") ? "paths" : "form"]: refusalText(err) }),
+    const done = () => {
+      if (stillOpen()) onClose();
+      toast({ title: library ? t("admin.libraries.saved", { name: name.trim() }) : t("admin.libraries.added", { name: name.trim() }) });
     };
-    if (library) m.update.mutate({ id: library.id, name: name.trim(), paths: clean }, done);
-    else m.create.mutate({ name: name.trim(), kind, paths: clean }, done);
+    const failed = (err: unknown) => {
+      if (stillOpen()) setErrors({ [hasCode(err, "invalid_folder") ? "paths" : "form"]: refusalText(err) });
+      else toast({ title: refusalText(err), tone: "error" });
+    };
+    if (library) settle(m.update.mutateAsync({ id: library.id, name: name.trim(), paths: clean }), done, failed);
+    else settle(m.create.mutateAsync({ name: name.trim(), kind, paths: clean }), done, failed);
   };
 
   return (

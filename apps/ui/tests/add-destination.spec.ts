@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { hold, refuse } from "./hold";
 
 /**
  * The Add destination dialog (DESIGN.md §11): a secret belongs to the kind of destination it was
- * typed for. The requests are read
+ * typed for, and a request that ends after the dialog closed is still told. The requests are read
  * and answered here, so nothing is saved and nothing leaves the machine.
  */
 
@@ -66,4 +67,25 @@ test("each kind keeps its own secret, and only its own is sent", async ({ page }
   expect(bodies).toHaveLength(1);
   expect(bodies[0]).toMatchObject({ kind: "discord", secret: DISCORD });
   expect(JSON.stringify(bodies)).not.toContain("1:telegram");
+});
+
+test("a destination that couldn't be added is said after its dialog closed, and one opened since stays", async ({ page }) => {
+  await signIn(page);
+  const create = await hold(page, "**/api/v1/notifications/destinations", "POST");
+  await page.goto("/admin/notifications");
+  const open = page.getByRole("button", { name: "Add destination" }).first();
+  const dialog = page.getByRole("dialog", { name: "Add destination" });
+  await open.click();
+  await dialog.getByLabel("Name", { exact: true }).fill("Den");
+  await dialog.getByLabel("Webhook URL").fill(DISCORD);
+  await dialog.getByRole("button", { name: "Add destination" }).click();
+  await expect.poll(() => create.asked.length).toBe(1);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await open.click();
+  await dialog.getByLabel("Name", { exact: true }).fill("Attic");
+  create.release(refuse(500, "internal", "disk on fire"));
+  await expect(page.getByRole("region", { name: /^Notifications/ }).getByRole("listitem").filter({ hasText: "The server ran into a problem." })).toBeVisible();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Attic");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
 });

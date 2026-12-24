@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
+import { hold, refuse } from "./hold";
 
 /**
  * The Add user dialog (DESIGN.md §11): every new account starts from an empty form. The specs
@@ -62,3 +63,34 @@ for (const { how, leave } of [
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toMatchObject({ username: "second", password: "the second one's password", displayName: null, email: null });
   });
+
+/** Sends the first person's form, held, closes it and opens another one. */
+async function sendAndStartOver(page: Page) {
+  await signIn(page);
+  const create = await hold(page, "**/api/v1/users", "POST");
+  await page.goto("/admin/users");
+  await openAdd(page);
+  await fillFirst(page);
+  await dialogOf(page).getByRole("button", { name: "Create user" }).click();
+  await expect.poll(() => create.asked.length).toBe(1);
+  await dialogOf(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(dialogOf(page)).toBeHidden();
+  await openAdd(page);
+  await dialogOf(page).getByLabel("Username").fill("second");
+  return create;
+}
+
+test("an account made after its dialog closed is said, and the form opened since stays", async ({ page }) => {
+  const create = await sendAndStartOver(page);
+  create.release((route) => route.fulfill({ status: 201, json: {} }));
+  await expect(page.getByText("Created First Person", { exact: true })).toBeVisible();
+  await expect(dialogOf(page).getByLabel("Username")).toHaveValue("second");
+});
+
+test("an account that couldn't be made is said after its dialog closed, not in the next one", async ({ page }) => {
+  const create = await sendAndStartOver(page);
+  create.release(refuse(409, "conflict", "username `first` is taken"));
+  await expect(page.getByRole("region", { name: /^Notifications/ }).getByRole("listitem").filter({ hasText: "That username is already taken" })).toBeVisible();
+  await expect(dialogOf(page).getByText("That username is already taken")).toHaveCount(0);
+  await expect(dialogOf(page).getByLabel("Username")).toHaveValue("second");
+});

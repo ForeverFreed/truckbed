@@ -17,6 +17,7 @@ import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { useCan } from "@/lib/session";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import s from "./Plugins.module.css";
 import "@/i18n/admin";
@@ -328,28 +329,22 @@ function eventName(kind: string, t: TFunction): string {
  * that and sends the same list; if the plugin asks for more by then (updated meanwhile), the
  * server says so (409): the dialog shows the new list and asks again.
  */
-function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open: boolean; onOpenChange: (open: boolean) => void }) {
+function ApproveDialog({ plugin: p, onClose }: { plugin: Plugin; onClose: () => void }) {
   const { t } = useTranslation();
   const { enable } = usePluginMutations();
   const [changedMeanwhile, setChangedMeanwhile] = useState(false);
+  const stillOpen = useStillMounted();
   const update = p.state === "needs_approval";
-  const close = (o: boolean) => {
-    if (!o) {
-      enable.reset();
-      setChangedMeanwhile(false);
-    }
-    onOpenChange(o);
-  };
   const failure = enable.error && !hasCode(enable.error, "capabilities_changed") ? errorText(enable.error) : null;
   return (
     <Dialog
-      open={open}
-      onOpenChange={close}
+      open
+      onOpenChange={(o) => !o && onClose()}
       title={update ? t("admin.plugins.approveUpdateTitle", { name: p.name, version: p.version }) : t("admin.plugins.approveTitle", { name: p.name })}
       description={update ? t("admin.plugins.approveUpdateBody", { name: p.name }) : t("admin.plugins.approveBody", { name: p.name })}
       footer={
         <>
-          <Button variant="ghost" onClick={() => close(false)}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button
@@ -357,13 +352,14 @@ function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open
             loading={enable.isPending}
             onClick={() => {
               setChangedMeanwhile(false);
-              enable.mutate(
-                { id: p.id, capabilities: p.capabilities },
-                {
-                  onSuccess: () => close(false),
-                  onError: (e) => {
-                    if (hasCode(e, "capabilities_changed")) setChangedMeanwhile(true);
-                  },
+              settle(
+                enable.mutateAsync({ id: p.id, capabilities: p.capabilities }),
+                () => {
+                  if (stillOpen()) onClose();
+                },
+                (e) => {
+                  if (!stillOpen()) toast({ title: errorText(e), tone: "error" });
+                  else if (hasCode(e, "capabilities_changed")) setChangedMeanwhile(true);
                 },
               );
             }}
@@ -381,7 +377,7 @@ function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open
           </p>
         )}
         <CapabilityList caps={p.capabilities} granted={update ? p.granted : undefined} routes={p.routes} ui={p.ui} />
-        <ScriptsWarning plugin={p} onOpenSetting={() => close(false)} />
+        <ScriptsWarning plugin={p} onOpenSetting={onClose} />
         {failure && <FormError>{failure}</FormError>}
       </div>
     </Dialog>
@@ -422,7 +418,7 @@ export function PluginControls({ plugin: p, size, showOpen, onRemoved }: { plugi
           {t("admin.plugins.remove")}
         </MenuItem>
       </Menu>
-      <ApproveDialog plugin={p} open={approving} onOpenChange={setApproving} />
+      {approving && <ApproveDialog plugin={p} onClose={() => setApproving(false)} />}
       <ConfirmDialog
         open={removing}
         onOpenChange={(o) => {

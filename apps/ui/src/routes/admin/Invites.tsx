@@ -19,6 +19,7 @@ import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { usePermissions } from "@/lib/session";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import { hasFullAccess, LibraryAccessFields, RoleField } from "./RoleFields";
@@ -152,6 +153,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
   const libraries = useLibraries().data ?? [];
   const roles = useRoles().data;
   const { create } = useInviteMutations();
+  const stillOpen = useStillMounted();
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
   // The default role (what open sign-up gives too) until another is picked.
@@ -177,8 +179,8 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
     if (Object.keys(errs).length || uses === null || expires === null) return;
     // A role with full library access takes no list of the accounts' own.
     const libraryAccess: LibraryAccess = role && hasFullAccess(role) ? "role" : access;
-    create.mutate(
-      {
+    settle(
+      create.mutateAsync({
         email: email.trim() || null,
         note: note.trim(),
         roleId,
@@ -186,10 +188,12 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
         libraryIds: libraryAccess === "role" ? [] : libraryIds,
         maxUses: uses,
         expiresInDays: expires,
-      },
-      {
-        onSuccess: setCreated,
-        onError: (err) => setErrors({ form: isApiError(err, 400) ? t("admin.invites.rejected", { reason: err.message }) : errorText(err) }),
+      }),
+      setCreated,
+      (err) => {
+        const form = isApiError(err, 400) ? t("admin.invites.rejected", { reason: err.message }) : errorText(err);
+        if (stillOpen()) setErrors({ form });
+        else toast({ title: form, tone: "error" });
       },
     );
   };

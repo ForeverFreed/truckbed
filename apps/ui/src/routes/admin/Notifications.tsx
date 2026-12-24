@@ -33,6 +33,7 @@ import { cx } from "@/lib/cx";
 import { errorText, refusalText } from "@/lib/errors";
 import { joinMeta } from "@/lib/format";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import n from "./Notifications.module.css";
@@ -239,6 +240,7 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
   const { t } = useTranslation();
   const create = useCreateDestination();
   const update = useUpdateDestination();
+  const stillOpen = useStillMounted();
   const [name, setName] = useState(destination?.name ?? "");
   const [kind, setKind] = useState<DestinationKind>(destination?.kind ?? "discord");
   const [enabled, setEnabled] = useState(destination?.enabled ?? true);
@@ -284,31 +286,31 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
       email: kind === "email" ? email.trim() : undefined,
       secret: secret.trim() || undefined,
     };
-    const failed = (err: unknown) =>
-      setErrors(
+    const saved = (title: string) => {
+      toast({ title });
+      if (stillOpen()) onClose();
+    };
+    const failed = (err: unknown) => {
+      const problem: Errors =
         isApiError(err, 409) && err.code !== "destination_limit"
           ? { name: t("admin.notifications.nameTaken") }
           : isApiError(err, 400) && err.code === "secret_required"
             ? { secret: t("admin.notifications.tokenAgain") }
-            : { form: refusalText(err) },
-      );
+            : { form: refusalText(err) };
+      if (stillOpen()) setErrors(problem);
+      else toast({ title: Object.values(problem)[0] ?? refusalText(err), tone: "error" });
+    };
     if (destination) {
       const body: { id: number } & UpdateDestination = { id: destination.id, ...fields, clearSecret: clearSecret && !fields.secret };
       settle(
         update.mutateAsync(body),
-        () => {
-          toast({ title: t("admin.notifications.saved", { name: trimmed }) });
-          onClose();
-        },
+        () => saved(t("admin.notifications.saved", { name: trimmed })),
         failed,
       );
     } else
       settle(
         create.mutateAsync({ ...fields, kind }),
-        () => {
-          toast({ title: t("admin.notifications.created", { name: trimmed }) });
-          onClose();
-        },
+        () => saved(t("admin.notifications.created", { name: trimmed })),
         failed,
       );
   };

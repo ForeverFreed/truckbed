@@ -25,6 +25,7 @@ import { errorText, refusalText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { usePermissions, useUser } from "@/lib/session";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import { InvitesSection } from "./Invites";
 import { hasFullAccess, LibraryAccessFields, RoleField, withinReach } from "./RoleFields";
@@ -273,6 +274,7 @@ function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: Use
   const libraries = useLibraries().data ?? [];
   const roles = useRoles().data;
   const m = useUserMutations();
+  const stillOpen = useStillMounted();
   const [username, setUsername] = useState(user?.username ?? "");
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
   // A new account starts in the default role until another is picked.
@@ -306,12 +308,12 @@ function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: Use
     const emailChanged = email.trim() !== (user?.email ?? "");
     const shown = displayName || username;
     const saved = () => {
-      onClose();
+      if (stillOpen()) onClose();
       toast({ title: user ? t("admin.users.saved", { name: shown }) : t("admin.users.createdToast", { name: shown }) });
     };
     const failed = (err: unknown) => {
       const field = refusedField(err);
-      setErrors(
+      const problem: typeof errors =
         isApiError(err, 409)
           ? emailChanged && /email/i.test(err.message)
             ? { email: t("me.emailTaken") }
@@ -322,8 +324,9 @@ function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: Use
             ? { form: t("admin.users.beyondYouSave") }
             : field === "email"
               ? { email: t("me.emailInvalid") }
-              : { [field ?? "form"]: refusalText(err) },
-      );
+              : { [field ?? "form"]: refusalText(err) };
+      if (stillOpen()) setErrors(problem);
+      else toast({ title: Object.values(problem)[0] ?? errorText(err), tone: "error" });
     };
     if (user)
       settle(
