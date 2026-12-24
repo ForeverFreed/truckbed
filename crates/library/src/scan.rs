@@ -99,7 +99,7 @@ pub fn walk(root: &Path) -> Walk {
         walk.unreadable = true;
         return walk;
     }
-    let mut videos = Vec::new();
+    let mut videos: BTreeMap<PathBuf, Vec<(PathBuf, u64, i64)>> = BTreeMap::new();
     let mut subtitles: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     let mut unreadable_names = Vec::new();
 
@@ -124,7 +124,11 @@ pub fn walk(root: &Path) -> Walk {
                 }
                 return false;
             }
-            !naming::is_ignored(e.path())
+            let ignored = naming::is_ignored(e.path());
+            if ignored && is_video(e) {
+                tracing::debug!(path = %e.path().display(), "skipped by its name");
+            }
+            !ignored
         });
     for entry in entries {
         let entry = match entry {
@@ -150,7 +154,10 @@ pub fn walk(root: &Path) -> Walk {
                         .ok()
                         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
-                    videos.push((path.to_path_buf(), meta.len(), mtime_ms));
+                    videos
+                        .entry(path.parent().unwrap_or(root).to_path_buf())
+                        .or_default()
+                        .push((path.to_path_buf(), meta.len(), mtime_ms));
                 }
                 Err(e) => {
                     walk.unread.push(path.to_path_buf());
@@ -167,7 +174,10 @@ pub fn walk(root: &Path) -> Walk {
         }
     }
 
-    for (path, size, mtime_ms) in videos {
+    for folder in videos.values_mut() {
+        naming::main_videos(folder, |(path, ..)| path);
+    }
+    for (path, size, mtime_ms) in videos.into_values().flatten() {
         let stem = file_stem(&path);
         let sidecars = path
             .parent()
@@ -891,6 +901,49 @@ mod tests {
             .map(|s| s.language.as_deref())
             .collect();
         assert_eq!(forced, vec![Some("ger")]);
+    }
+
+    /// Titles end in the words that mark extras, too. Only `-<word>` marks one, not in the
+    /// name of an episode, and only beside the video it belongs to.
+    #[test]
+    fn a_title_that_ends_like_an_extra_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let found = [
+            "The.Big.Short.2015.mkv",
+            "The.Big.Short.mkv",
+            "The_Interview.mkv",
+            "Interview.with.the.Vampire.1994.mkv",
+            "Deleted/Short.mkv",
+            "The-Interview/the-interview.mkv",
+            "Alien (1979)/Alien (1979).mkv",
+            "Show/Show.S01E05.The.Interview.mkv",
+            "Show/Show - S01E06 -Extra.mkv",
+            "Show/Show 1x07-Short.mkv",
+        ];
+        let skipped = [
+            "Alien (1979)/Alien (1979)-interview.mkv",
+            "Alien (1979)/Alien (1979)-scene.mkv",
+            "Alien (1979)/Alien (1979)-deleted.mkv",
+            "Alien (1979)/extra.mkv",
+            "Alien (1979)/Alien (1979)-short.mkv",
+            "Alien (1979)/Alien (1979)-trailer.mkv",
+            "Coming (2030)/Coming (2030)-trailer.mkv",
+            // The video they belong to isn't there.
+            "Brazil (1985)/Brazil (1985)-interview.mkv",
+            "Clue/Clue-deleted.mkv",
+        ];
+        for name in found.iter().chain(&skipped) {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        let walk = walk(root);
+        let mut wanted: Vec<PathBuf> = found.iter().map(|name| root.join(name)).collect();
+        wanted.sort();
+        let files: Vec<PathBuf> = walk.files.into_iter().map(|f| f.path).collect();
+        assert_eq!(files, wanted);
+        assert!(walk.errors.is_empty());
     }
 
     #[test]

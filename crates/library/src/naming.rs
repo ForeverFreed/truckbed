@@ -53,7 +53,16 @@ pub fn has_extension(path: &Path, list: &[&str]) -> bool {
         .is_some_and(|e| list.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
-/// `true` for hidden entries, NAS metadata folders, extras folders and sample files.
+/// Endings of samples, trailers and bonus videos: `movie-sample.mkv`, `sample.mkv`,
+/// `movie.trailer.mkv`.
+const IGNORED_ENDINGS: &[&str] = &["sample", "trailer", "featurette", "behindthescenes"];
+
+/// The endings of other extras (`movie-interview.mkv`), which are words that titles end in,
+/// too: see [`main_videos`].
+const EXTRA_ENDINGS: &[&str] = &["deleted", "interview", "scene", "short", "extra"];
+
+/// `true` for hidden entries, NAS metadata folders, extras folders, samples, trailers, and
+/// extras whose name says which video they belong to.
 pub fn is_ignored(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return true;
@@ -65,29 +74,64 @@ pub fn is_ignored(path: &Path) -> bool {
     if IGNORED_DIRS.contains(&lower.as_str()) {
         return true;
     }
-    let stem = path
-        .file_stem()
+    let stem = lower_stem(path);
+    IGNORED_ENDINGS.iter().any(|ending| {
+        stem.strip_suffix(ending)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with(['-', '.', '_']))
+    }) || extra_of(path).is_some_and(|video| {
+        // `Alien (1979)-interview`, or `Alien-interview` in the folder `Alien`.
+        let video = parse_title(&video);
+        let folder = path.parent().map(lower_name).unwrap_or_default();
+        video.year.is_some()
+            || (!video.title.is_empty() && video.title == parse_title(&folder).title)
+    })
+}
+
+/// Leaves out the extras among a folder's `videos`. An extra is named like the video it
+/// belongs to with `-<ending>` behind it, or by the ending alone. `The.Big.Short.mkv` is none,
+/// nor is an episode by its number, nor a video without another one beside it.
+pub fn main_videos<T>(videos: &mut Vec<T>, path: impl Fn(&T) -> &Path) {
+    if videos.iter().all(|v| extra_of(path(v)).is_some()) {
+        return;
+    }
+    videos.retain(|v| {
+        let extra = extra_of(path(v)).is_some();
+        if extra {
+            tracing::debug!(path = %path(v).display(), "skipped as an extra of the video beside it");
+        }
+        !extra
+    });
+}
+
+/// What a file named like an extra belongs to: its name without the ending, in lower case.
+fn extra_of(path: &Path) -> Option<String> {
+    let stem = lower_stem(path);
+    let video = EXTRA_ENDINGS.iter().find_map(|ending| {
+        let rest = stem.strip_suffix(ending)?;
+        if rest.is_empty() {
+            Some(rest)
+        } else {
+            rest.strip_suffix('-')
+        }
+    })?;
+    if season_and_episode(&stem).is_some() || EPISODE_WORD.is_match(&stem) {
+        return None;
+    }
+    Some(video.to_owned())
+}
+
+fn lower_stem(path: &Path) -> String {
+    path.file_stem()
         .and_then(|s| s.to_str())
         .map(str::to_lowercase)
-        .unwrap_or_default();
-    // "movie-sample.mkv", "sample.mkv", "movie.sample.mkv"; also "-trailer" extras.
-    let suffixes = [
-        "sample",
-        "trailer",
-        "featurette",
-        "behindthescenes",
-        "deleted",
-        "interview",
-        "scene",
-        "short",
-        "extra",
-    ];
-    suffixes.iter().any(|s| {
-        stem == *s
-            || stem.ends_with(&format!("-{s}"))
-            || stem.ends_with(&format!(".{s}"))
-            || stem.ends_with(&format!("_{s}"))
-    })
+        .unwrap_or_default()
+}
+
+fn lower_name(path: &Path) -> String {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .map(str::to_lowercase)
+        .unwrap_or_default()
 }
 
 /// Provider ids embedded in a name.
@@ -798,7 +842,19 @@ mod tests {
             ("Movie (2000)".into(), Some(2))
         );
         assert_eq!(split_part("Apollo 13"), ("Apollo 13".into(), None));
-        assert!(is_ignored(Path::new("/m/Alien-sample.mkv")));
+        for name in [
+            "Alien-sample.mkv",
+            "Alien.1979.sample.mkv",
+            "alien_sample.mkv",
+            "Show.S01E05.sample.mkv",
+            "Sample.mkv",
+            "Alien (1979)-trailer.mkv",
+            "Alien.1979.Trailer.mkv",
+            "Alien-featurette.mkv",
+            "Alien-behindthescenes.mkv",
+        ] {
+            assert!(is_ignored(&Path::new("/m").join(name)), "{name}");
+        }
         assert!(is_ignored(Path::new("/m/Extras")));
         assert!(is_ignored(Path::new("/m/.hidden.mkv")));
         assert!(!is_ignored(Path::new("/m/Alien (1979).mkv")));

@@ -859,19 +859,18 @@ fn stem_of(path: &Path) -> Option<String> {
     path.file_stem().map(|s| s.to_string_lossy().into_owned())
 }
 
-/// Video files directly in `dir`. Blocking: reads the folder.
+/// The video files directly in `dir` that a scan takes for titles. Blocking: reads the folder.
 fn count_videos(dir: &Path) -> usize {
-    std::fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|e| {
-                    let p = e.path();
-                    naming::has_extension(&p, naming::VIDEO_EXTENSIONS) && !naming::is_ignored(&p)
-                })
-                .count()
-        })
-        .unwrap_or(0)
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut videos: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| naming::has_extension(p, naming::VIDEO_EXTENSIONS) && !naming::is_ignored(p))
+        .collect();
+    naming::main_videos(&mut videos, |path| path);
+    videos.len()
 }
 
 /// The first NFO named `<name>.nfo` in `dir`, parsed. Blocking: reads the folder and file.
