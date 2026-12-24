@@ -454,3 +454,102 @@ async fn a_redirect_that_drops_the_notification_is_a_failure() {
     );
     s.notifier.stop().await;
 }
+
+/// A mail server that answers every sign-in with `answer`, and how often one was tried.
+async fn smtp_that_refuses(
+    answer: &'static str,
+) -> (u16, Arc<std::sync::atomic::AtomicUsize>, JoinHandle<()>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tried = Arc::new(AtomicUsize::new(0));
+    let count = tried.clone();
+    let task = tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            let (read, mut write) = socket.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 fake ESMTP\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let reply = match line.split(' ').next().unwrap_or("") {
+                    "EHLO" => "250-fake\r\n250 AUTH PLAIN",
+                    "AUTH" => {
+                        count.fetch_add(1, Ordering::SeqCst);
+                        answer
+                    }
+                    "QUIT" => "221 bye",
+                    _ => "250 ok",
+                };
+                // The client may hang up first.
+                if write
+                    .write_all(format!("{reply}\r\n").as_bytes())
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }
+    });
+    (port, tried, task)
+}
+
+/// A mail server that refuses for good (a wrong password) is tried once; one that refuses
+/// for now is tried again.
+#[tokio::test]
+async fn a_permanent_email_refusal_isnt_retried() {
+    for (answer, tries) in [
+        ("535 5.7.8 wrong password", 1),
+        ("454 4.7.0 try again later", 4),
+    ] {
+        let (port, tried, server) = smtp_that_refuses(answer).await;
+        let engine = Engine::new(
+            Arc::new(HttpTransport::new(Mailer::Smtp)),
+            Arc::new(SystemClock::default()),
+            Options {
+                backoff: vec![Duration::from_millis(1); 3],
+                ..Options::default()
+            },
+        );
+        let engine = Arc::new(engine);
+        engine.set_smtp(Arc::new(move || {
+            Some(SmtpConfig {
+                host: "127.0.0.1".into(),
+                port,
+                security: SmtpSecurity::None,
+                username: Some("truckbed".into()),
+                password: Some("wrong".into()),
+                ..smtp()
+            })
+        }));
+        let stop = watch::channel(false).0;
+        let worker = tokio::spawn(engine.clone().run(stop.subscribe()));
+        let db = Db::in_memory().await.unwrap();
+        let mut d = fields("Owner", DestinationKind::Email, &[]);
+        d.email = Some("owner@example.com".into());
+        let id = db::create(&db, &d).await.unwrap();
+        let stored = db::get(&db, id).await.unwrap().unwrap();
+        engine.enqueue(stored, Message::test("Home", "Owner", 0));
+        for _ in 0..400 {
+            if engine.failure(id).is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let failure = engine.failure(id).expect("the destination is failing");
+        assert!(
+            failure.error.contains(&answer[..3]),
+            "the server's words: {}",
+            failure.error
+        );
+        assert_eq!(
+            tried.load(std::sync::atomic::Ordering::SeqCst),
+            tries,
+            "{answer}"
+        );
+        stop.send_replace(true);
+        worker.await.unwrap();
+        server.abort();
+    }
+}

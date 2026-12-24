@@ -7,7 +7,8 @@
 //!   a destination that's down and retrying doesn't hold up the others.
 //! * **Retries:** after a network error, a `429` (its `Retry-After` honored, up to
 //!   [`Options::retry_after_cap`]) or a `5xx`, after each delay in [`Options::backoff`].
-//!   Any other answer is final.
+//!   Any other answer is final. An email is tried again unless the mail server refused it
+//!   for good.
 //! * **Burst guard:** the same title and text to the same destination is sent once per
 //!   [`Options::burst_window`]; repeats in the window are dropped. It is checked when a
 //!   notification is queued.

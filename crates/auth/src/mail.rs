@@ -57,8 +57,23 @@ pub enum MailError {
     NotConfigured,
     #[error("invalid address: {0}")]
     Address(String),
+    /// The mail server didn't answer, or refused for now: a later try may work.
     #[error("couldn't send the email: {0}")]
     Send(String),
+    /// The mail server refused for good (a wrong password, an unknown recipient), or the
+    /// message can't be made: trying again changes nothing.
+    #[error("couldn't send the email: {0}")]
+    Refused(String),
+}
+
+impl MailError {
+    fn from_smtp(e: &lettre::transport::smtp::Error) -> Self {
+        if e.is_permanent() {
+            Self::Refused(e.to_string())
+        } else {
+            Self::Send(e.to_string())
+        }
+    }
 }
 
 /// Where mail goes: a real SMTP server (settings can change while running, so the config
@@ -95,7 +110,7 @@ impl Mailer {
                     .send(message)
                     .await
                     .map(|_| ())
-                    .map_err(|e| MailError::Send(e.to_string()))
+                    .map_err(|e| MailError::from_smtp(&e))
             }
         }
     }
@@ -116,7 +131,7 @@ fn build_message(config: &SmtpConfig, email: &OutgoingEmail) -> Result<Message, 
         .subject(&email.subject)
         .header(ContentType::TEXT_PLAIN)
         .body(email.body.clone())
-        .map_err(|e| MailError::Send(e.to_string()))
+        .map_err(|e| MailError::Refused(e.to_string()))
 }
 
 fn transport(config: &SmtpConfig) -> Result<AsyncSmtpTransport<Tokio1Executor>, MailError> {
