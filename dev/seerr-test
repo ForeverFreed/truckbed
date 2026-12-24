@@ -10,8 +10,10 @@
 #
 # NO DOWNLOAD SERVICES, EVER. This instance has no Radarr, Sonarr or any other download or indexer
 # service, and must keep it that way: without one, a request in Seerr is a row in its database and
-# can't fetch anything. `up` refuses to go on when Seerr reports one configured. It also has no
-# media server: the first-run setup is done without one (below).
+# can't fetch anything. `up` doesn't start an instance whose settings file names one, `up` and
+# `info` stop a running one, and `up` also asks the started instance and stops it when it reports
+# one, or when it can't tell. It also has no media server: the first-run setup is done without one
+# (below).
 #
 # Setup without a person or a media server: Seerr signs its owner in through Plex, Jellyfin or Emby
 # and makes the first account the owner. Instead, `up` starts Seerr once (it creates its database
@@ -143,16 +145,34 @@ seed() {
     touch "$SEEDED"
 }
 
-# Refuses to go on when a download service is configured (see the header).
+# Stops the instance if it runs, and refuses to go on: a download service is configured, or one
+# can't be ruled out (see the header).
+refuse() {
+    echo "$1" >&2
+    if running; then
+        docker stop "$NAME" >/dev/null
+        echo "Stopped $NAME." >&2
+    fi
+    echo "This Seerr must have no download services: start over with dev/seerr-test reset." >&2
+    exit 1
+}
+
+# What Seerr's settings file says, which needs no running instance. No file: never started.
+no_configured_download_services() {
+    local file="$CONFIG/settings.json" count
+    [[ -f "$file" ]] || return 0
+    count="$(jq '[.radarr, .sonarr | length] | add' "$file")" ||
+        refuse "Can't read $file, so download services can't be ruled out."
+    [[ "$count" == 0 ]] || refuse "$file has download servers (Radarr or Sonarr) configured: $count."
+}
+
+# What the running instance says.
 no_download_services() {
     local radarr sonarr
-    radarr="$(api GET /settings/radarr | jq length)"
-    sonarr="$(api GET /settings/sonarr | jq length)"
-    if [[ "$radarr" != 0 || "$sonarr" != 0 ]]; then
-        echo "This Seerr has $radarr Radarr and $sonarr Sonarr servers configured. It must have none:" >&2
-        echo "stop it (dev/seerr-test down) and remove them, or start over (dev/seerr-test reset)." >&2
-        exit 1
-    fi
+    { radarr="$(api GET /settings/radarr | jq length)" && sonarr="$(api GET /settings/sonarr | jq length)"; } ||
+        refuse "Seerr didn't say which download services it has."
+    [[ "$radarr" == 0 && "$sonarr" == 0 ]] ||
+        refuse "This Seerr reports download servers configured: Radarr $radarr, Sonarr $sonarr."
 }
 
 info() {
@@ -174,6 +194,7 @@ info() {
 case "${1:-}" in
     up)
         mkdir -p "$CONFIG"
+        no_configured_download_services
         if exists; then
             running || docker start "$NAME" >/dev/null
         else
@@ -192,6 +213,7 @@ case "${1:-}" in
         ;;
     info)
         [[ -f "$SEEDED" ]] || { echo "not set up yet: dev/seerr-test up" >&2; exit 1; }
+        no_configured_download_services
         info
         ;;
     down)
