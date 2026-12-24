@@ -61,6 +61,7 @@ Comments are documentation, and the repo is public.
 - **Describe the code as it is now.** Comments and docs don't cite plan phases or stage codes (Phase 4, D3, C0, 6d), commit hashes, dates or chat options, and don't narrate history ("now", "previously", "changed to"). Name the feature or link the doc section instead.
 - **When a decision changes, update every place that states the old behavior.** Don't append a correction elsewhere.
 - **Label what isn't built.** Anything not built yet is marked *(planned)*. Never describe it as existing.
+- **Fixed means deleted.** A list of open work (known issues, a checklist, a plan's steps, audit findings) only shrinks: delete the entry in the commit that fixes it. Don't mark it fixed, tick it and keep it, or add a list of what was done. Git history is the record.
 - **Every path or command a doc names must exist.** When you add a crate, a top-level folder or a doc file, update the README's layout and docs tables and the docs map above in the same commit.
 - **Keep personal details out of tracked files.** That covers the maintainer's machines, hostnames, network, hardware and schedule, in docs, comments, fixtures and screenshots alike.
 - **Keep bullets short.** One rule or fact per bullet, under about 300 characters. Link to the authoritative section instead of restating it.
