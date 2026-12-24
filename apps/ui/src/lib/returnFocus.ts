@@ -32,11 +32,11 @@ note(document.activeElement);
 document.addEventListener("focusin", (e) => note(e.target));
 
 /**
- * A dialog's `onCloseAutoFocus`: focuses what last had focus outside it, in the dialog below or
- * on the page, or the neighbor of an element that is gone. When nothing on the page ever had
- * focus, the page itself gets it.
+ * Focuses what last had focus outside the dialog that closed, in the dialog below or on the page,
+ * or the neighbor of an element that is gone. When nothing on the page ever had focus, the page
+ * itself gets it.
  */
-export function returnFocus(e: Event) {
+function returnFocus(e: Event) {
   e.preventDefault();
   for (const dialog of trail.keys()) if (dialog === e.target || dialog?.isConnected === false) trail.delete(dialog);
   const last = Array.from(trail.values()).pop();
@@ -46,3 +46,6 @@ export function returnFocus(e: Event) {
   // The page itself is on screen wherever it is scrolled to.
   else to?.focus({ preventScroll: to === main });
 }
+
+/** For a Radix dialog's `Content`. The attribute tells focus recovery that the dialog sees to it. */
+export const returnsFocus = { onCloseAutoFocus: returnFocus, "data-returns-focus": "" };

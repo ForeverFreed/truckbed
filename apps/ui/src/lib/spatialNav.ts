@@ -283,6 +283,8 @@ let last: { el: HTMLElement; at: PagePoint } | null = null;
 
 function recover() {
   if (!last || last.el.isConnected) return;
+  // It went away with its dialog, which gives focus back itself (`returnFocus.ts`), maybe later.
+  if (last.el.closest("[data-returns-focus]")) return;
   const active = document.activeElement;
   if (active && active !== document.body) return;
   // A region with its own keys (the player) takes focus itself.

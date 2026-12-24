@@ -116,11 +116,9 @@ export function useLeaveGuard(active: boolean) {
   /** The guard entry's id. */
   const guard = useRef(0);
   // Effect Events: the location is read when the guard entry is pushed (on arming).
-  /** Pushes the guard entry; returns the key of the entry below it. */
   const pushEntry = useEffectEvent((mine: number) => {
     const { to, options } = overlayEntry(location, mine);
     void navigate(to, options);
-    return location.key;
   });
   const back = useEffectEvent(() => void navigate(-1));
   // Back went past the guard entry: ask, and leaving goes back once more.
@@ -147,7 +145,7 @@ export function useLeaveGuard(active: boolean) {
     const mine = nextOverlay();
     guard.current = mine;
     let left = false;
-    const below = pushEntry(mine);
+    pushEntry(mine);
     const onPop = () => {
       const now = currentOverlay();
       if (now === undefined || now < mine) {
@@ -158,12 +156,8 @@ export function useLeaveGuard(active: boolean) {
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("popstate", onPop);
-      if (!left && currentOverlay() === mine) {
-        // Dropping the guard entry is a Back to the entry below: keep the scroll where it is
-        // (the shell restores the position saved for that entry, AppShell's scroll restoration).
-        sessionStorage.setItem(`scroll:${below}`, String(window.scrollY));
-        back();
-      }
+      // Dropping the guard entry leaves the page where it is (AppShell's scroll restoration).
+      if (!left && currentOverlay() === mine) back();
     };
   }, [active, armed]);
 

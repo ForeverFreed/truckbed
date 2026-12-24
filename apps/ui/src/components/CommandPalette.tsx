@@ -29,7 +29,7 @@ import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, joinMeta } from "@/lib/format";
 import { GO_KEYS, openOverlay } from "@/lib/globalShortcuts";
-import { returnFocus } from "@/lib/returnFocus";
+import { returnsFocus } from "@/lib/returnFocus";
 import { useFileDetails, usePermissions, usePlaylistsOn } from "@/lib/session";
 import { myEntries, myPages, serverEntries, serverPages } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
@@ -277,7 +277,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     <D.Root open onOpenChange={(open) => !open && onClose()}>
       <D.Portal container={container}>
         <D.Overlay className={s.overlay} />
-        <D.Content className={s.content} aria-describedby={undefined} onCloseAutoFocus={returnFocus}>
+        <D.Content className={s.content} aria-describedby={undefined} {...returnsFocus}>
           <D.Title className="visually-hidden">{t("palette.title")}</D.Title>
           <div className={s.inputRow}>
             <Icon icon={Search} size="md" className={s.inputIcon} />

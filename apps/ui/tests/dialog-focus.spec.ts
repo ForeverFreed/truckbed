@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { signIn, signInAs } from "./fixtures";
+import { saveBar } from "./settings";
 import { idle, settled } from "./wait";
 
 /**
@@ -166,4 +167,52 @@ test("the command palette gives focus back to the card it was opened on, or to t
     await closed(page, palette);
     await expect(card).toBeFocused();
   }
+});
+
+test("closing a dialog leaves the page where it is and focus on the button, not on a link used before", async ({ page }, info) => {
+  await signInAs(page, `dialog-focus-back-${info.project.name}`);
+  const libs = (await (await page.request.get("/api/v1/libraries")).json()) as { id: number; name: string }[];
+  await page.goto(`/library/${libs.find((l) => l.name === "Catalog")!.id}`);
+  const card = page.locator("main a[href^='/item/'][title]").first();
+  await expect(card).toBeVisible();
+  await settled(page);
+  const save = page.getByRole("button", { name: "Save view" });
+  const dialog = page.getByRole("dialog", { name: "Save this view" });
+  for (const [way, close] of WAYS) {
+    await card.focus();
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("textbox")).toBeFocused();
+    await close(page, dialog, info);
+    await closed(page, dialog);
+    await expect(save, `closed by ${way}`).toBeFocused();
+  }
+  // Leaving for another page and coming back still finds the link that led there.
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/item\/\d+$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/library\/\d+$/);
+  await expect(card).toBeFocused();
+});
+
+test("discarding a settings page's changes leaves the page scrolled where it is", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/transcoding");
+  const field = page.getByRole("main").getByRole("spinbutton").last();
+  await expect(field).toBeVisible();
+  await settled(page);
+  await field.scrollIntoViewIfNeeded();
+  await field.focus();
+  await field.fill("7");
+  await field.press("Tab");
+  const discard = saveBar(page).getByRole("button", { name: "Discard" });
+  await expect(discard).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  const before = await page.evaluate(() => window.scrollY);
+  await discard.click();
+  await closed(page, saveBar(page));
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });

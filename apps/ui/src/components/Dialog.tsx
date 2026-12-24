@@ -3,7 +3,7 @@ import { Dialog as D } from "radix-ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/lib/cx";
-import { returnFocus } from "@/lib/returnFocus";
+import { returnsFocus } from "@/lib/returnFocus";
 import { useBackToClose } from "@/lib/useBackToClose";
 import { Button, IconButton } from "./Button";
 import { InDialog, usePortalContainer } from "./portal";
@@ -48,7 +48,7 @@ export function Dialog({
           className={cx(s.content, wide && s.wide)}
           // Without a description the title alone names it; Radix wants that said explicitly.
           {...(description ? {} : { "aria-describedby": undefined })}
-          onCloseAutoFocus={returnFocus}
+          {...returnsFocus}
         >
           <div className={s.head}>
             <D.Title className={s.title}>{title}</D.Title>
