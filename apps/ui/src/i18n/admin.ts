@@ -517,6 +517,8 @@ export const enAdmin = {
       analyzed: "Files analyzed",
       keyframes: "Indexed for fast seeking",
       stateRunning: "Reading files in the background.",
+      stoppedFfprobe: "Stopped: the server couldn't start ffprobe, the tool it reads files with. Once it's installed, the next scan carries on.",
+      stoppedFiles: "Stopped: the files that are left can't be read right now. A disk may be away. The next scan tries them again.",
       statePaused: "Paused. It stays paused until you resume it.",
       stateDone: "Every file is indexed.",
       empty: "No files yet. They show up here when a library is scanned.",

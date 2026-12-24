@@ -4,7 +4,7 @@ import { settled } from "./wait";
 
 /**
  * Server → Activity (DESIGN.md §10): what's playing with Message and Stop in reach at every
- * screen size. The playbacks are made up here.
+ * screen size, and why the library index stopped. The playbacks and the index are made up here.
  */
 
 const TITLE = "Show with a rather long name · S1 · E4 · An episode with a long title too";
@@ -118,4 +118,28 @@ test("the other columns are a choice in the columns menu", async ({ page }, info
   await page.keyboard.press("Escape");
   await expect(header("Device")).toHaveCount(1);
   await expect(table.getByRole("row").filter({ hasText: "viewer-1" })).toContainText("Living room TV · TruckBed Web");
+});
+
+/** Activity with the library index in this state. */
+async function openIndex(page: Page, index: Record<string, unknown>) {
+  await signIn(page);
+  await noEvents(page);
+  await page.route("**/api/v1/libraries/activity", (route) =>
+    route.fulfill({ json: { running: null, queued: [], index: { state: "running", phase: null, stopped: null, files: 40, analyzed: 12, keyframes: 3, ...index } } }),
+  );
+  await page.goto("/admin/activity");
+  return page.getByRole("region", { name: "Full library index" }).locator("p[role=status]");
+}
+
+for (const { stopped, says } of [
+  { stopped: "ffprobeMissing", says: "Stopped: the server couldn't start ffprobe, the tool it reads files with. Once it's installed, the next scan carries on." },
+  { stopped: "filesUnreadable", says: "Stopped: the files that are left can't be read right now. A disk may be away. The next scan tries them again." },
+  { stopped: null, says: "Reading files in the background." },
+])
+  test(`the index says what it is doing: ${stopped ?? "reading"}`, async ({ page }) => {
+    await expect(await openIndex(page, { stopped })).toHaveText(says);
+  });
+
+test("a paused index says it is paused", async ({ page }) => {
+  await expect(await openIndex(page, { state: "paused" })).toHaveText("Paused. It stays paused until you resume it.");
 });
