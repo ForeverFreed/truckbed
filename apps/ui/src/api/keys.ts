@@ -37,6 +37,8 @@ export const keys = {
     genreSections: (libraryId: number, view: string) => ["items", "genres", libraryId, view] as const,
     similar: (id: number) => ["items", "similar", id] as const,
     detail: (id: number) => ["items", "detail", id] as const,
+    /** The title as one visit to the player found it. */
+    toPlay: (id: number) => ["items", "to-play", id] as const,
     children: (id: number | undefined) => ["items", "children", id] as const,
     search: (q: string) => ["items", "search", q] as const,
     quickSearch: (q: string) => ["items", "quick-search", q] as const,

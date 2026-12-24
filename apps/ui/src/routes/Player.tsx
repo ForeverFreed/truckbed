@@ -3,10 +3,10 @@ import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { reportProgress, sessionInfo, startPlayback, stopPlayback, type PlayerMessage, type SessionFate } from "@/api/playback";
+import { reportProgress, sessionInfo, startPlayback, stopPlayback, useRefreshAfterPlayback, type PlayerMessage, type SessionFate } from "@/api/playback";
 import { usePlayerEvents } from "@/api/playerEvents";
 import { usePlaylist } from "@/api/playlists";
-import { useItem, usePreferences } from "@/api/queries";
+import { useItemToPlay, usePreferences } from "@/api/queries";
 import { useNextEpisode, useSeriesTrackPreferences, useSaveSeriesTrackPreferences } from "@/api/seriesPlayback";
 import { NextEpisodePrompt } from "@/components/NextEpisodePrompt";
 import { pickAudioTrack, pickSubtitleTrack, toAudioPreference, toSubtitlePreference, type SeriesTrackPreferences } from "@/lib/seriesPlayback";
@@ -64,7 +64,7 @@ type Choice = {
 
 export default function Player({ id }: { id: number }) {
   const navigate = useNavigate();
-  const item = useItem(id);
+  const item = useItemToPlay(id);
   // "default" is the first page of this visit (React Router): a /play link opened from
   // outside has nothing in the app to go back to, whatever the tab's history holds.
   const { key } = useLocation();
@@ -461,6 +461,9 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
     if (messagesWaiting) report({ always: true });
   }, [messagesWaiting]);
 
+  const refreshAfterPlayback = useRefreshAfterPlayback();
+  const refreshTitles = useEffectEvent(() => refreshAfterPlayback(item.id));
+
   // Periodic reports, plus a final one when the page is hidden or the player unmounts. The
   // session ends with the player; a page that comes back from the browser's page cache
   // learns so from its next report and carries on in a new one.
@@ -481,6 +484,7 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       document.removeEventListener("visibilitychange", onVisibility);
       report({ keepalive: true });
       stopPlayback(sessionRef.current);
+      refreshTitles();
     };
   }, []);
 

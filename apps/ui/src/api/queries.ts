@@ -20,6 +20,7 @@ import { binaryBody } from "./binaryBody";
 import { api, ApiError, call, callStatus } from "./client";
 import { keys } from "./keys";
 import { isLive, setStreamsPaused, waitForRestart } from "./live";
+import { reportsSettled } from "./playback";
 
 /**
  * TanStack Query hooks for every server read and write (DESIGN.md §18). Components never
@@ -269,6 +270,25 @@ export function useItem(id: number) {
   return useQuery({
     queryKey: keys.items.detail(id),
     queryFn: ({ signal }) => call(api.GET("/api/v1/items/{id}", { params: { path: { id } }, signal })),
+  });
+}
+
+/**
+ * The title a visit to the player starts from: always asked for as the player opens, never from
+ * the cache (`gcTime` 0 drops it with the player), because the position in it decides where
+ * playback starts, and the player's reports then save over the server's. It waits for reports an
+ * earlier visit still has on their way, and stays as it was found for as long as the player is
+ * open.
+ */
+export function useItemToPlay(id: number) {
+  return useQuery({
+    queryKey: keys.items.toPlay(id),
+    queryFn: async ({ signal }) => {
+      await reportsSettled(id);
+      return call(api.GET("/api/v1/items/{id}", { params: { path: { id } }, signal }));
+    },
+    staleTime: "static",
+    gcTime: 0,
   });
 }
 
