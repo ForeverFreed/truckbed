@@ -43,11 +43,14 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request replaces the run in progress. Pushes to main queue instead, so
-# every commit pushed there gets a result.
+# A newer push to a pull request replaces the run in progress. Other runs wait their turn, so every
+# push to main gets a result: `queue: max` holds up to 100 waiting runs, where GitHub's default
+# holds one and cancels it when a newer run arrives. GitHub refuses `queue: max` together with
+# `cancel-in-progress: true`, so both follow the event.
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
 
 jobs:
   # `dev/truckbed check quick`, as on a developer's machine: the toolchain the repo pins, installed
