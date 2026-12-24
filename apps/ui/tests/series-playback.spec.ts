@@ -49,6 +49,34 @@ test("a remembered audio choice without a channel count doesn't score on channel
   expect(pickAudioTrack({ language: "jpn", channels: null }, tracks)).toBe(2);
 });
 
+test("a remembered choice matches its language however the next file writes it", () => {
+  // Remembered from a file tagged `ger`; the next release says `deu`, another `de` or `de-AT`.
+  for (const tag of ["deu", "de", "de-AT", "GER"]) {
+    const audio = [
+      { index: 1, language: "eng", channels: 6, isDefault: true },
+      { index: 2, language: tag, channels: 2 },
+    ];
+    expect(pickAudioTrack({ language: "ger" }, audio), `audio tagged ${tag}`).toBe(2);
+    const subtitles = [sub("s2", "eng"), sub("s3", tag)];
+    const remembered = { language: "ger", isForced: false, isHearingImpaired: false, burn: false };
+    expect(pickSubtitleTrack(remembered, subtitles), `subtitles tagged ${tag}`).toEqual({ key: "s3", burn: false });
+  }
+  // A track marked undetermined, picked by hand, is found again by the same mark.
+  expect(pickAudioTrack({ language: "und" }, [{ index: 1, language: "eng", isDefault: true }, { index: 2, language: "und" }])).toBe(2);
+});
+
+test("a remembered choice tells the two forms of a code from another region", () => {
+  const remembered = { language: "ger", title: "Dialogue", isForced: false, isHearingImpaired: false, burn: false };
+  // `ger` and `deu` in one file are the same language: what else was remembered decides.
+  expect(pickAudioTrack({ language: "ger", channels: 6 }, [{ index: 1, language: "ger", channels: 2 }, { index: 2, language: "deu", channels: 6 }])).toBe(2);
+  expect(pickSubtitleTrack(remembered, [sub("s2", "ger", { isForced: true }), sub("s3", "deu", { title: "Dialogue" })])).toEqual({ key: "s3", burn: false });
+  // Brazilian and European Portuguese aren't: the remembered one first, the other when it's the only one.
+  const portuguese = { language: "pt-BR", isForced: false, isHearingImpaired: false, burn: false };
+  expect(pickAudioTrack({ language: "pt-BR", channels: 6 }, [{ index: 1, language: "pt-PT", channels: 6 }, { index: 2, language: "pt_br", channels: 2 }])).toBe(2);
+  expect(pickSubtitleTrack(portuguese, [sub("s2", "pt-PT"), sub("s3", "pt-BR", { isHearingImpaired: true })])).toEqual({ key: "s3", burn: false });
+  expect(pickSubtitleTrack(portuguese, [sub("s2", "eng"), sub("s3", "por")])).toEqual({ key: "s3", burn: false });
+});
+
 test("next-episode countdown honors the autoplay preference and stops on cancel", () => {
   expect(countdownPlan(false, true, 10)).toEqual({ show: true, autoplay: false, remainingSec: null });
   expect(countdownPlan(true, true, 10)).toEqual({ show: true, autoplay: true, remainingSec: 10 });

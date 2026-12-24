@@ -29,6 +29,21 @@ export type SubtitleCandidate = {
 
 const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 
+/** The region or script of a tag, lower-case: `pt-BR` → `br`; empty without one. */
+const region = (tag: string) => norm(tag).split(/[-_]/).slice(1).join("-");
+
+/**
+ * How well a track's language tag matches a remembered one: 2 for the same language, whichever
+ * form of its code the file uses (`ger`, `deu`, `de`), 1 when only the region or script differs
+ * (`pt-PT` for `pt-BR`), else 0. A track marked undetermined matches only the same mark.
+ */
+function languageMatch(remembered: string | null | undefined, tag: string | null | undefined): 0 | 1 | 2 {
+  if (!remembered || !tag) return 0;
+  if (norm(remembered) === norm(tag)) return 2;
+  if (!sameLanguage(remembered, tag)) return 0;
+  return region(remembered) === region(tag) ? 2 : 1;
+}
+
 export function toAudioPreference(stream: AudioCandidate): AudioPreference {
   return { language: stream.language ?? null, title: stream.title ?? null, channels: stream.channels ?? null };
 }
@@ -55,8 +70,7 @@ export function pickAudioTrack(pref: AudioPreference | null | undefined, tracks:
     let best = -1;
     let score = 0;
     for (const t of tracks) {
-      let s = 0;
-      if (pref.language && norm(t.language) === norm(pref.language)) s += 4;
+      let s = 4 * languageMatch(pref.language, t.language);
       if (pref.title && norm(t.title) === norm(pref.title)) s += 2;
       if (pref.channels != null && t.channels === pref.channels) s += 1;
       if (s > score) {
@@ -116,8 +130,7 @@ export function pickSubtitleTrack(
     let best: SubtitleCandidate | null = null;
     let score = 0;
     for (const t of tracks) {
-      let s = 0;
-      if (pref.language && norm(t.language) === norm(pref.language)) s += 8;
+      let s = 8 * languageMatch(pref.language, t.language);
       if (t.isForced === pref.isForced) s += 2;
       if (t.isHearingImpaired === pref.isHearingImpaired) s += 2;
       if (pref.title && norm(t.title) === norm(pref.title)) s += 4;
