@@ -11,19 +11,21 @@ import { defineConfig } from "@playwright/test";
 // A narrowed run (arguments or E2E_PW_ARGS) uses 8 workers and the 5 s default, for quick
 // iteration on a development machine.
 //
-// Two phases against the same server (E2E_PHASE, set by the script): `tiers` runs the tier
+// Three phases (E2E_PHASE, set by the script). Two share one server: `tiers` runs the tier
 // projects and `logic` in parallel, then `alone` runs the `*.alone.spec.ts` files one test at a
 // time. Those change the shared server in a way other tests' pages can see (a server setting,
 // an installed plugin, a paused worker, a theme offered to everyone), and put it back when they
-// finish.
+// finish. Then `firstrun` runs the `*.firstrun.spec.ts` files, which set a new server up: once at
+// the lg size and once at the phone's, each on a server of its own that nobody has set up.
 
 /** An LG webOS 22 TV's browser, as it identifies itself. */
 const TV_USER_AGENT =
   "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager";
 const FULL_RUN = process.env.E2E_FULL_RUN === "1";
-/** Each phase keeps its own results and report: the second would otherwise clear the first's. */
+/** Each phase keeps its own results and report: a later one would otherwise clear an earlier one's. */
 const PHASE = process.env.E2E_PHASE ?? "all";
 const LG = { viewport: { width: 1440, height: 900 } };
+const XS = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
 // Where each spec runs. A spec in none of these lists runs at every tier.
 /** Specs that run at one tier only. */
@@ -40,13 +42,15 @@ const ONLY: Record<"xs" | "md" | "lg" | "tv", string[]> = {
 const LOGIC = ["api-logic.spec.ts", "player-logic.spec.ts", "plugin-slots-logic.spec.ts", "series-playback.spec.ts", "strings.spec.ts"];
 /** Tests that change the shared server for everyone: the `alone` project, after the tiers. */
 const ALONE = "*.alone.spec.ts";
-/** What a tier project leaves out: the alone and logic specs, and other tiers' own specs. */
-const notAt = (tier: keyof typeof ONLY) => [ALONE, ...LOGIC, ...Object.entries(ONLY).flatMap(([t, files]) => (t === tier ? [] : files))];
+/** Tests that set a new server up: the `firstrun` projects, last. */
+const FIRST_RUN = "*.firstrun.spec.ts";
+/** What a tier project leaves out: the alone, first-run and logic specs, and other tiers' own specs. */
+const notAt = (tier: keyof typeof ONLY) => [ALONE, FIRST_RUN, ...LOGIC, ...Object.entries(ONLY).flatMap(([t, files]) => (t === tier ? [] : files))];
 
 export default defineConfig({
   testDir: "tests",
   testMatch: "*.spec.ts",
-  outputDir: PHASE === "alone" ? "/state/playwright-results-alone" : "/state/playwright-results",
+  outputDir: PHASE === "alone" || PHASE === "firstrun" ? `/state/playwright-results-${PHASE}` : "/state/playwright-results",
   // Pixel baselines (tests/pixels.spec.ts), committed. A missing one is written and fails the
   // test, so it can't go unnoticed: commit the PNG. Update on purpose with --update-snapshots
   // and review the PNGs.
@@ -77,7 +81,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "xs", testIgnore: notAt("xs"), use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
+    { name: "xs", testIgnore: notAt("xs"), use: XS },
     // DESIGN.md §3 tiers: xs < 600, md from 900 (tablet landscape), lg from 1200.
     { name: "md", testIgnore: notAt("md"), use: { viewport: { width: 1024, height: 768 }, hasTouch: true } },
     { name: "lg", testIgnore: notAt("lg"), use: LG },
@@ -86,5 +90,8 @@ export default defineConfig({
     { name: "logic", testMatch: LOGIC },
     // Tests that change the shared server for everyone: at the lg size, one at a time, after the tiers.
     { name: "alone", testMatch: ALONE, use: LG, fullyParallel: false, workers: 1 },
+    // The first run of a server, which happens once: each project has its own (dev/scripts/ui-e2e.sh).
+    { name: "firstrun", testMatch: FIRST_RUN, use: { ...LG, baseURL: process.env.E2E_FIRSTRUN_BASE }, fullyParallel: false, workers: 1 },
+    { name: "firstrun-xs", testMatch: FIRST_RUN, use: { ...XS, baseURL: process.env.E2E_FIRSTRUN_XS_BASE }, fullyParallel: false, workers: 1 },
   ],
 });

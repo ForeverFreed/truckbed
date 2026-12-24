@@ -4,27 +4,32 @@
 #   2. creates the admin through the first-run setup API and adds the synthetic sample
 #      libraries (dev/scripts/gen-media.sh), then waits for the scan;
 #   3. runs the Chromium 85 smoke test (the 2022-TV floor, DESIGN.md §18.1) and the
-#      Playwright suite (axe + screenshots at xs/md/lg/TV) in two phases against the same
-#      server: the tier projects (and `logic`, the pure-logic specs) in parallel, then the
-#      `alone` project (`*.alone.spec.ts`: tests that change the server for everyone) one test
-#      at a time. Both phases always run; the script fails if either did, and says which.
+#      Playwright suite (axe + screenshots at xs/md/lg/TV) in three phases. Two use that server:
+#      the tier projects (and `logic`, the pure-logic specs) in parallel, then the `alone`
+#      project (`*.alone.spec.ts`: tests that change the server for everyone) one test at a
+#      time. The third, `firstrun` (`*.firstrun.spec.ts`), sets a server up through the UI: each
+#      of its projects gets a throwaway server of its own that nobody has set up, on the ports
+#      after the first server's. Every phase always runs; the script fails if one did, and says
+#      which.
 # Runs inside the dev container (dev/truckbed ui-e2e, and from dev/scripts/check.sh). Needs the UI
 # built first; the server's license notices (dev/scripts/notices.sh) are added when missing.
 # Screenshots land in /state/screens/e2e; each phase's failures (traces, error
-# context) in /state/playwright-results and /state/playwright-results-alone, and its JSON
-# report in /state/playwright-report-<phase>.json.
+# context) in /state/playwright-results, /state/playwright-results-alone and
+# /state/playwright-results-firstrun, and its JSON report in /state/playwright-report-<phase>.json.
+# After a failure the servers' logs are in /state/e2e-server-failed.log and
+# /state/e2e-server-<firstrun project>-failed.log.
 #
 # With no arguments this is a full run, shaped like a hosted CI runner (4 cores) wherever it
 # runs, so ordering and load match CI: Playwright uses 4 workers and a 15 s expect timeout
 # (E2E_FULL_RUN=1, read by apps/ui/playwright.config.ts), and on a machine with more than 4 CPUs
-# the server (with its ffmpeg children) and Playwright run on CPUs 0-3 only.
+# the servers (with their ffmpeg children) and Playwright run on CPUs 0-3 only.
 #
 # Arguments go to Playwright and narrow the run to what a change touches:
 #   dev/truckbed ui-e2e tests/player.spec.ts
 #   dev/truckbed ui-e2e tests/pixels.spec.ts --update-snapshots    (then review the PNGs)
 # E2E_PW_ARGS does the same, for callers inside the container. A narrowed run skips the
 # Chromium 85 smoke and keeps the development machine's shape: 8 workers, a 5 s expect timeout,
-# every CPU. The arguments narrow both phases; one phase may match nothing, but a run that
+# every CPU. The arguments narrow every phase; a phase may match nothing, but a run that
 # matches no test at all fails (a mistyped path doesn't pass). With --project, the run is one
 # Playwright invocation with the projects given.
 set -euo pipefail
@@ -55,38 +60,61 @@ export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-${CARGO_TARGET_DIR:-target}/plugins
 [ -f "$E2E_PROBE_PLUGIN" ] || dev/scripts/plugins.sh >/dev/null
 
 cargo build -q -p truckbed-server --locked
+SERVERS=()
+# Starts a throwaway server that isn't set up yet, on a config, data and cache folder of its own
+# under $TMP/<name>, and waits until it answers.
+#   start_server <name> <port>
 # TMDB off: the built-in project key would otherwise look up every synthetic title online,
 # making the run slow, rate-limited and the pixel baselines dependent on TMDB's data.
 # Every playback goes into the watch history, however short: the samples last 20 s, under the
 # default minute (tests/history.spec.ts). Nothing else reads the history.
-TRUCKBED__SERVER__BIND="127.0.0.1:$PORT" TRUCKBED__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
-TRUCKBED__METADATA__TMDB_ENABLED=false TRUCKBED__PLAYBACK__HISTORY_MIN_SECONDS=0 \
-    "${CONFINE[@]}" "${CARGO_TARGET_DIR:-target}/debug/truckbed-server" \
-    --config-dir "$TMP/config" --data-dir "$TMP/data" --cache-dir "$TMP/cache" >"$TMP/server.log" 2>&1 &
-SERVER=$!
+start_server() {
+    local dir="$TMP/$1" port="$2" pid
+    mkdir -p "$dir"
+    # With host networking (dev/truckbed) the ports are the host's: another program that has this one
+    # would answer the wait below in the server's place.
+    if curl -s -o /dev/null --max-time 5 "http://127.0.0.1:$port/"; then
+        echo "port $port, for the $1 server, is taken: another program answers on it (set E2E_PORT)" >&2
+        return 1
+    fi
+    TRUCKBED__SERVER__BIND="127.0.0.1:$port" TRUCKBED__SERVER__WEB_DIR="$PWD/apps/ui/dist" \
+    TRUCKBED__METADATA__TMDB_ENABLED=false TRUCKBED__PLAYBACK__HISTORY_MIN_SECONDS=0 \
+        "${CONFINE[@]}" "${CARGO_TARGET_DIR:-target}/debug/truckbed-server" \
+        --config-dir "$dir/config" --data-dir "$dir/data" --cache-dir "$dir/cache" >"$dir/server.log" 2>&1 &
+    pid=$!
+    SERVERS+=("$pid")
+    for _ in $(seq 1 100); do
+        if curl -sf "http://127.0.0.1:$port/health" >/dev/null; then return 0; fi
+        kill -0 "$pid" 2>/dev/null || { echo "the $1 server ended before it answered on port $port:" >&2; cat "$dir/server.log" >&2; return 1; }
+        sleep 0.2
+    done
+    echo "the $1 server didn't answer /health on port $port within 20 s:" >&2
+    cat "$dir/server.log" >&2
+    return 1
+}
 cleanup() {
-    local status=$?
-    kill "$SERVER" 2>/dev/null || true
-    wait "$SERVER" 2>/dev/null || true
-    # Keep the server's side of a failed run (scan, decisions, errors) for diagnosis.
+    local status=$? pid log name
+    for pid in "${SERVERS[@]}"; do kill "$pid" 2>/dev/null || true; done
+    for pid in "${SERVERS[@]}"; do wait "$pid" 2>/dev/null || true; done
+    # Keep the servers' side of a failed run (scan, decisions, errors) for diagnosis.
     if [ "$status" -ne 0 ]; then
-        cp "$TMP/server.log" /state/e2e-server-failed.log 2>/dev/null || true
-        echo "server log: dev/state/e2e-server-failed.log" >&2
+        for log in "$TMP"/*/server.log; do
+            [ -f "$log" ] || continue
+            name="$(basename "$(dirname "$log")")"
+            if [ "$name" = main ]; then name=e2e-server-failed.log; else name="e2e-server-$name-failed.log"; fi
+            cp "$log" "/state/$name" 2>/dev/null || true
+            echo "server log: dev/state/$name" >&2
+        done
     fi
     rm -rf "$TMP"
 }
 trap cleanup EXIT
 
-healthy=
-for _ in $(seq 1 100); do
-    if curl -sf "$BASE/health" >/dev/null; then healthy=1; break; fi
-    kill -0 "$SERVER" 2>/dev/null || { cat "$TMP/server.log" >&2; exit 1; }
-    sleep 0.2
-done
-[ -n "$healthy" ] || { echo "the server didn't answer /health within 20 s" >&2; cat "$TMP/server.log" >&2; exit 1; }
+start_server main "$PORT" || exit 1
 
-# First-run setup, then a session for the API calls below (the tests sign in through the UI).
-TOKEN="$(cat "$TMP/config/setup-token")"
+# First-run setup, then a session for the API calls below (the tests sign in through the UI;
+# tests/setup.firstrun.spec.ts goes through the setup itself there).
+TOKEN="$(cat "$TMP/main/config/setup-token")"
 curl -sf -X POST "$BASE/api/v1/setup" -H 'content-type: application/json' \
     -d "{\"setupToken\":\"$TOKEN\",\"username\":\"$E2E_USER\",\"password\":\"$E2E_PASSWORD\",\"displayName\":\"E2E Admin\"}" >/dev/null
 JAR="$TMP/cookies"
@@ -150,27 +178,40 @@ if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
         [ -f "$report" ] || { echo 0; return; }
         node -e 'const s = require(process.argv[1]).stats; console.log(s.expected + s.unexpected + s.flaky + s.skipped)' "$report"
     }
+    # The servers of the firstrun projects (apps/ui/playwright.config.ts): setting a server up works
+    # once, so each project has its own. The spec gets their addresses and setup tokens.
+    firstrun_servers() {
+        start_server firstrun "$((PORT + 1))" && start_server firstrun-xs "$((PORT + 2))" || return
+        export E2E_FIRSTRUN_BASE="http://127.0.0.1:$((PORT + 1))" E2E_FIRSTRUN_XS_BASE="http://127.0.0.1:$((PORT + 2))"
+        E2E_FIRSTRUN_TOKEN="$(cat "$TMP/firstrun/config/setup-token")" || return
+        E2E_FIRSTRUN_XS_TOKEN="$(cat "$TMP/firstrun-xs/config/setup-token")" || return
+        export E2E_FIRSTRUN_TOKEN E2E_FIRSTRUN_XS_TOKEN E2E_MEDIA="$MEDIA"
+    }
     case " ${ARGS[*]} " in
         *" --project"*)
             # The caller picked the projects: one run, as asked. No other phase can match, so
             # Playwright itself fails when nothing does.
             echo "==> Playwright: the projects given"
             EMPTY_OK=()
+            case "${ARGS[*]}" in *firstrun*) firstrun_servers ;; esac
             phase all
             ;;
         *)
             # The tier projects in parallel, then the tests that change the shared server, one at
-            # a time. Both phases run even when the first fails, so one push shows every failure.
+            # a time, then the first run of new servers. Every phase runs even when one before it
+            # fails, so one push shows every failure.
             failed=()
             echo "==> Playwright phase 1: tiers (xs, md, lg, tv, and logic)"
             phase tiers --project=xs --project=md --project=lg --project=tv --project=logic || failed+=(tiers)
             echo "==> Playwright phase 2: alone (*.alone.spec.ts, one test at a time)"
             phase alone --project=alone || failed+=(alone)
+            echo "==> Playwright phase 3: firstrun (*.firstrun.spec.ts, servers nobody has set up)"
+            { firstrun_servers && phase firstrun --project=firstrun --project=firstrun-xs --workers=1; } || failed+=(firstrun)
             if [ "${#failed[@]}" -gt 0 ]; then
                 echo "Playwright failed in phase(s): ${failed[*]}" >&2
                 exit 1
             fi
-            if [ "$E2E_FULL_RUN" != 1 ] && [ "$(($(matched tiers) + $(matched alone)))" -eq 0 ]; then
+            if [ "$E2E_FULL_RUN" != 1 ] && [ "$(($(matched tiers) + $(matched alone) + $(matched firstrun)))" -eq 0 ]; then
                 echo "no test matches: ${ARGS[*]}" >&2
                 exit 1
             fi
