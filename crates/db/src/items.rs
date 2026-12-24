@@ -363,12 +363,13 @@ pub async fn list_by_kind(db: &Db, library_id: i64, kind: ItemKind) -> Result<Ve
     rows.into_iter().map(Item::try_from).collect()
 }
 
-/// Items whose metadata was never refreshed, oldest first. Missing ones wait until they are
-/// back.
+/// Items whose metadata was never fetched or is to be fetched again
+/// ([`clear_metadata_refreshed`]), oldest first. Missing ones wait until they are back.
 pub async fn needing_metadata(db: &Db, library_id: i64) -> Result<Vec<Item>> {
     let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM items
-         WHERE library_id = ? AND metadata_refreshed_at IS NULL AND missing_since IS NULL
+         WHERE library_id = ? AND (metadata_refreshed_at IS NULL OR metadata_wanted)
+           AND missing_since IS NULL
          ORDER BY CASE kind WHEN 'series' THEN 0 WHEN 'movie' THEN 1 WHEN 'season' THEN 2 ELSE 3 END, id"
     )))
     .bind(library_id)
@@ -399,6 +400,7 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
             genres           = COALESCE(?, genres),
             studios          = COALESCE(?, studios),
             metadata_refreshed_at = ?,
+            metadata_wanted  = 0,
             updated_at       = ?
          WHERE id = ?",
     )
@@ -428,8 +430,9 @@ fn json_ids(ids: &[i64]) -> Result<String> {
     serde_json::to_string(ids).map_err(|e| crate::DbError::Corrupt(e.to_string()))
 }
 
-/// Forgets that metadata was fetched for an item, and with `descendants` for everything
-/// below it too, so the next refresh redoes it. Returns the ids to refresh, parents before
+/// Has an item's metadata, and with `descendants` that of everything below it, fetched again:
+/// now by the caller, or else by the next scan. Until that succeeds the items keep what they
+/// have, their titles included. Returns the ids to refresh, parents before
 /// children (the item first); empty when there is no such item. Missing ones aren't among
 /// them: they are refreshed when they are back.
 pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Result<Vec<i64>> {
@@ -450,7 +453,7 @@ pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Re
     .await?;
     let ids: Vec<i64> = subtree.iter().map(|(id, _)| *id).collect();
     sqlx::query(
-        "UPDATE items SET metadata_refreshed_at = NULL
+        "UPDATE items SET metadata_wanted = 1
          WHERE id IN (SELECT value FROM json_each(?))",
     )
     .bind(json_ids(&ids)?)
@@ -463,9 +466,9 @@ pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Re
         .collect())
 }
 
-/// Marks every item of a library for metadata refresh.
+/// [`clear_metadata_refreshed`] for every item of a library.
 pub async fn clear_library_metadata_refreshed(db: &Db, library_id: i64) -> Result<()> {
-    sqlx::query("UPDATE items SET metadata_refreshed_at = NULL WHERE library_id = ?")
+    sqlx::query("UPDATE items SET metadata_wanted = 1 WHERE library_id = ?")
         .bind(library_id)
         .execute(db.pool())
         .await?;
@@ -2687,7 +2690,8 @@ mod tests {
         let other = insert(None, "series", "other").await;
         let cleared = || async {
             let ids: Vec<i64> = sqlx::query_scalar(
-                "SELECT id FROM items WHERE metadata_refreshed_at IS NULL ORDER BY id",
+                "SELECT id FROM items WHERE metadata_wanted AND metadata_refreshed_at = 1
+                 ORDER BY id",
             )
             .fetch_all(db.pool())
             .await
