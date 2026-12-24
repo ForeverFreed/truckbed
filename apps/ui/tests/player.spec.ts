@@ -847,7 +847,14 @@ test("the Activity table shows a direct play's state and device, and its address
     await expect(row).toContainText("Not converting");
     // From this machine: a local stream, which no remote stream limit counts.
     await expect(row).toContainText("Local");
-    await page.getByRole("button", { name: "Pause", exact: true }).click();
+    // The viewer's controls have hidden themselves while the admin looked, or are about to, and
+    // hidden controls take no clicks. Moving the mouse shows them again.
+    const pause = page.getByRole("button", { name: "Pause", exact: true });
+    await expect(pause).toHaveCSS("pointer-events", "none");
+    const view = page.viewportSize()!;
+    await page.mouse.move(view.width / 2, view.height / 2);
+    await page.mouse.move(view.width / 2 + 20, view.height / 2 + 20);
+    await pause.click();
     await expect(row).toContainText("Paused");
 
     // Address and Started are in the column chooser.
