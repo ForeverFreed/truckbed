@@ -1,13 +1,55 @@
 // Chromium 85 smoke test (DESIGN.md §18.1): the oldest engine we support, 2022 Samsung TVs.
 // Drives the real UI on a real server (dev/scripts/ui-e2e.sh) and fails on any script error,
 // or when a screen doesn't render. Run by puppeteer-core 5.2, whose protocol matches M85.
-// Chromium builds can't decode H.264/AAC, so playback itself is covered by Playwright.
+// The player opens on a real playback session, but its stream is made up (`fakeStream`): this
+// build has no H.264 or AAC, which is what the server converts to. The player's own code, hls.js
+// up to its first segment request and the controls run here; taking segments apart, filling the
+// buffer, decoding and seeking don't.
 const puppeteer = require("puppeteer-core");
 
 const BASE = process.env.E2E_BASE;
 const SHOTS = "/state/screens/e2e";
 /** How long a state the page is on its way to may take before its check fails. */
 const WAIT_MS = 10000;
+
+/**
+ * The playlists of a playback session, made up for this engine: two VP9 renditions, which it can
+ * play, so hls.js accepts them, attaches its Media Source and asks for the first segment.
+ */
+const STREAM = {
+  "master.m3u8": [
+    "#EXTM3U",
+    "#EXT-X-VERSION:7",
+    '#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="vp09.00.31.08"',
+    "c85-720p/index.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="vp09.00.21.08"',
+    "c85-360p/index.m3u8",
+  ].join("\n"),
+  "index.m3u8": [
+    "#EXTM3U",
+    "#EXT-X-VERSION:7",
+    "#EXT-X-TARGETDURATION:10",
+    "#EXT-X-PLAYLIST-TYPE:VOD",
+    '#EXT-X-MAP:URI="init.mp4"',
+    "#EXTINF:10.0,",
+    "0.m4s",
+    "#EXTINF:10.0,",
+    "1.m4s",
+    "#EXT-X-ENDLIST",
+  ].join("\n"),
+};
+
+/**
+ * Answers a session's playlists with `STREAM` and never answers its segments, so the player stays
+ * where it waits for its first picture. Everything else reaches the server, the session's start
+ * and end included.
+ */
+const fakeStream = (req) => {
+  const file = (/^\/api\/v1\/playback\/[^/]+\/(?:.+\/)?([^/]+\.(?:m3u8|mp4|m4s))$/.exec(new URL(req.url()).pathname) || [])[1];
+  if (!file) return req.continue();
+  if (STREAM[file]) return req.respond({ status: 200, contentType: "application/vnd.apple.mpegurl", body: STREAM[file] });
+  return undefined;
+};
 
 async function main() {
   const browser = await puppeteer.launch({
@@ -216,6 +258,77 @@ async function main() {
         await page.screenshot({ path: `${SHOTS}/c85-tv-playlist.png` });
       }
     }
+
+    // The player (DESIGN.md §8), opened from the title's page so its Back has a page to go to.
+    const movie = await page.evaluate(async () => {
+      const found = await (await fetch("/api/v1/search?q=Test%20Pattern%20One&limit=5")).json();
+      return found.find((i) => i.title === "Test Pattern One").id;
+    });
+    await page.goto(`${BASE}/item/${movie}`, { waitUntil: "load" });
+    await page.waitForSelector(`main a[href^='/play/${movie}']`, { timeout: WAIT_MS });
+    await page.setRequestInterception(true);
+    page.on("request", fakeStream);
+    const sessionStart = page.waitForResponse((res) => res.request().method() === "POST" && res.url().endsWith(`/items/${movie}/playback`), { timeout: WAIT_MS }).catch(() => null);
+    const segment = page.waitForRequest((req) => /\/c85-\d+p\/(init\.mp4|\d+\.m4s)$/.test(req.url()), { timeout: WAIT_MS }).then(
+      () => true,
+      () => false,
+    );
+    await page.focus(`main a[href^='/play/${movie}']`);
+    await page.keyboard.press("Enter");
+    const started = await sessionStart;
+    if (!started || started.status() !== 200) throw new Error(`waited for the player to start a playback session: ${started ? `HTTP ${started.status()}` : "it never asked for one"}`);
+    const { sessionId } = await started.json();
+    await checkReaches(
+      "player shows the title, the seek bar and Back",
+      "Test Pattern One as the heading, a Seek slider and a Back button, all on screen",
+      () =>
+        ["h1", "[role=slider][aria-label='Seek']", "button[aria-label='Back']"].every((selector) => {
+          const el = document.querySelector(selector);
+          const box = el && el.getBoundingClientRect();
+          return box && box.width > 0 && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
+        }) && document.querySelector("h1").textContent === "Test Pattern One",
+      () => document.body.innerText,
+    );
+    check("hls.js asks for the first segment", await segment, `waited ${WAIT_MS} ms for a request for a segment of the made-up stream`);
+    await checkReaches(
+      "the stream is attached to the video",
+      "a Media Source (blob:) as the video's source, and no error on the screen",
+      () => document.querySelector("video").src.startsWith("blob:") && !document.querySelector("[role=alert]"),
+      () => ({ src: document.querySelector("video") && document.querySelector("video").src, alert: [...document.querySelectorAll("[role=alert]")].map((el) => el.textContent) }),
+    );
+    await checkReaches(
+      "the server lists the playback",
+      `${sessionId} in the server's list of playbacks`,
+      async (id) => (await (await fetch("/api/v1/playback")).json()).some((playback) => playback.id === id),
+      async () => (await fetch("/api/v1/playback")).text(),
+      sessionId,
+    );
+    await page.focus("button[aria-label='Quality']");
+    await page.keyboard.press("Enter");
+    await checkReaches(
+      "the quality menu lists the renditions",
+      "720p and 360p in the open menu",
+      () => ["720p", "360p"].every((name) => [...document.querySelectorAll("[role=menuitemradio]")].some((el) => el.textContent.startsWith(name))),
+      () => [...document.querySelectorAll("[role=menuitemradio]")].map((el) => el.textContent),
+    );
+    await page.screenshot({ path: `${SHOTS}/c85-tv-player.png` });
+    await page.keyboard.press("Escape");
+    await checkReaches("Esc closes the quality menu", "no open menu", () => !document.querySelector("[role=menu]"), () => document.querySelector("[role=menu]").textContent);
+    // Leaving through the app ends the session, which holds one of the server's streams until then.
+    await page.click("button[aria-label='Back']");
+    await checkReaches("Back leaves the player", "the title's page", (id) => location.pathname === `/item/${id}`, () => location.pathname, movie);
+    await checkReaches(
+      "leaving the player ends its session",
+      `the server's list of playbacks without ${sessionId}`,
+      async (id) => {
+        const res = await fetch("/api/v1/playback");
+        return res.status === 200 && !(await res.json()).some((playback) => playback.id === id);
+      },
+      async () => (await fetch("/api/v1/playback")).text(),
+      sessionId,
+    );
+    page.off("request", fakeStream);
+    await page.setRequestInterception(false);
 
     // Admin: settings are generated from the schema (the old /admin/settings URL redirects).
     await page.goto(`${BASE}/admin/settings`, { waitUntil: "load" });
