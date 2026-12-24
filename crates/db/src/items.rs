@@ -1,6 +1,8 @@
 //! `items` and everything hanging off them: external ids, images, media files, streams and
 //! external subtitles.
 
+use std::collections::HashSet;
+
 use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite, SqliteConnection, Transaction};
 use truckbed_core::model::{ImageKind, ItemKind, StreamKind};
 
@@ -2102,6 +2104,53 @@ impl ScanBatch {
     /// [`upsert_scanned`] in the batch.
     pub async fn upsert_scanned(&mut self, item: &ScannedItem<'_>) -> Result<(i64, bool)> {
         upsert_scanned_on(&mut self.tx, item).await
+    }
+
+    /// Before a movie or an episode is written: when no item of its library has its identity,
+    /// gives that identity to the item of the same library and kind that one of its files
+    /// (at `paths`) belongs to, so the [`Self::upsert_scanned`] that follows updates that item
+    /// instead of making a new one.
+    ///
+    /// An item whose identity is among `planned`, the identities the scan is writing, stays
+    /// what it is. That includes one that took a new identity earlier in the scan: of two
+    /// titles whose files belong to one item, the first written gets it.
+    pub async fn follow_file(
+        &mut self,
+        item: &ScannedItem<'_>,
+        paths: &[String],
+        planned: &HashSet<&str>,
+    ) -> Result<()> {
+        let known: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM items WHERE library_id = ? AND identity = ?)",
+        )
+        .bind(item.library_id)
+        .bind(item.identity)
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if known {
+            return Ok(());
+        }
+        for path in paths {
+            let owner: Option<(i64, String)> = sqlx::query_as(
+                "SELECT i.id, i.identity FROM media_files f JOIN items i ON i.id = f.item_id
+                 WHERE f.path = ? AND i.library_id = ? AND i.kind = ?",
+            )
+            .bind(path)
+            .bind(item.library_id)
+            .bind(item.kind.as_str())
+            .fetch_optional(&mut *self.tx)
+            .await?;
+            let Some((id, _)) = owner.filter(|(_, held)| !planned.contains(held.as_str())) else {
+                continue;
+            };
+            sqlx::query("UPDATE items SET identity = ? WHERE id = ?")
+                .bind(item.identity)
+                .bind(id)
+                .execute(&mut *self.tx)
+                .await?;
+            return Ok(());
+        }
+        Ok(())
     }
 
     /// [`set_external_id`] in the batch.

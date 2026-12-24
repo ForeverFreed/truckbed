@@ -350,3 +350,212 @@ async fn an_unavailable_folder_inside_another_is_left_alone() {
     assert!(f.listed().await.contains(&clue));
     assert!(f.file_missing(ALIEN).await, "the outer folder's own file");
 }
+
+#[tokio::test]
+async fn a_better_copy_of_an_episode_is_the_same_episode() {
+    let mut f = Fixture::new(LibraryKind::Shows).await;
+    let (old, new) = (
+        "Show/Season 1/Show - S01E01 HDTV.mkv",
+        "Show/Season 1/Show - S01E01 WEBDL.mkv",
+    );
+    f.add(old);
+    f.add("Show/Season 1/Show - S01E02 HDTV.mkv");
+    f.scan().await;
+    let episode = f.item_of(old).await;
+    let state = f.watch(episode).await;
+
+    std::fs::rename(f.path(old), f.path(new)).unwrap();
+    let events = f.scan().await;
+    assert_eq!(f.item_of(new).await, episode);
+    assert_eq!(f.watched(episode).await, state);
+    assert_eq!(changes(&events), (vec![], vec![]));
+    assert!(f.file_missing(old).await && !f.file_missing(new).await);
+    assert_eq!(f.missing().await, Vec::<i64>::new());
+    let files = items::files_for_item(&f.db, episode).await.unwrap();
+    assert_eq!(files.len(), 1, "the old copy isn't offered");
+}
+
+#[tokio::test]
+async fn a_movie_keeps_its_identity_when_its_folder_gains_and_loses_a_file() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    let second = "Alien (1979)/Alien (1979) - 2160p.mkv";
+    f.add(ALIEN);
+    f.add(BRAZIL);
+    f.scan().await;
+    let alien = f.item_of(ALIEN).await;
+    let state = f.watch(alien).await;
+
+    f.add(second);
+    let events = f.scan().await;
+    assert_eq!(f.item_of(ALIEN).await, alien);
+    let other = f.item_of(second).await;
+    assert_ne!(other, alien);
+    assert_eq!(changes(&events), (vec![other], vec![]));
+    assert_eq!(f.watched(alien).await, state);
+
+    f.remove(second);
+    let events = f.scan().await;
+    assert_eq!(f.item_of(ALIEN).await, alien);
+    assert_eq!(f.watched(alien).await, state);
+    assert_eq!(changes(&events), (vec![], vec![]));
+    assert_eq!(f.missing().await, [other]);
+    assert!(f.listed().await.contains(&alien));
+}
+
+/// A database whose episodes are all known by their path: the first scan gives them their
+/// numbered identities and keeps every one of them.
+#[tokio::test]
+async fn episodes_known_by_their_path_are_carried_over() {
+    let mut f = Fixture::new(LibraryKind::Shows).await;
+    let files = [
+        "Show/Season 1/Show - S01E01.mkv",
+        "Show/Season 1/Show - S01E02-E03.mkv",
+        "Show/Season 1/Show - Making of.mkv",
+        "Show/Season 2/Episode 1.mkv",
+        "Loose - S01E01.mkv",
+        // Two claims of one number.
+        "Show/Season 2/Show - S02E05 a.mkv",
+        "Show/Season 2/Show - S02E05 b.mkv",
+    ];
+    for file in files {
+        f.add(file);
+    }
+    f.scan().await;
+    sqlx::query(
+        "UPDATE items SET identity = 'episode:' ||
+             (SELECT path FROM media_files f WHERE f.item_id = items.id)
+         WHERE kind = 'episode'",
+    )
+    .execute(f.db.pool())
+    .await
+    .unwrap();
+    let stored = async || -> Vec<(i64, String)> {
+        sqlx::query_as("SELECT id, identity FROM items ORDER BY id")
+            .fetch_all(f.db.pool())
+            .await
+            .unwrap()
+    };
+    let mut before = Vec::new();
+    for file in files {
+        let id = f.item_of(file).await;
+        before.push((file, id, f.watch(id).await));
+    }
+    let old = stored().await;
+
+    f.manager.scan(f.library, false).await.unwrap();
+    for (file, id, state) in before {
+        assert_eq!(f.item_of(file).await, id, "{file}");
+        assert_eq!(f.watched(id).await, state, "{file}");
+    }
+    let new = stored().await;
+    assert_eq!(
+        new.iter().map(|(id, _)| id).collect::<Vec<_>>(),
+        old.iter().map(|(id, _)| id).collect::<Vec<_>>()
+    );
+    let series = format!("series:{}", f.path("Show").to_string_lossy());
+    let renamed: Vec<&str> = new
+        .iter()
+        .filter(|row| !old.contains(row))
+        .map(|(_, identity)| identity.as_str())
+        .collect();
+    assert_eq!(renamed.len(), 4, "{new:?}");
+    for number in ["1:1", "1:2", "2:1"] {
+        assert!(
+            renamed.contains(&format!("episode:{series}:{number}").as_str()),
+            "{number}: {renamed:?}"
+        );
+    }
+
+    f.manager.scan(f.library, false).await.unwrap();
+    assert_eq!(stored().await, new, "a second scan changes nothing");
+}
+
+#[tokio::test]
+async fn two_files_that_claim_one_number_stay_two_titles() {
+    let mut f = Fixture::new(LibraryKind::Shows).await;
+    let (a, b) = (
+        "Show/Season 1/Show - S01E01 HDTV.mkv",
+        "Show/Season 1/Show - S01E01 WEBDL.mkv",
+    );
+    f.add("Show/Season 1/Show - S01E02.mkv");
+    f.add(a);
+    f.scan().await;
+    let first = f.item_of(a).await;
+    let state = f.watch(first).await;
+
+    // The second copy arrives while the first is there.
+    f.add(b);
+    let events = f.scan().await;
+    let second = f.item_of(b).await;
+    assert_ne!(first, second);
+    assert_eq!(f.item_of(a).await, first);
+    assert_eq!(changes(&events), (vec![second], vec![]));
+    assert_eq!(changes(&f.scan().await), (vec![], vec![]));
+
+    // The first copy goes: the second is the episode, and keeps its own item.
+    f.remove(a);
+    f.scan().await;
+    assert_eq!(f.item_of(b).await, second);
+    assert_eq!(f.missing().await, [first]);
+
+    // Back again: both are who they were.
+    f.add(a);
+    f.scan().await;
+    assert_eq!((f.item_of(a).await, f.item_of(b).await), (first, second));
+    assert_eq!(f.missing().await, Vec::<i64>::new());
+    assert_eq!(f.watched(first).await, state);
+}
+
+/// An episode whose old copy was replaced has the rows of both files. When the old copy is
+/// back beside the new one, both titles could be that item: the first by path gets it.
+#[tokio::test]
+async fn of_two_titles_with_one_items_files_the_first_gets_it() {
+    let mut f = Fixture::new(LibraryKind::Shows).await;
+    let (a, b) = (
+        "Show/Season 1/Show - S01E01 HDTV.mkv",
+        "Show/Season 1/Show - S01E01 WEBDL.mkv",
+    );
+    f.add("Show/Season 1/Show - S01E02.mkv");
+    f.add(b);
+    f.scan().await;
+    let episode = f.item_of(b).await;
+    let state = f.watch(episode).await;
+    std::fs::rename(f.path(b), f.path(a)).unwrap();
+    f.scan().await;
+    assert_eq!(f.item_of(a).await, episode);
+
+    f.add(b);
+    let events = f.scan().await;
+    assert_eq!(f.item_of(a).await, episode);
+    let other = f.item_of(b).await;
+    assert_ne!(other, episode);
+    assert_eq!(changes(&events), (vec![other], vec![]));
+    assert_eq!(f.watched(episode).await, state);
+    assert_eq!(changes(&f.scan().await), (vec![], vec![]), "and it settles");
+    assert_eq!(f.item_of(a).await, episode);
+}
+
+/// An item the scan finds under its own identity isn't given to another title that has one
+/// of its former files.
+#[tokio::test]
+async fn an_item_that_is_still_found_is_not_taken_over() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    let folder = |name: &str| format!("Alien (1979)/{name}.mkv");
+    let (a, b, c) = (folder("Alien A"), folder("Alien B"), folder("Alien C"));
+    f.add(&a);
+    f.scan().await;
+    let alien = f.item_of(&a).await;
+    // B takes A's place, then C makes it a folder of two movies.
+    std::fs::rename(f.path(&a), f.path(&b)).unwrap();
+    f.scan().await;
+    f.add(&c);
+    f.scan().await;
+    assert_eq!(f.item_of(&b).await, alien);
+    let state = f.watch(alien).await;
+
+    f.add(&a);
+    f.scan().await;
+    assert_eq!(f.item_of(&b).await, alien);
+    assert_ne!(f.item_of(&a).await, alien);
+    assert_eq!(f.watched(alien).await, state);
+}

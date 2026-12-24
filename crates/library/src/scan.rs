@@ -244,6 +244,11 @@ pub struct PlannedSeason {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannedEpisode {
+    /// The series, season and number, so another copy of the episode is the same title. The
+    /// file's path when the name gives no number, or when several files of the season claim
+    /// the same one: names are misread, so an equal number alone doesn't make two files one
+    /// episode.
+    pub identity: String,
     pub title: String,
     pub number: Option<i32>,
     pub number_end: Option<i32>,
@@ -421,11 +426,26 @@ fn plan_shows(root: &Path, files: Vec<FoundFile>) -> Vec<PlannedSeries> {
                 None => file_stem(&file.path),
             });
         season.episodes.push(PlannedEpisode {
+            identity: format!("episode:{}", path_string(&file.path)),
             title,
             number: parsed.episode,
             number_end: parsed.episode_end,
             file,
         });
+    }
+    for series in series.values_mut() {
+        for season in series.seasons.values_mut() {
+            let mut claims: HashMap<i32, usize> = HashMap::new();
+            for number in season.episodes.iter().filter_map(|e| e.number) {
+                *claims.entry(number).or_default() += 1;
+            }
+            for episode in &mut season.episodes {
+                if let Some(number) = episode.number.filter(|n| claims.get(n) == Some(&1)) {
+                    episode.identity =
+                        format!("episode:{}:{}:{number}", series.identity, season.number);
+                }
+            }
+        }
     }
     series.into_values().collect()
 }
@@ -458,6 +478,10 @@ pub struct Found {
 /// Writes a plan for library `library_id`. `seen` collects the paths of every file in the
 /// plan ([`Found::seen`]).
 ///
+/// A title follows its file: a movie or episode whose identity is new, but whose file is
+/// stored already, is the item the file belongs to under a new identity
+/// ([`items::ScanBatch::follow_file`]).
+///
 /// Each movie, and each series with its seasons and episodes, is written in one transaction.
 /// What a title adds to `report` and `seen`, and its `item_added` events, follow its commit.
 /// An error stops the scan there: the titles before it stay written, and nothing of the title
@@ -470,20 +494,37 @@ pub async fn apply(
     seen: &mut HashSet<String>,
     report: &mut ScanReport,
 ) -> Result<(), DbError> {
+    let planned: HashSet<&str> = plan
+        .movies
+        .iter()
+        .map(|m| m.identity.as_str())
+        .chain(
+            plan.series
+                .iter()
+                .flat_map(|s| s.seasons.values())
+                .flat_map(|s| &s.episodes)
+                .map(|e| e.identity.as_str()),
+        )
+        .collect();
     for movie in &plan.movies {
         let mut title = Title::begin(db).await?;
+        let paths: Vec<String> = movie.files.iter().map(|f| path_string(&f.path)).collect();
         let id = title
-            .upsert(ScannedItem {
-                library_id,
-                parent_id: None,
-                kind: ItemKind::Movie,
-                identity: &movie.identity,
-                title: &movie.title,
-                year: movie.year,
-                index_number: None,
-                index_number_end: None,
-                path: Some(&movie.path),
-            })
+            .upsert_playable(
+                &paths,
+                &planned,
+                ScannedItem {
+                    library_id,
+                    parent_id: None,
+                    kind: ItemKind::Movie,
+                    identity: &movie.identity,
+                    title: &movie.title,
+                    year: movie.year,
+                    index_number: None,
+                    index_number_end: None,
+                    path: Some(&movie.path),
+                },
+            )
             .await?;
         title.store_ids(id, &movie.ids).await?;
         for file in &movie.files {
@@ -529,20 +570,24 @@ pub async fn apply(
                 })
                 .await?;
             for episode in &season.episodes {
-                let identity = format!("episode:{}", path_string(&episode.file.path));
+                let paths = [path_string(&episode.file.path)];
                 let dir = episode.file.path.parent().map(path_string);
                 let episode_id = title
-                    .upsert(ScannedItem {
-                        library_id,
-                        parent_id: Some(season_id),
-                        kind: ItemKind::Episode,
-                        identity: &identity,
-                        title: &episode.title,
-                        year: None,
-                        index_number: episode.number,
-                        index_number_end: episode.number_end,
-                        path: dir.as_deref(),
-                    })
+                    .upsert_playable(
+                        &paths,
+                        &planned,
+                        ScannedItem {
+                            library_id,
+                            parent_id: Some(season_id),
+                            kind: ItemKind::Episode,
+                            identity: &episode.identity,
+                            title: &episode.title,
+                            year: None,
+                            index_number: episode.number,
+                            index_number_end: episode.number_end,
+                            path: dir.as_deref(),
+                        },
+                    )
                     .await?;
                 title.store_file(episode_id, &episode.file).await?;
             }
@@ -573,6 +618,18 @@ impl Title {
             updated: 0,
             seen: Vec::new(),
         })
+    }
+
+    /// [`Self::upsert`] of a movie or an episode, whose files are at `paths`. `planned` are
+    /// the identities of all the movies and episodes in the plan.
+    async fn upsert_playable(
+        &mut self,
+        paths: &[String],
+        planned: &HashSet<&str>,
+        item: ScannedItem<'_>,
+    ) -> Result<i64, DbError> {
+        self.batch.follow_file(&item, paths, planned).await?;
+        self.upsert(item).await
     }
 
     async fn upsert(&mut self, item: ScannedItem<'_>) -> Result<i64, DbError> {
@@ -788,6 +845,13 @@ mod tests {
             vec![3]
         );
         assert_eq!(series[0].path, None, "series named by file in root");
+        assert_eq!(
+            series[1].seasons[&3].episodes[0].identity,
+            format!(
+                "episode:series:{}:3:4",
+                Path::new("/tv").join("Flat Show").display()
+            )
+        );
     }
 
     #[test]
