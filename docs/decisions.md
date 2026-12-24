@@ -288,7 +288,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **A folder that can't be trusted is left alone.** A library folder that is gone, can't be read, or is empty while the library has files under it counts as unavailable: nothing under it is marked or deleted, and the dashboard reports the folder.
 - **30 days is fixed,** not a setting. Only a scan that looked for a file and didn't find it deletes it, so the days a folder was unavailable don't delete anything.
 - **The owner is told:** the dashboard's problems list says how many titles of a library are missing.
-- **A title keeps its identity when its file changes.** An episode is its series, season and episode number (its path only when the name has no number), so a better copy under another name is the same episode, and two files for one episode are two versions of it. When a scan would give a title another identity (a movie folder that gains a second file), the title follows its file.
+- **A title keeps its identity when its file changes.** An episode is its series, season and episode number, so a better copy under another name is the same episode. It is its path when the name has no number, or when two files in a season claim the same number: those stay two titles. When a scan would give a title another identity (a movie folder that gains a second file), the title follows its file.
 - **Rejected:** deleting at once behind stricter checks only (a pool that lost a disk still looks like a folder with fewer files), and a setting for the period.
 
 ### Only ffprobe's verdict marks a file unreadable
