@@ -92,3 +92,21 @@ test("with single-key shortcuts off, letters and digits do nothing in the player
   await expect(button).not.toHaveAttribute("aria-keyshortcuts");
   await leavePlayer(page);
 });
+
+test("the playback info panel keeps clear of the edges a TV cuts off, and of the top bar", async ({ page }, info) => {
+  const movie = await setUp(page, `keys-panel-${info.project.name}`);
+  await installDirectShell(page);
+  await playDirect(page, movie);
+  const button = page.getByRole("button", { name: "Playback information" });
+  await button.click();
+  const panel = (await page.getByRole("complementary", { name: "Playback information" }).boundingBox())!;
+  const { width, height } = page.viewportSize()!;
+  // 5% of the picture on each side in 10-foot mode (DESIGN.md §4.9.1); none elsewhere.
+  const cut = info.project.name === "tv" ? 0.05 : 0;
+  expect(panel.x).toBeGreaterThanOrEqual(width * cut);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(width * (1 - cut));
+  expect(panel.y + panel.height).toBeLessThanOrEqual(height * (1 - cut));
+  const bar = (await button.boundingBox())!;
+  expect(panel.y, "below the top bar's buttons").toBeGreaterThanOrEqual(bar.y + bar.height);
+  await leavePlayer(page);
+});
