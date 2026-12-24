@@ -4,16 +4,22 @@
  * the start: a region that arrives together with its text often isn't read out. Outside #root, and
  * with an explicit `aria-live`, so an open dialog doesn't hide it with the rest of the page.
  */
-const region = document.createElement("div");
-region.className = "visually-hidden";
-region.setAttribute("aria-live", "polite");
-region.setAttribute("data-announcer", "");
-document.body.append(region);
+let region: HTMLElement | null = null;
+
+/** Puts the region on the page, once, for the app's lifetime. */
+export function initAnnouncer() {
+  if (region) return;
+  region = document.createElement("div");
+  region.className = "visually-hidden";
+  region.setAttribute("aria-live", "polite");
+  region.setAttribute("data-announcer", "");
+  document.body.append(region);
+}
 
 /** Reads `text` out once nothing else is being said. Returns the way to take it back. */
 export function announce(text: string): () => void {
-  region.textContent = text;
+  if (region) region.textContent = text;
   return () => {
-    if (region.textContent === text) region.textContent = "";
+    if (region?.textContent === text) region.textContent = "";
   };
 }
