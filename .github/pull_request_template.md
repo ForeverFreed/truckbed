@@ -4,7 +4,7 @@
 
 ## Checklist
 
-- [ ] `dev/truckbed check` passes.
+- [ ] `dev/truckbed check quick` passes, and so do the browser specs the change touches.
 - [ ] Tests cover what this fixes or adds.
 - [ ] The docs that describe what changed are updated (`README.md`, `docs/`, `DESIGN.md` for UI rules).
 - [ ] Generated files were regenerated with `dev/truckbed codegen`, not edited by hand.

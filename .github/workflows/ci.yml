@@ -1,36 +1,28 @@
 name: CI
 
 # What runs when:
-# - pushes and PRs that only touch docs or the issue forms don't run CI;
+# - pushes and PRs that only touch docs or the issue forms run one small job instead of the full
+#   ones: the two checks that read those files (`dev/truckbed check docs`);
 # - the Linux checks, the Windows job and a test build of the release image run on every other
-#   push to main and PR; the Windows job also runs weekly, so a new toolchain or runner image
-#   shows up without a push;
+#   push to main and PR, on version tags and on demand; the Windows job also runs weekly, so a
+#   new toolchain or runner image shows up without a push;
 # - the quick check (lints, Rust tests, codegen drift, the UI build) runs on x86_64 and aarch64,
 #   on the runner's own toolchain; the dev image part (the tests that run the real ffmpeg, the
 #   license notices, the browser tests) runs on x86_64 only, since it exercises the UI and the
 #   tools, not the architecture;
 # - the advisory lookup runs weekly, on version tags and on demand;
 # - the release image is published (amd64 + arm64, the arm64 half compiled under emulation) only
-#   for version tags (v*) and on demand.
+#   for version tags (v*) and on demand, and only when every job above has passed.
 # `dev/truckbed check` runs the same Linux checks locally before every push (the quick check on
 # the host, then the dev image part), and lints the Windows build, which the Windows job here
 # builds and tests. The Rust and Node versions come from rust-toolchain.toml and .node-version.
 # Actions are pinned by commit, with the version in a comment.
 on:
+  # No path filters: they skip the whole workflow. The `changes` job picks the jobs instead.
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "LICENSE"
-      - ".github/ISSUE_TEMPLATE/**"
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "LICENSE"
-      - ".github/ISSUE_TEMPLATE/**"
   schedule:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC: the Windows job and the advisory lookup
   workflow_dispatch:
@@ -43,17 +35,69 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request replaces the run in progress. Pushes to main queue instead, so
-# every commit pushed there gets a result.
+# A newer push to a pull request replaces the run in progress. Other runs wait their turn, so every
+# push to main gets a result: `queue: max` holds up to 100 waiting runs, where GitHub's default
+# holds one and cancels it when a newer run arrives. GitHub refuses `queue: max` together with
+# `cancel-in-progress: true`, so both follow the event.
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
 
 jobs:
+  # Whether a push to main or a pull request touches only docs or the issue forms. The full jobs
+  # run unless it does, the docs job only when it does; every other trigger runs the full jobs.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      docs-only: ${{ steps.diff.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the commits to compare
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          docs_only=false
+          if [ "$EVENT" = pull_request ]; then
+            docs_only="$(dev/scripts/ci-docs-only.sh "$BASE...$HEAD")"
+          elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            docs_only="$(dev/scripts/ci-docs-only.sh "$BEFORE" "$AFTER")"
+          fi
+          echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
+  # What a change to docs alone can break: the spelling, and the settings' help links, which name
+  # headings in docs/.
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs-only == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: dev/truckbed check docs
+
+  # The full jobs' `if`s start with `!cancelled()`, so they also run when `changes` fails: a
+  # skipped job would satisfy a required check.
+
   # `dev/truckbed check quick`, as on a developer's machine: the toolchain the repo pins, installed
   # on the runner, and no container.
   check:
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.docs-only != 'true' }}
     name: check (linux ${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -101,7 +145,8 @@ jobs:
   # fonts and browser libraries are the ones the baselines were made with. It builds all it
   # uses itself.
   browser:
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.docs-only != 'true' }}
     name: browser tests (linux x86_64)
     runs-on: ubuntu-24.04
     steps:
@@ -166,6 +211,8 @@ jobs:
 
   # Tier 2: Windows lints, builds and runs the Rust tests natively (no UI embedding needed).
   windows:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -200,7 +247,8 @@ jobs:
   # build reads would only show at release time. This builds it for amd64 without publishing it,
   # then starts it and waits for its HEALTHCHECK.
   image-build:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -229,7 +277,9 @@ jobs:
           exit 1
 
   image:
-    needs: [check, browser]
+    # Everything that can reject a release. A job listed here that a trigger skips would skip this
+    # one too, so each of them runs on version tags and on demand.
+    needs: [check, browser, windows, advisories, image-build]
     if: >-
       startsWith(github.ref, 'refs/tags/v')
       || (github.event_name == 'workflow_dispatch' && inputs.image)

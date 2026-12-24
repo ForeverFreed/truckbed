@@ -90,8 +90,8 @@ adds every SourceBuffer append/remove), `bug3-short.json`, and `bug3-mse.json` (
 on a bare MediaSource, one variable at a time: `prefill`, `flush`, `seek`, `tso`, `play`, `to`).
 
 **Stack measured:** Debian trixie, WebKitGTK 2.54.3 (webkit2gtk-4.1), GStreamer 1.26.2 (with the
-`va` plugin), mpv 0.40.0 / libplacebo 7.349 / FFmpeg 7.1, Mesa 25.0.7 radeonsi VA-API on an AMD
-Radeon 860M (gfx1152), KDE Plasma (KWin) Wayland, PipeWire 1.6, Tauri 2.11.6 / wry 0.55.
+`va` plugin), mpv 0.40.0 / libplacebo 7.349 / FFmpeg 7.1, an AMD card with VAAPI, a Wayland
+compositor, PipeWire, Tauri 2.11.6 / wry 0.55.
 
 ## Results
 
@@ -136,7 +136,7 @@ is "maybe" (GStreamer's matroskademux), but MSE refuses MKV. `(dynamic-range: hi
 | MKV + ASS (default) | remux | plays; the styled ASS is only available as a server burn-in |
 | Forced transcode, ABR ladder 360/480/720/1080 | transcode | works; manual switches in place in ~1 s (`abr-web.log`, 3/3 runs), **one stall** in the player screen (below) |
 | Seeking (direct, remux, transcode) | — | works: 0.6–0.9 s to resume, every clip tested |
-| Hardware decode | — | works: GStreamer creates `vah264dec`, `vah265dec`, `vaav1dec` (`caps-web-gst.log`, `GST_ELEMENT_FACTORY:4`; VP9's decoder wasn't logged in that run) and `webkitglvideosink`; audio through `a52dec`/`dtsdec`/`flacdec`/`opusdec` → `pulsesink`; the WebKit web process accumulates video-engine time (amdgpu fdinfo `drm-engine-enc`, where this VCN 4+ GPU accounts its unified decode/encode queue): 350 ms per 8 s at 1080p, 1.25 s at 4K, the same figures mpv shows with `hwdec=vaapi` (363 / 1232 ms) |
+| Hardware decode | — | works: GStreamer creates `vah264dec`, `vah265dec`, `vaav1dec` (`caps-web-gst.log`, `GST_ELEMENT_FACTORY:4`; VP9's decoder wasn't logged in that run) and `webkitglvideosink`; audio through `a52dec`/`dtsdec`/`flacdec`/`opusdec` → `pulsesink`; the WebKit web process accumulates video-engine time (amdgpu fdinfo's video-engine counters): 350 ms per 8 s at 1080p, 1.25 s at 4K, the same figures mpv shows with `hwdec=vaapi` (363 / 1232 ms) |
 | A/V sync | — | not measurable from the page (no API); no drift seen in rate (1.00) or by eye in screenshots |
 
 With **extended capabilities** a desktop shell could report (`plans/caps.json`: `mkv` container,
@@ -200,7 +200,7 @@ so a shell can list anything FFmpeg decodes: every clip went **direct** (no serv
 | Compositing on Wayland | **works**: picture under the page, the UI's controls, menus, info overlay and subtitles menu on top (`mpv-embed-h264-window.png`, `-tp1-subs-`, `-hdr4k-`) | works, but a second window; the web UI is only a remote |
 | All 16 matrix items (H.264/HEVC 8+10/AV1/VP9/4K/HDR10, all audio, subtitles, forced transcode) | works: direct (except the forced one), `hwdec=vaapi` on every clip incl. AV1 and VP9, 0 dropped, rate 0.99–1.00, avsync ≈ 0.00001 s (`matrix-mpv-embed-release.log`) | same (`matrix-mpv-window-release.log`) |
 | Multichannel | works: 7.1 → 8-ch PipeWire stream, 5.1 → 6-ch, TrueHD/DTS decoded | same |
-| HDR10 | works: PQ/BT.2020 detected and tone-mapped to SDR (libplacebo); KWin advertises `wp_color_manager_v1`, so `gpu-next` could output real HDR on an HDR display (**untested**: no HDR display) | same |
+| HDR10 | works: PQ/BT.2020 detected and tone-mapped to SDR (libplacebo); the compositor advertises `wp_color_manager_v1`, so `gpu-next` could output real HDR on an HDR display (**untested**) | same |
 | Seek | works: 0.7–1.1 s | works: 0.6–1.0 s |
 | Levels (forced transcode HLS) | works: 4 variants seen as video tracks with `hls-bitrate`; Quality menu switches 360p ↔ 1080p; **no automatic ABR** (mpv picks one variant) | same |
 | Subtitles | works: server WebVTT via `sub-add` (`mpv-embed-tp1es-subs-window.png`), embedded **ASS rendered styled by mpv** without burn-in (`mpv-embed-subs-window.png`); caveat: mpv draws them itself (its font, at the bottom edge under the control bar) and auto-selects the file's default track without telling the UI | not checked by eye |
@@ -238,7 +238,7 @@ and its copyright file says the binaries are GPL-3+ (linked to libsmbclient). Ei
 this GPL-3.0-or-later project; a bundled build should use an LGPL or GPL-3-compatible config.
 
 CPU/GPU caveats: GPU-busy % is system-wide and the C1 Android emulator shared the GPU during part of
-the runs (none was running at 21:29 when the release matrices ran); per-process CPU is from this
+the runs (none was running while the release matrices ran); per-process CPU is from this
 container only. Numbers are from single 8 s windows; treat ±5 points as noise.
 
 ## Verdict
@@ -297,7 +297,7 @@ container only. Numbers are from single 8 s windows; treat ±5 points as noise.
 ## Untested
 
 - Windows WebView2 (deferred by the owner) and macOS.
-- Real HDR output on an HDR display (no HDR display; KWin's color-management protocol is present).
+- Real HDR output on an HDR display (the compositor's color-management protocol is present).
 - X11/Xwayland sessions, NVIDIA/Intel GPUs, software decoding only (no VA-API).
 - A real HDR10/Dolby Vision master; real TrueHD 7.1/Atmos (ffmpeg's TrueHD encoder is 5.1 max);
   bitstream passthrough to a receiver.
