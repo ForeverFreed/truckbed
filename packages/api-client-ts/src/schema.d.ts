@@ -1300,8 +1300,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Changes a notification destination. A secret left out stays as it is. Any change clears
-         *     its delivery problem and drops what was waiting to be sent to it.
+         * Changes a notification destination. A secret left out stays as it is, unless `serverUrl`
+         *     changes: a saved access token is only ever sent to the server it was entered for, so it
+         *     must be sent again or removed (`clearSecret`). Any change clears the delivery problem and
+         *     drops what was waiting to be sent.
          */
         patch: operations["update_destination"];
         trace?: never;
@@ -5054,7 +5056,10 @@ export interface components {
             enabled?: boolean | null;
             events?: components["schemas"]["NotificationEvent"][] | null;
             name?: string | null;
-            /** @description A new secret. Left out or empty: the secret stays as it is. */
+            /**
+             * @description A new secret. Left out or empty: the secret stays as it is, which a new `serverUrl`
+             *     doesn't allow.
+             */
             secret?: string | null;
             serverUrl?: string | null;
             topic?: string | null;
@@ -8233,6 +8238,7 @@ export interface operations {
                     "application/json": components["schemas"]["NotificationDestination"];
                 };
             };
+            /** @description Something its kind needs is missing or wrong, or `secret_required`: `serverUrl` changed and the saved token wasn't entered again */
             400: {
                 headers: {
                     [name: string]: unknown;

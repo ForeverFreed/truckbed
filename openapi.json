@@ -3907,7 +3907,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Changes a notification destination. A secret left out stays as it is. Any change clears\nits delivery problem and drops what was waiting to be sent to it.",
+        "summary": "Changes a notification destination. A secret left out stays as it is, unless `serverUrl`\nchanges: a saved access token is only ever sent to the server it was entered for, so it\nmust be sent again or removed (`clearSecret`). Any change clears the delivery problem and\ndrops what was waiting to be sent.",
         "operationId": "update_destination",
         "parameters": [
           {
@@ -3941,6 +3941,7 @@
             }
           },
           "400": {
+            "description": "Something its kind needs is missing or wrong, or `secret_required`: `serverUrl` changed and the saved token wasn't entered again",
             "content": {
               "application/json": {
                 "schema": {
@@ -14547,7 +14548,7 @@
               "string",
               "null"
             ],
-            "description": "A new secret. Left out or empty: the secret stays as it is."
+            "description": "A new secret. Left out or empty: the secret stays as it is, which a new `serverUrl`\ndoesn't allow."
           },
           "serverUrl": {
             "type": [

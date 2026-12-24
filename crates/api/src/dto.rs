@@ -2085,7 +2085,8 @@ pub struct UpdateDestinationRequest {
     pub topic: Option<String>,
     pub chat_id: Option<String>,
     pub email: Option<String>,
-    /// A new secret. Left out or empty: the secret stays as it is.
+    /// A new secret. Left out or empty: the secret stays as it is, which a new `serverUrl`
+    /// doesn't allow.
     pub secret: Option<String>,
     /// Removes the secret: an ntfy destination's access token, the only one that's optional.
     #[serde(default)]

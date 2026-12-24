@@ -159,6 +159,31 @@ test("each kind asks for what it needs", async ({ page }, info) => {
   }
 });
 
+test("an ntfy server's new address asks for the access token again", async ({ page }, info) => {
+  const name = unique(info, "Moved");
+  await signIn(page);
+  try {
+    const made = await page.request.post(DESTINATIONS, {
+      data: { name, kind: "ntfy", enabled: false, events: [], serverUrl: "http://ntfy.example", topic: "alerts", secret: "tk_saved" },
+    });
+    expect(made.status(), await made.text()).toBe(201);
+    await page.goto("/admin/notifications");
+    await page.getByRole("button", { name: `Edit ${name}` }).click();
+    const edit = page.getByRole("dialog", { name: `Edit ${name}` });
+    await edit.getByLabel("Server", { exact: true }).fill("http://other.example");
+    await edit.getByRole("button", { name: "Save changes" }).click();
+    const token = edit.getByLabel(/^Access token/);
+    await expect(edit.getByText("The saved token was entered for another server. Enter it again, or remove it.")).toBeVisible();
+    await expect(token).toHaveAttribute("aria-invalid", "true");
+    await token.fill("tk_new");
+    await edit.getByRole("button", { name: "Save changes" }).click();
+    await expect(edit).toBeHidden();
+    expect((await destinations(page)).find((d) => d.name === name)?.secretSet).toBe(true);
+  } finally {
+    await removeAll(page, name);
+  }
+});
+
 test("a destination that isn't getting through is a server problem that links to the page", async ({ page }) => {
   await signIn(page);
   await page.route("**/api/v1/system/problems", (route) =>

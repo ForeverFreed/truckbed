@@ -218,14 +218,16 @@ pub async fn create_destination(
     Ok((StatusCode::CREATED, Json(dto(&state, created))))
 }
 
-/// Changes a notification destination. A secret left out stays as it is. Any change clears
-/// its delivery problem and drops what was waiting to be sent to it.
+/// Changes a notification destination. A secret left out stays as it is, unless `serverUrl`
+/// changes: a saved access token is only ever sent to the server it was entered for, so it
+/// must be sent again or removed (`clearSecret`). Any change clears the delivery problem and
+/// drops what was waiting to be sent.
 #[utoipa::path(patch, path = "/notifications/destinations/{id}", tag = "settings",
     params(("id" = i64, Path)),
     request_body = UpdateDestinationRequest,
     responses(
         (status = 200, body = NotificationDestination),
-        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "Something its kind needs is missing or wrong, or `secret_required`: `serverUrl` changed and the saved token wasn't entered again", body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken", body = truckbed_core::ApiErrorBody),
@@ -259,7 +261,9 @@ pub async fn update_destination(
     if req.email.is_some() {
         fields.email = given(req.email);
     }
-    if let Some(secret) = given(req.secret) {
+    let new_secret = given(req.secret);
+    let entered = new_secret.is_some();
+    if let Some(secret) = new_secret {
         fields.secret = Some(secret);
     } else if req.clear_secret {
         if current.kind != DestinationKind::Ntfy {
@@ -270,6 +274,15 @@ pub async fn update_destination(
         fields.secret = None;
     }
     let fields = checked(fields)?;
+    // A saved secret goes only where it was entered for. The other kinds either have the
+    // address in the secret (Discord, webhook) or no address of their own (Telegram, email).
+    if fields.secret.is_some() && !entered && fields.server_url != current.server_url {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "secret_required",
+            "the server's address changed: enter the access token again, or remove it",
+        ));
+    }
     if !db::update(&state.db, id, &fields).await? {
         return Err(ApiError::not_found("destination"));
     }

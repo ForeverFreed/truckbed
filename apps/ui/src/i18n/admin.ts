@@ -73,6 +73,7 @@ export const enAdmin = {
       topicHelp: "Letters, digits, - and _. Anyone who knows a topic on ntfy.sh can read it, so pick one that's hard to guess.",
       topicRequired: "Enter the topic.",
       token: "Access token",
+      tokenAgain: "The saved token was entered for another server. Enter it again, or remove it.",
       tokenHelp: "Only for a server or topic that needs one.",
       removeToken: "Remove the saved access token",
       botToken: "Bot token",
