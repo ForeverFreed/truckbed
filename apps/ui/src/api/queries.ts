@@ -29,8 +29,17 @@ import { isLive, setStreamsPaused, waitForRestart } from "./live";
 
 // ---- session ---------------------------------------------------------------------------
 
+/**
+ * Whether the server still needs its first-run setup. A server that is set up stays set up, so
+ * that answer is never asked for again, whatever invalidates the cache; "setup required" is, in
+ * case someone finishes the setup on another device.
+ */
 export function useSetupStatus() {
-  return useQuery({ queryKey: keys.setup, queryFn: ({ signal }) => call(api.GET("/api/v1/setup", { signal })) });
+  return useQuery({
+    queryKey: keys.setup,
+    queryFn: ({ signal }) => call(api.GET("/api/v1/setup", { signal })),
+    staleTime: (q) => (q.state.data?.setupRequired === false ? "static" : 0),
+  });
 }
 
 export function useMe(enabled: boolean) {

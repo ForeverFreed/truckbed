@@ -101,8 +101,14 @@ function Boot() {
   const signedIn = Boolean(me.data && !me.data.mfaSetupRequired);
   const scripts = <PluginScripts signedIn={signedIn} />;
 
-  if (setup.error) return <Centered><ErrorState error={setup.error} onRetry={() => void setup.refetch()} page /></Centered>;
-  if (!setup.data) return <Delayed><Centered /></Delayed>;
+  // Data before errors, here and for `me`: a failed refetch keeps the data and sets `error` too,
+  // and must not take the running app away (DESIGN.md §9).
+  if (!setup.data)
+    return setup.error ? (
+      <Centered><ErrorState error={setup.error} onRetry={() => void setup.refetch()} page /></Centered>
+    ) : (
+      <Delayed><Centered /></Delayed>
+    );
   if (setup.data.setupRequired)
     return (
       <Suspense fallback={null}>

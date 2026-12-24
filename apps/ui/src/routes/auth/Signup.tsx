@@ -48,15 +48,16 @@ export default function Signup() {
         {back}
       </AuthPage>
     );
-  const error = token ? invite.error : options.error;
-  if (error)
+  const source = token ? invite : options;
+  // Only without an answer: a refetch that fails must not take the form away from someone typing.
+  if (source.error && !source.data)
     return (
       <AuthPage title={t("signup.title")}>
-        <ErrorState error={error} onRetry={() => void (token ? invite.refetch() : options.refetch())} />
+        <ErrorState error={source.error} onRetry={() => void source.refetch()} />
         {back}
       </AuthPage>
     );
-  if ((token && !invite.data) || (!token && !options.data))
+  if (!source.data)
     return (
       <AuthPage title={t("signup.title")}>
         <Delayed>

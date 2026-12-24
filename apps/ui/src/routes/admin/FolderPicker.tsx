@@ -34,6 +34,8 @@ export function FolderPicker({
     setTyped(p);
   };
   const current = listing.data?.path ?? path;
+  // A failed refetch keeps the listing, and the listing stays in use.
+  const failed = listing.error && !listing.data;
 
   return (
     <Dialog
@@ -46,7 +48,7 @@ export function FolderPicker({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" disabled={!current || Boolean(listing.error)} onClick={() => onPick(current)}>
+          <Button variant="primary" disabled={!current || Boolean(failed)} onClick={() => onPick(current)}>
             {t("admin.libraries.useFolder")}
           </Button>
         </>
@@ -72,7 +74,7 @@ export function FolderPicker({
         <Button onClick={() => go(typed.trim())}>{t("admin.libraries.open")}</Button>
       </div>
       <div className={s.pickerList} aria-live="polite">
-        {listing.error ? (
+        {failed ? (
           <ErrorState error={listing.error} title={t("admin.libraries.cantOpenFolder")} />
         ) : !listing.data ? (
           <Delayed>
