@@ -147,9 +147,10 @@ fn what_is_missing(template: &str, refused: &ErrorKind) -> &'static str {
         // names, which routes take last.
         _ => params.next_back(),
     };
-    let Some((before, after)) =
-        at.and_then(|at| Some((*segments.get(at - 1)?, &segments[at + 1..])))
-    else {
+    let Some((before, after)) = at.and_then(|at| {
+        let before = *segments.get(at.checked_sub(1)?)?;
+        Some((before, &segments[at + 1..]))
+    }) else {
         return "endpoint";
     };
     match (before, after) {
