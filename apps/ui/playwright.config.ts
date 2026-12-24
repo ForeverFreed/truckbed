@@ -52,7 +52,14 @@ export default defineConfig({
   // and review the PNGs.
   snapshotPathTemplate: "{testDir}/__screenshots__/{arg}-{projectName}{ext}",
   // A runner-shaped run waits longer: a busy 4-CPU machine is slower to first paint or segment.
-  expect: { timeout: FULL_RUN ? 15_000 : 5_000, toHaveScreenshot: { maxDiffPixelRatio: 0.002 } },
+  expect: {
+    timeout: FULL_RUN ? 15_000 : 5_000,
+    // `threshold`: how far a pixel's color may be off before it counts as different. Playwright's
+    // 0.2 takes #404040 for this dark theme's background; at 0.01 three steps of 255 count. The
+    // dev image repeats these screens pixel for pixel, so nothing needs more room (tests/pixels.spec.ts
+    // shows what is caught). `maxDiffPixelRatio`: how much of the picture may be different.
+    toHaveScreenshot: { threshold: 0.01, maxDiffPixelRatio: 0.002 },
+  },
   fullyParallel: true,
   // A stray `test.only` would quietly narrow a full run to one test.
   forbidOnly: FULL_RUN,
