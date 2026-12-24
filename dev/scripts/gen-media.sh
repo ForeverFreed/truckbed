@@ -10,6 +10,9 @@
 #   many/    260 one-second movies sharing one file (hard links): a library big enough to
 #            scroll, page and virtualize in UI tests; a movie.nfo gives each a release date
 #            and genres (none for the Garden titles), so it can be grouped by genre
+#   conversion/  clips of a few seconds for the conversion tests, in no library:
+#            av1.mkv (10-bit) and hevc.mkv, which are repackaged into HLS as they are
+#            utf16le.srt and utf16be.srt, subtitles as Windows editors write them
 #
 # A stamp file (.version) in the output folder records which sample set the folder holds, and is
 # written last. `gen-media.sh --ensure [dir]` generates only when the stamp is missing or differs
@@ -17,7 +20,7 @@
 # dev/hwtest use it.
 set -euo pipefail
 
-MEDIA_VERSION=1
+MEDIA_VERSION=2
 
 ENSURE=
 if [ "${1:-}" = --ensure ]; then
@@ -180,6 +183,28 @@ for adj in Amber Azure Bronze Cedar Coral Crimson Dusk Ember Frost Golden Hollow
     done
 done
 rm "$seed"
+
+# Clips for the conversion tests, a keyframe every 2 s. Their length is fixed: the tests count
+# segments.
+clips="$OUT/conversion"
+mkdir -p "$clips"
+pattern="testsrc2=size=640x360:rate=25"
+ff -f lavfi -i "$pattern:duration=6" -f lavfi -i "sine=duration=6" \
+   -c:v libsvtav1 -preset 12 -crf 40 -g 50 -svtav1-params "scd=0" -pix_fmt yuv420p10le \
+   -c:a aac -b:a 96k "$clips/av1.mkv" 2> >(grep -v "^Svt\[" >&2)
+ff -f lavfi -i "$pattern:duration=6" -f lavfi -i "sine=duration=6" \
+   -c:v libx265 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+   -x265-params "log-level=error:keyint=50:min-keyint=50:scenecut=0:open-gop=0" \
+   -c:a aac -b:a 96k "$clips/hevc.mkv"
+# UTF-16 with a byte-order mark.
+{
+    printf '\xff\xfe'
+    printf '1\r\n00:00:01,000 --> 00:00:04,000\r\nПривет, 你好\r\n' | iconv -f UTF-8 -t UTF-16LE
+} > "$clips/utf16le.srt"
+{
+    printf '\xfe\xff'
+    printf '1\r\n00:00:01,000 --> 00:00:04,000\r\nΚαλημέρα\r\n' | iconv -f UTF-8 -t UTF-16BE
+} > "$clips/utf16be.srt"
 
 echo "sample media in $OUT:"
 find "$OUT" -type f -not -path "$OUT/many/*" | sort | sed "s|^$OUT/|  |"

@@ -11,7 +11,7 @@ use truckbed_library::Prober;
 use truckbed_transcode::command::MEDIA_TIME_OFFSET_MS;
 use truckbed_transcode::decision::{self, BurnSource, ClientCapabilities, PlayMode, Request};
 use truckbed_transcode::mp4;
-use truckbed_transcode::session::Rendition;
+use truckbed_transcode::session::{Rendition, Session};
 use truckbed_transcode::vaapi::{self, Vaapi};
 use truckbed_transcode::{
     Nvenc, SessionSpec, Software, TranscodeConfig, TranscodeManager, VideoEncoder, nvenc,
@@ -30,7 +30,8 @@ const SAMPLE_MIN_MS: i64 = 18_000;
 async fn probe(path: &Path) -> (MediaFile, Vec<MediaStream>, Vec<i64>) {
     let prober = Prober::new("ffprobe");
     let probe = prober.probe(path).await.unwrap();
-    if path.starts_with(sample("")) {
+    // The clips of `conversion/` have a length of their own.
+    if path.starts_with(sample("")) && !path.starts_with(sample("conversion")) {
         let duration = probe.duration_ms.unwrap_or(0);
         assert!(
             duration >= SAMPLE_MIN_MS,
@@ -116,6 +117,41 @@ fn spec(
         source_hdr: video.hdr.is_some(),
         codec_switch: true,
     }
+}
+
+/// A browser that plays every codec that can be repackaged, but no Matroska.
+fn every_codec_browser() -> ClientCapabilities {
+    ClientCapabilities {
+        video_codecs: vec!["h264".into(), "hevc".into(), "av1".into()],
+        ..Default::default()
+    }
+}
+
+/// Decides and starts the playback of `path` on a client with `caps`, as `req` asks.
+async fn start(
+    m: &TranscodeManager,
+    path: &Path,
+    caps: &ClientCapabilities,
+    req: Request,
+) -> Arc<Session> {
+    let (file, streams, keyframes) = probe(path).await;
+    let req = Request {
+        has_keyframes: true,
+        ..req
+    };
+    let d = decision::decide(&file, &streams, caps, &req).unwrap();
+    m.create(spec(&file, &streams, keyframes, d)).await.unwrap()
+}
+
+/// One stream field of a media file, by ffprobe.
+fn stream_field(path: &Path, stream: &str, field: &str) -> String {
+    let out = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", stream, "-show_entries"])
+        .args([&format!("stream={field}"), "-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
 /// Start time (ms) of a served segment, read back from the file.
@@ -259,6 +295,37 @@ async fn remux_files_segments_by_keyframe() {
         );
     }
     m.stop_all().await;
+}
+
+/// Copied video is announced as what the init segment holds, in the form browsers take.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn copied_video_is_announced_in_full() {
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    for (clip, tag, level, codecs) in [("av1.mkv", "av01", "1", "av01.0.01M.10,mp4a.40.2")] {
+        let path = sample("conversion").join(clip);
+        let s = start(&m, &path, &every_codec_browser(), Request::default()).await;
+        assert_eq!(s.decision().mode, PlayMode::Remux, "{clip}");
+        let master = s.master_playlist().await.unwrap();
+        let init = s.init_segment().await.unwrap();
+        assert_eq!(
+            stream_field(&init, "v:0", "codec_tag_string"),
+            tag,
+            "{clip}"
+        );
+        assert_eq!(stream_field(&init, "v:0", "level"), level, "{clip}");
+        let top = master.lines().find(|l| l.contains("CODECS=")).unwrap();
+        assert!(
+            top.contains(&format!("CODECS=\"{codecs}\"")),
+            "{clip}: {top}"
+        );
+        // The tag goes with a readable stream: every segment decodes on its own.
+        let seg = s.segment(1).await.unwrap();
+        assert_tracks_aligned(&init, &seg, s.plan.start_ms(1));
+        assert!((40.0..220.0).contains(&mean_luma(&init, &seg)), "{clip}");
+        m.stop(&s.id).await;
+    }
 }
 
 /// ABR on top of a remux: lower renditions are re-encoded with keyframes on the source's,
