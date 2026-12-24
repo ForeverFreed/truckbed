@@ -184,3 +184,12 @@ test("a button at work keeps its name, and that it works is said outside it", as
   await expect(submit).not.toHaveAttribute("aria-busy", "true");
   await expect(announcer(page)).toBeEmpty();
 });
+
+test("the announcer takes no room on the page", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  // As tall as the window and no taller, whatever else is on it.
+  await page.addStyleTag({ content: "#root { display: block; height: 100vh; overflow: hidden }" });
+  await expect(announcer(page)).toBeAttached();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0);
+});

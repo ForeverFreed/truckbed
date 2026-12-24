@@ -13,6 +13,8 @@ export function initAnnouncer() {
   region.className = "visually-hidden";
   region.setAttribute("aria-live", "polite");
   region.setAttribute("data-announcer", "");
+  // Not after the page's last line, where it would make the page a pixel taller than the window.
+  region.style.top = "0";
   document.body.append(region);
 }
 

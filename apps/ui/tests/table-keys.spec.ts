@@ -96,6 +96,13 @@ test("the whole leading cell of a row is its checkbox", async ({ page }, info) =
 
 test("a row that opens a page holds a link saying so; the row stays the tab stop", async ({ page }) => {
   await signIn(page);
+  // One account of the many the other tests make: the table only draws the rows near the window.
+  await page.route("**/api/v1/statistics/users*", async (route) => {
+    const answer = await route.fetch();
+    expect(answer.ok(), "statistics").toBe(true);
+    const totals = (await answer.json()) as { users: { displayName: string }[] };
+    await route.fulfill({ response: answer, json: { ...totals, users: totals.users.filter((u) => u.displayName === "E2E Admin") } });
+  });
   await page.goto("/admin/statistics");
   const table = page.getByRole("table", { name: "Users" });
   const row = table.getByRole("row").filter({ hasText: "E2E Admin" });
