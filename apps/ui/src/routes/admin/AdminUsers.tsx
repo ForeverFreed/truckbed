@@ -233,8 +233,9 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
           })
         }
       />
-      <UserDialog open={creating} onOpenChange={setCreating} />
-      <UserDialog key={editing?.id ?? "none"} open={editing !== null} onOpenChange={(o) => !o && setEditing(null)} user={editing ?? undefined} isSelf={editing?.id === me.id} />
+      {/* Mounted only while open: each one starts from its own account, or from nothing. */}
+      {creating && <UserDialog onClose={() => setCreating(false)} />}
+      {editing && <UserDialog key={editing.id} onClose={() => setEditing(null)} user={editing} isSelf={editing.id === me.id} />}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => {
@@ -264,7 +265,8 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
   );
 }
 
-function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpenChange: (open: boolean) => void; user?: User; isSelf?: boolean }) {
+/** Add (no `user`) or edit an account. */
+function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: User; isSelf?: boolean }) {
   const { t } = useTranslation();
   const me = useUser();
   const can = usePermissions();
@@ -304,7 +306,7 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
     const emailChanged = email.trim() !== (user?.email ?? "");
     const shown = displayName || username;
     const saved = () => {
-      onOpenChange(false);
+      onClose();
       toast({ title: user ? t("admin.users.saved", { name: shown }) : t("admin.users.createdToast", { name: shown }) });
     };
     const failed = (err: unknown) => {
@@ -347,7 +349,7 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={user ? t("admin.users.editTitle", { name: user.displayName || user.username }) : t("admin.users.add")} wide>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={user ? t("admin.users.editTitle", { name: user.displayName || user.username }) : t("admin.users.add")} wide>
       <Form onSubmit={submit}>
         <FieldRow>
           <Field label={t("auth.username")} helper={user ? undefined : t("auth.usernameRule")} error={errors.username}>
@@ -403,7 +405,7 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
         )}
         <FormError>{errors.form}</FormError>
         <div className={s.formActions}>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button type="submit" variant="primary" loading={mutation.isPending}>

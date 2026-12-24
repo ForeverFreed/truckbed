@@ -140,8 +140,9 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
       )}
 
       {children}
-      <LibraryDialog open={adding} onOpenChange={setAdding} />
-      <LibraryDialog key={editing?.id ?? "none"} open={editing !== null} onOpenChange={(o) => !o && setEditing(null)} library={editing ?? undefined} />
+      {/* Mounted only while open: each one starts from its own library, or from nothing. */}
+      {adding && <LibraryDialog onClose={() => setAdding(false)} />}
+      {editing && <LibraryDialog key={editing.id} onClose={() => setEditing(null)} library={editing} />}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => {
@@ -171,7 +172,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
 const namesFolder = (error: string, path: string) => error.includes(`\`${path}\``);
 
 /** Add (no `library`) or edit a library. */
-function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenChange: (open: boolean) => void; library?: Library }) {
+function LibraryDialog({ onClose, library }: { onClose: () => void; library?: Library }) {
   const { t } = useTranslation();
   const m = useLibraryMutations();
   const [name, setName] = useState(library?.name ?? "");
@@ -191,12 +192,8 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
     if (Object.keys(errs).length) return;
     const done = {
       onSuccess: () => {
-        onOpenChange(false);
+        onClose();
         toast({ title: library ? t("admin.libraries.saved", { name: name.trim() }) : t("admin.libraries.added", { name: name.trim() }) });
-        if (!library) {
-          setName("");
-          setPaths([""]);
-        }
       },
       onError: (err: unknown) => setErrors({ [hasCode(err, "invalid_folder") ? "paths" : "form"]: refusalText(err) }),
     };
@@ -205,7 +202,7 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={library ? t("admin.libraries.editTitle", { name: library.name }) : t("admin.libraries.add")} wide>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={library ? t("admin.libraries.editTitle", { name: library.name }) : t("admin.libraries.add")} wide>
       <Form onSubmit={submit}>
         <Field label={t("admin.libraries.name")} error={errors.name}>
           {(p) => <TextInput {...p} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}
@@ -253,7 +250,7 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
         </fieldset>
         <FormError>{errors.form}</FormError>
         <div className={s.formActions}>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button type="submit" variant="primary" loading={mutation.isPending}>
