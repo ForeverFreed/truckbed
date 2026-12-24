@@ -206,68 +206,102 @@ pub struct EmailToken {
     pub expires_at: i64,
 }
 
-/// Stores a new link token. Earlier links of the same purpose for the user stop working.
-pub async fn create_email_token(
-    db: &Db,
-    user_id: i64,
-    purpose: EmailPurpose,
-    token_hash: &[u8],
-    email: &str,
-    expires_at: i64,
-) -> Result<i64> {
-    let mut tx = db.pool().begin().await?;
-    sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
-        .bind(user_id)
-        .bind(purpose.as_str())
-        .execute(&mut *tx)
-        .await?;
-    let id = sqlx::query_scalar(
-        "INSERT INTO email_tokens (user_id, purpose, token_hash, email, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-    )
-    .bind(user_id)
-    .bind(purpose.as_str())
-    .bind(token_hash)
-    .bind(email)
-    .bind(now_ms())
-    .bind(expires_at)
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(id)
+/// A link about to be emailed.
+pub struct NewEmailToken<'a> {
+    pub user_id: i64,
+    pub purpose: EmailPurpose,
+    pub token_hash: &'a [u8],
+    /// Where the link goes.
+    pub email: &'a str,
+    pub expires_at: i64,
 }
 
-/// When the user's last link of this purpose was sent, if it's still valid.
-pub async fn last_email_token_at(
+/// Stores a link's token before its email is sent. `None`, with nothing stored, when one like
+/// it went out (or is being sent) less than `resend_after_ms` ago: a password reset for this
+/// account, or a confirmation of this address for this account. The check and the insert are
+/// one statement, so requests at the same moment send one email.
+///
+/// Say how sending went with [`email_token_sent`] or [`drop_email_token`].
+pub async fn claim_email_token(
     db: &Db,
-    user_id: i64,
-    purpose: EmailPurpose,
+    new: &NewEmailToken<'_>,
+    resend_after_ms: i64,
 ) -> Result<Option<i64>> {
+    let now = now_ms();
     Ok(sqlx::query_scalar(
-        "SELECT MAX(created_at) FROM email_tokens WHERE user_id = ? AND purpose = ? AND expires_at > ?",
+        "INSERT INTO email_tokens (user_id, purpose, token_hash, email, created_at, expires_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6
+         WHERE NOT EXISTS (SELECT 1 FROM email_tokens
+             WHERE user_id = ?1 AND purpose = ?2 AND created_at > ?7
+                 AND (?8 OR email = ?4 COLLATE NOCASE))
+         RETURNING id",
     )
-    .bind(user_id)
-    .bind(purpose.as_str())
-    .bind(now_ms())
-    .fetch_one(db.pool())
+    .bind(new.user_id)
+    .bind(new.purpose.as_str())
+    .bind(new.token_hash)
+    .bind(new.email)
+    .bind(now)
+    .bind(new.expires_at)
+    .bind(now - resend_after_ms)
+    .bind(new.purpose == EmailPurpose::ResetPassword)
+    .fetch_optional(db.pool())
     .await?)
 }
 
-/// Uses up a link token: returns it (and deletes it) when it's valid for this purpose.
+/// The email with this link went out: the earlier links it replaces stop working. A
+/// confirmation link to another address stays: it confirms nothing unless the account has that
+/// address, and it counts for that address's limit.
+pub async fn email_token_sent(db: &Db, id: i64) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM email_tokens WHERE id IN (
+             SELECT old.id FROM email_tokens old JOIN email_tokens sent
+                 ON old.user_id = sent.user_id AND old.purpose = sent.purpose AND old.id < sent.id
+             WHERE sent.id = ?1 AND (?2 = sent.purpose OR old.email = sent.email COLLATE NOCASE))",
+    )
+    .bind(id)
+    .bind(EmailPurpose::ResetPassword.as_str())
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// The email with this link couldn't be sent: it doesn't count as one that was.
+pub async fn drop_email_token(db: &Db, id: i64) -> Result<()> {
+    sqlx::query("DELETE FROM email_tokens WHERE id = ?")
+        .bind(id)
+        .execute(db.pool())
+        .await?;
+    Ok(())
+}
+
+/// Uses up a link token: returns it (and deletes it) when it's valid for this purpose. A
+/// used reset link takes the account's other reset links with it.
 pub async fn take_email_token(
     db: &Db,
     purpose: EmailPurpose,
     token_hash: &[u8],
 ) -> Result<Option<EmailToken>> {
-    Ok(sqlx::query_as(
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let token: Option<EmailToken> = sqlx::query_as(
         "DELETE FROM email_tokens WHERE token_hash = ? AND purpose = ? AND expires_at > ?
          RETURNING id, user_id, email, created_at, expires_at",
     )
     .bind(token_hash)
     .bind(purpose.as_str())
     .bind(now_ms())
-    .fetch_optional(db.pool())
-    .await?)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(token) = &token
+        && purpose == EmailPurpose::ResetPassword
+    {
+        sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
+            .bind(token.user_id)
+            .bind(purpose.as_str())
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(token)
 }
 
 pub async fn delete_expired_email_tokens(db: &Db) -> Result<u64> {
@@ -650,56 +684,97 @@ mod tests {
         assert!(find_invite(&db, b"tok").await.unwrap().is_none());
     }
 
-    #[tokio::test]
-    async fn email_tokens_are_single_use_and_replace_older_ones() {
-        let db = test_support::db().await;
-        let user = test_support::user(&db, "sam", Role::User).await;
-        let later = now_ms() + 60_000;
-        create_email_token(&db, user, EmailPurpose::ResetPassword, b"a", "s@x", later)
-            .await
-            .unwrap();
-        create_email_token(&db, user, EmailPurpose::ResetPassword, b"b", "s@x", later)
-            .await
-            .unwrap();
-        create_email_token(&db, user, EmailPurpose::VerifyEmail, b"v", "s@x", later)
-            .await
-            .unwrap();
-        assert!(
-            take_email_token(&db, EmailPurpose::ResetPassword, b"a")
-                .await
-                .unwrap()
-                .is_none(),
-            "replaced by the newer link"
-        );
-        assert!(
-            take_email_token(&db, EmailPurpose::VerifyEmail, b"b")
-                .await
-                .unwrap()
-                .is_none(),
-            "wrong purpose"
-        );
-        let token = take_email_token(&db, EmailPurpose::ResetPassword, b"b")
+    /// Claims a link to `email` with `token` as its hash; none of the earlier ones is recent.
+    async fn claim(
+        db: &Db,
+        user_id: i64,
+        purpose: EmailPurpose,
+        token: &str,
+        email: &str,
+        resend_after_ms: i64,
+    ) -> Option<i64> {
+        claim_email_token(
+            db,
+            &NewEmailToken {
+                user_id,
+                purpose,
+                token_hash: token.as_bytes(),
+                email,
+                expires_at: now_ms() + 60_000,
+            },
+            resend_after_ms,
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn take(db: &Db, purpose: EmailPurpose, token: &str) -> Option<EmailToken> {
+        take_email_token(db, purpose, token.as_bytes())
             .await
             .unwrap()
-            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn email_tokens_are_single_use_and_replace_older_ones() {
+        use EmailPurpose::{ResetPassword, VerifyEmail};
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "sam", Role::User).await;
+        // No link is recent: the limit is in the next test.
+        let claim =
+            async |purpose, token: &str| claim(&db, user, purpose, token, "s@x", -1).await.unwrap();
+        claim(ResetPassword, "a").await;
+        let b = claim(ResetPassword, "b").await;
+        claim(VerifyEmail, "v").await;
+        email_token_sent(&db, b).await.unwrap();
+        assert_eq!(
+            take(&db, ResetPassword, "a").await,
+            None,
+            "replaced by the newer link"
+        );
+        assert_eq!(take(&db, VerifyEmail, "b").await, None, "wrong purpose");
+        // One that couldn't be sent replaces nothing.
+        let failed = claim(ResetPassword, "c").await;
+        drop_email_token(&db, failed).await.unwrap();
+        claim(ResetPassword, "being sent").await;
+        let token = take(&db, ResetPassword, "b").await.unwrap();
         assert_eq!((token.user_id, token.email.as_str()), (user, "s@x"));
-        assert!(
-            take_email_token(&db, EmailPurpose::ResetPassword, b"b")
-                .await
-                .unwrap()
-                .is_none(),
-            "single use"
-        );
-        assert!(
-            last_email_token_at(&db, user, EmailPurpose::VerifyEmail)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        create_email_token(&db, user, EmailPurpose::VerifyEmail, b"gone", "s@x", 1)
+        for gone in ["b", "c", "being sent"] {
+            assert_eq!(take(&db, ResetPassword, gone).await, None, "{gone}");
+        }
+        assert!(take(&db, VerifyEmail, "v").await.is_some());
+
+        claim(VerifyEmail, "old").await;
+        sqlx::query("UPDATE email_tokens SET expires_at = 1")
+            .execute(db.pool())
             .await
             .unwrap();
+        assert_eq!(take(&db, VerifyEmail, "old").await, None, "expired");
         assert_eq!(delete_expired_email_tokens(&db).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_link_goes_out_once_per_window() {
+        use EmailPurpose::{ResetPassword, VerifyEmail};
+        let db = test_support::db().await;
+        let sam = test_support::user(&db, "sam", Role::User).await;
+        let eve = test_support::user(&db, "eve", Role::User).await;
+        let mut n = 0;
+        let mut claim = async |user, purpose, email: &str| {
+            n += 1;
+            claim(&db, user, purpose, &format!("t{n}"), email, 60_000).await
+        };
+        // Confirmations: per address. A sent one keeps the others' limits.
+        assert!(claim(sam, VerifyEmail, "typo@x").await.is_some());
+        let right = claim(sam, VerifyEmail, "sam@x").await.unwrap();
+        email_token_sent(&db, right).await.unwrap();
+        assert_eq!(claim(sam, VerifyEmail, "TYPO@x").await, None);
+        assert_eq!(claim(sam, VerifyEmail, "sam@x").await, None);
+        assert!(claim(eve, VerifyEmail, "sam@x").await.is_some());
+        // Resets: per account.
+        let reset = claim(sam, ResetPassword, "sam@x").await.unwrap();
+        assert_eq!(claim(sam, ResetPassword, "other@x").await, None);
+        drop_email_token(&db, reset).await.unwrap();
+        assert!(claim(sam, ResetPassword, "other@x").await.is_some());
     }
 
     #[tokio::test]

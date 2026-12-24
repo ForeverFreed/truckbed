@@ -48,14 +48,16 @@ async fn throttle_action(
     action: &str,
     ip: Option<std::net::IpAddr>,
 ) -> ApiResult<()> {
-    let key = format!(
-        "{action}@{}",
-        ip.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
-    );
+    let ip = ip.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
+    throttle(state, &format!("{action}@{ip}")).await
+}
+
+/// Counts something that costs an email or an account under `key`: 429 past the limit.
+pub(crate) async fn throttle(state: &AppState, key: &str) -> ApiResult<()> {
     state
         .accounts
         .action_limiter
-        .attempt(&key, None)
+        .attempt(key, None)
         .await
         .map_err(too_many)?
         .failed();
@@ -414,14 +416,8 @@ pub async fn request_reset(
         && let Some(email) = &user.email
     {
         // At most one reset email per account every few minutes, whoever asks.
-        let recent = accounts::last_email_token_at(&state.db, user.id, EmailPurpose::ResetPassword)
-            .await?
-            .is_some_and(|at| {
-                truckbed_db::now_ms() - at < crate::emails::RESEND_AFTER.as_millis() as i64
-            });
-        if !recent
-            && let Err(e) =
-                crate::emails::send_reset_link(&state, user.id, &user.display_name, email).await
+        if let Err(e) =
+            crate::emails::send_reset_link(&state, user.id, &user.display_name, email).await
         {
             tracing::warn!(
                 user_id = user.id,

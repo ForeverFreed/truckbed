@@ -241,8 +241,9 @@ pub async fn setup(
         (status = 200, body = LoginResponse),
         (status = 202, description = "A second step is needed", body = MfaChallenge),
         (status = 401, description = "Wrong username or password", body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a link was sent to it)", body = truckbed_core::ApiErrorBody),
         (status = 429, description = "Too many failed attempts with this name or from this address", body = truckbed_core::ApiErrorBody),
+        (status = 502, description = "`email_failed`: the account's email address isn't confirmed yet, and the link couldn't be sent", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn login(
     State(state): State<AppState>,
@@ -311,7 +312,14 @@ pub async fn login(
         if let Some(email) = &user.email {
             crate::emails::send_verify_link(&state, user.id, &user.display_name, email)
                 .await
-                .ok();
+                .map_err(|_| {
+                    ApiError::new(
+                        StatusCode::BAD_GATEWAY,
+                        "email_failed",
+                        "confirm your email address first; the link couldn't be sent, so try \
+                         again later",
+                    )
+                })?;
         }
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,

@@ -172,7 +172,7 @@
             }
           },
           "403": {
-            "description": "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)",
+            "description": "`email_not_verified`: the account's email address isn't confirmed yet (a link was sent to it)",
             "content": {
               "application/json": {
                 "schema": {
@@ -183,6 +183,16 @@
           },
           "429": {
             "description": "Too many failed attempts with this name or from this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`email_failed`: the account's email address isn't confirmed yet, and the link couldn't be sent",
             "content": {
               "application/json": {
                 "schema": {
@@ -2797,6 +2807,26 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The email address is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many new addresses in a short time",
             "content": {
               "application/json": {
                 "schema": {

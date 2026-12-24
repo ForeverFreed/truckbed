@@ -5480,7 +5480,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `email_not_verified`: the account's email address isn't confirmed yet (a new link was sent) */
+            /** @description `email_not_verified`: the account's email address isn't confirmed yet (a link was sent to it) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5491,6 +5491,15 @@ export interface operations {
             };
             /** @description Too many failed attempts with this name or from this address */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `email_failed`: the account's email address isn't confirmed yet, and the link couldn't be sent */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7290,6 +7299,24 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The email address is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Too many new addresses in a short time */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

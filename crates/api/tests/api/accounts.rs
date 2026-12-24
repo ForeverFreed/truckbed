@@ -14,7 +14,7 @@ use truckbed_auth::mail::{OutgoingEmail, SmtpConfig, SmtpSecurity};
 const ORIGIN: &str = "https://media.example.com";
 const HOST: &str = "media.example.com";
 
-fn smtp() -> SmtpConfig {
+pub fn smtp() -> SmtpConfig {
     SmtpConfig {
         host: "smtp.example.com".into(),
         port: 587,
@@ -26,7 +26,7 @@ fn smtp() -> SmtpConfig {
 }
 
 /// Email works and the server knows its address; everything else is the default.
-fn mail_policy() -> AccountPolicy {
+pub fn mail_policy() -> AccountPolicy {
     AccountPolicy {
         smtp: Some(smtp()),
         public_url: Some(ORIGIN.into()),
@@ -34,7 +34,7 @@ fn mail_policy() -> AccountPolicy {
     }
 }
 
-async fn harness() -> Harness {
+pub async fn harness() -> Harness {
     Harness::builder()
         .login_attempts(20)
         .account_policy(mail_policy())
@@ -43,7 +43,7 @@ async fn harness() -> Harness {
 }
 
 /// Creates a user and returns their id.
-async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> i64 {
+pub async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> i64 {
     let r = h
         .post(
             "/api/v1/users",
@@ -55,7 +55,7 @@ async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> i64 
 }
 
 /// The query value (`?token=`, `?invite=`) of the first link in an email.
-fn link_token(email: &OutgoingEmail) -> String {
+pub fn link_token(email: &OutgoingEmail) -> String {
     let query = email.body.find(&format!("{ORIGIN}/")).expect("a link");
     let start = query + email.body[query..].find('=').expect("a query") + 1;
     email.body[start..]

@@ -11,7 +11,6 @@ use serde::Deserialize;
 use truckbed_auth::{check_display_name, check_password_policy, check_username};
 use truckbed_core::events::Event;
 use truckbed_core::model::LibraryAccess;
-use truckbed_db::accounts::{self, EmailPurpose};
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
 use utoipa::IntoParams;
@@ -19,6 +18,7 @@ use utoipa::IntoParams;
 use crate::dto::{
     CreateUserRequest, DeviceDto, UpdateMeRequest, UpdateUserRequest, UserDto, UserPreferences,
 };
+use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageUsers};
 
@@ -340,20 +340,16 @@ pub async fn send_password_reset(
             "this account has no confirmed email address",
         ));
     };
-    let recent = accounts::last_email_token_at(&state.db, id, EmailPurpose::ResetPassword)
-        .await?
-        .is_some_and(|at| {
-            truckbed_db::now_ms() - at < crate::emails::RESEND_AFTER.as_millis() as i64
-        });
-    if recent {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "reset_email_recent",
-            "a reset email went to this account in the last few minutes: try again later",
-        ));
-    }
-    if !crate::emails::send_reset_link(&state, id, &target.display_name, email).await? {
-        return Err(links_unavailable());
+    match crate::emails::send_reset_link(&state, id, &target.display_name, email).await? {
+        LinkEmail::Sent => {}
+        LinkEmail::Recent => {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "reset_email_recent",
+                "a reset email went to this account in the last few minutes: try again later",
+            ));
+        }
+        LinkEmail::Unavailable => return Err(links_unavailable()),
     }
     tracing::info!(
         user_id = id,
@@ -530,7 +526,12 @@ pub async fn sign_out_user(
 /// address gets a confirmation link (when email is set up); until it's confirmed, reset
 /// links don't go there.
 #[utoipa::path(patch, path = "/me", tag = "users", request_body = UpdateMeRequest,
-    responses((status = 200, body = UserDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = UserDto),
+        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "The email address is taken", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many new addresses in a short time", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn update_me(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -545,6 +546,10 @@ pub async fn update_me(
         !matches!((new, &current.user.email), (Some(n), Some(o)) if n.eq_ignore_ascii_case(o))
             && !(new.is_none() && current.user.email.is_none())
     });
+    if matches!(email, Some(Some(_))) {
+        // Each new address gets an email, and it may be anyone's.
+        super::account::throttle(&state, &format!("address:{}", current.user.id)).await?;
+    }
     users::update(
         &state.db,
         current.user.id,

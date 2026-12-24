@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use truckbed_auth::mail::{MailError, OutgoingEmail};
-use truckbed_db::accounts::{self, EmailPurpose};
+use truckbed_db::accounts::{self, EmailPurpose, NewEmailToken};
 use truckbed_db::now_ms;
 
 use crate::error::{ApiError, ApiResult};
@@ -14,7 +14,8 @@ use crate::state::AppState;
 pub const RESET_TTL: Duration = Duration::from_secs(3600);
 /// Confirmation links work for two days.
 pub const VERIFY_TTL: Duration = Duration::from_secs(2 * 86_400);
-/// At most one confirmation email per account in this time, however often someone asks.
+/// At most one confirmation email per address, and one reset email per account, in this time,
+/// however often someone asks.
 pub const RESEND_AFTER: Duration = Duration::from_secs(5 * 60);
 
 fn ms(d: Duration) -> i64 {
@@ -46,14 +47,25 @@ pub async fn send(state: &AppState, email: OutgoingEmail) -> ApiResult<()> {
         })
 }
 
-/// Creates a one-time link for `purpose` and emails it. Returns whether it was sent.
+/// What became of a link that wasn't refused by the mail server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkEmail {
+    Sent,
+    /// One like it went out less than [`RESEND_AFTER`] ago (or is being sent), and works.
+    Recent,
+    /// The server can't email links: no mail server, or no public address.
+    Unavailable,
+}
+
+/// Creates a one-time link for `purpose` and emails it, at most once per [`RESEND_AFTER`].
+/// The email is sent, and recorded as sent or not, also when the caller goes away meanwhile.
 async fn send_link(
     state: &AppState,
     user_id: i64,
     display_name: &str,
     to: &str,
     purpose: EmailPurpose,
-) -> ApiResult<bool> {
+) -> ApiResult<LinkEmail> {
     let policy = state.accounts.policy();
     let (path, ttl) = match purpose {
         EmailPurpose::ResetPassword => ("/reset-password", RESET_TTL),
@@ -61,20 +73,26 @@ async fn send_link(
     };
     let token = truckbed_auth::new_token();
     let Some(link) = policy.link(&format!("{path}?token={token}")) else {
-        return Ok(false);
+        return Ok(LinkEmail::Unavailable);
     };
     if policy.smtp.is_none() {
-        return Ok(false);
+        return Ok(LinkEmail::Unavailable);
     }
-    accounts::create_email_token(
+    let Some(id) = accounts::claim_email_token(
         &state.db,
-        user_id,
-        purpose,
-        &truckbed_auth::hash_token(&token),
-        to,
-        now_ms() + ms(ttl),
+        &NewEmailToken {
+            user_id,
+            purpose,
+            token_hash: &truckbed_auth::hash_token(&token),
+            email: to,
+            expires_at: now_ms() + ms(ttl),
+        },
+        ms(RESEND_AFTER),
     )
-    .await?;
+    .await?
+    else {
+        return Ok(LinkEmail::Recent);
+    };
     let server = &state.server_name;
     let (subject, body) = match purpose {
         EmailPurpose::ResetPassword => (
@@ -96,24 +114,34 @@ async fn send_link(
             ),
         ),
     };
-    send(
-        state,
-        OutgoingEmail {
-            to: to.to_owned(),
-            subject,
-            body,
-        },
-    )
-    .await?;
-    Ok(true)
+    let email = OutgoingEmail {
+        to: to.to_owned(),
+        subject,
+        body,
+    };
+    let state = state.clone();
+    tokio::spawn(async move {
+        let sent = send(&state, email).await;
+        let recorded = match &sent {
+            Ok(()) => accounts::email_token_sent(&state.db, id).await,
+            Err(_) => accounts::drop_email_token(&state.db, id).await,
+        };
+        if let Err(e) = recorded {
+            tracing::warn!(user_id, "recording how a link's email went failed: {e}");
+        }
+        sent.map(|()| LinkEmail::Sent)
+    })
+    .await
+    .map_err(ApiError::internal)?
 }
 
+/// Sends a password reset link, unless the account got one in the last few minutes.
 pub async fn send_reset_link(
     state: &AppState,
     user_id: i64,
     display_name: &str,
     to: &str,
-) -> ApiResult<bool> {
+) -> ApiResult<LinkEmail> {
     send_link(
         state,
         user_id,
@@ -124,19 +152,13 @@ pub async fn send_reset_link(
     .await
 }
 
-/// Sends a confirmation link unless one went out in the last few minutes.
+/// Sends a confirmation link, unless one went to this address in the last few minutes.
 pub async fn send_verify_link(
     state: &AppState,
     user_id: i64,
     display_name: &str,
     to: &str,
-) -> ApiResult<bool> {
-    if let Some(at) =
-        accounts::last_email_token_at(&state.db, user_id, EmailPurpose::VerifyEmail).await?
-        && now_ms() - at < ms(RESEND_AFTER)
-    {
-        return Ok(true);
-    }
+) -> ApiResult<LinkEmail> {
     send_link(state, user_id, display_name, to, EmailPurpose::VerifyEmail).await
 }
 
