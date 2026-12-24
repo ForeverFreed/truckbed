@@ -1,45 +1,23 @@
-import { Component, useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { isChunkError } from "@/lib/chunkErrors";
+import { Boundary } from "./Boundary";
 import { Button } from "./Button";
 import { ErrorState } from "./States";
-
-type BoundaryProps = {
-  /** A new value tries the children again. */
-  resetKey: string;
-  /** Around the message, where there is no page to hold it. */
-  frame?: (message: ReactNode) => ReactNode;
-  children: ReactNode;
-};
-
-/** The app's one class component: React catches what a render throws only in one (DESIGN.md §18). */
-class Boundary extends Component<BoundaryProps, { failed: { error: unknown } | null }> {
-  override state: { failed: { error: unknown } | null } = { failed: null };
-
-  static getDerivedStateFromError(error: unknown) {
-    return { failed: { error } };
-  }
-
-  override componentDidUpdate(before: BoundaryProps) {
-    if (this.state.failed && before.resetKey !== this.props.resetKey) this.setState({ failed: null });
-  }
-
-  override render() {
-    const { failed } = this.state;
-    if (!failed) return this.props.children;
-    const message = <ReloadState error={failed.error} />;
-    return this.props.frame ? this.props.frame(message) : message;
-  }
-}
 
 /**
  * Shows a page-level error with Reload (DESIGN.md §9) where its children stopped with an error or
  * couldn't be loaded, instead of React taking the whole app off the screen. Going to another page
  * tries again. Its code and strings are in the initial bundle: nothing here may be lazy.
+ * `frame` goes around the message, where there is no page to hold it.
  */
-export function ErrorBoundary(props: Omit<BoundaryProps, "resetKey">) {
-  return <Boundary {...props} resetKey={useLocation().key} />;
+export function ErrorBoundary({ frame = (message) => message, children }: { frame?: (message: ReactNode) => ReactNode; children: ReactNode }) {
+  return (
+    <Boundary resetKey={useLocation().key} fallback={(error) => frame(<ReloadState error={error} />)}>
+      {children}
+    </Boundary>
+  );
 }
 
 function ReloadState({ error }: { error: unknown }) {

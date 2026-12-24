@@ -7,6 +7,7 @@ import { useUiExtensions } from "@/api/extensions";
 import { keys } from "@/api/keys";
 import { signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
+import { Optional } from "@/components/Boundary";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
@@ -63,9 +64,11 @@ export function App() {
         {/* Whatever fails outside a page in the shell (below): sign-in, the player, the shell. */}
         <ErrorBoundary frame={(message) => <Centered>{message}</Centered>}>
           <Boot />
-          <Suspense fallback={null}>
-            <Toaster />
-          </Suspense>
+          <Optional>
+            <Suspense fallback={null}>
+              <Toaster />
+            </Suspense>
+          </Optional>
         </ErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
