@@ -1,6 +1,6 @@
 import type { Library, LibraryKind } from "@truckbed/api-client";
 import { Ellipsis, Film, Plus, Tv, X } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { hasCode } from "@/api/client";
@@ -34,23 +34,33 @@ const EXAMPLE_PATH = "/media/movies";
 export default function AdminLibraries({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
-  const welcome = params.get("welcome") === "1";
   const libs = useLibraries();
   const activity = useActivity();
   const m = useLibraryMutations();
-  const adding = params.get("add") === "1" || (welcome && libs.data?.length === 0);
-  const [editing, setEditing] = useState<Library | null>(null);
-  const [deleting, setDeleting] = useState<Library | null>(null);
-  const setAdding = (open: boolean) =>
-    setParams((p) => {
-      const n = new URLSearchParams(p);
-      if (open) n.set("add", "1");
-      else {
+  // A link here can open the Add library dialog: `?add=1`, or first-run setup's `?welcome=1`. Each
+  // does it once: the page takes note and drops the parameter before the dialog opens, so its Back
+  // entry (`useBackToClose`) is the only one, and going back or reloading doesn't open it again.
+  const asked = params.get("add") === "1" ? "add" : params.get("welcome") === "1" ? "welcome" : null;
+  const [opened, setOpened] = useState(asked);
+  if (asked && asked !== opened) setOpened(asked);
+  const dropAsked = useEffectEvent(() =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
         n.delete("add");
         n.delete("welcome");
-      }
-      return n;
-    });
+        return n;
+      },
+      { replace: true },
+    ),
+  );
+  useEffect(() => {
+    if (asked) dropAsked();
+  }, [asked]);
+  const welcome = opened === "welcome" && libs.data?.length === 0;
+  const adding = !asked && (opened === "add" || welcome);
+  const [editing, setEditing] = useState<Library | null>(null);
+  const [deleting, setDeleting] = useState<Library | null>(null);
 
   const list = libs.data ?? [];
   const nameOf = (id: number) => list.find((l) => l.id === id)?.name ?? "";
@@ -68,14 +78,14 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
           )}
           {/* Primary only on an empty server; otherwise the settings' Save is the page's one primary action. */}
           <span id="setting-add-library">
-            <Button variant={libs.data?.length === 0 ? "primary" : "secondary"} icon={Plus} onClick={() => setAdding(true)}>
+            <Button variant={libs.data?.length === 0 ? "primary" : "secondary"} icon={Plus} onClick={() => setOpened("add")}>
               {t("admin.libraries.add")}
             </Button>
           </span>
         </>
       }
     >
-      {welcome && list.length === 0 && <Notice className={s.welcome}>{t("admin.libraries.welcome")}</Notice>}
+      {welcome && <Notice className={s.welcome}>{t("admin.libraries.welcome")}</Notice>}
       <ScanProgress activity={activity.data} nameOf={nameOf} />
 
       {libs.error && !libs.data ? (
@@ -141,7 +151,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
 
       {children}
       {/* Mounted only while open: each one starts from its own library, or from nothing. */}
-      {adding && <LibraryDialog onClose={() => setAdding(false)} />}
+      {adding && <LibraryDialog onClose={() => setOpened(null)} />}
       {editing && <LibraryDialog key={editing.id} onClose={() => setEditing(null)} library={editing} />}
       <ConfirmDialog
         open={deleting !== null}
