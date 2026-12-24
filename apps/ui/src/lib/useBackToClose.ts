@@ -2,13 +2,20 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocation, useNavigate, type Location, type NavigateOptions, type Navigator, type To } from "react-router";
 import { historyUserState, useRouterNavigator } from "./routerInternals";
 
-let counter = 0;
-
 /** The overlay or guard entry the current history entry is, if it is one. */
 const currentOverlay = (): number | undefined => {
   const state = historyUserState();
   return typeof state === "object" && state !== null && "overlay" in state && typeof state.overlay === "number" ? state.overlay : undefined;
 };
+
+let counter = 0;
+
+/**
+ * The id for a new overlay or guard entry: higher than any before it, and than the entry it goes
+ * on top of. History entries outlive a reload and this counter doesn't, so the current entry can
+ * still carry the id of an overlay that was open before one.
+ */
+const nextOverlay = () => (counter = Math.max(counter, currentOverlay() ?? 0) + 1);
 
 /**
  * Browser Back closes the topmost overlay before it leaves the page (DESIGN.md §5.2). While
@@ -32,7 +39,7 @@ export function useBackToClose(open: boolean, onClose: () => void) {
 
   useEffect(() => {
     if (!open) return;
-    const mine = ++counter;
+    const mine = nextOverlay();
     id.current = mine;
     pushEntry(mine);
     const onPop = () => {
@@ -106,6 +113,8 @@ export function useLeaveGuard(active: boolean) {
   const navigate = useNavigate();
   const [pending, setPending] = useState<{ go: () => void } | null>(null);
   const [armed, setArmed] = useState(0);
+  /** The guard entry's id. */
+  const guard = useRef(0);
   // Effect Events: the location is read when the guard entry is pushed (on arming).
   /** Pushes the guard entry; returns the key of the entry below it. */
   const pushEntry = useEffectEvent((mine: number) => {
@@ -135,7 +144,8 @@ export function useLeaveGuard(active: boolean) {
   // Re-armed by `stay`.
   useEffect(() => {
     if (!active) return;
-    const mine = ++counter;
+    const mine = nextOverlay();
+    guard.current = mine;
     let left = false;
     const below = pushEntry(mine);
     const onPop = () => {
@@ -166,7 +176,7 @@ export function useLeaveGuard(active: boolean) {
     },
     stay: () => {
       // After a Back the guard entry is gone: put it back.
-      if (pending && currentOverlay() === undefined) setArmed((a) => a + 1);
+      if (pending && (currentOverlay() ?? 0) < guard.current) setArmed((a) => a + 1);
       setPending(null);
     },
   };

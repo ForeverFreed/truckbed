@@ -3,6 +3,7 @@ import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/reac
 import { api, call, callStatus } from "./client";
 import { keys } from "./keys";
 import { CLIENT, signedIn } from "./queries";
+import { scopes } from "./scopes";
 
 /**
  * Account hooks (docs/architecture.md, "Accounts and sign-in"): sign-up and invites, email links,
@@ -35,6 +36,7 @@ export type SignupResult = { kind: "signedIn" } | { kind: "checkEmail"; email: s
 export function useSignup() {
   const qc = useQueryClient();
   return useMutation({
+    scope: scopes.session,
     mutationFn: async (body: {
       username: string;
       password: string;
@@ -55,11 +57,12 @@ export function useSignup() {
 
 /** Asks for a reset link. Always answers the same, whether or not the account exists. */
 export function useRequestReset() {
-  return useMutation({ mutationFn: (login: string) => call(api.POST("/api/v1/auth/password-reset", { body: { login } })) });
+  return useMutation({ scope: scopes.passwordReset, mutationFn: (login: string) => call(api.POST("/api/v1/auth/password-reset", { body: { login } })) });
 }
 
 export function useConfirmReset() {
   return useMutation({
+    scope: scopes.passwordReset,
     mutationFn: (body: { token: string; newPassword: string }) => call(api.POST("/api/v1/auth/password-reset/confirm", { body })),
   });
 }
@@ -134,17 +137,20 @@ export function useRefreshSecurity() {
 export function useTotpMutations() {
   const changed = useRefreshSecurity();
   return {
-    begin: useMutation({ mutationFn: (password: string) => call(api.POST("/api/v1/me/totp", { body: { password } })) }),
+    begin: useMutation({ scope: scopes.account, mutationFn: (password: string) => call(api.POST("/api/v1/me/totp", { body: { password } })) }),
     confirm: useMutation({
+      scope: scopes.account,
       mutationFn: (code: string) => call(api.POST("/api/v1/me/totp/confirm", { body: { code } })),
       // Not refetched here: the recovery codes are shown first, and `me` may switch the forced
       // setup screen away. The caller refetches once the codes are saved.
     }),
     disable: useMutation({
+      scope: scopes.account,
       mutationFn: (password: string) => call(api.POST("/api/v1/me/totp/disable", { body: { password } })),
       onSuccess: changed,
     }),
     recoveryCodes: useMutation({
+      scope: scopes.account,
       mutationFn: (password: string) => call(api.POST("/api/v1/me/totp/recovery-codes", { body: { password } })),
       onSuccess: changed,
     }),
@@ -163,11 +169,13 @@ export function usePasskeyMutations() {
   const changed = useRefreshSecurity();
   return {
     rename: useMutation({
+      scope: scopes.account,
       mutationFn: ({ id, name }: { id: number; name: string }) =>
         call(api.PATCH("/api/v1/me/passkeys/{id}", { params: { path: { id } }, body: { name } })),
       onSuccess: changed,
     }),
     remove: useMutation({
+      scope: scopes.account,
       mutationFn: (id: number) => call(api.DELETE("/api/v1/me/passkeys/{id}", { params: { path: { id } } })),
       onSuccess: changed,
     }),
@@ -193,10 +201,12 @@ export function useInviteMutations() {
   const changed = () => qc.invalidateQueries({ queryKey: keys.invites });
   return {
     create: useMutation({
+      scope: scopes.invites,
       mutationFn: (body: Schemas["CreateInviteRequest"]) => call(api.POST("/api/v1/invites", { body })),
       onSuccess: changed,
     }),
     revoke: useMutation({
+      scope: scopes.invites,
       mutationFn: (id: number) => call(api.DELETE("/api/v1/invites/{id}", { params: { path: { id } } })),
       onSuccess: changed,
     }),
@@ -207,11 +217,12 @@ export function useInviteMutations() {
 export function useResetUserMfa() {
   const qc = useQueryClient();
   return useMutation({
+    scope: scopes.users,
     mutationFn: (id: number) => call(api.DELETE("/api/v1/users/{id}/mfa", { params: { path: { id } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.users }),
   });
 }
 
 export function useTestEmail() {
-  return useMutation({ mutationFn: (to: string | null) => call(api.POST("/api/v1/system/email/test", { body: { to } })) });
+  return useMutation({ scope: scopes.mail, mutationFn: (to: string | null) => call(api.POST("/api/v1/system/email/test", { body: { to } })) });
 }

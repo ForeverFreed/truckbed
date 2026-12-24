@@ -112,6 +112,58 @@ test("a page whose code is gone after an update says so, and Reload brings it ba
   await expect(message).toHaveCount(0);
 });
 
+/** The pieces the shell loads after the page: gone, the page works without them. */
+for (const { piece, tiers } of [
+  // Nothing on a phone's Libraries page has a tooltip.
+  { piece: "TooltipImpl", tiers: ["lg", "tv", "md"] },
+  { piece: "Toast", tiers: ["lg", "tv", "md", "xs"] },
+  { piece: "LiveEvents", tiers: ["lg", "tv", "md", "xs"] },
+  { piece: "ProblemsIndicator", tiers: ["lg", "tv", "md", "xs"] },
+  // A phone has no account menu: its Profile tab is the way there.
+  { piece: "ProfileMenu", tiers: ["lg", "tv", "md"] },
+])
+  test(`the page stays when the shell's ${piece} is gone after an update`, async ({ page }, info) => {
+    test.skip(!tiers.includes(info.project.name), "this tier's shell doesn't have it");
+    await signIn(page);
+    const gone = await chunkGone(page, piece);
+    await page.goto("/libraries");
+    const heading = page.getByRole("main").getByRole("heading", { level: 1, name: "Libraries" });
+    await expect(heading).toBeVisible();
+    await expect.poll(() => gone.asked, { message: "the piece was asked for" }).toBeGreaterThan(0);
+    await settled(page);
+    await expect(heading).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    // The shell still leads elsewhere, the viewer's settings included.
+    if (info.project.name === "xs") await page.getByRole("link", { name: "Profile" }).click();
+    else if (piece === "ProfileMenu") await page.getByRole("banner").getByRole("link", { name: "Profile" }).click();
+    else await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home", exact: true }).click();
+    await expect(page).toHaveURL(info.project.name === "xs" || piece === "ProfileMenu" ? /\/settings$/ : /\/$/);
+    await audit(page, `a shell whose ${piece} is gone`, { path: `/state/screens/recovery/${info.project.name}-shell-${piece}.png`, fullPage: false });
+  });
+
+test("the command palette whose code is gone says so in a toast, and the page stays", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/search");
+  const box = page.getByRole("main").getByRole("searchbox");
+  await box.fill("pattern");
+  await settled(page);
+  const gone = await chunkGone(page, "CommandPalette");
+  const toast = page.getByRole("region", { name: /^Notifications/ }).getByRole("listitem").filter({ hasText: "TruckBed needs a reload" });
+  await page.keyboard.press("Control+k");
+  await expect(toast).toBeVisible();
+  expect(gone.asked).toBeGreaterThan(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(box).toHaveValue("pattern");
+  // Its Reload brings the palette back.
+  await gone.restore();
+  const reloaded = page.waitForEvent("load");
+  await toast.getByRole("button", { name: "Reload" }).click();
+  await reloaded;
+  await expect(box).toHaveValue("pattern");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("combobox")).toBeFocused();
+});
+
 test("the player outside the app's shell gets the same message when its code is gone", async ({ page }, info) => {
   await signIn(page);
   await page.goto("/item/1");

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./fixtures";
+import { signIn, signInAs } from "./fixtures";
 import { saveBar } from "./settings";
+import { settled } from "./wait";
 
 /**
  * Settings areas and admin operations (DESIGN.md §11, §6.5): the explicit
@@ -62,6 +63,28 @@ test("leaving with unsaved changes asks first", async ({ page }) => {
   await go();
   await leave.getByRole("button", { name: "Leave page" }).click();
   await expect(page).not.toHaveURL(/\/admin\/general/);
+});
+
+test("Back asks about unsaved changes on a page reloaded while something was open over it", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/general");
+  const name = page.getByLabel("Server name");
+  await expect(name).toBeVisible();
+  // The palette's history entry outlives the reload.
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("combobox")).toBeFocused();
+  await page.reload();
+  await name.fill("Guard test");
+  const leave = page.getByRole("dialog", { name: "Leave without saving?" });
+  // Every time, so Keep editing puts the guard back.
+  for (const time of ["first", "second"]) {
+    await page.goBack();
+    await expect(leave, `the ${time} Back asks`).toBeVisible();
+    await leave.getByRole("button", { name: "Keep editing" }).click();
+    await expect(leave).toBeHidden();
+    await expect(name).toHaveValue("Guard test");
+  }
+  await saveBar(page).getByRole("button", { name: "Discard" }).click();
 });
 
 test("search finds a setting and focuses it", async ({ page }) => {
@@ -291,6 +314,33 @@ test("quick preference changes are saved one after the other, and an earlier ans
   expect(await page.evaluate(() => (window as unknown as { edgesSeen: string[] }).edgesSeen)).not.toContain("outline");
   await page.getByRole("radio", { name: "Outline" }).click();
   await expect.poll(stored).toBe("white outline");
+});
+
+test("changing one preference keeps what was changed on another device meanwhile", async ({ page }, info) => {
+  await signInAs(page, `prefs-elsewhere-${info.project.name}-${info.repeatEachIndex}`);
+  await page.goto("/settings/playback");
+  const autoplay = page.getByRole("switch", { name: "Play the next episode automatically" });
+  await expect(autoplay).toBeVisible();
+  await settled(page);
+  type Prefs = { autoplayNext: boolean; audioLanguage: string | null; subtitleLanguage: string | null; subtitleSize: string; libraries: Record<string, { sort: string }> };
+  const saved = async () => (await (await page.request.get("/api/v1/me/preferences")).json()) as Prefs;
+  /** What the phone saves, while this page stays open. */
+  const elsewhere = async (change: object) => expect((await page.request.put("/api/v1/me/preferences", { data: { ...(await saved()), ...change } })).status()).toBe(200);
+  const before = await saved();
+
+  await elsewhere({ subtitleSize: "large", libraries: { "1": { sort: "release_date" } } });
+  await autoplay.click();
+  await expect.poll(async () => (await saved()).autoplayNext).toBe(!before.autoplayNext);
+  expect(await saved()).toMatchObject({ subtitleSize: "large", libraries: { "1": { sort: "release_date" } } });
+
+  // One that the page saves together with the one changed here.
+  await elsewhere({ subtitleLanguage: "ger" });
+  await page.getByRole("combobox", { name: "Audio language" }).click();
+  await page.getByRole("option", { name: "French", exact: true }).click();
+  await expect.poll(async () => (await saved()).audioLanguage).toBe("fre");
+  expect((await saved()).subtitleLanguage).toBe("ger");
+  // The page shows what is saved now.
+  await expect(page.getByRole("combobox", { name: "Subtitle language" })).toHaveText("German");
 });
 
 test("metadata settings say existing titles need a refresh", async ({ page }) => {

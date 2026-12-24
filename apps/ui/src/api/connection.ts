@@ -46,6 +46,10 @@ export async function serverAnswers(timeoutMs: number): Promise<boolean> {
 window.addEventListener("offline", reportUnreachable);
 window.addEventListener("online", connection.probeNow);
 
+export const serverReachable = connection.reachable;
+/** Calls the listener on every change of `serverReachable`; returns the unsubscribe. */
+export const onReachableChange = connection.subscribe;
+
 export function useServerReachable(): boolean {
-  return useSyncExternalStore(connection.subscribe, connection.reachable);
+  return useSyncExternalStore(onReachableChange, serverReachable);
 }

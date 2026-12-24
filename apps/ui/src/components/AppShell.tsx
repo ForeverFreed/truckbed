@@ -29,7 +29,8 @@ import { useCan, usePlaylistsOn } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { platform } from "@/platform";
 import type { ShellTab, ShellTabBar } from "@/platform/bridge";
-import { IconButton } from "./Button";
+import { Optional } from "./Boundary";
+import { Button, IconButton } from "./Button";
 import { Icon } from "./Icon";
 import s from "./AppShell.module.css";
 import { ServerMark } from "./ServerMark";
@@ -79,6 +80,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   useGlobalShortcuts();
   const overlay = useGlobalOverlay();
   const closeOverlay = () => openOverlay(null);
+  // The viewer asked for it, so its missing code is said (DESIGN.md §9); the page stays.
+  const overlayGone = () => {
+    closeOverlay();
+    import("./Toast").then(
+      ({ toast }) =>
+        toast({
+          title: t("states.outdatedTitle"),
+          description: t("states.outdatedBody"),
+          tone: "error",
+          action: { label: t("common.reload"), onClick: () => window.location.reload() },
+        }),
+      () => undefined, // Toasts are missing too.
+    );
+  };
 
   return (
     <div className={cx(s.shell, phone ? s.phone : collapsed ? s.collapsed : s.expanded)}>
@@ -94,11 +109,19 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
       {phone && (platform.tabBar ? <ShellTabs bar={platform.tabBar} /> : <TabBar />)}
-      <Suspense fallback={null}>
-        <LiveEvents />
-        {overlay === "palette" && <CommandPalette onClose={closeOverlay} />}
-        {overlay === "shortcuts" && <ShortcutSheet onClose={closeOverlay} />}
-      </Suspense>
+      <Optional>
+        <Suspense fallback={null}>
+          <LiveEvents />
+        </Suspense>
+      </Optional>
+      {overlay && (
+        <Optional key={overlay} onFailed={overlayGone}>
+          <Suspense fallback={null}>
+            {overlay === "palette" && <CommandPalette onClose={closeOverlay} />}
+            {overlay === "shortcuts" && <ShortcutSheet onClose={closeOverlay} />}
+          </Suspense>
+        </Optional>
+      )}
     </div>
   );
 }
@@ -283,18 +306,32 @@ function TopBar({ phone }: { phone: boolean }) {
       </nav>
       <div className={s.topActions}>
         {seesProblems && (
-          <Suspense fallback={null}>
-            <ProblemsIndicator />
-          </Suspense>
+          <Optional>
+            <Suspense fallback={null}>
+              <ProblemsIndicator />
+            </Suspense>
+          </Optional>
         )}
         {seesSessions && <SessionsIndicator />}
         {!phone && (
           <IconButton icon={Search} label={t("nav.search")} onClick={() => void navigate("/search")} />
         )}
         {!phone && (
-          <Suspense fallback={null}>
-            <ProfileMenu />
-          </Suspense>
+          <Optional
+            fallback={
+              // The menu's way to the account pages, Sign out among them.
+              <Button asChild variant="ghost">
+                <Link to="/settings">
+                  <Icon icon={UserIcon} />
+                  {t("nav.profile")}
+                </Link>
+              </Button>
+            }
+          >
+            <Suspense fallback={null}>
+              <ProfileMenu />
+            </Suspense>
+          </Optional>
         )}
       </div>
     </header>

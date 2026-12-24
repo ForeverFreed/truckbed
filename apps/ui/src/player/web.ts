@@ -168,11 +168,9 @@ export class WebPlayer implements Player {
   seek(sec: number) {
     this.video.currentTime = sec;
   }
-  retry() {
-    if (!this.hls || this.error?.kind !== "network") return;
-    this.error = null;
-    this.hls.startLoad();
-    this.emit("state");
+  /** Only hls.js carries on after a network error; the element is done with a source it plays itself. */
+  get retry() {
+    return this.hls ? this.carryOn : undefined;
   }
   get duration() {
     const d = this.video.duration;
@@ -264,6 +262,13 @@ export class WebPlayer implements Player {
     this.setTracks(null);
     this.clearSource();
   }
+
+  private carryOn = () => {
+    if (!this.hls || this.error?.kind !== "network") return;
+    this.error = null;
+    this.hls.startLoad();
+    this.emit("state");
+  };
 
   private emit(event: PlayerEvent) {
     this.listeners.get(event)?.forEach((fn) => fn());

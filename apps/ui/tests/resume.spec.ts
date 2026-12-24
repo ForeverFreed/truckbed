@@ -82,8 +82,7 @@ test("a title opened again waits for the report still on its way", async ({ page
   await openFromHome(page);
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  // Only the last position: held together with the one sent as playback starts, the two would
-  // reach the server at once, in either order.
+  // Only the last position: the one sent as playback starts is answered.
   await page.route(`**/api/v1/items/${movie}/progress`, async (route) => {
     if (positionIn(route.request()) === 40 * MINUTE) await held;
     await route.continue();
@@ -95,6 +94,85 @@ test("a title opened again waits for the report still on its way", async ({ page
   await expect.poll(() => starts.length).toBe(2);
   expect(starts).toEqual([10 * MINUTE, 40 * MINUTE]);
   await leaveToHome(page);
+});
+
+/** Moves the fake engine, as a seek does. */
+const seekTo = (page: Page, minutes: number) => page.evaluate((sec) => (window as unknown as { __fakePlayer: { seek(sec: number): void } }).__fakePlayer.seek(sec), minutes * 60);
+
+/** Holds the first report after this call until released; every report's position, in the order sent. */
+async function holdNextReport(page: Page, movie: number) {
+  const sent: number[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/v1/items/${movie}/progress`, async (route) => {
+    sent.push(positionIn(route.request()) / MINUTE);
+    if (sent.length === 1) await held;
+    // A held one may have been given up by the page meanwhile.
+    await route.continue().catch(() => {});
+  });
+  return { sent, release };
+}
+
+/** Where the server says the title is, in minutes. */
+const savedPosition = async (page: Page, movie: number) => ((await (await page.request.get(`/api/v1/items/${movie}`)).json()) as { userData: { positionMs: number } }).userData.positionMs / MINUTE;
+
+test("progress reports go out one at a time, and only the newest of those waiting", async ({ page }, info) => {
+  const { movie } = await tenMinutesIn(page, info, "order");
+  await openFromHome(page);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await settled(page);
+  const { sent, release } = await holdNextReport(page, movie);
+  await seekTo(page, 20);
+  await expect.poll(() => sent).toEqual([20]);
+  await seekTo(page, 30);
+  await seekTo(page, 35);
+  await seekTo(page, 40);
+  // A request made after them: once it is answered, theirs would have been seen.
+  expect(await page.evaluate(() => fetch("/health").then((r) => r.ok))).toBe(true);
+  expect(sent, "the others wait for the first").toEqual([20]);
+  release();
+  await expect.poll(() => sent).toEqual([20, 40]);
+  await expect.poll(() => savedPosition(page, movie)).toBe(40);
+
+  // The last one, as the player closes, waits its turn too and is sent.
+  await page.unroute(`**/api/v1/items/${movie}/progress`);
+  const last = await holdNextReport(page, movie);
+  await seekTo(page, 45);
+  await expect.poll(() => last.sent).toEqual([45]);
+  await page.evaluate(() => ((window as unknown as { __fakePlayer: { currentTime: number } }).__fakePlayer.currentTime = 50 * 60));
+  await leaveToHome(page);
+  expect(last.sent).toEqual([45]);
+  last.release();
+  await expect.poll(() => last.sent).toEqual([45, 50]);
+  await expect.poll(() => savedPosition(page, movie)).toBe(50);
+});
+
+test("a page that closes sends its last position without waiting for the report on its way", async ({ page }, info) => {
+  // The next report after `hold` never gets an answer. Held in the page: a request Playwright
+  // intercepts as its page goes away may be dropped with it.
+  type Held = { __reports: { hold: boolean; held: number } };
+  await page.addInitScript(() => {
+    const reports = ((window as unknown as Held).__reports = { hold: false, held: 0 });
+    const real = window.fetch;
+    window.fetch = (input, init) => {
+      if (!reports.hold || typeof input === "string" || !("signal" in input) || !input.url.endsWith("/progress")) return real(input, init);
+      reports.hold = false;
+      reports.held++;
+      return new Promise<Response>((_, reject) => input.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    };
+  });
+  const { movie } = await tenMinutesIn(page, info, "closing");
+  await openFromHome(page);
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await settled(page);
+  await page.unrouteAll();
+  await page.evaluate(() => ((window as unknown as Held).__reports.hold = true));
+  await seekTo(page, 20);
+  expect(await page.evaluate(() => (window as unknown as Held).__reports.held)).toBe(1);
+  await seekTo(page, 40);
+  // The page goes away altogether; the session ends with it.
+  await page.goto("/");
+  await expect.poll(() => savedPosition(page, movie)).toBe(40);
 });
 
 test("a title whose position can't be asked for shows the error, and starts from it after Try again", async ({ page }, info) => {

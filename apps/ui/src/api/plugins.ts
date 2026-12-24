@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { binaryBody } from "./binaryBody";
 import { api, call, callStatus, isApiError } from "./client";
 import { keys } from "./keys";
+import { scopes } from "./scopes";
 
 /**
  * Plugin hooks (`docs/plugins.md`), admins only. Kept out of `queries.ts` so
@@ -48,10 +49,12 @@ export function usePluginMutations() {
   return {
     /** Upload a `.wasm` file: 201 with the plugin (new ones start off; updates keep their state). */
     install: useMutation({
+      scope: scopes.plugins,
       mutationFn: (file: Blob) => call(api.POST("/api/v1/plugins", binaryBody(file, "application/wasm"))),
       onSuccess: (plugin) => changed(qc, plugin),
     }),
     rescan: useMutation({
+      scope: scopes.plugins,
       mutationFn: () => call(api.POST("/api/v1/plugins/rescan")),
       onSuccess: (view) => {
         qc.setQueryData(keys.plugins.all, view);
@@ -62,16 +65,19 @@ export function usePluginMutations() {
     }),
     /** Turn on, approving exactly `capabilities` (what the admin was shown). 409: it asks for more now. */
     enable: useMutation({
+      scope: scopes.plugins,
       mutationFn: ({ id, capabilities }: { id: string; capabilities: Capabilities }) =>
         call(api.POST("/api/v1/plugins/{id}/enable", { params: { path: { id } }, body: { capabilities } })),
       onSuccess: (plugin) => changed(qc, plugin),
       onError: () => changed(qc),
     }),
     disable: useMutation({
+      scope: scopes.plugins,
       mutationFn: (id: string) => call(api.POST("/api/v1/plugins/{id}/disable", { params: { path: { id } } })),
       onSuccess: (plugin) => changed(qc, plugin),
     }),
     remove: useMutation({
+      scope: scopes.plugins,
       mutationFn: (id: string) => call(api.DELETE("/api/v1/plugins/{id}", { params: { path: { id } } })),
       onSuccess: (_, id) => {
         qc.removeQueries({ queryKey: keys.plugins.one(id) });
@@ -81,6 +87,7 @@ export function usePluginMutations() {
     }),
     /** Start a task; it runs in the background (202). Its outcome shows later as the plugin's error and last run. */
     runTask: useMutation({
+      scope: scopes.plugins,
       mutationFn: ({ id, task }: { id: string; task: string }) =>
         callStatus(api.POST("/api/v1/plugins/{id}/tasks/{task}", { params: { path: { id, task } } })),
       onSuccess: (_, { id }) => {
@@ -110,6 +117,7 @@ export function usePluginSettings(id: string, enabled = true) {
 export function useSavePluginSettings(id: string) {
   const qc = useQueryClient();
   return useMutation({
+    scope: scopes.plugins,
     mutationFn: ({ values, version }: { values: Record<string, unknown>; version: string }) =>
       call(api.PUT("/api/v1/plugins/{id}/settings", { params: { path: { id }, header: { "If-Match": version } }, body: values })),
     onSuccess: (view) => {

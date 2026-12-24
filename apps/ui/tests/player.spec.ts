@@ -302,6 +302,44 @@ test("a viewer's default languages pick the audio and subtitles a title starts w
   await leavePlayer(page);
 });
 
+test("track choices made in quick succession are saved in order, the last one last", async ({ page }, info) => {
+  await setUp(page, `player-track-choices-${info.repeatEachIndex}`);
+  const found = (await (await page.request.get("/api/v1/search?q=Test%20Pattern%20Show&limit=5")).json()) as { id: number; kind: string }[];
+  const series = found.find((i) => i.kind === "series");
+  expect(series, "the sample show (dev/scripts/gen-media.sh)").toBeTruthy();
+  const next = await page.request.get(`/api/v1/items/${series!.id}/next-episode`);
+  expect(next.status()).toBe(200);
+  const episode = ((await next.json()) as { episode: { id: number } }).episode.id;
+  await installDirectShell(page);
+  // The sample episodes have no subtitles: the server's answer gets two.
+  await page.route(`**/api/v1/items/${episode}/playback`, async (route) => {
+    const response = await route.fetch();
+    const subtitle = (key: string, language: string) => ({ key, language, title: null, codec: "subrip", format: "text", url: null, external: false, styled: false, isCommentary: false, isDefault: false, isForced: false, isHearingImpaired: false });
+    await route.fulfill({ response, json: { ...((await response.json()) as object), subtitles: [subtitle("s8", "eng"), subtitle("s9", "spa")] } });
+  });
+  /** The subtitle language of every save, as it was sent; the first one is held. */
+  const saves: (string | null)[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/v1/items/${series!.id}/track-preferences`, async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    saves.push((route.request().postDataJSON() as { subtitle: { language: string } | null }).subtitle?.language ?? null);
+    if (saves.length === 1) await held;
+    await route.continue();
+  });
+  await openPlayer(page, episode, { orResume: true });
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await page.keyboard.press("c");
+  await page.keyboard.press("c");
+  await expect.poll(async () => (await fakeLog(page)).subtitles.slice(-1)).toEqual(["s9"]);
+  await expect.poll(() => saves.length).toBeGreaterThan(0);
+  await idle(page);
+  expect(saves, "the second save waits for the first").toEqual(["eng"]);
+  release();
+  await expect.poll(() => saves).toEqual(["eng", "spa"]);
+  await leavePlayer(page);
+});
+
 test("Back in a player opened from outside goes to the title's page, not out of TruckBed", async ({ page }) => {
   const movie = await setUp(page, "player-outside");
   await page.addInitScript(installFakeShell, 1);
@@ -374,6 +412,59 @@ test("leaving the player stops the browser loading the file it played directly",
   await leavePlayer(page);
   // The element left behind loads nothing: no source, no tracks.
   await expect.poll(video).toEqual({ src: null, tracks: 0, network: 0 });
+});
+
+test("a file whose download breaks off starts again, though some of it is still buffered", async ({ page }) => {
+  const movie = await setUp(page, "player-direct-network");
+  // Direct play of a file the browser never gets; the element's side of the failure is made up below.
+  let starts = 0;
+  await page.route("**/api/v1/items/*/playback", async (route) => {
+    starts++;
+    const res = await route.fetch();
+    expect(res.status()).toBe(200);
+    await route.fulfill({ status: 200, json: { ...((await res.json()) as object), mode: "direct", url: `/direct-network/movie-${starts}.mp4` } });
+  });
+  await page.route("**/direct-network/**", () => {});
+  await openPlayer(page, movie);
+  const src = () => page.evaluate(() => document.querySelector("video")?.getAttribute("src") ?? "");
+  await expect.poll(src).toContain("/direct-network/movie-1.mp4");
+  // As a browser leaves it: 12 s in with 8 s of buffer, the network error set, and no more loading.
+  await page.evaluate(() => {
+    const video = document.querySelector("video")!;
+    const now = (values: Record<string, unknown>) => {
+      for (const [name, value] of Object.entries(values)) Object.defineProperty(video, name, { configurable: true, get: () => value });
+    };
+    now({ error: { code: 2, message: "" }, currentTime: 12, duration: 60, paused: false, readyState: 4, buffered: { length: 1, start: () => 0, end: () => 20 } });
+    video.dispatchEvent(new Event("error"));
+  });
+  await expect(page.getByRole("status").filter({ hasText: "Lost connection to the server" })).toContainText("Retrying, 1 of 3");
+  await expect.poll(src).toContain("/direct-network/movie-2.mp4");
+  await leavePlayer(page);
+});
+
+test("an engine that stopped at a lost connection isn't waited for because it has buffer left", async ({ page }) => {
+  const movie = await setUp(page, "player-quiet-limit");
+  await installDirectShell(page);
+  await playDirect(page, movie);
+  const status = page.getByRole("status").filter({ hasText: "Lost connection to the server" });
+  type Engine = { __fakePlayer: { fail(kind: string): void; retry(): void }; __retries: number };
+  // Its retry does nothing, and its position stays where it is, playing or not.
+  await page.evaluate(() => {
+    const w = window as unknown as Engine;
+    w.__retries = 0;
+    w.__fakePlayer.retry = () => void w.__retries++;
+  });
+  // Paused, a position that stays says nothing: the engine is asked to carry on, quietly.
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Engine).__fakePlayer.fail("network"));
+  await expect.poll(() => page.evaluate(() => (window as unknown as Engine).__retries), { timeout: 15_000 }).toBeGreaterThan(2);
+  await expect(status).toHaveCount(0);
+  // Playing, it should have moved by the next time it is asked.
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(status).toContainText("Retrying, 1 of 3", { timeout: 10_000 });
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  await expect(status).toHaveCount(0);
+  await leavePlayer(page);
 });
 
 /** Makes `SourceBuffer.appendBuffer` throw: on the first Media Source's buffers (`first`), or on all of them. */
