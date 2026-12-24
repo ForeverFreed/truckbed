@@ -12,6 +12,11 @@ A text setting takes the value as it is, also when it's only digits (`12345678`)
 in brackets (`[10.0.0.0/8, 192.168.0.0/16]`).
 `settings.schema.json` in the repository lists every setting with its default.
 
+The dashboard shows an account only the settings its role holds. Server → Roles gives them out
+in twelve areas (Server, Sign-in, Email, Library, Metadata, Transcoding, Playback, Plugins,
+Metrics, Logs, Notifications, Appearance) and marks the four that reach further than their own
+settings. The built-in Admin role holds all of them.
+
 ## Graphics card
 
 `transcoding.hardware_acceleration`: `auto` (default), `none`, `vaapi` or `nvenc`.
@@ -365,7 +370,7 @@ mail provider's SMTP server. Typical settings: port 587 with STARTTLS, or 465 wi
 sender address must usually be one your provider lets you send from. "Send test email" on the
 Users page checks the settings. Links in the emails need the [public address](#public-address).
 Changing the server, the port or the security asks for the password again, so a saved password
-only goes to the server it was entered for.
+only goes to the server it was entered for. You can also remove it there.
 
 ## Log detail
 
@@ -482,8 +487,9 @@ data folder: `truckbed.toml`, the database (`truckbed.db`: accounts, libraries, 
 playlists), `metadata/`, `branding/` and `plugins/`. In the container both are `/config`, the
 one volume. Without it they are the folders the server names in the first line of its log. The
 cache folder and your media don't belong in it. A backup holds password hashes and saved
-passwords, so keep it as private as the server. "Back up settings" in the dashboard only
-exports changed settings, not accounts or watch history.
+passwords, so keep it as private as the server. "Back up settings" in the dashboard (Server →
+About) only exports changed settings, and only those your role holds: it has no accounts or
+watch history.
 
 **With the server stopped,** copy the whole folder:
 

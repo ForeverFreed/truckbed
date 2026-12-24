@@ -96,7 +96,7 @@ test("a role's settings are a checkbox per area, and four say how they reach fur
       expect([...small], "touch targets under 44×44").toEqual([]);
     }
     await box(page, "server").scrollIntoViewIfNeeded();
-    await audit(page, "role editor", { path: `/state/screens/account/role-areas-${info.project.name}.png`, fullPage: false });
+    await audit(page, "role editor", { path: `/state/screens/settings-areas/role-editor-${info.project.name}.png`, fullPage: false });
   } finally {
     await admin.close();
   }
@@ -197,7 +197,7 @@ test("the Admin role shows every area ticked and fixed", async ({ page }, info) 
   expect(await ticked(page)).toEqual(AREA_IDS);
   for (const area of AREA_IDS) await expect(box(page, area), area).toBeDisabled();
   await box(page, "logs").scrollIntoViewIfNeeded();
-  await audit(page, "admin role", { path: `/state/screens/account/role-admin-${info.project.name}.png`, fullPage: false });
+  await audit(page, "admin role", { path: `/state/screens/settings-areas/role-admin-${info.project.name}.png`, fullPage: false });
   await page.getByRole("dialog").getByRole("button", { name: "Save changes", exact: true }).click();
   await expect.poll(() => sent).toEqual({ name: "Admin" });
 });

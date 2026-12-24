@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signIn } from "./fixtures";
+import { audit, signIn } from "./fixtures";
 import { Admin, forbidden, isPhone, noAccess, openAccountPlaces, place, serverNav, unique } from "./roles";
 import { idle, settled } from "./wait";
 
@@ -194,6 +194,18 @@ test("the page the email and sign-in settings share shows the part the account h
     await expect(page.getByRole("switch", { name: "HTTPS-only sign-in cookie" })).toBeVisible();
     await expect(page.getByLabel("Public address")).toHaveCount(0);
     await expect(page.getByLabel("Trusted proxies")).toHaveCount(0);
+  } finally {
+    await admin.close();
+  }
+});
+
+test("two areas together: the Server menu has the pages of both", async ({ page }, info) => {
+  const admin = await Admin.open();
+  try {
+    await signInHolding(admin, page, unique(info, "Helpdesk"), ["email", "logs"]);
+    await page.goto("/admin");
+    await expect(serverNav(page).getByRole("link")).toHaveText(["Users", "Logs", "About"]);
+    await audit(page, "the Server menu of two areas", { path: `/state/screens/settings-areas/server-menu-${info.project.name}.png`, fullPage: false });
   } finally {
     await admin.close();
   }
