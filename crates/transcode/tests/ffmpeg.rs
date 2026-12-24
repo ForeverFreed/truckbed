@@ -222,6 +222,7 @@ fn packet_pts(stream: &str, init: &Path, segment: &Path) -> Vec<f64> {
 }
 
 /// How many video frames a served segment holds.
+#[cfg(unix)]
 fn frames(init: &Path, segment: &Path) -> usize {
     video_pts(init, segment).len()
 }
