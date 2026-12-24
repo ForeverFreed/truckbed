@@ -15,12 +15,42 @@ use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher};
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 use crate::manager::LibraryManager;
 
 /// Quiet period after the last change before a scan starts, so copying a season of
 /// episodes triggers one scan, not hundreds.
 const DEBOUNCE: Duration = Duration::from_secs(15);
+
+/// How long after the first change a scan starts at the latest, so a folder that something
+/// writes into without a pause is scanned meanwhile.
+const MAX_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// The changes in a library that no scan has started for.
+#[derive(Debug, Clone, Copy)]
+struct Changes {
+    first: Instant,
+    last: Instant,
+}
+
+impl Changes {
+    /// Notes a change at `now` in the library `id`.
+    fn note(pending: &mut HashMap<i64, Changes>, id: i64, now: Instant) {
+        pending
+            .entry(id)
+            .and_modify(|changes| changes.last = now)
+            .or_insert(Changes {
+                first: now,
+                last: now,
+            });
+    }
+
+    /// When the scan starts.
+    fn due(&self) -> Instant {
+        (self.last + DEBOUNCE).min(self.first + MAX_WAIT)
+    }
+}
 
 /// Each library's id and folders.
 type Libraries = Vec<(i64, Vec<String>)>;
@@ -52,9 +82,9 @@ impl LibraryWatcher {
         let roots: Arc<Mutex<Roots>> = Default::default();
         let lookup = roots.clone();
         tokio::spawn(async move {
-            let mut pending: HashMap<i64, tokio::time::Instant> = HashMap::new();
+            let mut pending: HashMap<i64, Changes> = HashMap::new();
             loop {
-                let next_due = pending.values().min().copied();
+                let next_due = pending.values().map(Changes::due).min();
                 tokio::select! {
                     changed = rx.recv() => {
                         let Some(path) = changed else { break };
@@ -66,7 +96,7 @@ impl LibraryWatcher {
                             .max_by_key(|(root, _)| root.as_os_str().len())
                             .map(|(_, id)| *id);
                         if let Some(id) = library {
-                            pending.insert(id, tokio::time::Instant::now() + DEBOUNCE);
+                            Changes::note(&mut pending, id, Instant::now());
                         }
                     }
                     () = async {
@@ -75,8 +105,8 @@ impl LibraryWatcher {
                             None => std::future::pending().await,
                         }
                     } => {
-                        let now = tokio::time::Instant::now();
-                        let due: Vec<i64> = pending.iter().filter(|(_, t)| **t <= now).map(|(id, _)| *id).collect();
+                        let now = Instant::now();
+                        let due: Vec<i64> = pending.iter().filter(|(_, c)| c.due() <= now).map(|(id, _)| *id).collect();
                         for id in due {
                             pending.remove(&id);
                             tracing::info!(library_id = id, "files changed; scanning");
@@ -231,6 +261,31 @@ mod tests {
                 vec![(2, vec!["/b".to_owned()])]
             ]
         );
+    }
+
+    #[test]
+    fn a_scan_waits_for_quiet_but_not_forever() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut pending = HashMap::new();
+        Changes::note(&mut pending, 1, at(0));
+        assert_eq!(pending[&1].due(), at(15));
+        // A season being copied: the scan waits for the last episode.
+        for second in 1..=60 {
+            Changes::note(&mut pending, 1, at(second));
+        }
+        assert_eq!(pending[&1].due(), at(75));
+        // Something that never stops writing.
+        for second in 61..=400 {
+            Changes::note(&mut pending, 1, at(second));
+        }
+        assert_eq!(pending[&1].due(), at(300));
+        // Another library has a wait of its own, and so does this one after its scan.
+        Changes::note(&mut pending, 2, at(290));
+        assert_eq!(pending[&2].due(), at(305));
+        pending.remove(&1);
+        Changes::note(&mut pending, 1, at(401));
+        assert_eq!(pending[&1].due(), at(416));
     }
 
     #[tokio::test]
