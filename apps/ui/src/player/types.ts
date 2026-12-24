@@ -78,8 +78,9 @@ export interface Player {
   /**
    * After a `network` error: carry on loading the same source, keeping what's buffered, so a
    * short outage passes unnoticed while the buffer plays. Fails with another `error` event.
-   * Optional: an engine without it is taken to have stopped at the error, so the player
-   * screen starts the source again straight away.
+   * Optional, and an engine may have it for some sources only: without it at the error, the
+   * engine is taken to have stopped there, so the player screen starts the source again
+   * straight away.
    */
   retry?(): void;
   /**

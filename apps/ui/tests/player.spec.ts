@@ -414,6 +414,59 @@ test("leaving the player stops the browser loading the file it played directly",
   await expect.poll(video).toEqual({ src: null, tracks: 0, network: 0 });
 });
 
+test("a file whose download breaks off starts again, though some of it is still buffered", async ({ page }) => {
+  const movie = await setUp(page, "player-direct-network");
+  // Direct play of a file the browser never gets; the element's side of the failure is made up below.
+  let starts = 0;
+  await page.route("**/api/v1/items/*/playback", async (route) => {
+    starts++;
+    const res = await route.fetch();
+    expect(res.status()).toBe(200);
+    await route.fulfill({ status: 200, json: { ...((await res.json()) as object), mode: "direct", url: `/direct-network/movie-${starts}.mp4` } });
+  });
+  await page.route("**/direct-network/**", () => {});
+  await openPlayer(page, movie);
+  const src = () => page.evaluate(() => document.querySelector("video")?.getAttribute("src") ?? "");
+  await expect.poll(src).toContain("/direct-network/movie-1.mp4");
+  // As a browser leaves it: 12 s in with 8 s of buffer, the network error set, and no more loading.
+  await page.evaluate(() => {
+    const video = document.querySelector("video")!;
+    const now = (values: Record<string, unknown>) => {
+      for (const [name, value] of Object.entries(values)) Object.defineProperty(video, name, { configurable: true, get: () => value });
+    };
+    now({ error: { code: 2, message: "" }, currentTime: 12, duration: 60, paused: false, readyState: 4, buffered: { length: 1, start: () => 0, end: () => 20 } });
+    video.dispatchEvent(new Event("error"));
+  });
+  await expect(page.getByRole("status").filter({ hasText: "Lost connection to the server" })).toContainText("Retrying, 1 of 3");
+  await expect.poll(src).toContain("/direct-network/movie-2.mp4");
+  await leavePlayer(page);
+});
+
+test("an engine that stopped at a lost connection isn't waited for because it has buffer left", async ({ page }) => {
+  const movie = await setUp(page, "player-quiet-limit");
+  await installDirectShell(page);
+  await playDirect(page, movie);
+  const status = page.getByRole("status").filter({ hasText: "Lost connection to the server" });
+  type Engine = { __fakePlayer: { fail(kind: string): void; retry(): void }; __retries: number };
+  // Its retry does nothing, and its position stays where it is, playing or not.
+  await page.evaluate(() => {
+    const w = window as unknown as Engine;
+    w.__retries = 0;
+    w.__fakePlayer.retry = () => void w.__retries++;
+  });
+  // Paused, a position that stays says nothing: the engine is asked to carry on, quietly.
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Engine).__fakePlayer.fail("network"));
+  await expect.poll(() => page.evaluate(() => (window as unknown as Engine).__retries), { timeout: 15_000 }).toBeGreaterThan(2);
+  await expect(status).toHaveCount(0);
+  // Playing, it should have moved by the next time it is asked.
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(status).toContainText("Retrying, 1 of 3", { timeout: 10_000 });
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(2);
+  await expect(status).toHaveCount(0);
+  await leavePlayer(page);
+});
+
 /** Makes `SourceBuffer.appendBuffer` throw: on the first Media Source's buffers (`first`), or on all of them. */
 function failAppends(which: string) {
   const failing = new WeakSet<SourceBuffer>();

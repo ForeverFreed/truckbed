@@ -44,7 +44,8 @@ export function useReconnect({
   const connectionLost = (detail?: string) => {
     if (detail) lostDetail.current = detail;
     if (!reconnect) {
-      // An engine that can't carry on loading has stopped at the error: its buffer is no use.
+      // An engine that can't carry on loading (a file in the browser's own player) has stopped at
+      // the error: its buffer is no use.
       setReconnect(player?.retry && canKeepPlaying(player) ? 0 : 1);
     } else if (reconnect < RECONNECT_ATTEMPTS) {
       setReconnect(reconnect + 1);
@@ -66,17 +67,30 @@ export function useReconnect({
   };
 
   // Lost, but the buffer still plays: say nothing, keep asking the engine to carry on, and
-  // watch for the buffer growing again (back) or running out (time to show the retries).
+  // watch for the buffer growing again (back) or running out (time to show the retries). An
+  // engine that should be playing and hasn't moved since it was last asked has stopped, whatever
+  // it has buffered.
   useEffect(() => {
     if (reconnect !== 0 || !player) return;
     const mark = player.bufferedEnd;
+    /** Where it is while it plays; `null` while it needn't move. */
+    const playingAt = () => (player.paused || player.ended ? null : player.currentTime);
+    let asked = playingAt();
     const check = () => {
       if (!canKeepPlaying(player)) setReconnect(1);
       else if (!player.error && player.bufferedEnd > mark + 0.5) setReconnect(null);
+      else return false;
+      return true;
     };
     const off = player.on("state", check);
     const timer = window.setInterval(() => {
-      check();
+      if (check()) return;
+      const at = playingAt();
+      if (at !== null && at === asked) {
+        setReconnect(1);
+        return;
+      }
+      asked = at;
       player.retry?.();
     }, QUIET_RETRY_MS);
     return () => {
