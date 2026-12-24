@@ -9,7 +9,8 @@
 #      `alone` project (`*.alone.spec.ts`: tests that change the server for everyone) one test
 #      at a time. Both phases always run; the script fails if either did, and says which.
 # Runs inside the dev container (dev/truckbed ui-e2e, and from dev/scripts/check.sh). Needs the UI
-# built first. Screenshots land in /state/screens/e2e; each phase's failures (traces, error
+# built first; the server's license notices (dev/scripts/notices.sh) are added when missing.
+# Screenshots land in /state/screens/e2e; each phase's failures (traces, error
 # context) in /state/playwright-results and /state/playwright-results-alone, and its JSON
 # report in /state/playwright-report-<phase>.json.
 #
@@ -45,6 +46,9 @@ else
 fi
 
 [ -f apps/ui/dist/index.html ] || { echo "build the UI first (pnpm --filter @truckbed/ui build)" >&2; exit 1; }
+# The UI build empties dist and writes only the npm packages' license notices; About links to the
+# server's too, so they are written here when missing (after a quick check, say).
+[ -f apps/ui/dist/licenses/third-party-server.html ] || dev/scripts/notices.sh
 dev/scripts/gen-media.sh --ensure "$MEDIA"
 # The test plugin the plugins pages install (tests/plugins.alone.spec.ts), built by dev/scripts/plugins.sh.
 export E2E_PROBE_PLUGIN="${E2E_PROBE_PLUGIN:-${CARGO_TARGET_DIR:-target}/plugins/wasm32-wasip2/release/truckbed_plugin_probe.wasm}"
