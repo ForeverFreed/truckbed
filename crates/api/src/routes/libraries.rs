@@ -3,8 +3,7 @@
 
 use std::path::PathBuf;
 
-use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
 use truckbed_core::model::Permission;
@@ -18,6 +17,7 @@ use crate::dto::{
     TaskPhase, UpdateLibraryRequest,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
 
 /// Libraries the signed-in user can see.

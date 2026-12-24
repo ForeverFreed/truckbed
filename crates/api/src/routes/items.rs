@@ -2,10 +2,8 @@
 
 use std::path::{Path as FsPath, PathBuf};
 
-use axum::Json;
 use axum::body::Body;
-use axum::extract::rejection::{JsonRejection, QueryRejection};
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tower::ServiceExt;
@@ -23,6 +21,7 @@ use crate::dto::{
     SortField, SortOrder, StopReason, StreamParams, UserDataDto, file_details_hidden, summaries,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageLibraries};
 
 /// Loads an item the user may see, or 404 (also for items in libraries they can't access,
@@ -437,9 +436,8 @@ fn match_provider_ok(provider: &str) -> bool {
 pub async fn match_items(
     State(state): State<AppState>,
     current: CurrentUser,
-    req: Result<Json<MatchRequest>, JsonRejection>,
+    Json(req): Json<MatchRequest>,
 ) -> ApiResult<Json<MatchResult>> {
-    let Json(req) = req.map_err(|e| ApiError::bad_request(e.body_text()))?;
     if req.items.len() > MATCH_MAX_ITEMS {
         return Err(ApiError::bad_request(format!(
             "at most {MATCH_MAX_ITEMS} titles at once"
@@ -610,7 +608,7 @@ pub async fn stream(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<i64>,
-    params: Result<Query<StreamParams>, QueryRejection>,
+    params: ApiResult<Query<StreamParams>>,
     request: Request<Body>,
 ) -> ApiResult<Response> {
     let item = visible_item(&state, &current, id).await?;
@@ -619,7 +617,7 @@ pub async fn stream(
             "only movies and episodes can be played",
         ));
     }
-    let Query(params) = params.map_err(|e| ApiError::bad_request(e.body_text()))?;
+    let Query(params) = params?;
     // A converted or repackaged playback doesn't open the original: it may be converted to
     // fit the remote bitrate limit.
     let playback = state

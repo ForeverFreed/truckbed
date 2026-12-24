@@ -10,9 +10,9 @@
 //! * errors are `{ "code": "...", "message": "..." }` ([`ApiErrorBody`]) with a matching status;
 //! * authentication: see [`state::CurrentUser`].
 
+use axum::Router;
 use axum::extract::State;
 use axum::routing::any;
-use axum::{Json, Router};
 use truckbed_core::{ApiErrorBody, Health, HealthStatus, ServerInfo};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -24,6 +24,7 @@ pub mod branding;
 pub mod dto;
 pub mod emails;
 pub mod error;
+mod extract;
 mod images;
 pub mod playbacks;
 pub mod routes;
@@ -33,6 +34,7 @@ pub mod stream_tokens;
 pub use error::{ApiError, ApiResult};
 pub use state::{AppState, AppStateInner, AuthConfig, Lifecycle};
 
+use extract::Json;
 use routes::{
     account, auth, history, invites, items, libraries, logo, metrics, notifications, playback,
     playlists, plugins, roles, security, series, settings, system, themes, users, views,

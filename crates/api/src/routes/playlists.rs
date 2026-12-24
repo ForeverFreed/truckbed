@@ -2,8 +2,7 @@
 //! episodes. Only the account that made a playlist sees it. A role without playlists gets 403
 //! from every route here; its accounts' playlists stay stored.
 
-use axum::Json;
-use axum::extract::{FromRef, FromRequestParts, Path, State};
+use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use truckbed_db::playlists;
@@ -14,6 +13,7 @@ use crate::dto::{
     PlaylistEntryDto, PlaylistRequest,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, CurrentUser};
 
 const MAX_NAME: usize = 80;

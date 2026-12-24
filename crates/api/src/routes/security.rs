@@ -1,8 +1,7 @@
 //! Your own sign-in security: authenticator app with recovery codes, passkeys;
 //! and the reset for someone who lost theirs.
 
-use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,6 +15,7 @@ use utoipa::ToSchema;
 use super::account::{CEREMONY_TTL, PasskeyChallenge, relying_party, stored_passkeys, too_many};
 use crate::accounts::Pending;
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, CurrentUser, ManageUsers};
 
 #[derive(Debug, Deserialize, ToSchema)]

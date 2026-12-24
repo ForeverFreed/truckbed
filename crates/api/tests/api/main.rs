@@ -8,6 +8,7 @@ mod account_emails;
 mod accounts;
 mod auth;
 mod branding;
+mod contract;
 mod direct_play;
 mod flows;
 mod history;

@@ -1,9 +1,7 @@
 //! User management (the `manage_users` permission), and each user's own profile,
 //! preferences and devices.
 
-use axum::Json;
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
@@ -21,6 +19,7 @@ use crate::dto::{
 };
 use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Bytes, Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageUsers};
 
 /// A display name from a request: blank means "not given"; anything else must pass
@@ -654,7 +653,7 @@ fn avatar_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
 pub async fn put_avatar(
     State(state): State<AppState>,
     current: CurrentUser,
-    body: Bytes,
+    Bytes(body): Bytes,
 ) -> ApiResult<Json<UserDto>> {
     let jpeg = tokio::task::spawn_blocking(move || avatar_jpeg(&body))
         .await

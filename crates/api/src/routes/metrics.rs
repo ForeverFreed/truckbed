@@ -1,15 +1,14 @@
 //! System metrics: the server's CPU, memory, GPU and bandwidth use over a time range (the
 //! `manage_settings` permission), for Server → Metrics.
 
-use axum::Json;
-use axum::extract::rejection::QueryRejection;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use truckbed_db::metrics::{Bucket, Metric};
 use truckbed_metrics::MetricSources;
 use utoipa::{IntoParams, ToSchema};
 
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Query};
 use crate::state::{AppState, ManageSettings};
 
 /// A range has at most about this many points: buckets are made long enough.
@@ -130,7 +129,7 @@ pub fn step_seconds(range: MetricsRange, sample_seconds: u32) -> i64 {
 pub async fn metrics(
     State(state): State<AppState>,
     _manager: ManageSettings,
-    params: Result<Query<MetricsParams>, QueryRejection>,
+    params: ApiResult<Query<MetricsParams>>,
 ) -> ApiResult<Json<MetricsReport>> {
     let Query(params) =
         params.map_err(|_| ApiError::bad_request("range must be hour, day, week or month"))?;

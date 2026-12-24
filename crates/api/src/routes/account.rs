@@ -6,8 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::Extension;
-use axum::Json;
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rand::RngExt;
@@ -30,6 +29,7 @@ use crate::accounts::Pending;
 use crate::dto::LoginResponse;
 use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, CurrentUser, ManageSettings};
 
 /// Quick-connect codes work this long.

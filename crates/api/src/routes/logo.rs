@@ -2,7 +2,7 @@
 //! served to anyone, since the sign-in page shows it.
 
 use axum::body::Body;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -11,6 +11,7 @@ use utoipa::IntoParams;
 
 use crate::branding::{MAX_LOGO_BYTES, logo_png};
 use crate::error::{ApiError, ApiResult};
+use crate::extract::Query;
 use crate::state::{AppState, ManageSettings};
 
 /// Sets the server's logo, shown instead of TruckBed's mark in the app and on the sign-in

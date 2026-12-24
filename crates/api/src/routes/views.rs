@@ -1,12 +1,12 @@
 //! Smart views (DESIGN.md §10): saved library views, listed in their owner's sidebar.
 
-use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use truckbed_db::views;
 
 use crate::dto::{SavedQuery, SmartViewDto, SmartViewRequest};
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, CurrentUser};
 
 const MAX_NAME: usize = 80;

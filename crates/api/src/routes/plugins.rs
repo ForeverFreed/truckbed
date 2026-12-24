@@ -5,9 +5,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use axum::Json;
-use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::body::Body;
+use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -23,6 +22,7 @@ use utoipa::ToSchema;
 
 use super::settings::{check_if_match, record_changes, reject_env_overrides};
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Bytes, Json, Path};
 use crate::state::{AppState, CurrentUser, ManagePlugins};
 use truckbed_db::audit::AuditAction;
 
@@ -429,7 +429,7 @@ pub async fn list_plugins(
 pub async fn install_plugin(
     State(state): State<AppState>,
     ManagePlugins(user): ManagePlugins,
-    body: Bytes,
+    Bytes(body): Bytes,
 ) -> ApiResult<(StatusCode, Json<PluginDto>)> {
     let host = host(&state)?;
     let info = host.install(body.to_vec()).await.map_err(plugin_error)?;

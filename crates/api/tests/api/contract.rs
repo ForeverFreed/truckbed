@@ -1,0 +1,334 @@
+//! The errors every route has in common, checked against the contract: the tests walk the
+//! operations of the OpenAPI document, so a route added to the router is covered with it.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::sync::LazyLock;
+
+use axum::body::Body;
+use axum::http::{Method, StatusCode, header};
+use serde_json::{Value, json};
+
+use crate::common::{Harness, Resp, movie, role, user};
+
+/// The contract, as `openapi.json` holds it.
+static DOCUMENT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::to_value(truckbed_api::openapi()).unwrap());
+
+struct Operation {
+    method: Method,
+    /// The path with its parameters in braces.
+    path: &'static str,
+    spec: &'static Value,
+}
+
+/// Every operation of the contract.
+static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
+    let mut operations = Vec::new();
+    for (path, methods) in DOCUMENT["paths"].as_object().unwrap() {
+        for (method, spec) in methods.as_object().unwrap() {
+            operations.push(Operation {
+                method: Method::from_bytes(method.to_uppercase().as_bytes()).unwrap(),
+                path,
+                spec,
+            });
+        }
+    }
+    operations
+});
+
+impl Operation {
+    fn name(&self) -> String {
+        format!("{} {}", self.method, self.path)
+    }
+
+    /// Its parameters in `place` (`path`, `query`), each with its schema.
+    fn params(&self, place: &str) -> Vec<(&'static str, &'static Value)> {
+        let params = self.spec["parameters"].as_array();
+        params
+            .into_iter()
+            .flatten()
+            .filter(|p| p["in"] == place)
+            .map(|p| (p["name"].as_str().unwrap(), resolved(&p["schema"])))
+            .collect()
+    }
+
+    /// The schema of its JSON body, if it takes one.
+    fn json_body(&self) -> Option<&'static Value> {
+        self.spec["requestBody"]["content"]
+            .get("application/json")
+            .map(|c| &c["schema"])
+    }
+
+    /// It takes a body that isn't JSON: a file as it is.
+    fn raw_body(&self) -> bool {
+        self.spec.get("requestBody").is_some() && self.json_body().is_none()
+    }
+
+    /// Its path with `value` for the parameter `name` and, for the others, one that names
+    /// something in the walk's server or could.
+    fn uri(&self, name: &str, value: &str) -> String {
+        let mut uri = self.path.to_owned();
+        for (param, schema) in self.params("path") {
+            let value = if param == name {
+                value.to_owned()
+            } else {
+                text_of(&example(schema))
+            };
+            uri = uri.replace(&format!("{{{param}}}"), &value);
+        }
+        uri
+    }
+}
+
+/// A schema, with a reference followed.
+fn resolved(schema: &'static Value) -> &'static Value {
+    match schema["$ref"].as_str() {
+        Some(reference) => resolved(DOCUMENT.pointer(&reference[1..]).unwrap()),
+        None => schema,
+    }
+}
+
+/// The smallest value a schema takes: only the required fields, the first choice, 1 for a
+/// number (the id of the first thing made) and "x" for a text.
+fn example(schema: &'static Value) -> Value {
+    let schema = resolved(schema);
+    for choices in ["oneOf", "anyOf", "allOf"] {
+        if let Some(choices) = schema[choices].as_array() {
+            return example(&choices[0]);
+        }
+    }
+    if let Some(values) = schema["enum"].as_array() {
+        return values[0].clone();
+    }
+    let kind = match &schema["type"] {
+        Value::Array(kinds) => &kinds[0],
+        kind => kind,
+    };
+    match kind.as_str().unwrap_or_default() {
+        "integer" | "number" => json!(1),
+        "boolean" => json!(false),
+        "string" => json!("x"),
+        "array" => json!([example(&schema["items"])]),
+        _ => {
+            let required = schema["required"].as_array();
+            let fields = required.into_iter().flatten().map(|name| {
+                let name = name.as_str().unwrap();
+                (name.to_owned(), example(&schema["properties"][name]))
+            });
+            Value::Object(fields.collect())
+        }
+    }
+}
+
+fn text_of(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
+}
+
+/// What is wrong with an answer that must be this error in the API's error body; `None` when
+/// nothing is.
+fn wrong(r: &Resp, status: StatusCode, code: &str) -> Option<String> {
+    let json = r
+        .headers
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|t| t == "application/json");
+    let body: Value = serde_json::from_slice(&r.body).unwrap_or_default();
+    let message = body["message"].as_str().unwrap_or_default();
+    let right = r.status == status && json && body["code"] == code && !message.is_empty();
+    (!right).then(|| {
+        let text: String = r.text().chars().take(160).collect();
+        format!("wanted {status} `{code}`, got {} {text:?}", r.status)
+    })
+}
+
+/// The operations [`requests_no_handler_can_read_get_the_error_body`] sends nothing to, each
+/// with the reason.
+const NOT_WALKED: [(&str, &str); 5] = {
+    const PLUGIN: &str = "a plugin's own route: it takes every method, any query and any body; \
+         its size limit needs a running plugin and is checked in `plugins.rs`";
+    [
+        ("DELETE /api/v1/plugins/{id}/http/{path}", PLUGIN),
+        ("GET /api/v1/plugins/{id}/http/{path}", PLUGIN),
+        ("PATCH /api/v1/plugins/{id}/http/{path}", PLUGIN),
+        ("POST /api/v1/plugins/{id}/http/{path}", PLUGIN),
+        ("PUT /api/v1/plugins/{id}/http/{path}", PLUGIN),
+    ]
+};
+
+/// The largest body an operation takes, and the code of its answer to a larger one.
+fn body_limit(operation: &Operation) -> (usize, &'static str) {
+    match operation.name().as_str() {
+        "PUT /api/v1/system/logo" => (truckbed_api::branding::MAX_LOGO_BYTES, "logo_too_large"),
+        "POST /api/v1/plugins" => (truckbed_plugin_host::MAX_PLUGIN_BYTES, "payload_too_large"),
+        // axum's default.
+        _ => (2 << 20, "payload_too_large"),
+    }
+}
+
+/// A body, query or path the server can't read is answered with the API's error body
+/// on every route, and never with 422.
+#[tokio::test]
+async fn requests_no_handler_can_read_get_the_error_body() {
+    const JSON: &[(&str, &str)] = &[("content-type", "application/json")];
+    const TEXT: &[(&str, &str)] = &[("content-type", "text/plain")];
+    const NO_SUCH_ID: &str = "999999999";
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let auth = Some(admin.as_str());
+    // The ids an `example` holds name something: user, library and item 1.
+    assert_eq!(movie(&h, "Heat").await, (1, 1));
+
+    let mut failures = String::new();
+    let mut failing = BTreeSet::new();
+    let mut skipped = Vec::new();
+    for operation in OPERATIONS.iter() {
+        let name = operation.name();
+        if NOT_WALKED.iter().any(|(skip, _)| *skip == name) {
+            skipped.push(name);
+            continue;
+        }
+        let mut report = |case: &str, problem: Option<String>| {
+            if let Some(problem) = problem {
+                writeln!(failures, "{name}, {case}: {problem}").unwrap();
+                failing.insert(name.clone());
+            }
+        };
+        let method = &operation.method;
+        let uri = operation.uri("", "");
+        let send = async |uri: &str, body: Vec<u8>, extra: &[(&str, &str)]| {
+            h.send_body(method.clone(), uri, auth, Body::from(body), extra)
+                .await
+        };
+
+        let body = operation
+            .json_body()
+            .map(|schema| example(schema).to_string());
+        if let Some(body) = &body {
+            for (case, body) in [
+                ("malformed JSON", "{\"a\":"),
+                ("an array", "[]"),
+                ("no body", ""),
+            ] {
+                let r = send(&uri, body.into(), JSON).await;
+                report(case, wrong(&r, StatusCode::BAD_REQUEST, "bad_request"));
+            }
+            let r = send(&uri, body.clone().into(), TEXT).await;
+            let status = StatusCode::UNSUPPORTED_MEDIA_TYPE;
+            report(
+                "JSON as text/plain",
+                wrong(&r, status, "unsupported_media_type"),
+            );
+        }
+        if body.is_some() || operation.raw_body() {
+            let (limit, code) = body_limit(operation);
+            let r = send(&uri, vec![b' '; limit + 1], JSON).await;
+            report(
+                "a body over the limit",
+                wrong(&r, StatusCode::PAYLOAD_TOO_LARGE, code),
+            );
+            let r = send(&uri, vec![b' '; limit], JSON).await;
+            let refused = r.status == StatusCode::PAYLOAD_TOO_LARGE;
+            report("a body at the limit", refused.then(|| "refused".to_owned()));
+        }
+
+        for (param, schema) in operation.params("query") {
+            // Every text fits a text, but one given twice doesn't.
+            let query = if schema["type"] == "string" && schema.get("enum").is_none() {
+                format!("{param}=a&{param}=b")
+            } else {
+                format!("{param}=not-a-value")
+            };
+            let r = send(&format!("{uri}?{query}"), vec![], &[]).await;
+            report(&query, wrong(&r, StatusCode::BAD_REQUEST, "bad_request"));
+        }
+
+        for (param, schema) in operation.params("path") {
+            let body = || body.clone().unwrap_or_default().into_bytes();
+            let r = send(&operation.uri(param, "%FF"), body(), JSON).await;
+            report(
+                &format!("{param}=%FF"),
+                wrong(&r, StatusCode::NOT_FOUND, "not_found"),
+            );
+            // One that names nothing: an unused id, or a picture the item doesn't have.
+            let unknown = match (schema["type"].as_str(), schema.get("enum")) {
+                (_, Some(names)) => text_of(&names[0]),
+                (Some("integer"), None) => NO_SUCH_ID.to_owned(),
+                _ => continue,
+            };
+            let unread = send(&operation.uri(param, "abc"), body(), JSON).await;
+            let unknown = send(&operation.uri(param, &unknown), body(), JSON).await;
+            let problem = wrong(&unread, StatusCode::NOT_FOUND, "not_found").or_else(|| {
+                (unread.body != unknown.body).then(|| {
+                    format!(
+                        "{:?} but an unknown one {:?}",
+                        unread.text(),
+                        unknown.text()
+                    )
+                })
+            });
+            report(&format!("{param}=abc"), problem);
+        }
+    }
+    let not_walked: Vec<_> = NOT_WALKED
+        .iter()
+        .map(|(name, _)| (*name).to_owned())
+        .collect();
+    skipped.sort();
+    assert_eq!(
+        skipped, not_walked,
+        "the list names operations the contract has"
+    );
+    assert!(
+        failures.is_empty(),
+        "{} of {} operations fail:\n{failures}",
+        failing.len(),
+        OPERATIONS.len(),
+    );
+}
+
+/// Who is asking is settled before what they sent is looked at: an unreadable path, query or
+/// body tells a caller who may not use the route nothing.
+#[tokio::test]
+async fn an_unreadable_request_is_refused_for_who_sent_it_first() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let nothing = role(
+        &h,
+        &admin,
+        json!({"name": "Nothing", "allLibraries": true, "playlists": false}),
+    )
+    .await;
+    let (_, sam) = user(&h, &admin, "sam", json!({"roleId": nothing})).await;
+    let session = [
+        (Method::PUT, "/api/v1/auth/password"),
+        (Method::GET, "/api/v1/items/abc"),
+        (Method::GET, "/api/v1/items/latest?limit=x"),
+        (Method::PUT, "/api/v1/me/avatar"),
+    ];
+    let role = [
+        // A permission, playlists.
+        (Method::POST, "/api/v1/roles"),
+        (Method::DELETE, "/api/v1/roles/abc"),
+        (Method::GET, "/api/v1/system/logs?limit=x"),
+        (Method::POST, "/api/v1/plugins"),
+        (Method::POST, "/api/v1/playlists"),
+    ];
+    let send = async |method: &Method, uri: &str, auth: Option<&str>| {
+        let extra = [("content-type", "application/json")];
+        // Not JSON, and over every limit but a plugin's.
+        let body = Body::from(vec![b'{'; (2 << 20) + 1]);
+        h.send_body(method.clone(), uri, auth, body, &extra).await
+    };
+    for (method, uri) in session.iter().chain(&role) {
+        let r = send(method, uri, None).await;
+        let problem = wrong(&r, StatusCode::UNAUTHORIZED, "unauthorized");
+        assert_eq!(problem, None, "{method} {uri}, signed out");
+    }
+    for (method, uri) in &role {
+        let r = send(method, uri, Some(&sam)).await;
+        let problem = wrong(&r, StatusCode::FORBIDDEN, "forbidden");
+        assert_eq!(problem, None, "{method} {uri}, without the permission");
+    }
+}

@@ -6,8 +6,7 @@
 //! history, or removing one entry, also resets the watched marks and resume positions it
 //! covers.
 
-use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use truckbed_core::events::Event;
@@ -18,6 +17,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::users::within_reach;
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path, Query};
 use crate::state::{AppState, CurrentUser, ManageUsers};
 
 /// The most entries one page of a history holds.

@@ -3,7 +3,6 @@
 use std::net::SocketAddr;
 
 use axum::Extension;
-use axum::Json;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -21,6 +20,7 @@ use crate::dto::{
     ChangePasswordRequest, LoginRequest, LoginResponse, SetupRequest, SetupStatus, UserDto,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::Json;
 use crate::state::{AppState, CurrentUser, SESSION_COOKIE};
 
 /// How long a password sign-in waits for its second step.

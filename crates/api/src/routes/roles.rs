@@ -2,8 +2,7 @@
 //! has one. Nobody can make, change or hand out a role with a permission they don't hold
 //! themselves.
 
-use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, LibraryAccess, Permissions, Role as LegacyRole};
@@ -12,6 +11,7 @@ use truckbed_db::roles::{self, NewRole, Role, RoleRef, RoleUpdate};
 
 use crate::dto::{CreateRoleRequest, RoleDto, UpdateRoleRequest};
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, ManageUsers};
 
 /// A role's name from a request: trimmed, 1-64 characters, on one line.

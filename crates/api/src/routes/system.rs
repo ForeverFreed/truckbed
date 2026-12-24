@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use futures::Stream;
 use serde::Deserialize;
@@ -25,6 +24,7 @@ use utoipa::IntoParams;
 
 use crate::dto::{LogParams, Problem, Severity};
 use crate::error::ApiResult;
+use crate::extract::{Json, Query};
 use crate::routes::{libraries, playback};
 use crate::state::{AppState, CurrentUser, ManageSettings};
 

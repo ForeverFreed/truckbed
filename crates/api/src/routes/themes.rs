@@ -1,8 +1,7 @@
 //! Themes: the built-in and custom themes, the server's theme, and the theme each person
 //! sees. Custom themes and the server's theme need the `manage_settings` permission.
 
-use axum::Json;
-use axum::extract::{FromRef, FromRequestParts, Path, State};
+use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use truckbed_core::events::Event;
@@ -16,6 +15,7 @@ use crate::dto::{
     UpdateThemeRequest, UserPreferences,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, CurrentUser, ManageSettings};
 
 /// The signed-in user, or nobody: for routes that also answer signed-out clients.

@@ -1,9 +1,6 @@
 //! Series-level playback choices and next-episode selection.
 
-use axum::{
-    Json,
-    extract::{Path, State},
-};
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use truckbed_core::model::ItemKind;
 use truckbed_db::{items, series};
@@ -13,6 +10,7 @@ use super::items::visible_item;
 use crate::{
     dto::ItemSummaryDto,
     error::{ApiError, ApiResult},
+    extract::{Json, Path},
     state::{AppState, CurrentUser},
 };
 

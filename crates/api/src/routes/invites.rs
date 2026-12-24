@@ -1,8 +1,7 @@
 //! Invite links (the `manage_users` permission): create, list, revoke. The person invited opens
 //! `/signup?invite=<token>` and creates their own account.
 
-use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use truckbed_auth::mail::OutgoingEmail;
@@ -13,6 +12,7 @@ use truckbed_db::roles::{self, Role};
 use utoipa::ToSchema;
 
 use crate::error::{ApiError, ApiResult};
+use crate::extract::{Json, Path};
 use crate::state::{AppState, ManageUsers};
 
 #[derive(Debug, Serialize, ToSchema)]
