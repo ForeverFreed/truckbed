@@ -5,7 +5,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use crate::common::{Harness, direct, movie, role, start, user};
+use crate::common::{Harness, movie, role, start, user};
 use crate::direct_play::{CONTENT, film_on_disk};
 
 /// The owner, another account like it, and one that manages users.
@@ -168,7 +168,7 @@ async fn with_idle_ffmpeg() -> (Harness, tempfile::TempDir) {
 /// Starts converting `item` (taking over from `replaces`) and returns the session.
 #[cfg(unix)]
 async fn convert(h: &Harness, token: &str, item: i64, replaces: Option<&str>) -> String {
-    let mut body = direct();
+    let mut body = crate::common::direct();
     body["forceTranscode"] = json!(true);
     if let Some(old) = replaces {
         body["replacesSession"] = json!(old);
