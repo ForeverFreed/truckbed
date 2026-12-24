@@ -24,6 +24,8 @@ Four plugins come with the source, in [`plugin-api/examples`](../plugin-api/exam
 
 A new plugin starts **off**. Turning it on shows what it asks for (which hosts it may contact, whether it stores data, which events it sees, whether it answers requests and at which addresses, what it adds to the app, and whether it brings scripts, with a warning), and enabling it approves exactly that list. When an update asks for anything beyond what was approved, the plugin stops until an admin approves the new list; an update that asks for nothing new keeps running. An update that starts to answer requests (a plugin installed before it had routes, or before the server knew about routes) counts as asking for more. Changing the list of routes of a plugin already approved to answer requests doesn't. In the same way, an update that starts to add slots or pages, or starts to bring scripts, waits for approval; one that changes the slots or pages of a plugin already approved to add to the app doesn't.
 
+Installing, updating or removing a plugin leaves the others running, with their state in memory and the events waiting for them. So does Rescan for every plugin whose file is the same.
+
 Removing a plugin deletes its file, its stored data and its approval. Its settings stay in `truckbed.toml` until removed there.
 
 A plugin that crashes (a panic, running out of time or memory) is restarted on its next call. After three crashes in a row it's turned off, and the dashboard shows the last error.
@@ -115,7 +117,7 @@ Property names are `snake_case`. Anything else in the schema is refused when the
 
 ## Events
 
-Subscribing to an event means it's delivered to `on-event` with its kind and a JSON payload. Kinds are `snake_case`; the payload's keys are `camelCase`, like the HTTP API's. Each plugin gets its events one at a time, in order; if a plugin falls more than 256 events behind, newer ones are dropped for it (and logged).
+Subscribing to an event means it's delivered to `on-event` with its kind and a JSON payload. Kinds are `snake_case`; the payload's keys are `camelCase`, like the HTTP API's. Each plugin gets its events one at a time, in order; if a plugin falls more than 256 events behind, newer ones are dropped for it (and logged). An update takes over the events still waiting; the ones waiting when a plugin is turned off or removed are dropped (and logged).
 
 | Kind | Fields |
 |---|---|

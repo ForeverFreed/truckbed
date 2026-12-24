@@ -254,6 +254,15 @@ async fn a_switch_during_a_rescan_stays() {
     let info = during_a_rescan(&f, "legacy", f.host.disable("probe")).await;
     assert_eq!(info.unwrap().state, PluginState::Disabled);
     assert_eq!(state().await, (PluginState::Disabled, false), "turned off");
+
+    f.host.enable("probe", asked()).await.unwrap();
+    during_a_rescan(&f, "legacy", async {
+        for _ in 0..3 {
+            f.host.run_task("probe", "panic").await.unwrap_err();
+        }
+    })
+    .await;
+    assert_eq!(state().await, (PluginState::Disabled, false), "crashed");
 }
 
 #[tokio::test]
@@ -426,6 +435,161 @@ async fn counting_server() -> (String, Arc<AtomicUsize>) {
         }
     });
     (url, connections)
+}
+
+/// An HTTP server on 127.0.0.1 whose answers wait for the test, so a plugin that asks it
+/// stays in the middle of its call.
+struct HeldServer {
+    listener: tokio::net::TcpListener,
+    url: String,
+}
+
+/// A request [`HeldServer`] got and hasn't answered.
+struct Asked(tokio::net::TcpStream);
+
+impl HeldServer {
+    async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/held", listener.local_addr().unwrap());
+        Self { listener, url }
+    }
+
+    /// The next request, once all of it has arrived.
+    async fn asked(&self) -> Asked {
+        within("a request", async {
+            let (mut socket, _) = self.listener.accept().await.unwrap();
+            let mut received = Vec::new();
+            loop {
+                let text = String::from_utf8_lossy(&received).to_lowercase();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .map_or(0, |n| n.trim().parse().unwrap());
+                    if body.len() >= length {
+                        return Asked(socket);
+                    }
+                }
+                let n = socket.read_buf(&mut received).await.unwrap();
+                assert_ne!(n, 0, "the request ended early: {text}");
+            }
+        })
+        .await
+    }
+}
+
+impl Asked {
+    async fn answer(mut self) {
+        let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok";
+        self.0.write_all(answer).await.unwrap();
+    }
+}
+
+/// `future`'s output; fails the test when it takes longer than 10 seconds.
+async fn within<T>(what: &str, future: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(10), future)
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+}
+
+/// `legacy` as another version of itself.
+fn legacy_update() -> Vec<u8> {
+    let (old, new) = (br#""version": "1.0.0""#, br#""version": "1.0.1""#);
+    let mut bytes = plugin("legacy");
+    let at = bytes
+        .windows(old.len())
+        .position(|w| w == old)
+        .expect("the manifest is in the file as it is");
+    bytes[at..at + new.len()].copy_from_slice(new);
+    bytes
+}
+
+fn item_added(item_id: i64) -> Event {
+    Event::ItemAdded {
+        item_id,
+        library_id: 1,
+        kind: truckbed_core::model::ItemKind::Movie,
+    }
+}
+
+fn scan_finished() -> Event {
+    Event::LibraryScanFinished {
+        library_id: 1,
+        added: 1,
+        updated: 0,
+        removed: 0,
+        failed: 0,
+    }
+}
+
+/// Installing, updating and removing one plugin while another is in the middle of an event
+/// with a second one queued: the call finishes, the queued event arrives, and the plugin
+/// still has what it kept in memory.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn changing_one_plugin_leaves_the_others_running() {
+    let server = HeldServer::start().await;
+    let f = fixture(Limits::default()).await;
+    (f.settings.lock().unwrap()).insert("url".into(), Value::String(server.url.clone()));
+    f.host.install(plugin("probe")).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    f.host.run_task("probe", "counter").await.unwrap();
+
+    f.bus.publish(item_added(42));
+    let call = server.asked().await;
+    f.bus.publish(scan_finished());
+
+    let info = f.host.install(plugin("legacy")).await.unwrap();
+    assert_eq!(info.manifest.version, "1.0.0");
+    let info = f.host.install(legacy_update()).await.unwrap();
+    assert_eq!(info.manifest.version, "1.0.1");
+    f.host.rescan().await.unwrap();
+    f.host.remove("legacy").await.unwrap();
+    assert_eq!(f.host.list().await.len(), 1);
+
+    call.answer().await;
+    eventually(async || {
+        let kinds = stored(&f, "event_kinds").await?;
+        (kinds == "item_added library_scan_finished").then_some(())
+    })
+    .await;
+    f.host.run_task("probe", "counter").await.unwrap();
+    assert_eq!(stored(&f, "counter").await.as_deref(), Some("2"));
+    assert_eq!(f.host.info("probe").await.unwrap().error, None);
+}
+
+/// Uploading a plugin over the file another one was loaded from replaces that one.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn an_upload_replaces_what_its_file_held() {
+    let f = fixture(Limits::default()).await;
+    std::fs::write(f.host.dir().join("probe.wasm"), plugin("legacy")).unwrap();
+    f.host.rescan().await.unwrap();
+    assert_eq!(f.host.list().await[0].manifest.id, "legacy");
+    f.host.install(plugin("probe")).await.unwrap();
+    let list = f.host.list().await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].manifest.id, "probe");
+    let files = std::fs::read_dir(f.host.dir()).unwrap().count();
+    assert_eq!(files, 1, "no temporary file stays");
+}
+
+/// Removing a plugin that is in the folder twice loads the second file, as a new plugin.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn removing_a_plugin_leaves_its_second_file() {
+    let f = fixture(Limits::default()).await;
+    for name in ["a-probe.wasm", "b-probe.wasm"] {
+        std::fs::write(f.host.dir().join(name), plugin("probe")).unwrap();
+    }
+    f.host.rescan().await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    f.host.remove("probe").await.unwrap();
+    let list = f.host.list().await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].file, "b-probe.wasm");
+    assert_eq!(list[0].state, PluginState::Disabled);
+    assert!(f.host.broken().is_empty());
 }
 
 #[tokio::test]

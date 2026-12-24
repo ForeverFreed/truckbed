@@ -14,6 +14,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -211,6 +212,9 @@ impl Stamp {
     }
 }
 
+/// An event waiting for a plugin: its kind and its payload (JSON).
+type Queued = (String, Arc<String>);
+
 /// A plugin file that was read and compiled.
 struct Checked {
     /// The file's stamp from before it was read.
@@ -227,10 +231,12 @@ struct Loaded {
     /// One HTTP client for all its requests and downloads, built for `capabilities`.
     http: reqwest::Client,
     file: PathBuf,
-    size: u64,
+    /// The file's stamp when it was read: the plugin is loaded again only when it differs.
+    stamp: Stamp,
     status: Mutex<Status>,
     sandbox: tokio::sync::Mutex<Option<Sandbox>>,
-    events: mpsc::Sender<(String, Arc<String>)>,
+    /// Its event queue, when it provides `events`. An update takes the queue over.
+    events: Option<mpsc::Sender<Queued>>,
     bus: EventBus,
     /// [`Inner::changes`].
     changes: Arc<tokio::sync::Mutex<()>>,
@@ -245,6 +251,24 @@ struct Status {
     traps: u32,
     /// Since when its metadata lookups have done nothing but fail.
     lookups_failing_since: Option<Instant>,
+}
+
+/// What an admin approved, from the plugin's row.
+fn granted(row: &db::PluginRow) -> Capabilities {
+    serde_json::from_str(&row.granted).unwrap_or_default()
+}
+
+impl Status {
+    fn new(row: &db::PluginRow, settings: Result<Value, String>) -> Self {
+        Self {
+            enabled: row.enabled,
+            granted: granted(row),
+            settings,
+            error: row.last_error.clone(),
+            traps: 0,
+            lookups_failing_since: None,
+        }
+    }
 }
 
 impl Loaded {
@@ -263,6 +287,11 @@ impl Loaded {
 
     fn running(&self) -> bool {
         self.state() == PluginState::Enabled
+    }
+
+    /// Whether it runs and subscribed to events of this kind.
+    fn gets(&self, kind: &str) -> bool {
+        self.manifest.capabilities.events.contains(kind) && self.running()
     }
 
     /// What a new sandbox for this plugin may do: its manifest's capabilities (it only
@@ -316,25 +345,30 @@ impl PluginHost {
         &self.inner.dir
     }
 
-    /// Loads the plugins folder again (new, changed and removed files).
+    /// Loads the plugins folder again (new, changed and removed files). A plugin whose file is
+    /// the same keeps running; it restarts only when its settings or what the database says
+    /// about it changed.
     pub async fn rescan(&self) -> Result<(), PluginError> {
         self.inner.rescan().await
     }
 
     /// Installs (or updates) a plugin from an uploaded file. It starts disabled when new; an
-    /// update keeps running if it asks for nothing new.
+    /// update keeps running if it asks for nothing new. Other plugins aren't touched.
     pub async fn install(&self, bytes: Vec<u8>) -> Result<PluginInfo, PluginError> {
         if bytes.len() > MAX_PLUGIN_BYTES {
             return Err(too_large());
         }
-        let (manifest, _) = self.inner.inspect(&bytes).await?;
-        let id = manifest.id.clone();
+        let (manifest, component) = self.inner.inspect(&bytes).await?;
+        let (id, version) = (manifest.id.clone(), manifest.version.clone());
+        let target = self.inner.dir.join(format!("{id}.wasm"));
+        let tmp = self.inner.write_temporary(&id, &bytes).await?;
         {
-            let _guard = self.inner.changes.lock().await;
-            let target = self.inner.dir.join(format!("{id}.wasm"));
-            let tmp = self.inner.dir.join(format!(".{id}.wasm.tmp"));
-            tokio::fs::write(&tmp, &bytes).await?;
-            tokio::fs::rename(&tmp, &target).await?;
+            let _changes = self.inner.changes.lock().await;
+            if let Err(e) = tokio::fs::rename(&tmp, &target).await {
+                let _ = tokio::fs::remove_file(&tmp).await;
+                return Err(e.into());
+            }
+            let stamp = Stamp::of(&tokio::fs::metadata(&target).await?);
             // The same plugin under other file names (e.g. dropped into the folder).
             let mut old: Vec<PathBuf> = self
                 .loaded(&id)
@@ -350,9 +384,18 @@ impl PluginHost {
             for file in old.into_iter().filter(|f| *f != target) {
                 let _ = tokio::fs::remove_file(file).await;
             }
+            let plugin = (self.inner)
+                .load(&target, stamp, manifest, component)
+                .await?;
+            let file = file_name(&target);
+            (self.inner.broken.lock().expect("broken lock"))
+                .retain(|b| b.id.as_ref() != Some(&id) && b.file != file);
+            let mut plugins = self.inner.plugins.write().expect("plugins lock");
+            // The file may have held another plugin, which is gone with it.
+            plugins.retain(|_, p| p.file != target);
+            plugins.insert(id.clone(), plugin);
         }
-        self.inner.rescan().await?;
-        tracing::info!(plugin = id, version = manifest.version, "plugin installed");
+        tracing::info!(plugin = id, version, "plugin installed");
         self.info(&id).await
     }
 
@@ -400,7 +443,8 @@ impl PluginHost {
         self.info(id).await
     }
 
-    /// Removes the plugin's file, its storage and what was approved for it.
+    /// Removes the plugin's file, its storage and what was approved for it. Other plugins
+    /// aren't touched.
     pub async fn remove(&self, id: &str) -> Result<(), PluginError> {
         let changes = self.inner.changes.lock().await;
         let plugin = self.require(id)?;
@@ -413,9 +457,13 @@ impl PluginHost {
         for task in &plugin.manifest.tasks {
             meta::delete(&self.inner.db, &task_key(id, &task.name)).await?;
         }
-        drop(plugin);
+        (self.inner.plugins.write().expect("plugins lock")).remove(id);
+        // A second file with the same id takes its place, as a new plugin.
+        let second = self.broken().iter().any(|b| b.id.as_deref() == Some(id));
         drop(changes);
-        self.inner.rescan().await?;
+        if second {
+            self.inner.rescan().await?;
+        }
         tracing::info!(plugin = id, "plugin removed");
         Ok(())
     }
@@ -485,7 +533,7 @@ impl PluginHost {
             granted: status.granted,
             error,
             file: file_name(&plugin.file),
-            size: plugin.size,
+            size: plugin.stamp.size,
             installed_at: row.installed_at,
             updated_at: row.updated_at,
             task_runs,
@@ -661,12 +709,7 @@ impl PluginHost {
     }
 
     fn loaded(&self, id: &str) -> Option<Arc<Loaded>> {
-        self.inner
-            .plugins
-            .read()
-            .expect("plugins lock")
-            .get(id)
-            .cloned()
+        self.inner.loaded(id)
     }
 
     fn require(&self, id: &str) -> Result<Arc<Loaded>, PluginError> {
@@ -683,26 +726,53 @@ fn too_large() -> PluginError {
 }
 
 impl Inner {
+    fn loaded(&self, id: &str) -> Option<Arc<Loaded>> {
+        (self.plugins.read().expect("plugins lock"))
+            .get(id)
+            .cloned()
+    }
+
+    /// Writes an uploaded plugin into the folder, under a name no other upload has and no
+    /// rescan looks at.
+    async fn write_temporary(&self, id: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let name = format!(".{id}.wasm.{}.{n}.tmp", std::process::id());
+        let tmp = self.dir.join(name);
+        if let Err(e) = tokio::fs::write(&tmp, bytes).await {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(e);
+        }
+        Ok(tmp)
+    }
+
     /// Loads every `.wasm` in the folder. Reading and compiling take a while, so they happen
     /// without `changes`; what an admin switches meanwhile is in the database by the time the
-    /// plugins are put in place. A file that changed after it was read is read again.
-    async fn rescan(&self) -> Result<(), PluginError> {
+    /// plugins are put in place. A file that changed after it was read is read again; one
+    /// whose plugin is loaded already isn't read at all.
+    async fn rescan(self: &Arc<Self>) -> Result<(), PluginError> {
         let mut checked: HashMap<PathBuf, Checked> = HashMap::new();
         let mut passes = 0;
         loop {
-            let unread: Vec<(PathBuf, Stamp)> = {
-                let _changes = self.changes.lock().await;
-                let files = self.files().await?;
-                let unread: Vec<_> = files
-                    .iter()
-                    .filter(|(path, stamp)| checked.get(path).is_none_or(|c| c.stamp != *stamp))
-                    .cloned()
-                    .collect();
-                if unread.is_empty() || passes == SCAN_PASSES {
-                    return self.put_in_place(files, checked).await;
+            let changes = self.changes.lock().await;
+            let files = self.files().await?;
+            let unread: Vec<(PathBuf, Stamp)> = files
+                .iter()
+                .filter(|(path, stamp)| {
+                    self.unchanged(path, stamp).is_none()
+                        && checked.get(path).is_none_or(|c| c.stamp != *stamp)
+                })
+                .cloned()
+                .collect();
+            if unread.is_empty() || passes == SCAN_PASSES {
+                let restart = self.put_in_place(files, checked).await?;
+                drop(changes);
+                for plugin in restart {
+                    *plugin.sandbox.lock().await = None;
                 }
-                unread
-            };
+                return Ok(());
+            }
+            drop(changes);
             passes += 1;
             for (path, stamp) in unread {
                 let plugin = self.check(&path).await;
@@ -732,38 +802,67 @@ impl Inner {
         Ok(files)
     }
 
+    /// The plugin loaded from `path`, if the file is still the one it was loaded from.
+    fn unchanged(&self, path: &Path, stamp: &Stamp) -> Option<Arc<Loaded>> {
+        (self.plugins.read().expect("plugins lock"))
+            .values()
+            .find(|p| p.file == path && p.stamp == *stamp)
+            .cloned()
+    }
+
     /// Makes the plugins in `files` the loaded ones, each with what the database says about
-    /// it. Callers hold `changes`.
+    /// it. One whose file didn't change stays as it is, with its state in memory and its
+    /// events; the ones among them that have to restart are returned. Callers hold `changes`.
     async fn put_in_place(
-        &self,
+        self: &Arc<Self>,
         files: Vec<(PathBuf, Stamp)>,
         mut checked: HashMap<PathBuf, Checked>,
-    ) -> Result<(), PluginError> {
+    ) -> Result<Vec<Arc<Loaded>>, PluginError> {
+        enum Found {
+            Loaded(Arc<Loaded>),
+            Read(Box<Manifest>, Component),
+        }
         let mut loaded: BTreeMap<String, Arc<Loaded>> = BTreeMap::new();
         let mut broken = Vec::new();
+        let mut restart = Vec::new();
         for (path, stamp) in files {
             let file = file_name(&path);
-            let plugin = match checked.remove(&path) {
-                Some(c) if c.stamp == stamp => c.plugin,
+            let found = match (self.unchanged(&path, &stamp), checked.remove(&path)) {
+                (Some(plugin), _) => Ok(Found::Loaded(plugin)),
+                (None, Some(c)) if c.stamp == stamp => c
+                    .plugin
+                    .map(|(manifest, component)| Found::Read(manifest.into(), component)),
                 _ => Err(PluginError::Invalid(
                     "the file kept changing while it was read".into(),
                 )),
             };
-            let plugin = match plugin {
-                Ok((manifest, _)) if loaded.contains_key(&manifest.id) => {
-                    let first = file_name(&loaded[&manifest.id].file);
-                    broken.push(BrokenPlugin {
-                        file,
-                        error: format!(
-                            "another file ({first}) already has the plugin id `{}`",
-                            manifest.id
-                        ),
-                        id: Some(manifest.id),
-                    });
-                    continue;
+            let id = match &found {
+                Ok(Found::Loaded(plugin)) => Some(&plugin.manifest.id),
+                Ok(Found::Read(manifest, _)) => Some(&manifest.id),
+                Err(_) => None,
+            };
+            if let Some(id) = id
+                && let Some(first) = loaded.get(id)
+            {
+                broken.push(BrokenPlugin {
+                    file,
+                    id: Some(id.clone()),
+                    error: format!(
+                        "another file ({}) already has the plugin id `{id}`",
+                        file_name(&first.file)
+                    ),
+                });
+                continue;
+            }
+            let plugin = match found {
+                Ok(Found::Loaded(plugin)) => {
+                    if self.refresh(&plugin).await? {
+                        restart.push(plugin.clone());
+                    }
+                    Ok(plugin)
                 }
-                Ok((manifest, component)) => {
-                    self.load(&path, stamp.size, manifest, component).await
+                Ok(Found::Read(manifest, component)) => {
+                    self.load(&path, stamp, *manifest, component).await
                 }
                 Err(e) => Err(e),
             };
@@ -781,17 +880,29 @@ impl Inner {
                 }
             }
         }
-        for (id, plugin) in &loaded {
-            tracing::info!(
-                plugin = id,
-                version = plugin.manifest.version,
-                state = ?plugin.state(),
-                "plugin loaded"
-            );
-        }
         *self.plugins.write().expect("plugins lock") = loaded;
         *self.broken.lock().expect("broken lock") = broken;
-        Ok(())
+        Ok(restart)
+    }
+
+    /// Brings a loaded plugin up to what the database and its settings say. Returns whether
+    /// that changed anything, so it has to restart. Callers hold `changes`.
+    async fn refresh(&self, plugin: &Loaded) -> Result<bool, PluginError> {
+        let row = self.row(&plugin.manifest).await?;
+        let settings = self.resolve_settings(&plugin.manifest).await;
+        let granted = granted(&row);
+        let mut status = plugin.status.lock().expect("status lock");
+        if (status.enabled, &status.granted, &status.settings) == (row.enabled, &granted, &settings)
+        {
+            return Ok(false);
+        }
+        *status = Status::new(&row, settings);
+        Ok(true)
+    }
+
+    async fn row(&self, manifest: &Manifest) -> Result<db::PluginRow, PluginError> {
+        let json = serde_json::to_string(manifest).expect("manifest serializes");
+        Ok(db::upsert(&self.db, &manifest.id, &manifest.version, &json).await?)
     }
 
     /// Reads a plugin file and compiles it.
@@ -830,18 +941,16 @@ impl Inner {
         Ok((manifest, component))
     }
 
-    /// The plugin from the file at `path`, switched on or off as the database says. Callers
-    /// hold `changes`.
+    /// The plugin from the file at `path`, switched on or off as the database says. It takes
+    /// over the event queue of the version that is loaded. Callers hold `changes`.
     async fn load(
-        &self,
+        self: &Arc<Self>,
         path: &Path,
-        size: u64,
+        stamp: Stamp,
         manifest: Manifest,
         component: Component,
     ) -> Result<Arc<Loaded>, PluginError> {
-        let manifest_json = serde_json::to_string(&manifest).expect("manifest serializes");
-        let row = db::upsert(&self.db, &manifest.id, &manifest.version, &manifest_json).await?;
-        let granted: Capabilities = serde_json::from_str(&row.granted).unwrap_or_default();
+        let row = self.row(&manifest).await?;
         let settings = self.resolve_settings(&manifest).await;
         let capabilities = manifest.capabilities.clone();
         #[cfg(feature = "test-hosts")]
@@ -854,35 +963,35 @@ impl Inner {
         };
         let http = runtime::http_client(capabilities.clone())
             .map_err(|e| PluginError::Invalid(format!("cannot set up its HTTP client: {e}")))?;
-        let (tx, rx) = mpsc::channel(EVENT_QUEUE);
+        let events = manifest.provides("events").then(|| {
+            self.loaded(&manifest.id)
+                .and_then(|old| old.events.clone())
+                .unwrap_or_else(|| {
+                    let (tx, rx) = mpsc::channel(EVENT_QUEUE);
+                    let host = Arc::downgrade(self);
+                    tokio::spawn(event_worker(host, manifest.id.clone(), rx));
+                    tx
+                })
+        });
         let loaded = Arc::new(Loaded {
             manifest,
             component,
             capabilities,
             http,
             file: path.to_owned(),
-            size,
-            status: Mutex::new(Status {
-                enabled: row.enabled,
-                granted,
-                settings,
-                error: row.last_error,
-                traps: 0,
-                lookups_failing_since: None,
-            }),
+            stamp,
+            status: Mutex::new(Status::new(&row, settings)),
             sandbox: tokio::sync::Mutex::new(None),
-            events: tx,
+            events,
             bus: self.bus.clone(),
             changes: self.changes.clone(),
         });
-        if loaded.manifest.provides("events") {
-            tokio::spawn(event_worker(
-                Arc::downgrade(&loaded),
-                Arc::downgrade(&self.runtime),
-                self.db.clone(),
-                rx,
-            ));
-        }
+        tracing::info!(
+            plugin = loaded.manifest.id,
+            version = loaded.manifest.version,
+            state = ?loaded.state(),
+            "plugin loaded"
+        );
         Ok(loaded)
     }
 
@@ -989,30 +1098,29 @@ async fn record_failure(db: &Db, plugin: &Loaded, error: &CallError) {
     }
 }
 
-/// Delivers one plugin's events, one at a time, in order. Ends with the plugin.
-async fn event_worker(
-    plugin: Weak<Loaded>,
-    runtime: Weak<Runtime>,
-    db: Db,
-    mut rx: mpsc::Receiver<(String, Arc<String>)>,
-) {
+/// Delivers one plugin's events, one at a time, in order, to the version that is loaded when
+/// an event's turn comes. Ends when the plugin is removed.
+async fn event_worker(host: Weak<Inner>, id: String, mut rx: mpsc::Receiver<Queued>) {
     while let Some((kind, payload)) = rx.recv().await {
-        let (Some(plugin), Some(runtime)) = (plugin.upgrade(), runtime.upgrade()) else {
+        let Some((runtime, db, plugin)) =
+            (host.upgrade()).map(|h| (h.runtime.clone(), h.db.clone(), h.loaded(&id)))
+        else {
             return;
         };
-        if !plugin.running() {
+        let Some(plugin) = plugin.filter(|p| p.gets(&kind)) else {
+            tracing::warn!(
+                plugin = id,
+                event = kind,
+                "the plugin isn't running; event dropped"
+            );
             continue;
-        }
+        };
         let result = call(&runtime, &db, &plugin, async |s| {
             s.on_event(&kind, &payload).await
         })
         .await;
         if let Err(e) = result {
-            tracing::warn!(
-                plugin = plugin.manifest.id,
-                event = kind,
-                "plugin event failed: {e}"
-            );
+            tracing::warn!(plugin = id, event = kind, "plugin event failed: {e}");
         }
     }
 }
@@ -1037,7 +1145,7 @@ async fn dispatch_events(host: Weak<Inner>, mut rx: truckbed_events::Receiver) {
             .read()
             .expect("plugins lock")
             .values()
-            .filter(|p| p.manifest.capabilities.events.contains(&kind) && p.running())
+            .filter(|p| p.gets(&kind))
             .cloned()
             .collect();
         if targets.is_empty() {
@@ -1045,11 +1153,10 @@ async fn dispatch_events(host: Weak<Inner>, mut rx: truckbed_events::Receiver) {
         }
         let payload = Arc::new(event_payload(&host.db, &event).await.to_string());
         for plugin in targets {
-            if plugin
-                .events
-                .try_send((kind.clone(), payload.clone()))
-                .is_err()
-            {
+            let Some(events) = &plugin.events else {
+                continue;
+            };
+            if events.try_send((kind.clone(), payload.clone())).is_err() {
                 tracing::warn!(
                     plugin = plugin.manifest.id,
                     event = kind,
