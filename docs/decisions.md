@@ -118,7 +118,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-24*
 
-- **Decision:** the conversion folder and the log level are checked when they are saved: the folder can be created and written, the log filter parses. If one of them is still wrong at startup (the file was edited by hand, a disk is gone), startup doesn't end: the server starts with that setting's default, and the dashboard's problems list names the setting.
+- **Decision:** the conversion folder and the log level are checked when they are saved: the folder can be created and written, the log filter parses and a word on its own in it is a level. A save must also leave a file that loads without the environment variables set at the time. If one of them is still wrong at startup (the file was edited by hand, a disk is gone), startup doesn't end: the server starts with that setting's default, and the dashboard's problems list names the setting.
 - **Why:** a mistyped conversion folder or log level ended startup. In a container that is a restart loop which only a hand edit of `truckbed.toml` ends.
 - **Not covered:** the address to listen on, the folders given on the command line or by environment variable, and `RUST_LOG` (a filter that doesn't parse falls back to `info` with a warning in the log only). Whoever sets those reads the log. A value in `truckbed.toml` that fails its setting's own validation still ends startup with a message that names it; the dashboard can't save one.
 
@@ -128,6 +128,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** notifications are part of the server, with their own page (Server → Notifications, `manage_settings`). They need no plugin.
 - **Rejected:** shipping them as bundled plugins on the event hooks, and a core system that plugins add destinations to.
+- **A saved secret goes only where it was entered for:** changing an ntfy destination's server asks for its access token again. The same for the email settings' password when the mail server changes *(planned)*.
 - **Destinations:** up to 50 named destinations, each with its own list of events and an on/off switch. Kinds: Discord (webhook), ntfy, Telegram (bot), email (the server's SMTP setup) and a generic webhook (JSON `POST`). Each has a Send test button.
 - **Rejected:** one destination per kind with one shared list of events. Playback to one place and problems to another needs a list per destination.
 - **Events that can notify:** playback started, playback stopped, titles added to a library (one notification per scan, not one per file), a sign-up, an invite used, a sign-in lockout, a failed scan, a failed transcode, and a plugin stopped after crashing.
@@ -243,6 +244,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **A change of quality, audio or burned-in subtitles** (`replacesSession`) carries the same playback on under a new session id. It isn't a stop and a start.
 - **Player reports** say playing, paused or buffering along with the position, every 10 s whether paused or not. A change to or from paused is an event.
 - **How a session ends:** the player ends it, an admin stops it, its HLS session goes (`transcoding.idle_timeout_seconds`), it stays paused longer than `playback.paused_timeout_minutes` (when set), or, for direct play, 90 seconds pass without a report or a request for the file. A direct-play URL carries its session and stops answering when the session ends.
+- **The original file is served only to a live direct playback** of the same account. A request without a session, or with the session of a converted playback, is refused, so the remote stream limit and the bitrate limit can't be skipped.
 - **Rejected:** `transcoding.idle_timeout_seconds` (5 minutes) for direct play too: a stream that vanished would have counted as watching for that long.
 - **Events:** `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped`, for plugins and for notifications. Sessions live in memory, like HLS sessions; a stored [watch history](#watch-history-and-statistics) is written from the playbacks themselves, which know what the events don't say (time spent playing, buffering).
 - **A paused direct-play tab the browser has put to sleep** stops reporting and its session ends. The next report is told so (`sessionEnded`) and the player starts a session again at the same position.
@@ -290,8 +292,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **History and statistics** keep a missing title's entries and list them by name, without a link, as they do for a title that left the library.
 - **The owner is told:** the dashboard's problems list says how many titles of a library are missing.
 - **A title keeps its identity when its file changes.** An episode is its series, season and episode number, so a better copy under another name is the same episode. It is its path when the name has no number, or when two files in a season claim the same number: those stay two titles. When a scan would give a title another identity (a movie folder that gains a second file), the title follows its file.
-- **Library folders don't overlap** *(planned)*. Saving a library refuses a folder that equals, contains or lies inside a folder of any library: a file belongs to one library, and overlapping libraries took each other's files at every scan. An overlap that exists already is listed as a problem until it is changed.
-- **A folder taken out of a library** *(planned)* is treated like files that vanished: its titles are hidden at the next scan and deleted 30 days later, and putting the folder back in time brings them back with their watch state.
+- **Library folders don't overlap.** Saving a library refuses a folder that equals, contains or lies inside a folder of any library: a file belongs to one library, and overlapping libraries took each other's files at every scan. An overlap that exists already is listed as a problem until it is changed.
+- **A folder taken out of a library** is treated like files that vanished: its titles are hidden at the next scan and deleted 30 days later, and putting the folder back in time brings them back with their watch state.
 - **Rejected:** deleting at once behind stricter checks only (a pool that lost a disk still looks like a folder with fewer files), and a setting for the period.
 
 ### Only ffprobe's verdict marks a file unreadable
@@ -301,7 +303,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** a file is stored as "can't be analyzed" only when ffprobe ran and refused it. When ffprobe can't be started, takes too long, or the file can't be opened, nothing is stored and the file is tried again later.
 - **Why:** one start with a wrong ffprobe path, or a disk that went away while the index ran, made every file unplayable until it changed on disk.
 - **A way to try again:** refreshing all of a library's metadata also analyzes its failed files again. Errors stored before this rule are cleared once (migration 0025).
-- **Consequences:** a file that keeps failing for a passing reason is tried once per scan. When ffprobe can't be started the index stops until the next scan, and playing a file that isn't analyzed yet answers 503 (`analysis_unavailable`) instead of calling the file unreadable.
+- **Consequences:** a file that keeps failing for a passing reason is tried once per scan of its library. When ffprobe can't be started the index stops until the next scan, and playing a file that isn't analyzed yet answers 503 (`analysis_unavailable`) instead of calling the file unreadable.
 
 ### Segments are kept near the playhead
 
@@ -632,7 +634,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Every push to `main` and every PR** (except docs-only changes) runs the Linux checks (x86_64 and aarch64: `dev/truckbed check quick` with the pinned toolchain installed on the runner; x86_64 also `dev/truckbed check image` in the dev image, the browser and real-tool tests, which exercise the UI and ffmpeg and not the architecture), the Windows job (clippy, build, tests, with the toolchain from `rust-toolchain.toml`) and a test build of the release image for amd64, which is started once and must report healthy.
 - **Weekly:** the Windows job and the advisory lookup, which also runs on version tags and on demand.
 - **Publishing:** the release image (amd64 + arm64) is pushed only for `v*` tags and on demand, so nothing is published from `main`.
-- **Every commit pushed to `main` gets a result:** a newer push queues behind the run in progress. Only a pull request's newer push cancels its older run.
+- **Every push to `main` gets a result:** up to 100 pushes wait their turn behind the run in progress. Only a pull request's newer push cancels its older run.
+- **Docs-only changes** run one small job with the two checks that read docs. **Publishing** waits for every other job.
 - **Why:** Windows is a supported platform and the Linux check only lints its `cfg(windows)` code (clippy for `x86_64-pc-windows-gnu`), without building or running it; `dev/truckbed check` doesn't build the release image. Hosted runners are free for public repos.
 - **Updates:** Dependabot (`.github/dependabot.yml`) opens weekly pull requests for crates, npm packages, the pinned actions and the base images.
 
@@ -641,9 +644,9 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** a commit needs `dev/truckbed check quick` (everything except the real-tool tests, the license notices and the browser tests; it runs on the host) plus the browser specs the change touches. The full `dev/truckbed check` (the quick check, then `check image` in the dev image) runs before a push, and CI runs the same two parts.
 - **Why:** the browser suite is most of the full check's time whatever changed, and commits are pushed in batches, so running it per commit bought little.
 - **Consequences:** a regression only the browser tests or the real-tool tests see can sit in local commits until the push. Find it then and fix it in a new commit.
-- **The Windows lint needs no setup from contributors** *(planned)*: the quick check runs it when the Windows target and its C compiler are installed and says that it was skipped when they aren't. The dev image part and CI always run it.
-- **Contributors run the quick check** *(planned)*; CI runs the dev image part on the pull request. The full check before a push stays the maintainer's rule.
-- **Docs-only changes get a small CI job** *(planned)*: spelling, and the test that every setting's help link names a heading that exists.
+- **The Windows lint needs no setup from contributors:** the quick check runs it when the Windows target and its C compiler are installed and says that it was skipped when they aren't. The dev image part and CI always run it.
+- **Contributors run the quick check;** CI runs the dev image part on the pull request. The full check before a push stays the maintainer's rule.
+- **Docs-only changes get a small CI job:** spelling, and the test that every setting's help link names a heading that exists.
 - **The pixel comparison gets an explicit per-pixel threshold** *(planned)*, low enough that a wrong background, accent or text color fails, shown by a test that changes one.
 
 ### Host toolchain
@@ -677,7 +680,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-03*
 
-- **Decision:** settings, `setup-token`, `truckbed.db`, `metadata/` and `plugins/` all live in one volume, `/config` (the image sets `TRUCKBED_CONFIG_DIR` and `TRUCKBED_DATA_DIR` to it). `/cache` (transcodes) stays separate and isn't a declared volume; mount a tmpfs there.
+- **Decision:** settings, `setup-token`, `truckbed.db` (with the copies an upgrade makes of it, `truckbed.db.schema-<n>`), `truckbed.lock`, `metadata/` and `plugins/` all live in one volume, `/config` (the image sets `TRUCKBED_CONFIG_DIR` and `TRUCKBED_DATA_DIR` to it). `/cache` (transcodes) stays separate and isn't a declared volume; mount a tmpfs there.
 - **Why:** one folder to mount and back up, and no anonymous cache volumes piling up.
 - **Consequences:** native installs keep the platform's separate config and data folders; the server code doesn't care.
 

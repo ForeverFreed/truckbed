@@ -101,6 +101,8 @@ If the build stalls while downloading packages, add `--network host` to `docker 
 
 **Compose:** [`docker/compose.yaml`](docker/compose.yaml) uses the `:dev` image built above (`docker compose -f docker/compose.yaml up -d`). The container drops to `PUID`/`PGID` (default 1000), keeps all its state (settings, database, images, plugins) in `/config`, writes transcodes to `/cache` (disposable; mount a tmpfs there, as the compose file does), and has a built-in `HEALTHCHECK` on `/health`.
 
+**Backups and upgrades:** back up the config folder. An upgrade copies the database before it changes it. [How to back up, restore and go back](docs/settings.md#backing-up-and-upgrading).
+
 **GPU conversion (AMD/Intel):** pass the render node with `--device /dev/dri` (or the `devices:` block in the compose file); the entrypoint adds the right groups. Server → Transcoding shows what was found.
 
 **GPU conversion (NVIDIA):** install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host, then pass the card with `--gpus all`, or add [`docker/compose.nvidia.yaml`](docker/compose.nvidia.yaml) to the compose command. Tested on a Quadro P1000 (Pascal); see the [roadmap](docs/roadmap.md#transcoding) for what's still open.
