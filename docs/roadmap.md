@@ -4,6 +4,23 @@ What's built, what's next, what's still open, and the [known issues](#known-issu
 
 When work changes the status of an area, update this file in the same commit.
 
+## Before the first release
+
+*Proposed list, for the maintainer to edit.* The first tagged release is the server and the web UI. The Android shell, the desktop and TV apps, Intel QSV and further plugin UI extensions wait until after it.
+
+- [ ] **Fix a wrong match** *(planned)*: search the provider from a title's page, pick the right one, and keep it through later refreshes.
+- [ ] **Protect the database on upgrade:** copy `truckbed.db` before pending migrations run, and document how to back up and restore a server.
+- [ ] **File names the scanner misreads:** two years in one name, a quality tag read as an episode range, titles that end in a word used for extras ("Short", "Interview"), and "Part 2" titles merged into one movie.
+- [ ] **Email flows:** a corrected address gets its confirmation link at once, a failed send doesn't count as sent, changing the address asks for the password, and the reset request answers in the same time whether or not the account exists.
+- [ ] **Decide what `manage_settings` may reach:** it can redirect outgoing mail, choose the ffmpeg program and import plugin settings. Either say it means full control, or keep those fields for the Admin role.
+- [ ] **Live updates behind a reverse proxy:** the event stream reconnects after the proxy answered an error while the server restarted.
+- [ ] **Accessibility:** the player's letter keys follow the single-key shortcuts setting, and focus returns to what opened a dialog or the command palette.
+- [ ] **Tests:** an account limited to one library is refused on every route that takes an item, and a browser test covers first-run setup and adding a library.
+- [ ] **Use it for real:** the release image on a real library for a week, with one TV, one phone and one slow connection. Each "not tried" line under [Open items by feature](#open-items-by-feature) is either tried or moved to after the release.
+- [ ] **Release mechanics:** the tag scheme and a changelog (see [Known issues](#known-issues)), and the publishing job waiting for every other job.
+- [ ] **Compatibility starts at the first tag:** remove what is kept for older clients and settings files, then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
+- [ ] **Decide the size budgets** ([open question](#open-questions)).
+
 ## Status
 
 | Area | Status |
@@ -32,6 +49,7 @@ When work changes the status of an area, update this file in the same commit.
 **Done:** movie and TV libraries on a generic `items` schema, the scanner and file watcher with periodic rescans, quick scans with a separate pausable index of the files ([decision](decisions.md#scans-are-quick-the-index-is-separate)), ffprobe with keyframe, chapter and commentary detection, local NFO and artwork, TMDB, watch state and resume, next episode, audio and subtitle choices remembered per series, and [default audio and subtitle languages](#default-audio-and-subtitle-languages) per account and role.
 
 **Not yet:**
+- Fixing a wrong match from the UI *(planned, [before the first release](#before-the-first-release))*. Until then a title is matched by an NFO file beside it or a provider id in its folder or file name, such as `[tmdbid-603]`.
 - People data (cast and crew pages, people in the command palette).
 - Collections and item deletion (and the bulk actions that need them).
 

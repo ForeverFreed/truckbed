@@ -111,6 +111,16 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** failed sign-ins are counted per typed name, per client address and per account. Past the limit for a name or an address the answer is 429. Past the limit for an account (its username and email address count together) every attempt gets the same 401 as a wrong password, the right password included.
 - **Why:** a 429 for the account would tell an attacker which email address belongs to which username.
 - **Consequences:** someone whose account is being guessed at sees "wrong password" for up to a minute.
+- **An attempt is counted before the password is checked** *(planned)*, and given back when the password was right. Attempts sent at the same moment can't all pass the check first.
+- **Password hashing runs a few at a time** *(planned)*: as many as the machine has processor cores, and the rest wait their turn. Each hash takes 19 MiB, and sign-in needs no account.
+
+### A saved setting can't stop the server from starting
+
+*2026-12-24. (planned)*
+
+- **Decision:** a setting the dashboard saves is checked when it is saved: the conversion folder can be created and written, the log filter parses. A value that is still wrong at startup (the file was edited by hand, a disk is gone) doesn't end startup: the server starts with that setting's default, and the dashboard's problems list names the setting.
+- **Why:** a mistyped conversion folder or log level ended startup. In a container that is a restart loop which only a hand edit of `truckbed.toml` ends.
+- **Not covered:** the address to listen on and the folders given on the command line or by environment variable. Whoever sets those reads the log.
 
 ### Notifications are built in
 
@@ -268,6 +278,35 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Playback doesn't wait for it:** a file that hasn't been analyzed is analyzed when someone plays it. Until its keyframes are indexed it plays as before the index existed (converted where repackaging would need them).
 - **Order:** files waiting to be analyzed always go before the next keyframe read, so a scan's new files show their tracks soon even while the slow pass is running.
 - **Consequences:** `library_scan_finished` fires before the files are read. Files that can't be analyzed are counted with the library's scan problems from their stored error, not by the scan.
+
+### A scan never deletes at once
+
+*2026-12-24. (planned)*
+
+- **Decision:** a file a scan no longer finds is marked missing, not deleted. A title with no file left is hidden everywhere (lists, search, Home, playlists, its own page) and keeps every account's watch state. A file that is still missing 30 days later is deleted, and then the titles left without files. A file that comes back clears the mark.
+- **Why:** a share that wasn't mounted, a disk that dropped out of a pool or a renamed folder made the next scan delete the titles, and with them watched marks, resume positions and playlist entries.
+- **A folder that can't be trusted is left alone.** A library folder that is gone, can't be read, or is empty while the library has files under it counts as unavailable: nothing under it is marked or deleted, and the dashboard reports the folder.
+- **30 days is fixed,** not a setting. Only a scan that looked for a file and didn't find it deletes it, so the days a folder was unavailable don't delete anything.
+- **The owner is told:** the dashboard's problems list says how many titles of a library are missing.
+- **A title keeps its identity when its file changes.** An episode is its series, season and episode number (its path only when the name has no number), so a better copy under another name is the same episode, and two files for one episode are two versions of it. When a scan would give a title another identity (a movie folder that gains a second file), the title follows its file.
+- **Rejected:** deleting at once behind stricter checks only (a pool that lost a disk still looks like a folder with fewer files), and a setting for the period.
+
+### Only ffprobe's verdict marks a file unreadable
+
+*2026-12-24. (planned)*
+
+- **Decision:** a file is stored as "can't be analyzed" only when ffprobe ran and refused it. When ffprobe can't be started, takes too long, or the file can't be opened, nothing is stored and the file is tried again later.
+- **Why:** one start with a wrong ffprobe path, or a disk that went away while the index ran, made every file unplayable until it changed on disk.
+- **A way to try again:** refreshing all of a library's metadata also analyzes its failed files again. Errors stored before this rule are cleared once (migration 0025).
+
+### Segments are kept near the playhead
+
+*2026-12-24. (planned)*
+
+- **Decision:** while a playback runs, the server keeps its segments from 3 minutes behind the player's position to as far ahead as the encoder runs (`transcoding.throttle_seconds`), in every quality, and deletes the rest. A request for a segment that was deleted makes it again, as a seek does.
+- **Why:** a playback kept every segment until it ended, so the conversion folder grew with the time played (about 3.6 GB per hour at 1080p), and the compose file's 4 GB RAM disk filled during one film.
+- **Consequences:** the folder needs space per playback, not per hour watched. Players keep their own buffer behind the position (the web player 30 seconds), so a short skip back needs no request.
+- **Rejected:** a disk folder or a larger RAM disk as the compose default. Either only moves the limit.
 
 ### NVENC through ffmpeg's CUDA support
 
