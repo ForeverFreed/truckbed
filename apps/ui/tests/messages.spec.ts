@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { WCAG_TAGS } from "./axe";
 import { fakeLog, installDirectShell, leavePlayer, playDirect } from "./fakePlayer";
 import { signIn } from "./fixtures";
@@ -86,6 +86,12 @@ async function activityRow(browser: Browser, cast: Cast) {
   return { context, page, row };
 }
 
+/** Picks an action from the menu next to the playback's title. */
+async function choose({ page, row }: { page: Page; row: Locator }, cast: Cast, action: "Message" | "Stop") {
+  await row.getByRole("button", { name: `More actions for ${cast.viewer}, watching Test Pattern One` }).click();
+  await page.getByRole("menuitem", { name: action, exact: true }).click();
+}
+
 /** The toasts' region, where a sent message or a stop is confirmed. */
 const toasts = (page: Page) => page.getByRole("region", { name: /^Notifications/ });
 /** Text shown over the picture (the live region says it too). */
@@ -103,7 +109,7 @@ test("a message shows over the viewer's picture while it keeps playing, and Back
     const sender = await activityRow(browser, cast);
     try {
       const send = async (text: string) => {
-        await sender.row.getByRole("button", { name: `Message ${cast.viewer}, watching Test Pattern One` }).click();
+        await choose(sender, cast, "Message");
         const dialog = sender.page.getByRole("dialog", { name: `Message ${cast.viewer}` });
         await expect(dialog).toContainText("It shows over the picture while Test Pattern One keeps playing.");
         // An empty message isn't sent.
@@ -156,7 +162,7 @@ test("Stop with a message: the viewer's stopped notice shows it, and Try again c
 
     const sender = await activityRow(browser, cast);
     try {
-      await sender.row.getByRole("button", { name: `Stop: Test Pattern One for ${cast.viewer}` }).click();
+      await choose(sender, cast, "Stop");
       const dialog = sender.page.getByRole("dialog", { name: `Stop Test Pattern One for ${cast.viewer}?` });
       await dialog.getByRole("textbox", { name: "Message to the viewer (optional)" }).fill("Bandwidth is needed for a backup");
       await axe(sender.page, "the stop dialog");

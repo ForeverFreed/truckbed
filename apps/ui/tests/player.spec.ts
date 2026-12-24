@@ -831,8 +831,7 @@ test("the Activity table shows a direct play's state and device, and its address
     const table = adminPage.getByRole("table", { name: "Playing now" });
     const row = table.getByRole("row").filter({ hasText: username });
     await expect(table.getByRole("columnheader", { name: "State" })).toBeVisible();
-    await expect(table.getByRole("columnheader", { name: "Device" })).toBeVisible();
-    await expect(table.getByRole("columnheader", { name: "Network" })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "How" })).toBeVisible();
     // The newest playback is the last row, and with other tests' streams listed the table
     // only renders the rows near the viewport.
     await expect(async () => {
@@ -840,20 +839,13 @@ test("the Activity table shows a direct play's state and device, and its address
       await expect(row).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     await expect(row).toContainText("Playing");
-    await expect(row).toContainText("Living room TV · playwright");
-    // Direct play has no rendition and no converter: the cells say so.
     await expect(row).toContainText("Direct");
-    await expect(row).toContainText("Original");
-    await expect(row).toContainText("Not converting");
-    // From this machine: a local stream, which no remote stream limit counts.
-    await expect(row).toContainText("Local");
     await page.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(row).toContainText("Paused");
 
-    // Address and Started are in the column chooser.
-    await expect(table.getByRole("columnheader", { name: "Address" })).toHaveCount(0);
-    await expect(table.getByRole("columnheader", { name: "Started" })).toHaveCount(0);
-    for (const name of ["Address", "Started"]) {
+    // The rest is in the column chooser.
+    for (const name of ["Network", "Device", "Address", "Started", "Quality", "Converter speed"]) {
+      await expect(table.getByRole("columnheader", { name })).toHaveCount(0);
       await expect(async () => {
         const item = adminPage.getByRole("menuitemcheckbox", { name, exact: true });
         if (!(await item.isVisible())) await table.getByRole("button", { name: "Columns" }).click();
@@ -861,6 +853,12 @@ test("the Activity table shows a direct play's state and device, and its address
       }).toPass();
       await expect(table.getByRole("columnheader", { name })).toBeVisible();
     }
+    await expect(row).toContainText("Living room TV · playwright");
+    // Direct play has no rendition and no converter: the cells say so.
+    await expect(row).toContainText("Original");
+    await expect(row).toContainText("Not converting");
+    // From this machine: a local stream, which no remote stream limit counts.
+    await expect(row).toContainText("Local");
     const listed = (await playing(admin)).find((x) => x.id === session);
     expect(listed?.address, "the server knows the viewer's address").toBeTruthy();
     expect(listed?.remote, "an address in the local networks").toBe(false);

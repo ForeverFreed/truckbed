@@ -917,8 +917,6 @@ export const en = {
     position: "{{at}} / {{total}}",
     stop: "Stop",
     message: "Message",
-    stopForTitle: "Stop: {{title}}",
-    stopFor: "Stop: {{title}} for {{user}}",
     stopTitle: "Stop {{title}} for {{user}}?",
     stopConsequence: "Their player stops within a few seconds and says so. They can start it again.",
     stopped: "Stopped {{title}}",
