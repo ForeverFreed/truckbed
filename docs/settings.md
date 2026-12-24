@@ -458,8 +458,8 @@ How every kind is delivered:
 
 `server.shutdown_grace_secs`: default 5. Applies after a restart.
 
-When the server is asked to stop, it ends what is playing and gives open connections this long
-to finish; a video that is being sent can use all of it. Then it writes the last of the watch
+When the server is asked to stop, it tells everyone watching and gives open connections this
+long to finish; a video that is being sent can use all of it. Then it writes the last of the watch
 history and the metrics, waits up to 3 seconds for notifications that are being sent, and
 closes the database. If it is killed before that, the end of what was playing is missing from
 the history (the database itself survives it).

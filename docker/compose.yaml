@@ -14,7 +14,8 @@ services:
     environment:
       PUID: "1000"
       PGID: "1000"
-      TRUCKBED__SERVER__NAME: "TruckBed"
+      # Any setting can be set here (docs/settings.md). It then wins over the dashboard, which
+      # shows it read-only.
       # TRUCKBED__LOGGING__FORMAT: json
     volumes:
       - ./config:/config       # all state: settings, database, images, plugins
