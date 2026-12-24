@@ -131,27 +131,33 @@ const ITEM_COLUMNS: &str =
     index_number, index_number_end, overview, tagline, premiere_date, runtime_ms, community_rating,
     official_rating, genres, studios, path, metadata_refreshed_at, missing_since, created_at";
 
-/// Version of the [`sort_title`] rules. Bump it when they change: [`upgrade_sort_titles`]
-/// then recomputes every stored key once at startup.
-pub const SORT_KEY_VERSION: i64 = 2;
+/// Version of the [`sort_title`] and [`search_title`] rules. Bump it when they change:
+/// [`upgrade_sort_titles`] then recomputes every stored key once at startup.
+pub const SORT_KEY_VERSION: i64 = 3;
+
+/// The key searches compare: a text case-folded and with accents removed, so “amelie” finds
+/// “Amélie”. A title's is stored beside it, and what someone searches for is folded alike.
+pub fn search_title(title: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    use unicode_normalization::char::is_combining_mark;
+
+    title
+        .trim()
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect::<String>()
+        .to_lowercase()
+}
 
 /// Sort key derived from a title (DESIGN.md §6):
-/// - case-folded, with accents removed (“Élite” sorts with “Elite”);
+/// - case-folded, with accents removed ([`search_title`]: “Élite” sorts with “Elite”);
 /// - leading English articles dropped (“The Matrix” sorts under M);
 /// - runs of digits zero-padded, so numbers sort naturally (“Part 2” before “Part 10”).
 ///
 /// SQLite can only compare bytes (NOCASE is ASCII-only), so the locale-aware parts live in
 /// the key. Idempotent: applying it to a key gives the same key.
 pub fn sort_title(title: &str) -> String {
-    use unicode_normalization::UnicodeNormalization;
-    use unicode_normalization::char::is_combining_mark;
-
-    let folded: String = title
-        .trim()
-        .nfkd()
-        .filter(|c| !is_combining_mark(*c))
-        .collect::<String>()
-        .to_lowercase();
+    let folded = search_title(title);
     let mut rest = folded.as_str();
     for article in ["the ", "a ", "an "] {
         if let Some(r) = rest.strip_prefix(article)
@@ -192,8 +198,9 @@ fn pad_numbers(s: &str) -> String {
     out
 }
 
-/// Recomputes stored sort keys if they were made by older rules. Keys are recomputed from
-/// the stored key itself, so sort titles that came from NFO files are kept.
+/// Recomputes stored sort and search keys if they were made by older rules. Sort keys are
+/// recomputed from the stored key itself, so sort titles that came from NFO files are kept.
+/// Returns how many titles got another key.
 pub async fn upgrade_sort_titles(db: &Db) -> Result<u64> {
     let current: Option<String> =
         sqlx::query_scalar("SELECT value FROM meta WHERE key = 'sort_key_version'")
@@ -202,16 +209,18 @@ pub async fn upgrade_sort_titles(db: &Db) -> Result<u64> {
     if current.and_then(|v| v.parse::<i64>().ok()) == Some(SORT_KEY_VERSION) {
         return Ok(0);
     }
-    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, sort_title FROM items")
-        .fetch_all(db.pool())
-        .await?;
+    let rows: Vec<(i64, String, String, Option<String>)> =
+        sqlx::query_as("SELECT id, title, sort_title, search_title FROM items")
+            .fetch_all(db.pool())
+            .await?;
     let mut tx = db.pool().begin().await?;
     let mut changed = 0;
-    for (id, key) in rows {
-        let new = sort_title(&key);
-        if new != key {
-            sqlx::query("UPDATE items SET sort_title = ? WHERE id = ?")
-                .bind(new)
+    for (id, title, sort, search) in rows {
+        let (new_sort, new_search) = (sort_title(&sort), search_title(&title));
+        if new_sort != sort || search.as_ref() != Some(&new_search) {
+            sqlx::query("UPDATE items SET sort_title = ?, search_title = ? WHERE id = ?")
+                .bind(new_sort)
+                .bind(new_search)
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -243,9 +252,9 @@ async fn upsert_scanned_on(
     let now = now_ms();
     // Insert first and fall back to updating, so concurrent scans can't both insert.
     let inserted: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title, year,
-            index_number, index_number_end, path, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title, search_title,
+            year, index_number, index_number_end, path, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (library_id, identity) DO NOTHING
          RETURNING id",
     )
@@ -255,6 +264,7 @@ async fn upsert_scanned_on(
     .bind(item.identity)
     .bind(item.title)
     .bind(sort_title(item.title))
+    .bind(search_title(item.title))
     .bind(item.year)
     .bind(item.index_number)
     .bind(item.index_number_end)
@@ -287,6 +297,7 @@ async fn upsert_scanned_on(
             parent_id = ?, path = ?, index_number = ?, index_number_end = ?, missing_since = NULL,
             title      = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE title END,
             sort_title = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE sort_title END,
+            search_title = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE search_title END,
             year       = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE year END,
             updated_at = ?
          WHERE library_id = ? AND identity = ?
@@ -298,6 +309,7 @@ async fn upsert_scanned_on(
     .bind(item.index_number_end)
     .bind(item.title)
     .bind(sort_title(item.title))
+    .bind(search_title(item.title))
     .bind(item.year)
     .bind(now)
     .bind(item.library_id)
@@ -376,6 +388,7 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
             title            = COALESCE(?, title),
             original_title   = COALESCE(?, original_title),
             sort_title       = COALESCE(?, sort_title),
+            search_title     = COALESCE(?, search_title),
             year             = COALESCE(?, year),
             overview         = COALESCE(?, overview),
             tagline          = COALESCE(?, tagline),
@@ -392,6 +405,7 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
     .bind(&m.title)
     .bind(&m.original_title)
     .bind(sort)
+    .bind(m.title.as_deref().map(search_title))
     .bind(m.year)
     .bind(&m.overview)
     .bind(&m.tagline)
@@ -742,7 +756,7 @@ impl Cmp {
 /// rule also matches items with no value at all (no codec, no year...).
 #[derive(Debug, Clone, PartialEq)]
 pub enum FilterRule {
-    /// Title contains (case-insensitive).
+    /// Title contains, without regard to case and accents.
     Title(String, bool),
     Year(Cmp, i64),
     Rating(Cmp, f64),
@@ -835,11 +849,11 @@ impl FilterRule {
         match self {
             FilterRule::Title(t, not) => {
                 qb.push(if *not {
-                    "(q.title NOT LIKE "
+                    "(q.search_key NOT LIKE "
                 } else {
-                    "(q.title LIKE "
+                    "(q.search_key LIKE "
                 })
-                .push_bind(format!("%{}%", like_escape(t.trim())))
+                .push_bind(format!("%{}%", like_escape(&search_title(t))))
                 .push(" ESCAPE '\\')");
             }
             FilterRule::Year(cmp, y) => number(qb, "q.year", *cmp, *y),
@@ -966,6 +980,10 @@ impl ListQuery {
     }
 }
 
+/// What searches look for text in: an item's [`search_title`], or its title as it is until the
+/// key is computed ([`upgrade_sort_titles`]).
+const SEARCH_KEY: &str = "COALESCE(i.search_title, i.title)";
+
 /// The item and every descendant (seasons, episodes), as a subquery on the outer `i`.
 const SUBTREE: &str = "(SELECT i.id UNION ALL SELECT c.id FROM items c WHERE c.parent_id = i.id
     UNION ALL SELECT g.id FROM items g JOIN items c2 ON g.parent_id = c2.id WHERE c2.parent_id = i.id)";
@@ -1025,8 +1043,9 @@ pub(crate) fn push_summary_select_with(
             COALESCE(u.position_ms, 0) AS position_ms,
             COALESCE(u.played, 0) AS played,
             i.created_at,
-            i.sort_title AS sort_key",
+            i.sort_title AS sort_key, ",
     );
+    qb.push(SEARCH_KEY).push(" AS search_key");
     extra(qb);
     qb.push(
         " FROM items i
@@ -1100,11 +1119,13 @@ fn push_top_level(qb: &mut QueryBuilder<Sqlite>, library_id: i64, user_id: i64, 
     if let Some(s) = query
         .search
         .as_deref()
-        .map(str::trim)
+        .map(search_title)
         .filter(|s| !s.is_empty())
     {
-        qb.push(" AND i.title LIKE ")
-            .push_bind(format!("%{}%", like_escape(s)))
+        qb.push(" AND ")
+            .push(SEARCH_KEY)
+            .push(" LIKE ")
+            .push_bind(format!("%{}%", like_escape(&s)))
             .push(" ESCAPE '\\'");
     }
     match &query.genre {
@@ -1352,8 +1373,8 @@ pub async fn latest(
     Ok(qb.build_query_as().fetch_all(db.pool()).await?)
 }
 
-/// Movies, series and episodes whose title contains `query` (case-insensitive), best
-/// matches first: titles starting with the query, then movies/series before episodes, then
+/// Movies, series and episodes whose title contains `query`, without regard to case and
+/// accents, best matches first: titles starting with the query, then movies/series before episodes, then
 /// by sort title.
 pub async fn search(
     db: &Db,
@@ -1362,21 +1383,25 @@ pub async fn search(
     query: &str,
     limit: i64,
 ) -> Result<Vec<ItemSummary>> {
-    let query = query.trim();
+    let query = search_title(query);
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let escaped = like_escape(query);
+    let escaped = like_escape(&query);
     let mut qb = QueryBuilder::<Sqlite>::new("");
     push_summary_select(&mut qb, user_id);
     qb.push(
         " WHERE i.missing_since IS NULL AND i.kind IN ('movie', 'series', 'episode')
-           AND i.title LIKE ",
+           AND ",
     )
+    .push(SEARCH_KEY)
+    .push(" LIKE ")
     .push_bind(format!("%{escaped}%"))
     .push(" ESCAPE '\\'");
     push_library_filter(&mut qb, libraries);
-    qb.push(" ORDER BY (i.title LIKE ")
+    qb.push(" ORDER BY (")
+        .push(SEARCH_KEY)
+        .push(" LIKE ")
         .push_bind(format!("{escaped}%"))
         .push(" ESCAPE '\\') DESC, i.kind = 'episode', i.sort_title COLLATE NOCASE, i.id LIMIT ");
     qb.push_bind(limit.clamp(1, 200));
@@ -2348,6 +2373,123 @@ mod tests {
             0,
             "second run is a no-op"
         );
+    }
+
+    /// Search, a library's search and the filter builder's title rule find titles whatever the
+    /// case and accents, on both sides, and take `%` and `_` as themselves.
+    #[tokio::test]
+    async fn titles_are_found_without_regard_to_case_and_accents() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", Role::User).await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        for title in [
+            "Amélie",
+            "Élite",
+            "Матрица",
+            "ΑΘΗΝΑ",
+            "100% Wolf",
+            "Room 100",
+        ] {
+            let identity = format!("movie:{title}");
+            upsert_scanned(&db, &scanned(lib, ItemKind::Movie, &identity, title))
+                .await
+                .unwrap();
+        }
+        // One whose title came from metadata.
+        let (id, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, "movie:x", "File"))
+            .await
+            .unwrap();
+        let metadata = ItemMetadata {
+            title: Some("Señorita Übermut".into()),
+            ..Default::default()
+        };
+        set_metadata(&db, id, &metadata).await.unwrap();
+
+        // The three ways to look for a text in titles.
+        let all = async || -> Vec<(&str, Vec<String>)> {
+            let mut answers = Vec::new();
+            for text in [
+                "amelie",
+                "AMÉLIE",
+                "élite",
+                "elite",
+                "матрица",
+                "МАТРИЦА",
+                "αθηνα",
+                "0% w",
+                "100_",
+                "senorita",
+                "ÜBER",
+                "file",
+                "\u{301}",
+            ] {
+                let names = |rows: Vec<ItemSummary>| -> Vec<String> {
+                    rows.into_iter().map(|r| r.title).collect()
+                };
+                let found = names(search(&db, user, None, text, 50).await.unwrap());
+                let list = async |query: ListQuery| {
+                    let query = ListQuery { limit: 50, ..query };
+                    names(list_top_level(&db, lib, user, &query).await.unwrap().0)
+                };
+                let listed = list(ListQuery {
+                    search: Some(text.into()),
+                    ..Default::default()
+                })
+                .await;
+                let rule = |not| ListQuery {
+                    expr: Some(FilterExpr::Rule(FilterRule::Title(text.into(), not))),
+                    ..Default::default()
+                };
+                let ruled = list(rule(false)).await;
+                if text != "\u{301}" {
+                    assert_eq!(listed, found, "{text}");
+                    assert_eq!(ruled, found, "{text}");
+                    let others = list(rule(true)).await;
+                    assert_eq!(others.len(), 7 - found.len(), "{text}: {others:?}");
+                    assert!(others.iter().all(|t| !found.contains(t)), "{text}");
+                }
+                answers.push((text, found));
+            }
+            answers
+        };
+        let wanted = [
+            ("amelie", "Amélie"),
+            ("AMÉLIE", "Amélie"),
+            ("élite", "Élite"),
+            ("elite", "Élite"),
+            ("матрица", "Матрица"),
+            ("МАТРИЦА", "Матрица"),
+            ("αθηνα", "ΑΘΗΝΑ"),
+            ("0% w", "100% Wolf"),
+            ("100_", ""),
+            ("senorita", "Señorita Übermut"),
+            ("ÜBER", "Señorita Übermut"),
+            ("file", ""),
+            ("\u{301}", ""),
+        ]
+        .map(|(text, title)| {
+            let titles = Some(title.to_owned()).filter(|t| !t.is_empty());
+            (text, titles.into_iter().collect::<Vec<_>>())
+        });
+        assert_eq!(all().await, wanted);
+
+        // Titles stored before there were search keys get theirs at the next start.
+        sqlx::query("UPDATE items SET search_title = NULL")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE meta SET value = '2' WHERE key = 'sort_key_version'")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(
+            search(&db, user, None, "wolf", 50).await.unwrap().len(),
+            1,
+            "found by its title until then"
+        );
+        assert_eq!(upgrade_sort_titles(&db).await.unwrap(), 7);
+        assert_eq!(all().await, wanted);
+        assert_eq!(upgrade_sort_titles(&db).await.unwrap(), 0);
     }
 
     #[tokio::test]

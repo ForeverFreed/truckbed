@@ -950,7 +950,7 @@ pub struct HomeParams {
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
 pub struct SearchParams {
-    /// Text to find in titles (case-insensitive).
+    /// Text to find in titles, without regard to case and accents.
     pub q: String,
     /// 1–200 (default 50).
     pub limit: Option<i64>,

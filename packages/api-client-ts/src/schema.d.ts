@@ -9962,7 +9962,7 @@ export interface operations {
     search: {
         parameters: {
             query: {
-                /** @description Text to find in titles (case-insensitive). */
+                /** @description Text to find in titles, without regard to case and accents. */
                 q: string;
                 /** @description 1–200 (default 50). */
                 limit?: number;
