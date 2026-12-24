@@ -402,7 +402,6 @@ impl LibraryManager {
             let plan = scan::plan(library.kind, &root, walk.files);
             scan::apply(db, bus, library_id, &plan, &mut found.seen, &mut report).await?;
             self.wake_index();
-            found.available.push(root);
             self.set_status(Some(TaskStatus {
                 library_id,
                 phase: Phase::Scanning,

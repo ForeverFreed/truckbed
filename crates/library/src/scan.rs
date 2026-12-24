@@ -477,10 +477,8 @@ pub struct ScanReport {
 pub struct Found {
     /// The path of every video.
     pub seen: HashSet<String>,
-    /// The library's folders that could be walked.
-    pub available: Vec<PathBuf>,
-    /// The ones that couldn't ([`Walk::available`]), and what couldn't be read below the
-    /// others ([`Walk::unread`]).
+    /// The library's folders that couldn't be walked ([`Walk::available`]), and what couldn't
+    /// be read below the others ([`Walk::unread`]).
     pub unavailable: Vec<PathBuf>,
 }
 
@@ -713,8 +711,9 @@ impl Title {
 /// missing for more than [`MISSING_GRACE_DAYS`], then hides the titles without a file on disk
 /// and deletes the ones without a file row.
 ///
-/// Only files the scan looked for and didn't find are considered: under a folder that is
-/// unreachable (NFS share down, USB disk unplugged) or couldn't be read, nothing changes.
+/// Under a folder of the library that is unreachable (NFS share down, USB disk unplugged) or
+/// couldn't be read, nothing changes. Every other file the scan didn't find is gone, one
+/// under a folder that was taken out of the library too.
 pub async fn mark_missing(
     db: &Db,
     bus: &EventBus,
@@ -723,16 +722,16 @@ pub async fn mark_missing(
     now: i64,
     report: &mut ScanReport,
 ) -> Result<(), DbError> {
-    let under =
-        |roots: &[PathBuf], path: &str| roots.iter().any(|r| Path::new(path).starts_with(r));
+    let unknown = |path: &str| {
+        found
+            .unavailable
+            .iter()
+            .any(|folder| Path::new(path).starts_with(folder))
+    };
     let vanished: Vec<i64> = items::library_file_paths(db, library_id)
         .await?
         .into_iter()
-        .filter(|(_, path)| {
-            !found.seen.contains(path)
-                && under(&found.available, path)
-                && !under(&found.unavailable, path)
-        })
+        .filter(|(_, path)| !found.seen.contains(path) && !unknown(path))
         .map(|(id, _)| id)
         .collect();
     if !vanished.is_empty() {
@@ -1124,7 +1123,6 @@ mod tests {
                     apply(&db, &bus, library, &plan, &mut found.seen, report)
                         .await
                         .unwrap();
-                    found.available.push(root.into());
                 }
                 None => found.unavailable.push(root.into()),
             }

@@ -868,7 +868,6 @@ async fn a_title_whose_file_joins_another_title_is_hidden_not_deleted() {
         scan::apply(&f.db, &bus, f.library, &plan, &mut found.seen, &mut report)
             .await
             .unwrap();
-        found.available.push(root.into());
         scan::mark_missing(&f.db, &bus, f.library, &found, now, &mut report)
             .await
             .unwrap();
@@ -893,4 +892,70 @@ async fn a_title_whose_file_joins_another_title_is_hidden_not_deleted() {
     assert_eq!(settle(joined(), 33 * DAY).await, 0, "30 days: kept");
     assert_eq!(settle(joined(), 33 * DAY + 1).await, 1);
     assert_eq!(f.listed().await, [one]);
+}
+
+/// A folder taken out of a library is treated like files that vanished: hidden, back with
+/// their watch state when the folder is, and deleted after 30 days. A folder that is still
+/// the library's and can't be reached keeps its titles.
+#[tokio::test]
+async fn a_folder_taken_out_of_a_library_hides_its_titles_until_it_is_back() {
+    let f = Fixture::new(LibraryKind::Movies).await;
+    let (alien, brazil, clue) = (
+        "one/Alien (1979)/Alien (1979).mkv",
+        "two/Brazil (1985)/Brazil (1985).mkv",
+        "three/Clue (1985)/Clue (1985).mkv",
+    );
+    let folders = async |names: &[&str]| {
+        let paths: Vec<String> = names
+            .iter()
+            .map(|n| f.dir.path().join(n).to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            libraries::update(&f.db, f.library, None, Some(&paths))
+                .await
+                .unwrap()
+        );
+    };
+    folders(&["one", "two", "three"]).await;
+    for file in [alien, brazil, clue] {
+        f.add(file);
+    }
+    f.manager.scan(f.library, false).await.unwrap();
+    let (first, second, third) = (
+        f.item_of(alien).await,
+        f.item_of(brazil).await,
+        f.item_of(clue).await,
+    );
+    let state = f.watch(second).await;
+
+    // "two" is taken out while the share behind "three" is away.
+    std::fs::rename(f.path("three"), f.path("away")).unwrap();
+    folders(&["one", "three"]).await;
+    f.manager.scan(f.library, false).await.unwrap();
+    assert_eq!(f.listed().await, [first, third]);
+    assert_eq!(f.missing().await, [second], "hidden, not deleted");
+    assert!(f.file_missing(brazil).await && !f.file_missing(clue).await);
+    assert_eq!(f.watched(second).await, state);
+
+    folders(&["one", "two", "three"]).await;
+    f.manager.scan(f.library, false).await.unwrap();
+    assert_eq!(f.listed().await, [first, second, third]);
+    assert_eq!(f.item_of(brazil).await, second);
+    assert_eq!(f.watched(second).await, state);
+
+    // Taken out for good, and scanned again more than 30 days later.
+    folders(&["one", "three"]).await;
+    f.manager.scan(f.library, false).await.unwrap();
+    for table in ["media_files", "items"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {table} SET missing_since = missing_since - 31 * 86400000"
+        )))
+        .execute(f.db.pool())
+        .await
+        .unwrap();
+    }
+    let report = f.manager.scan(f.library, false).await.unwrap();
+    assert_eq!(report.removed, 1);
+    assert_eq!(f.listed().await, [first, third]);
+    assert_eq!(f.missing().await, Vec::<i64>::new());
 }
