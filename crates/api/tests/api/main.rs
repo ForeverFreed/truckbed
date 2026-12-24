@@ -11,6 +11,7 @@ mod flows;
 mod history;
 mod items;
 mod languages;
+mod library_folders;
 mod limits;
 mod messages;
 mod metrics;

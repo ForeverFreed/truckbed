@@ -410,17 +410,16 @@ async fn a_season_and_a_series_are_missing_when_all_of_them_is() {
     assert!(f.listed().await.contains(&series));
 }
 
-/// A library folder inside another: the inner one's share is gone, and the outer one, which
-/// is fine, doesn't speak for it.
+/// A library folder inside another, as a library from before overlaps were refused can have:
+/// the inner one's share is gone, and the outer one, which is fine, doesn't speak for it.
 #[tokio::test]
 async fn an_unavailable_folder_inside_another_is_left_alone() {
     let mut f = Fixture::new(LibraryKind::Movies).await;
     let inner = f.path("share");
-    let paths: Vec<String> = [f.dir.path(), Path::new(&inner)]
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    libraries::update(&f.db, f.library, None, Some(&paths))
+    sqlx::query("INSERT INTO library_paths (library_id, path) VALUES (?, ?)")
+        .bind(f.library)
+        .bind(inner.to_string_lossy().into_owned())
+        .execute(f.db.pool())
         .await
         .unwrap();
     let shared = "share/Clue (1985)/Clue (1985).mkv";

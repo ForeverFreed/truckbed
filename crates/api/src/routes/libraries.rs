@@ -8,7 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
 use truckbed_core::model::Permission;
-use truckbed_db::libraries;
+use truckbed_db::libraries::{self, SaveError};
 use truckbed_library::IndexPhase as WorkerPhase;
 use truckbed_library::Phase;
 
@@ -97,7 +97,23 @@ async fn checked_paths(paths: Vec<String>) -> ApiResult<Vec<String>> {
         .map_err(ApiError::internal)?
 }
 
-/// Adds a library and starts scanning it.
+/// A folder that overlaps another one is refused like any other bad folder, with a code of
+/// its own.
+impl From<SaveError> for ApiError {
+    fn from(e: SaveError) -> Self {
+        match e {
+            SaveError::Overlap(_) => ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "library_folder_overlaps",
+                e.to_string(),
+            ),
+            SaveError::Db(e) => e.into(),
+        }
+    }
+}
+
+/// Adds a library and starts scanning it. Refused with `library_folder_overlaps` when one of
+/// its folders is, contains or lies inside another of them or a folder of any library.
 #[utoipa::path(post, path = "/libraries", tag = "libraries", request_body = CreateLibraryRequest,
     responses((status = 201, body = LibraryDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
 pub async fn create_library(
@@ -110,7 +126,7 @@ pub async fn create_library(
         return Err(ApiError::bad_request("name must not be empty"));
     }
     let paths = checked_paths(req.paths).await?;
-    let id = libraries::create(&state.db, name, req.kind, &paths).await?;
+    let id = libraries::add(&state.db, name, req.kind, &paths).await?;
     state.bus.publish(Event::LibraryCreated {
         library_id: id,
         kind: req.kind,
@@ -123,9 +139,12 @@ pub async fn create_library(
     Ok((StatusCode::CREATED, Json(LibraryDto::new(lib, true))))
 }
 
+/// Renames a library or replaces its folders. A folder it doesn't have yet is refused with
+/// `library_folder_overlaps` when it is, contains or lies inside another of them or a folder
+/// of any other library.
 #[utoipa::path(patch, path = "/libraries/{id}", tag = "libraries", request_body = UpdateLibraryRequest,
     params(("id" = i64, Path, description = "Library id")),
-    responses((status = 200, body = LibraryDto), (status = 404, body = truckbed_core::ApiErrorBody)))]
+    responses((status = 200, body = LibraryDto), (status = 400, body = truckbed_core::ApiErrorBody), (status = 404, body = truckbed_core::ApiErrorBody)))]
 pub async fn update_library(
     State(state): State<AppState>,
     _manager: ManageLibraries,

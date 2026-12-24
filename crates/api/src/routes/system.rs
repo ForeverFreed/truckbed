@@ -54,7 +54,21 @@ pub async fn problems(
     // A library folder that's gone, or empty although the library has files there (unmounted
     // share, unplugged disk): the rule the scan goes by. Network file systems can hang, so
     // each check gets a short deadline.
-    for lib in truckbed_db::libraries::list(&state.db).await? {
+    let libs = truckbed_db::libraries::list(&state.db).await?;
+    // Folders that overlap, stored before saving a library refused them.
+    for overlap in truckbed_db::libraries::overlaps(&libs) {
+        let (folder, other) = (overlap.folder, overlap.other);
+        out.push(
+            Problem::new("library_folders_overlap", Severity::Warning)
+                .param("library", folder.library)
+                .param("libraryId", folder.library_id.to_string())
+                .param("path", folder.path)
+                .param("otherLibrary", other.library)
+                .param("otherLibraryId", other.library_id.to_string())
+                .param("otherPath", other.path),
+        );
+    }
+    for lib in libs {
         for path in lib.paths {
             let has_files = items::has_files_under(&state.db, lib.id, &path).await?;
             let probe = path.clone();
