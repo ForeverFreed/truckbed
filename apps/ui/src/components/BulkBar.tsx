@@ -1,8 +1,9 @@
 import type { BulkResult } from "@truckbed/api-client";
 import { Check, EyeOff, ListPlus, RefreshCw, X } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { libraryIds, useBulkActions } from "@/api/queries";
+import { announce } from "@/lib/announce";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/format";
@@ -54,6 +55,11 @@ export default function BulkBar({
   /** The selection being added to a playlist, while the picker is open. */
   const [adding, setAdding] = useState<number[] | null>(null);
   const busy = progress !== null || selectingAll;
+  const counted = t("select.count", { count, formatted: formatNumber(count) });
+  // The bar arrives with its first count, so the page's announcer says it. While a job runs that
+  // it does is enough: its steps can follow each other faster than they could be read.
+  const said = progress ? t("common.working") : counted;
+  useEffect(() => announce(said), [said]);
 
   const selectAll = () => {
     setSelectingAll(true);
@@ -109,11 +115,7 @@ export default function BulkBar({
   return (
     <div className={s.bar} role="region" aria-label={t("select.label")}>
       <IconButton icon={X} label={t("select.exit")} onClick={() => selection.clear()} variant="ghost" size="sm" />
-      <p className={s.count} aria-live="polite">
-        {progress
-          ? t("select.working", { done: formatNumber(progress.done), total: formatNumber(progress.total) })
-          : t("select.count", { count, formatted: formatNumber(count) })}
-      </p>
+      <p className={s.count}>{progress ? t("select.working", { done: formatNumber(progress.done), total: formatNumber(progress.total) }) : counted}</p>
       <p className={cx(s.failed, shared.live)} role="status">
         {failed && !progress && (
           <>

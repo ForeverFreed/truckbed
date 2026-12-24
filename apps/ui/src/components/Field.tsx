@@ -2,6 +2,7 @@ import { CircleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { announce } from "@/lib/announce";
 import { cx } from "@/lib/cx";
+import shared from "@/styles/shared.module.css";
 import s from "./Field.module.css";
 import { Icon } from "./Icon";
 
@@ -62,13 +63,19 @@ export function TextArea({ className, mono, ...props }: ComponentProps<"textarea
   return <textarea className={cx(s.input, s.textarea, mono && s.mono, className)} {...props} />;
 }
 
-/** An error for a whole form (not tied to one field), shown above its actions. */
+/**
+ * An error for a whole form (not tied to one field), shown above its actions. Render it all the
+ * time, empty while there is no error: a live region has to be there before its text (§13).
+ */
 export function FormError({ children }: { children: ReactNode }) {
-  if (!children) return null;
   return (
-    <p className={s.error} role="alert">
-      <Icon icon={CircleAlert} size="sm" />
-      <span>{children}</span>
+    <p className={cx(s.error, shared.live)} role="alert">
+      {children ? (
+        <>
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{children}</span>
+        </>
+      ) : null}
     </p>
   );
 }

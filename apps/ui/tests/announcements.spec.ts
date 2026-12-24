@@ -100,3 +100,58 @@ test("an error at the field you are in is read out, from a region that was there
   await expect(announcer(page)).toBeEmpty();
   expect((await page.request.delete(`/api/v1/playlists/${id}`)).ok()).toBe(true);
 });
+
+test("losing the server is said by a region that was there before, and it empties when the server is back", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible();
+  const banner = page.locator("header ~ [role=status]");
+  await expect(banner).toHaveAttribute("aria-live", "polite");
+  await expect(banner).toBeEmpty();
+  const region = await banner.elementHandle();
+  // The health probe would otherwise bring the page back online.
+  await page.route("**/health", (route) => route.abort("connectionrefused"));
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await says(region!, banner, "Can't reach the server. Retrying…");
+  await expect(banner).toBeVisible();
+  await page.unroute("**/health");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await says(region!, banner, "");
+});
+
+test("the selection's count is said by a region that was there before", async ({ page }, info) => {
+  await signInAs(page, `announce-count-${info.project.name}`);
+  const libs = (await (await page.request.get("/api/v1/libraries")).json()) as { id: number; name: string }[];
+  await page.goto(`/library/${libs.find((l) => l.name === "Catalog")!.id}`);
+  const cards = page.locator("main a[href^='/item/'][aria-keyshortcuts]");
+  await expect(cards.first()).toBeVisible();
+  await settled(page);
+  await expect(announcer(page)).toBeEmpty();
+  const region = await announcer(page).elementHandle();
+  await cards.first().focus();
+  await page.keyboard.press("x");
+  await says(region!, announcer(page), "1 selected");
+  await cards.nth(1).focus();
+  await page.keyboard.press("x");
+  await says(region!, announcer(page), "2 selected");
+  // Said once: the bar shows the count without a region of its own around it.
+  const bar = page.getByRole("region", { name: "Selection" });
+  await expect(bar).toContainText("2 selected");
+  await expect(bar.locator("[aria-live], [role=status]").filter({ hasText: "selected" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(bar).toHaveCount(0);
+  await expect(announcer(page)).toBeEmpty();
+});
+
+test("a form's error is said by a region that was there before", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  const error = page.locator("form [role=alert]");
+  await expect(error).toBeEmpty();
+  const region = await error.elementHandle();
+  await page.getByLabel("Username or email").fill("nobody");
+  await page.getByLabel("Password").fill("wrong-password");
+  await page.route("**/api/v1/auth/login", (route) => route.fulfill({ status: 401, json: { code: "unauthorized", message: "no" } }));
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await says(region!, error, "Wrong username or password.");
+});

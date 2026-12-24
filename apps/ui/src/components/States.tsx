@@ -7,6 +7,7 @@ import { useServerReachable } from "@/api/connection";
 import { errorDetail, errorText } from "@/lib/errors";
 import { cx } from "@/lib/cx";
 import { InPage, usePageTitle } from "@/lib/pageTitle";
+import shared from "@/styles/shared.module.css";
 import { Button } from "./Button";
 import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
@@ -124,7 +125,8 @@ export function PermissionDenied() {
 /**
  * Persistent slim banner while the server can't be reached; recovers silently (§9). It sticks
  * right under the top bar; `data-offline` on <html> moves whatever else sticks there down by
- * the banner's height (`--banner-h`, tokens.css).
+ * the banner's height (`--banner-h`, tokens.css). The live region is there all the time, empty
+ * while the server answers; its explicit `aria-live` keeps it readable behind an open dialog.
  */
 export function OfflineBanner() {
   const { t } = useTranslation();
@@ -134,11 +136,14 @@ export function OfflineBanner() {
     document.documentElement.setAttribute("data-offline", "");
     return () => document.documentElement.removeAttribute("data-offline");
   }, [reachable]);
-  if (reachable) return null;
   return (
-    <div className={s.offline} role="status">
-      <Icon icon={CloudOff} size="sm" />
-      <span className={s.offlineText}>{t("states.offline")}</span>
+    <div className={cx(!reachable && s.offline, shared.live)} role="status" aria-live="polite">
+      {!reachable && (
+        <>
+          <Icon icon={CloudOff} size="sm" />
+          <span className={s.offlineText}>{t("states.offline")}</span>
+        </>
+      )}
     </div>
   );
 }
