@@ -152,12 +152,7 @@ pub fn parse_title(name: &str) -> ParsedTitle {
     // The last plausible year wins: "2001 A Space Odyssey (1968)" → 1968.
     let mut year = None;
     let mut cut = s.len();
-    if let Some(m) = YEAR
-        .captures_iter(&s)
-        .filter_map(|c| c.get(1))
-        .filter(|m| m.start() > 0)
-        .last()
-    {
+    if let Some(m) = years(&s).filter(|m| m.start() > 0).last() {
         year = m.as_str().parse().ok();
         cut = m.start();
     }
@@ -177,6 +172,17 @@ pub fn parse_title(name: &str) -> ParsedTitle {
         title
     };
     ParsedTitle { title, year, ids }
+}
+
+/// The years in a name, in order. Two years share the separator between them, so each search
+/// starts right behind the year before it.
+fn years(s: &str) -> impl Iterator<Item = regex::Match<'_>> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let year = YEAR.captures_at(s, at)?.get(1)?;
+        at = year.end();
+        Some(year)
+    })
 }
 
 fn clean(s: &str) -> String {
@@ -347,6 +353,44 @@ mod tests {
             ("Amélie.2001.REMUX", "Amélie", Some(2001)),
             ("Some_Movie_720p", "Some Movie", None),
             ("Charlotte's Web (1973)", "Charlotte's Web", Some(1973)),
+        ];
+        for (input, title, year) in cases {
+            let parsed = parse_title(input);
+            assert_eq!(
+                (parsed.title.as_str(), parsed.year),
+                (title, year),
+                "{input}"
+            );
+        }
+    }
+
+    /// Years next to each other: the last one is the release year, and the ones before it
+    /// belong to the title.
+    #[test]
+    fn movie_titles_with_two_years() {
+        let cases = [
+            (
+                "Blade.Runner.2049.2017.1080p",
+                "Blade Runner 2049",
+                Some(2017),
+            ),
+            (
+                "Wonder.Woman.1984.2020.2160p",
+                "Wonder Woman 1984",
+                Some(2020),
+            ),
+            ("1917.2019.1080p", "1917", Some(2019)),
+            ("2012.2009.1080p", "2012", Some(2009)),
+            ("1917 (2019)", "1917", Some(2019)),
+            ("Wonder Woman 1984 2020", "Wonder Woman 1984", Some(2020)),
+            ("Death_Race_2000_1975_DVDRip", "Death Race 2000", Some(1975)),
+            (
+                "2001.A.Space.Odyssey.1968.2160p",
+                "2001 A Space Odyssey",
+                Some(1968),
+            ),
+            ("2012.1080p", "2012", None),
+            ("1984", "1984", None),
         ];
         for (input, title, year) in cases {
             let parsed = parse_title(input);
