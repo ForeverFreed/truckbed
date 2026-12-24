@@ -148,8 +148,10 @@ if [ -z "${E2E_SKIP_PLAYWRIGHT:-}" ]; then
     }
     case " ${ARGS[*]} " in
         *" --project"*)
-            # The caller picked the projects: one run, as asked.
+            # The caller picked the projects: one run, as asked. No other phase can match, so
+            # Playwright itself fails when nothing does.
             echo "==> Playwright: the projects given"
+            EMPTY_OK=()
             phase all
             ;;
         *)
