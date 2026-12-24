@@ -29,6 +29,7 @@ import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { episodeLabel, joinMeta } from "@/lib/format";
 import { GO_KEYS, openOverlay } from "@/lib/globalShortcuts";
+import { returnFocus } from "@/lib/returnFocus";
 import { useFileDetails, usePermissions, usePlaylistsOn } from "@/lib/session";
 import { myEntries, myPages, serverEntries, serverPages } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
@@ -89,8 +90,8 @@ const titleIcon = (kind?: ItemSummary["kind"]) => (kind === "movie" ? Film : Tv)
 /**
  * The command palette (DESIGN.md §10, `Ctrl/⌘+K`): titles, pages, settings and actions in one
  * list, with each one's shortcut beside it and recent choices first. Arrow keys move, Enter
- * chooses, Esc or browser Back closes (§5.2). A lazy chunk: nobody pays for it until they
- * open it.
+ * chooses, Esc or browser Back closes (§5.2) and focus goes back to where it was. A lazy chunk:
+ * nobody pays for it until they open it.
  */
 export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -276,7 +277,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     <D.Root open onOpenChange={(open) => !open && onClose()}>
       <D.Portal container={container}>
         <D.Overlay className={s.overlay} />
-        <D.Content className={s.content} aria-describedby={undefined}>
+        <D.Content className={s.content} aria-describedby={undefined} onCloseAutoFocus={returnFocus}>
           <D.Title className="visually-hidden">{t("palette.title")}</D.Title>
           <div className={s.inputRow}>
             <Icon icon={Search} size="md" className={s.inputIcon} />

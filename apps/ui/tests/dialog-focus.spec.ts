@@ -139,3 +139,31 @@ test("a dialog over a dialog gives focus back one step at a time", async ({ page
   await closed(page, outer);
   await expect(trigger).toBeFocused();
 });
+
+test("the command palette gives focus back to the card it was opened on, or to the page", async ({ page }, info) => {
+  await signIn(page);
+  await page.goto("/");
+  // The last card of a row, far from the palette's field.
+  const row = page.getByRole("region", { name: "Recently added in Movies" });
+  await expect(row).toBeVisible();
+  await settled(page);
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const open = async () => {
+    await page.keyboard.press("Control+k");
+    await expect(palette.getByRole("combobox")).toBeFocused();
+  };
+  // Nothing has focus yet.
+  await open();
+  await page.keyboard.press("Escape");
+  await closed(page, palette);
+  await expect(page.locator("main#main")).toBeFocused();
+
+  const card = row.locator("a[href^='/item/'][title]").last();
+  for (const close of [() => page.keyboard.press("Escape"), () => goBack(page, info), () => page.mouse.click(page.viewportSize()!.width / 2, 3)]) {
+    await card.focus();
+    await open();
+    await close();
+    await closed(page, palette);
+    await expect(card).toBeFocused();
+  }
+});
