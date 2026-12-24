@@ -6,7 +6,8 @@ const puppeteer = require("puppeteer-core");
 
 const BASE = process.env.E2E_BASE;
 const SHOTS = "/state/screens/e2e";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** How long a state the page is on its way to may take before its check fails. */
+const WAIT_MS = 10000;
 
 async function main() {
   const browser = await puppeteer.launch({
@@ -18,7 +19,18 @@ async function main() {
   const checks = {};
   const check = (name, ok, detail) => {
     checks[name] = ok ? "ok" : `FAIL ${detail ?? ""}`;
-    if (!ok) problems.push(name);
+    if (!ok) problems.push(detail ? `${name}: ${detail}` : name);
+  };
+  /**
+   * Checks that the page comes to a state: `reached` (run in the page, with `args`) turns true.
+   * If it doesn't, the check fails and says what was awaited and what `seen` finds instead.
+   */
+  const checkReaches = async (name, awaited, reached, seen, ...args) => {
+    const error = await page.waitForFunction(reached, { timeout: WAIT_MS }, ...args).then(
+      () => null,
+      (e) => e,
+    );
+    check(name, !error, error && `waited for ${awaited}; found ${JSON.stringify(await page.evaluate(seen))} (${error.message})`);
   };
   try {
     page = await browser.newPage();
@@ -26,6 +38,12 @@ async function main() {
     page.on("console", (m) => {
       // 401 before sign-in is expected; anything else logged as an error is a failure.
       if (m.type() === "error" && !/401/.test(m.text())) problems.push(`console: ${m.text()}`);
+    });
+    // The browser's own question before a page with unsaved changes is left (a check that fails
+    // before Discard): answered, because an open one stops every later step, this script's end too.
+    page.on("dialog", (d) => {
+      problems.push(`dialog (${d.type()}): ${d.message()}`);
+      void d.accept();
     });
     const api = [];
     page.on("response", (r) => r.url().includes("/api/") && api.push(`${r.request().method()} ${r.url().replace(BASE, "")} ${r.status()}`));
@@ -209,17 +227,25 @@ async function main() {
     const fields = await page.$$eval("form input, form button[role=combobox], form button[role=switch]", (e) => e.length);
     check("admin settings form renders", fields >= 3, String(fields));
     await page.evaluate(() => [...document.querySelectorAll("form button")].find((b) => b.textContent.trim() === "Advanced").click());
-    await sleep(300);
-    const all = await page.$$eval("form input, form button[role=combobox], form button[role=switch]", (e) => e.length);
-    check("Advanced opens", all > fields, `${fields} → ${all}`);
+    await checkReaches(
+      "Advanced opens",
+      `more than the ${fields} common fields in the form`,
+      (common) => document.querySelectorAll("form input, form button[role=combobox], form button[role=switch]").length > common,
+      () => document.querySelectorAll("form input, form button[role=combobox], form button[role=switch]").length,
+      fields,
+    );
     // An edit shows the sticky save bar; Discard puts it away.
     await page.focus("form input[type=number]");
     await page.keyboard.type("7");
     await page.waitForSelector("[aria-label='Unsaved changes']", { timeout: 3000 }).catch(() => {});
     check("save bar on edit", Boolean(await page.$("[aria-label='Unsaved changes']")));
     await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Discard").click());
-    await sleep(300);
-    check("discard clears the bar", !(await page.$("[aria-label='Unsaved changes']")));
+    await checkReaches(
+      "discard clears the bar",
+      "the save bar to go away",
+      () => !document.querySelector("[aria-label='Unsaved changes']"),
+      () => document.querySelector("[aria-label='Unsaved changes']").textContent,
+    );
     await page.screenshot({ path: `${SHOTS}/c85-tv-admin-transcoding.png` });
     // Live log (virtualized) and the settings sub-nav.
     await page.goto(`${BASE}/admin/logs`, { waitUntil: "load" });
@@ -278,11 +304,18 @@ async function main() {
     // 10-foot mode (DESIGN.md §12.4) on the engine of 2022 Samsung TVs: a remote's arrows,
     // OK and Back. `?tv=1` forces it (and is remembered); `?tv=auto` puts detection back.
     await page.goto(`${BASE}/?tv=1`, { waitUntil: "load" });
-    await page.waitForFunction(() => [...document.querySelectorAll("h2")].some((h) => /Recently added/.test(h.textContent)), { timeout: 10000 });
-    await sleep(300);
-    check(
+    // Every row is in before the first key: one that arrives later moves the ones under it.
+    await checkReaches(
+      "10-foot home loads its rows",
+      "a Recently added row, and nothing still loading",
+      () => [...document.querySelectorAll("h2")].some((h) => /Recently added/.test(h.textContent)) && !document.querySelector("[data-busy], [data-skeleton]"),
+      () => ({ headings: [...document.querySelectorAll("h2")].map((h) => h.textContent), loading: document.querySelectorAll("[data-busy], [data-skeleton]").length }),
+    );
+    await checkReaches(
       "10-foot mode on",
-      await page.evaluate(() => document.documentElement.hasAttribute("data-tv") && getComputedStyle(document.documentElement).fontSize === "24px"),
+      "data-tv on <html> and a 24px root font size",
+      () => document.documentElement.hasAttribute("data-tv") && getComputedStyle(document.documentElement).fontSize === "24px",
+      () => ({ tv: document.documentElement.hasAttribute("data-tv"), fontSize: getComputedStyle(document.documentElement).fontSize }),
     );
     const active = () =>
       page.evaluate(() => {
@@ -300,8 +333,12 @@ async function main() {
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => location.pathname.startsWith("/item/"), { timeout: 10000 });
     await page.waitForSelector("main [data-nav-entry]", { timeout: 10000 });
-    await sleep(300);
-    check("focus not on body after opening", !(await active()).body);
+    await checkReaches(
+      "focus not on body after opening",
+      "focus on an element of the page",
+      () => document.activeElement && document.activeElement !== document.body,
+      () => document.activeElement && document.activeElement.tagName,
+    );
     await page.screenshot({ path: `${SHOTS}/c85-tv10ft-item.png` });
     // Tizen's Back key (10009), as the TV sends it.
     const cdp = await page.target().createCDPSession();
