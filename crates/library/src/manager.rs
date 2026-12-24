@@ -8,15 +8,15 @@
 //!   whole file). The owner can pause it; a pause stops the read in flight and survives a
 //!   restart. Playback analyzes a file itself when the index hasn't reached it.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
 use futures::StreamExt;
 use tokio::io::AsyncReadExt;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, OnceCell, Semaphore, watch};
 use truckbed_core::events::Event;
 use truckbed_db::items::MediaFile;
 use truckbed_db::{Db, DbError, items, libraries, meta, now_ms};
@@ -109,10 +109,26 @@ enum Job {
     Refresh { item_ids: Vec<i64> },
 }
 
+/// An analysis of a file, shared by everyone who asks for it while it runs.
+#[derive(Debug, Default)]
+struct Analysis {
+    /// What ffprobe said. `None`: the file was analyzed after the caller last read its row.
+    probed: OnceCell<Option<Result<items::ProbeResult, ProbeError>>>,
+    /// Whether that is stored about the file; `false` for a failure that isn't its fault.
+    stored: OnceCell<bool>,
+}
+
+/// The state of a file that an analysis is of: its id, size and modification time.
+type FileState = (i64, i64, i64);
+
 struct Inner {
     db: Db,
     bus: EventBus,
     prober: Prober,
+    /// Turns for ffprobe: `probe_concurrency` files are analyzed at once, whoever asks. The
+    /// keyframe pass isn't among them: it reads one file at a time, for minutes.
+    probe_turns: Semaphore,
+    analyses: Mutex<HashMap<FileState, Weak<Analysis>>>,
     options: ScanOptions,
     refresher: Arc<dyn MetadataRefresher>,
     queue: Mutex<VecDeque<Job>>,
@@ -224,6 +240,8 @@ impl LibraryManager {
                 db,
                 bus,
                 prober: Prober::new(options.ffprobe_path.clone()),
+                probe_turns: Semaphore::new(options.probe_concurrency.max(1)),
+                analyses: Mutex::default(),
                 options,
                 refresher,
                 queue: Mutex::new(VecDeque::new()),
@@ -624,21 +642,23 @@ impl LibraryManager {
     ) -> Result<(), DbError> {
         let mut results = futures::stream::iter(files)
             .map(|file| async move {
-                let probe = self.inner.prober.probe(std::path::Path::new(&file.path));
-                let result = if stop_on_pause {
+                let analysis = self.analysis(&file);
+                let probe = self.probe(&file, &analysis);
+                let done = if stop_on_pause {
                     self.unless_paused(probe).await
                 } else {
                     Some(probe.await)
                 };
-                (file, result)
+                (file, analysis, done)
             })
             .buffer_unordered(self.inner.options.probe_concurrency.max(1));
-        while let Some((file, result)) = results.next().await {
-            let Some(result) = result else {
+        while let Some((file, analysis, done)) = results.next().await {
+            let Some(done) = done else {
                 return Ok(());
             };
-            if let Some(error) = self.store_probe(&file, result).await? {
-                given_up.add(&file, &error);
+            done?;
+            if let Some(error) = self.store_probe(&file, &analysis).await? {
+                given_up.add(&file, error);
                 if given_up.no_ffprobe {
                     return Ok(());
                 }
@@ -647,39 +667,78 @@ impl LibraryManager {
         Ok(())
     }
 
+    /// The analysis of a file that is running now, or a new one.
+    fn analysis(&self, file: &MediaFile) -> Arc<Analysis> {
+        let mut running = self.inner.analyses.lock().expect("analyses lock");
+        running.retain(|_, analysis| analysis.strong_count() > 0);
+        let state = (file.id, file.size, file.mtime_ms);
+        if let Some(analysis) = running.get(&state).and_then(Weak::upgrade) {
+            return analysis;
+        }
+        let analysis = Arc::default();
+        running.insert(state, Arc::downgrade(&analysis));
+        analysis
+    }
+
+    /// Runs ffprobe for an analysis when it's its turn, or waits for the run in flight. When
+    /// the caller that runs it goes away, another one that waits starts over.
+    async fn probe(&self, file: &MediaFile, analysis: &Analysis) -> Result<(), DbError> {
+        analysis
+            .probed
+            .get_or_try_init(|| async {
+                let _turn = self
+                    .inner
+                    .probe_turns
+                    .acquire()
+                    .await
+                    .expect("never closed");
+                let stored = items::file(&self.inner.db, file.id).await?;
+                if stored.is_none_or(|f| f.probed_at != file.probed_at) {
+                    return Ok(None);
+                }
+                let path = std::path::Path::new(&file.path);
+                Ok(Some(self.inner.prober.probe(path).await))
+            })
+            .await
+            .map(|_| ())
+    }
+
     /// Stores what ffprobe found in a file, or that it refused the file. A failure that
     /// isn't the file's fault (ffprobe didn't start or finish, or the file can't be opened)
     /// is returned instead, with nothing stored: the file stays waiting to be analyzed.
-    async fn store_probe(
+    async fn store_probe<'a>(
         &self,
         file: &MediaFile,
-        result: Result<items::ProbeResult, ProbeError>,
-    ) -> Result<Option<ProbeError>, DbError> {
-        let error = match result {
-            Ok(probe) => {
-                items::set_probe(&self.inner.db, file.id, &probe).await?;
-                return Ok(None);
-            }
-            Err(e) => e,
+        analysis: &'a Analysis,
+    ) -> Result<Option<&'a ProbeError>, DbError> {
+        let Some(Some(result)) = analysis.probed.get() else {
+            return Ok(None);
         };
-        if !error.is_refusal() || !can_be_opened(&file.path).await {
-            return Ok(Some(error));
-        }
-        tracing::warn!(path = %file.path, "probe failed: {error}");
-        items::set_probe_error(&self.inner.db, file.id, &error.to_string()).await?;
-        Ok(None)
+        let stored = analysis
+            .stored
+            .get_or_try_init(|| async {
+                match result {
+                    Ok(probe) => items::set_probe(&self.inner.db, file.id, probe).await?,
+                    Err(e) if e.is_refusal() && can_be_opened(&file.path).await => {
+                        tracing::warn!(path = %file.path, "probe failed: {e}");
+                        items::set_probe_error(&self.inner.db, file.id, &e.to_string()).await?;
+                    }
+                    Err(_) => return Ok::<_, DbError>(false),
+                }
+                Ok(true)
+            })
+            .await?;
+        Ok(result.as_ref().err().filter(|_| !stored))
     }
 
     /// Analyzes one file now, whatever the index worker is doing (or if it's paused): for
-    /// playing a file it hasn't reached. The file's stored state says how it went: still
-    /// waiting (`probed_at` is `None`) when it couldn't be analyzed for now.
+    /// playing a file it hasn't reached. Everyone who waits for a file shares one run. The
+    /// file's stored state says how it went: still waiting (`probed_at` is `None`) when it
+    /// couldn't be analyzed for now.
     pub async fn analyse_now(&self, file: &MediaFile) -> Result<(), DbError> {
-        let result = self
-            .inner
-            .prober
-            .probe(std::path::Path::new(&file.path))
-            .await;
-        if let Some(error) = self.store_probe(file, result).await? {
+        let analysis = self.analysis(file);
+        self.probe(file, &analysis).await?;
+        if let Some(error) = self.store_probe(file, &analysis).await? {
             tracing::warn!(path = %file.path, "couldn't be analyzed to play it: {error}");
         }
         Ok(())

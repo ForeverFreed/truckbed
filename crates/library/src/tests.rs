@@ -1129,3 +1129,42 @@ async fn pieces_become_one_movie_when_they_are_complete() {
     assert_eq!(f.listed().await, [second, third]);
     assert_eq!((f.watched(second).await, f.watched(third).await), states);
 }
+
+/// Playing files the index hasn't reached: ffprobe runs once for everyone who waits for one
+/// file, and at most `probe_concurrency` times at once, the index's own runs included.
+#[cfg(unix)]
+#[tokio::test]
+async fn analyses_share_their_runs_and_a_limit() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    for n in 0..5 {
+        f.add(&format!("Movie {n}.mkv"));
+    }
+    f.scan().await;
+    // Notes how many runs there are when it starts, itself included, and takes its time.
+    let bin = tempfile::tempdir().unwrap();
+    std::fs::create_dir(bin.path().join("running")).unwrap();
+    let ffprobe = ffprobe_script(
+        bin.path(),
+        r#"here=$(dirname "$0"); : > "$here/running/$$"
+ls "$here/running" | wc -l >> "$0.log"; sleep 0.2; rm "$here/running/$$"
+echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264"}],"format":{"format_name":"matroska","duration":"60.0"}}'"#,
+    );
+    let manager = f.with_ffprobe(ffprobe);
+    let files = items::files_needing_probe(&f.db, f.library).await.unwrap();
+    assert_eq!(files.len(), 5);
+    let mut viewers = tokio::task::JoinSet::new();
+    for file in files.iter().flat_map(|file| std::iter::repeat_n(file, 4)) {
+        let (manager, file) = (manager.clone(), file.clone());
+        viewers.spawn(async move { manager.analyse_now(&file).await });
+    }
+    manager.analyse_pending().await.unwrap();
+    for result in viewers.join_all().await {
+        result.unwrap();
+    }
+    let log = std::fs::read_to_string(bin.path().join("ffprobe.log")).unwrap();
+    let running: Vec<usize> = log.lines().map(|l| l.trim().parse().unwrap()).collect();
+    assert_eq!(running.len(), 5, "one run for each file: {running:?}");
+    let limit = ScanOptions::default().probe_concurrency;
+    assert!(running.iter().all(|n| *n <= limit), "{running:?}");
+    assert_eq!(f.analysis().await, (0, 0));
+}
