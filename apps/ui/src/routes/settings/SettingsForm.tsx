@@ -33,11 +33,15 @@ import {
   type SettingField,
 } from "@/lib/settingsSchema";
 import shared from "@/styles/shared.module.css";
+import "@/i18n/admin";
 import { CodecDefault, codecList, CodecSwitches, isCodecSetting } from "./CodecSwitches";
 import s from "./Settings.module.css";
 
 /** A list of strings (e.g. trusted proxies), edited one per line. */
 const isList = (f: FieldSchema) => typesOf(f).includes("array");
+
+/** The ids of the settings that say where a secret is sent. */
+const placesOf = (f: SettingField) => (f.schema["x-secret-for"] ?? []).map((key) => `${f.section}.${key}`);
 
 type Draft = Record<string, unknown>;
 /** The transcoding hardware report, for the codec switches; `"loading"` while it's on its way. */
@@ -190,19 +194,23 @@ export function SchemaForm({
     return f.secret ? null : saved;
   };
 
+  /** The titles of the edited settings a saved secret is sent by, while it hasn't been entered again (`x-secret-for`). */
+  const movedBy = (f: SettingField): string[] =>
+    f.secret && !f.fromEnv && savedOf(f) === MASK && !(f.id in draft) ? placesOf(f).flatMap((id) => (id in draft ? [byId.get(id)?.title ?? id] : [])) : [];
+
   const set = (f: SettingField, v: unknown) => {
     setFailure(null);
     setErrors((e) => {
-      if (!(f.id in e)) return e;
-      const next = { ...e };
-      delete next[f.id];
-      return next;
+      // Its own error, and that of a secret sent where this setting says.
+      const answered = fields.filter((x) => x.id in e && (x.id === f.id || placesOf(x).includes(f.id)));
+      return answered.length ? Object.fromEntries(Object.entries(e).filter(([id]) => !answered.some((x) => x.id === id))) : e;
     });
     setDraft((d) => {
       const next = { ...d };
       const saved = savedOf(f);
       let unchanged: boolean;
-      if (f.secret) unchanged = v === "" || (v === null && saved === null);
+      // With an error, the server has a secret saved that this page didn't know of: `null` removes it.
+      if (f.secret) unchanged = v === "" || (v === null && saved === null && !(f.id in errors));
       else {
         const value = toValue(f, v);
         unchanged = sameValue(value === null ? (f.schema.default ?? null) : value, saved);
@@ -239,6 +247,11 @@ export function SchemaForm({
   useEffect(() => {
     if (refused) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [refused]);
+  const leadTo = (ids: string[]) => {
+    // Opened to show the value, not because the viewer wants it open: not remembered.
+    if (ids.some((id) => byId.get(id)?.advanced)) setLocalOpen(true);
+    setRefused((n) => n + 1);
+  };
 
   const discard = () => {
     setDraft({});
@@ -253,13 +266,9 @@ export function SchemaForm({
       const err = f && validate(f, draft[id]);
       if (err) found[id] = err;
     }
+    for (const f of fields) if (movedBy(f).length) found[f.id] = t("admin.settings.secretRequired");
     setErrors(found);
-    if (Object.keys(found).length) {
-      // Opened to show the value, not because the viewer wants it open: not remembered.
-      if (Object.keys(found).some((id) => byId.get(id)?.advanced)) setLocalOpen(true);
-      setRefused((n) => n + 1);
-      return;
-    }
+    if (Object.keys(found).length) return leadTo(Object.keys(found));
     const sections = new Map<string, Record<string, unknown>>();
     for (const id of dirtyIds) {
       const f = byId.get(id)!;
@@ -270,6 +279,7 @@ export function SchemaForm({
     setSaving(true);
     setFailure(null);
     const conflicts: string[] = [];
+    const wanted: string[] = [];
     let latest: Awaited<ReturnType<SaveSection>> | null = null;
     let versions = initialVersions;
     try {
@@ -280,7 +290,13 @@ export function SchemaForm({
           // Saved: these fields aren't unsaved any more (input elsewhere stays).
           setDraft((d) => Object.fromEntries(Object.entries(d).filter(([id]) => byId.get(id)?.section !== section)));
         } catch (e) {
+          // The server has a secret saved that this page didn't know of, and wants it again.
+          const secret =
+            isApiError(e, 400) && e.code === "secret_required"
+              ? fields.find((f) => f.section === section && f.secret && !f.fromEnv && placesOf(f).length > 0 && !(f.key in body))
+              : undefined;
           if (isApiError(e, 412)) conflicts.push(section);
+          else if (secret) wanted.push(secret.id);
           else throw e;
         }
       }
@@ -289,8 +305,12 @@ export function SchemaForm({
     } finally {
       setSaving(false);
     }
+    if (wanted.length) {
+      setErrors(Object.fromEntries(wanted.map((id) => [id, t("admin.settings.secretRequired")])));
+      leadTo(wanted);
+    }
     if (conflicts.length) setConflict(conflicts);
-    else if (latest) toast({ title: latest.restartRequired ? t("settings.savedRestart") : (savedText ?? t("settings.saved")) });
+    else if (latest && !wanted.length) toast({ title: latest.restartRequired ? t("settings.savedRestart") : (savedText ?? t("settings.saved")) });
   };
 
   // With H.264 encoding on the card turned off, the processor decodes everything too.
@@ -308,6 +328,7 @@ export function SchemaForm({
       inDraft={f.id in draft}
       saved={savedOf(f)}
       error={errors[f.id]}
+      movedBy={movedBy(f)}
       renderNodes={renderNodes}
       hardware={hardware}
       cardEncodes={cardEncodes}
@@ -442,6 +463,7 @@ function SettingRow({
   inDraft,
   saved,
   error,
+  movedBy,
   renderNodes,
   hardware,
   cardEncodes,
@@ -454,6 +476,8 @@ function SettingRow({
   inDraft: boolean;
   saved: unknown;
   error?: string;
+  /** For a saved secret: the edited settings that now send it somewhere else. */
+  movedBy: string[];
   renderNodes: string[];
   hardware?: Hardware;
   /** H.264 encoding on the graphics card is on, as edited. */
@@ -468,6 +492,8 @@ function SettingRow({
   const disabled = f.fromEnv;
   const def = schema.default ?? null;
   const secretSaved = f.secret && (inDraft ? draftValue !== null && draftValue !== "" : saved === MASK);
+  // A secret to enter again, or to remove (a secret's only error).
+  const asked = f.secret && (movedBy.length > 0 || error !== undefined);
   const atDefault = f.secret ? !secretSaved : sameValue(toValue(f, value), def);
   const description = schema.description;
 
@@ -499,7 +525,9 @@ function SettingRow({
       <Field
         label={f.title}
         helper={
-          f.secret && saved === MASK && !inDraft ? (
+          movedBy.length > 0 ? (
+            t("admin.settings.secretMoved", { places: movedBy.join(", ") })
+          ) : f.secret && saved === MASK && !inDraft ? (
             <>
               {description} {t("settings.secretSaved")}
             </>
@@ -584,7 +612,7 @@ function SettingRow({
                 autoComplete={f.secret ? "new-password" : "off"}
                 spellCheck={false}
                 value={typeof value === "string" ? value : ""}
-                placeholder={f.secret && secretSaved ? t("settings.secretPlaceholder") : isNullable(schema) ? t("settings.notSet") : undefined}
+                placeholder={asked ? undefined : f.secret && secretSaved ? t("settings.secretPlaceholder") : isNullable(schema) ? t("settings.notSet") : undefined}
                 disabled={disabled}
                 onChange={(e) => onChange(e.target.value)}
               />
@@ -615,9 +643,13 @@ function SettingRow({
             <SpokenLabel spoken={t("settings.learnMoreAbout", { title: f.title })}>{t("settings.learnMore")}</SpokenLabel>
           </a>
         )}
-        {!disabled && !atDefault && (
+        {!disabled && (asked || !atDefault) && (
           <button type="button" className={s.metaButton} onClick={() => onChange(null)}>
-            <SpokenLabel spoken={t("settings.resetField", { title: f.title })}>{t("settings.reset")}</SpokenLabel>
+            {asked ? (
+              <SpokenLabel spoken={t("admin.settings.removeSecretField", { title: f.title })}>{t("admin.settings.removeSecret")}</SpokenLabel>
+            ) : (
+              <SpokenLabel spoken={t("settings.resetField", { title: f.title })}>{t("settings.reset")}</SpokenLabel>
+            )}
           </button>
         )}
       </div>
