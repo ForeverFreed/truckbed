@@ -21,6 +21,43 @@ When work changes the status of an area, update this file in the same commit.
 - [ ] **Compatibility starts at the first tag:** remove what is kept for older clients and settings files, then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
 - [ ] **Decide the size budgets** ([open question](#open-questions)).
 
+## Audit: medium findings *(planned)*
+
+A plan, not started. An audit in December 2026 left 146 medium findings open; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
+
+**Decisions to settle first** (recorded in [`decisions.md`](decisions.md) before any wave that needs them)
+- What `manage_settings` may reach: full control, said plainly, or outgoing mail, the ffmpeg program and plugin settings kept for the Admin role.
+- Which of the features outside the original brief are cut, frozen or kept: plugin UI extensions, system metrics, seven of the eleven themes, the notification destinations that were never tried against the real service, the Android shell, passkeys. A frozen or cut feature's findings are not fixed.
+- Library folders that overlap (refuse on save, or allow), and what happens to the titles of a folder taken out of a library.
+- Conversions that need new work: HDR kept for clients that show it (needs a 10-bit encoder), deinterlacing, and Dolby Vision profiles. Each is built, or the limit is stated and the file is handled honestly.
+- The look: contrast fixes change colors in every theme, and a `prefers-contrast` and forced-colors mode is built or taken out of `DESIGN.md`. Decided from previews.
+- The check's shape: Windows lint in the quick check, the full check before a pull request, CI on docs-only pushes, and the pixel comparison's threshold.
+- Whether the CI changes may be pushed to prove them. They can't be shown to work locally.
+
+**Wave 1: server, scripts and web UI logic** (seven worktrees)
+- **Accounts, email, notifications and permissions** (`crates/api` account, user, settings and notification routes, `crates/notifications`): email limits per address, a failed send that doesn't count as sent, the password asked for an address change, reset timing, settings import and secrets, saved-view cap in one step, error bodies and documented errors. API-002, API-003, API-004, API-005, API-006, API-008, API-009, API-017, API-018, API-021, API-030, API-031, DATA-004, DATA-027, DATA-028, RUST-067, RUST-069.
+- **Library, names and metadata** (`crates/library` without the probe, `crates/metadata`, `crates/db` items, series and libraries): the name parser's misreads, overlapping and removed folders, specials first, search case and accents, refresh-all, the shared ffprobe limit, the watcher's delay, the TMDB key in logs. MEDIA-005, MEDIA-006, MEDIA-007, MEDIA-008, MEDIA-009, MEDIA-010, MEDIA-011, MEDIA-035, MEDIA-037, DATA-002, DATA-003, DATA-005, DATA-006, API-019, RUST-066, RUST-070.
+- **Conversion and playback** (`crates/transcode`, the probe, the playback and stream routes, new synthetic samples): start times, codec strings and tags, bitrate limits, subtitle encodings and sizes, interlaced and HDR sources, recovery after an ffmpeg failure, the stream route without a session, artwork resizing. MEDIA-004, MEDIA-016, MEDIA-017, MEDIA-018, MEDIA-020, MEDIA-021, MEDIA-022, MEDIA-023, MEDIA-024, MEDIA-025, MEDIA-026, MEDIA-027, API-016, API-020, RUST-071.
+- **Plugin host** (`crates/plugin-host`, `plugin-api`): time budgets outside wasm, stopping a running call, the enable and rescan race, one plugin's change reloading all, lookup errors, and a redirect test that can fail. MEDIA-036, MEDIA-044, MEDIA-045, MEDIA-046, MEDIA-047, RSTESTS-001.
+- **Server, settings file and container** (`crates/server`, `crates/settings`, `docker/`): the database file's mode, the port taken first, environment values that look like numbers, inline tables, the stop grace period, the compose example's server name, a copy of the database before migrations with a backup and restore doc. DATA-008, DATA-018, DATA-019, DATA-020, DATA-023, DOCS-002, SCOPE-012, RUST-068.
+- **Scripts and CI** (`dev/`, `.github/`, `CONTRIBUTING.md`, the spike's README): what the publishing job waits for, docs-only pushes, a mistyped spec path, the quick check leaving the UI build without notices, the Android and Seerr helpers, the maintainer's hardware in the spike README. E2EBUILD-002, E2EBUILD-003, E2EBUILD-004, E2EBUILD-012, E2EBUILD-013, E2EBUILD-014, E2EBUILD-015, E2EBUILD-035, SCOPE-032, SCOPE-033.
+- **Web UI logic** (`apps/ui/src/api`, `lib`, `player`): live updates behind a proxy, preferences saved over newer ones, marks that flip back, a plugin page marking the server offline, mutation scopes, remembered tracks, Back after a reload, a direct-play network error, ordered progress reports. TSLOGIC-003, TSLOGIC-004, TSLOGIC-005, TSLOGIC-006, TSLOGIC-007, TSLOGIC-014, TSLOGIC-017, TSLOGIC-018, TS-045, TS-046.
+
+**Wave 2: web UI screens and tests** (five worktrees, forked from the merged wave 1)
+- **Components, behavior only** (`apps/ui/src/components`): focus returned after dialogs and the palette, the player's letter keys and seek step, tables by keyboard and screen reader, the filter builder, live regions, field errors, create-and-add, the shelf arrows. UICOMP-002, UICOMP-003, UICOMP-004, UICOMP-007, UICOMP-008, UICOMP-009, UICOMP-012, UICOMP-016, UICOMP-017, UICOMP-018, UICOMP-019, UICOMP-020, UICOMP-021, UICOMP-032, UICOMP-033, UICOMP-034, UICOMP-037, UIPAGES-009, UI-064.
+- **Screens** (`apps/ui/src/routes`): the player before it is ready, an empty Home, remembered library views, a failed later page, dialogs that reopen or keep old input, the folder picker, Copy over plain HTTP, the Activity table's actions, the search field's two clear buttons, Save that says nothing. UIPAGES-003, UIPAGES-007, UIPAGES-010, UIPAGES-011, UIPAGES-019, UIPAGES-021, UIPAGES-022, UIPAGES-023, UIPAGES-026, UIPAGES-027, UIPAGES-028, UIPAGES-029, UIPAGES-036, UIPAGES-041, UIPAGES-049.
+- **API tests** (`crates/api/tests`): library access refused on every route that takes an item, playback ownership, caps under simultaneous requests, stream tokens of a disabled account, the security routes' success paths. RSTESTS-002, RSTESTS-003, RSTESTS-004, RSTESTS-005, RSTESTS-006.
+- **Browser test harness** (`apps/ui/tests`, `dev/scripts/ui-e2e.sh`): first-run setup and Add library against a fresh server, the player in the Chromium 85 smoke, its fixed sleeps. E2EBUILD-023, E2EBUILD-024, E2EBUILD-025.
+- **Android shell** (`apps/capacitor`), unless it is frozen: the way back to the server picker, and Connect anyway after a redirect. TSLOGIC-024, TSLOGIC-025.
+
+**Wave 3: the look** (one worktree, alone, after the previews are accepted)
+- Contrast pairs, the phone tab marker, text over video, touch target sizes, widths as tokens, the contrast modes, and the pixel threshold; every tier's baselines are remade and looked at. UICOMP-005, UICOMP-006, UICOMP-013, UICOMP-027, UICOMP-028, UICOMP-029, UICOMP-030, UICOMP-031, UICOMP-035, UICOMP-036, E2EBUILD-022.
+
+**Wave 4: docs and scope** (after the decisions; each cut is its own commit)
+- Docs that describe what isn't built or what was retired, the compatibility policy's start, and the scope decisions carried out: removals, settings folded together, the three catch-all files split, `DESIGN.md` trimmed. DOCS-004, DOCS-005, DOCS-006, SCOPE-002, SCOPE-004, SCOPE-005, SCOPE-006, SCOPE-007, SCOPE-008, SCOPE-009, SCOPE-010, SCOPE-011, SCOPE-013, SCOPE-017, SCOPE-018, SCOPE-019, SCOPE-030, SCOPE-034.
+
+**After each wave:** the quick check and `dev/truckbed check image` on the merged tree, the fixed lines deleted here and under Known issues, and the items of [Before the first release](#before-the-first-release) that the wave finished deleted with them. The audit's low findings are not planned.
+
 ## Status
 
 | Area | Status |
