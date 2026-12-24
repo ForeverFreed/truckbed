@@ -10,10 +10,11 @@
 //! or whose title is missing from disk, is left out of the answers and the counts, but stays
 //! stored.
 
-use sqlx::{FromRow, QueryBuilder, Sqlite, Transaction};
+use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite, Transaction};
 use truckbed_core::model::ItemKind;
 
 use crate::items::{ItemSummary, push_library_filter, push_summary_select_with};
+use crate::series::EPISODE_ORDER;
 use crate::{Db, Refusal, Result, now_ms, parse_enum};
 
 /// The most playlists one account keeps.
@@ -192,8 +193,8 @@ async fn touch(tx: &mut Transaction<'_, Sqlite>, playlist_id: i64) -> Result<()>
 }
 
 /// The movies and episodes an item stands for, in playing order: a movie or an episode
-/// itself, a season's episodes, a series' episodes season by season (the order of
-/// [`crate::series::next_episode`]). Titles whose files are gone are left out; so is an id
+/// itself, a season's episodes, a series' episodes season by season with the specials last
+/// ([`EPISODE_ORDER`]). Titles whose files are gone are left out; so is an id
 /// that is no item.
 async fn playable(tx: &mut Transaction<'_, Sqlite>, item_id: i64) -> Result<Vec<i64>> {
     let kind: Option<String> =
@@ -206,20 +207,18 @@ async fn playable(tx: &mut Transaction<'_, Sqlite>, item_id: i64) -> Result<Vec<
     };
     let sql = match parse_enum::<ItemKind>(&kind)? {
         ItemKind::Movie | ItemKind::Episode => return Ok(vec![item_id]),
-        ItemKind::Season => {
-            "SELECT e.id FROM items e
+        ItemKind::Season => "SELECT e.id FROM items e
              WHERE e.parent_id = ? AND e.kind = 'episode' AND e.missing_since IS NULL
              ORDER BY e.index_number IS NULL, e.index_number, e.sort_title COLLATE NOCASE, e.id"
-        }
-        ItemKind::Series => {
+            .to_owned(),
+        ItemKind::Series => format!(
             "SELECT e.id FROM items e JOIN items s ON e.parent_id = s.id
              WHERE s.parent_id = ? AND s.kind = 'season' AND e.kind = 'episode'
                AND e.missing_since IS NULL
-             ORDER BY s.index_number IS NULL, s.index_number, s.sort_title COLLATE NOCASE, s.id,
-                      e.index_number IS NULL, e.index_number, e.sort_title COLLATE NOCASE, e.id"
-        }
+             ORDER BY {EPISODE_ORDER}"
+        ),
     };
-    Ok(sqlx::query_scalar(sql)
+    Ok(sqlx::query_scalar(AssertSqlSafe(sql))
         .bind(item_id)
         .fetch_all(&mut **tx)
         .await?)
