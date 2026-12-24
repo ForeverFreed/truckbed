@@ -8,10 +8,10 @@ use axum::http::StatusCode;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use truckbed_auth::mail::check_email;
 use truckbed_auth::{check_display_name, check_password_policy, check_username};
 use truckbed_core::events::Event;
 use truckbed_core::model::LibraryAccess;
-use truckbed_db::accounts::{self, EmailPurpose};
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
 use utoipa::IntoParams;
@@ -19,6 +19,7 @@ use utoipa::IntoParams;
 use crate::dto::{
     CreateUserRequest, DeviceDto, UpdateMeRequest, UpdateUserRequest, UserDto, UserPreferences,
 };
+use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageUsers};
 
@@ -33,14 +34,32 @@ pub(crate) fn display_name(name: Option<String>) -> ApiResult<Option<String>> {
     }
 }
 
+/// 400 `invalid_username` unless it may be a new account's username.
+pub(crate) fn valid_username(username: &str) -> ApiResult<()> {
+    check_username(username).map_err(|m| invalid("invalid_username", m))
+}
+
+/// 400 `invalid_password` unless it may be an account's new password.
+pub(crate) fn valid_password(password: &str) -> ApiResult<()> {
+    check_password_policy(password).map_err(|m| invalid("invalid_password", m))
+}
+
+/// The email address, trimmed; 400 `invalid_email` for text that isn't one.
+pub(crate) fn valid_email(email: &str) -> ApiResult<String> {
+    check_email(email).map_err(|m| invalid("invalid_email", m))
+}
+
+/// A refusal with a code of its own, so that a form can show it at the field it is about.
+pub(crate) fn invalid(code: &str, message: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, code, message)
+}
+
 /// An email address from a request: `None` when not given, `Some(None)` for `""` (remove).
 fn email_change(email: Option<String>) -> ApiResult<Option<Option<String>>> {
     match email.as_deref().map(str::trim) {
         None => Ok(None),
         Some("") => Ok(Some(None)),
-        Some(e) => truckbed_auth::mail::check_email(e)
-            .map(|e| Some(Some(e)))
-            .map_err(ApiError::bad_request),
+        Some(e) => valid_email(e).map(|e| Some(Some(e))),
     }
 }
 
@@ -104,7 +123,7 @@ pub async fn list_users(
 #[utoipa::path(post, path = "/users", tag = "users", request_body = CreateUserRequest,
     responses(
         (status = 201, body = UserDto),
-        (status = 400, description = "A role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "`invalid_username`, `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Username taken", body = truckbed_core::ApiErrorBody),
     ))]
@@ -113,8 +132,8 @@ pub async fn create_user(
     ManageUsers(actor): ManageUsers,
     Json(req): Json<CreateUserRequest>,
 ) -> ApiResult<(StatusCode, Json<UserDto>)> {
-    check_username(&req.username).map_err(ApiError::bad_request)?;
-    check_password_policy(&req.password).map_err(ApiError::bad_request)?;
+    valid_username(&req.username)?;
+    valid_password(&req.password)?;
     let email = email_change(req.email)?.flatten();
     let role = super::roles::role_for_new(&state, req.role_id, req.role).await?;
     let library_access = super::roles::access_for_new(&role, req.library_access, req.all_libraries);
@@ -185,7 +204,7 @@ fn library_change(
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 200, body = UserDto),
-        (status = 400, description = "A role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "`invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The account's role, or its new one, has a permission you don't hold; or it is your own role", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "It would remove the last admin, or disable your own account", body = truckbed_core::ApiErrorBody),
@@ -226,7 +245,7 @@ pub async fn update_user(
     );
     let password_hash = match req.password {
         Some(password) => {
-            check_password_policy(&password).map_err(ApiError::bad_request)?;
+            valid_password(&password)?;
             Some(truckbed_auth::hash_password(password).await?)
         }
         None => None,
@@ -340,20 +359,16 @@ pub async fn send_password_reset(
             "this account has no confirmed email address",
         ));
     };
-    let recent = accounts::last_email_token_at(&state.db, id, EmailPurpose::ResetPassword)
-        .await?
-        .is_some_and(|at| {
-            truckbed_db::now_ms() - at < crate::emails::RESEND_AFTER.as_millis() as i64
-        });
-    if recent {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "reset_email_recent",
-            "a reset email went to this account in the last few minutes: try again later",
-        ));
-    }
-    if !crate::emails::send_reset_link(&state, id, &target.display_name, email).await? {
-        return Err(links_unavailable());
+    match crate::emails::send_reset_link(&state, id, &target.display_name, email).await? {
+        LinkEmail::Sent => {}
+        LinkEmail::Recent => {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "reset_email_recent",
+                "a reset email went to this account in the last few minutes: try again later",
+            ));
+        }
+        LinkEmail::Unavailable => return Err(links_unavailable()),
     }
     tracing::info!(
         user_id = id,
@@ -528,9 +543,16 @@ pub async fn sign_out_user(
 
 /// Changes your own profile: the name other people see, and your email address. A new
 /// address gets a confirmation link (when email is set up); until it's confirmed, reset
-/// links don't go there.
+/// links don't go there. Changing or removing the address needs your current password, and an
+/// earlier confirmed address is told.
 #[utoipa::path(patch, path = "/me", tag = "users", request_body = UpdateMeRequest,
-    responses((status = 200, body = UserDto), (status = 400, body = truckbed_core::ApiErrorBody)))]
+    responses(
+        (status = 200, body = UserDto),
+        (status = 400, description = "`invalid_email`, `bad_request` (the name), or `password_required`: the address changes and `currentPassword` is missing", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "The email address is taken", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many new addresses or wrong passwords in a short time", body = truckbed_core::ApiErrorBody),
+    ))]
 pub async fn update_me(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -545,6 +567,21 @@ pub async fn update_me(
         !matches!((new, &current.user.email), (Some(n), Some(o)) if n.eq_ignore_ascii_case(o))
             && !(new.is_none() && current.user.email.is_none())
     });
+    if email.is_some() {
+        // Whoever holds the confirmed address can reset the password.
+        let password = req.current_password.ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "password_required",
+                "changing your email address needs your current password",
+            )
+        })?;
+        super::security::confirm_password(&state, current.user.id, password).await?;
+    }
+    if matches!(email, Some(Some(_))) {
+        // Each new address gets an email, and it may be anyone's.
+        super::account::throttle(&state, &format!("address:{}", current.user.id)).await?;
+    }
     users::update(
         &state.db,
         current.user.id,
@@ -556,6 +593,12 @@ pub async fn update_me(
         },
     )
     .await?;
+    if email.is_some()
+        && current.user.email_verified
+        && let Some(old) = &current.user.email
+    {
+        crate::emails::notify_address_changed(&state, &current.user.display_name, old);
+    }
     if let Some(Some(address)) = &email
         && state.accounts.policy().can_send_links()
         && let Err(e) = crate::emails::send_verify_link(

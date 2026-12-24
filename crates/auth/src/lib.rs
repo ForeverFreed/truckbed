@@ -225,9 +225,26 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool {
 pub struct LoginLimiter {
     max_failures: u32,
     window: Duration,
-    state: Mutex<HashMap<String, Window>>,
+    state: Mutex<HashMap<LimitKey, Window>>,
     /// Wakes the attempts that wait for a running one to end.
     ended: Notify,
+}
+
+/// What attempts are counted under. An account and a typed name are different kinds of key,
+/// so no name someone types is ever counted as an account.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum LimitKey {
+    /// A typed name (or another key the server makes up), trimmed and without case.
+    Name(String),
+    /// An account, whichever of its names (username, email address) was typed.
+    Account(i64),
+    Address(IpAddr),
+}
+
+impl From<&str> for LimitKey {
+    fn from(name: &str) -> Self {
+        Self::Name(name.trim().to_lowercase())
+    }
 }
 
 /// Why an attempt isn't let through.
@@ -260,7 +277,7 @@ pub struct Attempt<'a> {
 /// One key an attempt is counted under.
 #[derive(Debug)]
 struct Counted {
-    key: String,
+    key: LimitKey,
     /// Which [`Window`] it was counted in: the key may have a later one by the time it ends.
     since: Instant,
     /// A success clears the key's failures. An address keeps them: it may be shared.
@@ -290,16 +307,6 @@ impl LoginLimiter {
         }
     }
 
-    fn user_key(username: &str) -> String {
-        format!("u:{}", username.trim().to_lowercase())
-    }
-
-    /// The key for an account, whichever of its names (username, email address) was typed.
-    /// `#` can't appear in a username, so it never collides with one.
-    pub fn account_key(user_id: i64) -> String {
-        format!("#{user_id}")
-    }
-
     /// Counts an attempt for `username` from `ip` before anything about it is looked at.
     /// `Err(retry_after)` if it must be refused; a refused attempt isn't counted. While the
     /// attempts still running could reach the limit, this one waits for one of them to end:
@@ -314,9 +321,9 @@ impl LoginLimiter {
 
     /// [`attempt`](Self::attempt) without the wait.
     fn try_attempt(&self, username: &str, ip: Option<IpAddr>) -> Result<Attempt<'_>, Refusal> {
-        let mut keys = vec![(Self::user_key(username), true)];
+        let mut keys = vec![(LimitKey::from(username), true)];
         if let Some(ip) = ip {
-            keys.push((format!("ip:{ip}"), false));
+            keys.push((LimitKey::Address(ip), false));
         }
         Ok(Attempt {
             limiter: self,
@@ -343,7 +350,7 @@ impl LoginLimiter {
     }
 
     /// Checks every key and counts the attempt under all of them, or under none.
-    fn count(&self, keys: Vec<(String, bool)>) -> Result<Vec<Counted>, Refusal> {
+    fn count(&self, keys: Vec<(LimitKey, bool)>) -> Result<Vec<Counted>, Refusal> {
         let mut state = self.state.lock().expect("limiter lock");
         let now = Instant::now();
         state.retain(|_, w| now.duration_since(w.since) < self.window);
@@ -379,10 +386,6 @@ impl LoginLimiter {
             .collect())
     }
 
-    fn count_name(&self, name: &str) -> Result<Vec<Counted>, Refusal> {
-        self.count(vec![(Self::user_key(name), true)])
-    }
-
     /// Records how an attempt ended under all its keys in one step. `true` when it starts a
     /// lock: one of the keys reached the limit with this failure.
     fn settle(&self, counted: Vec<Counted>, outcome: Outcome) -> bool {
@@ -416,21 +419,23 @@ impl LoginLimiter {
 }
 
 impl Attempt<'_> {
-    /// Counts this attempt under one more name, known only after a lookup (an
-    /// [`account_key`](LoginLimiter::account_key)). `Err(retry_after)` if that name is at its
-    /// limit; the attempt then stays counted under the others. It waits as
-    /// [`attempt`](LoginLimiter::attempt) does.
-    pub async fn count_also(&mut self, name: &str) -> Result<(), Duration> {
+    /// Counts this attempt under one more key, known only after a lookup (a
+    /// [`LimitKey::Account`]). `Err(retry_after)` if that key is at its limit; the attempt
+    /// then stays counted under the others. It waits as [`attempt`](LoginLimiter::attempt)
+    /// does.
+    pub async fn count_also(&mut self, key: LimitKey) -> Result<(), Duration> {
         let limiter = self.limiter;
-        let counted = limiter.wait(|| limiter.count_name(name)).await?;
+        let counted = limiter
+            .wait(|| limiter.count(vec![(key.clone(), true)]))
+            .await?;
         self.counted.extend(counted);
         Ok(())
     }
 
     /// [`count_also`](Self::count_also) without the wait.
     #[cfg(test)]
-    fn try_count_also(&mut self, name: &str) -> Result<(), Refusal> {
-        self.counted.extend(self.limiter.count_name(name)?);
+    fn try_count_also(&mut self, key: LimitKey) -> Result<(), Refusal> {
+        self.counted.extend(self.limiter.count(vec![(key, true)])?);
         Ok(())
     }
 
@@ -572,14 +577,14 @@ mod tests {
     fn simultaneous_attempts_get_exactly_the_limit() {
         let limiter = LoginLimiter::new(5, Duration::from_secs(60));
         let start = std::sync::Barrier::new(32);
-        let account = LoginLimiter::account_key(1);
+        let account = LimitKey::Account(1);
         let results: Vec<Option<bool>> = std::thread::scope(|scope| {
             let threads: Vec<_> = (0..32)
                 .map(|_| {
                     scope.spawn(|| {
                         start.wait();
                         let mut attempt = limiter.try_attempt("bob", None).ok()?;
-                        attempt.try_count_also(&account).unwrap();
+                        attempt.try_count_also(account.clone()).unwrap();
                         Some(attempt)
                     })
                 })
@@ -605,17 +610,17 @@ mod tests {
     fn a_success_gives_its_attempt_back_and_clears_the_names() {
         let limiter = LoginLimiter::new(3, Duration::from_secs(60));
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
-        let account = LoginLimiter::account_key(7);
+        let account = LimitKey::Account(7);
         let fail = || {
             let mut attempt = limiter.try_attempt("bob", Some(ip)).unwrap();
-            attempt.try_count_also(&account).unwrap();
+            attempt.try_count_also(account.clone()).unwrap();
             attempt.failed()
         };
         assert!(!fail());
         // Still running while the right one succeeds: it counts when it fails.
         let running = limiter.try_attempt("bob", Some(ip)).unwrap();
         let mut right = limiter.try_attempt("bob", Some(ip)).unwrap();
-        right.try_count_also(&account).unwrap();
+        right.try_count_also(account.clone()).unwrap();
         assert_eq!(
             limiter.try_attempt("bob", None).unwrap_err(),
             Refusal::Busy,
@@ -632,9 +637,11 @@ mod tests {
             "dropped ones count"
         );
         assert!(limiter.try_attempt("eve", Some(ip)).unwrap().failed());
-        for _ in 0..3 {
-            assert!(
-                limiter.try_attempt(&account, None).is_ok(),
+        for n in 0..3 {
+            let mut attempt = limiter.try_attempt(&format!("name{n}"), None).unwrap();
+            assert_eq!(
+                attempt.try_count_also(account.clone()),
+                Ok(()),
                 "account cleared"
             );
         }
@@ -671,7 +678,7 @@ mod tests {
     async fn right_attempts_beyond_the_limit_wait_their_turn() {
         let limiter = Arc::new(LoginLimiter::new(2, Duration::from_secs(60)));
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
-        let account = LoginLimiter::account_key(7);
+        let account = LimitKey::Account(7);
         let first = limiter.attempt("bob", Some(ip)).await.unwrap();
         let second = limiter.attempt("bob", Some(ip)).await.unwrap();
         {
@@ -696,7 +703,7 @@ mod tests {
                 tokio::spawn(async move {
                     started.send(()).unwrap();
                     let mut attempt = limiter.attempt("bob", Some(ip)).await?;
-                    attempt.count_also(&account).await?;
+                    attempt.count_also(account.clone()).await?;
                     attempt.succeeded();
                     Ok::<(), Duration>(())
                 })
@@ -742,10 +749,12 @@ mod tests {
     #[test]
     fn a_locked_account_still_counts_the_typed_name() {
         let limiter = LoginLimiter::new(1, Duration::from_secs(60));
-        let account = LoginLimiter::account_key(7);
-        assert!(limiter.try_attempt(&account, None).unwrap().failed());
+        let account = LimitKey::Account(7);
+        let mut first = limiter.try_attempt("bob", None).unwrap();
+        first.try_count_also(account.clone()).unwrap();
+        assert!(first.failed());
         let mut attempt = limiter.try_attempt("bob@example.com", None).unwrap();
-        assert!(attempt.try_count_also(&account).is_err());
+        assert!(attempt.try_count_also(account.clone()).is_err());
         assert!(attempt.failed());
         assert!(limiter.try_attempt("bob@example.com", None).is_err());
     }

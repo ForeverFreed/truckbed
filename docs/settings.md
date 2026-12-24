@@ -436,7 +436,9 @@ destination gets a JSON `POST` for each notification:
   (`titles_added` is a scan's `library_scan_finished`, plus `itemIds`, the titles it added).
   New fields can appear; ignore what you don't know.
 
-Any answer from 200 to 299 counts as delivered. The URL may be on your own network.
+Any answer from 200 to 299 counts as delivered. The URL may be on your own network. A `307` or
+`308` redirect is followed. Any other redirect would lose the notification on the way, so it
+counts as a failure that names where the service moved: enter the new address.
 
 How every kind is delivered:
 
@@ -444,6 +446,8 @@ How every kind is delivered:
   are sent in the background, one at a time per destination.
 - A network error, a `429` (its `Retry-After` honored, up to a minute) or a `5xx` is tried
   again after 2, 10 and 30 seconds. Any other answer is final.
+- An email is tried again when the mail server doesn't answer or refuses for now. A refusal for
+  good, such as a wrong password, isn't: repeated failed sign-ins can lock a mail account.
 - The same title and text go to a destination at most once in 5 minutes, so a sign-in attack
   or a flapping folder doesn't flood it.
 - A notification that couldn't be delivered shows on the problems list until one is

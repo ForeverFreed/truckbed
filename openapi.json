@@ -172,7 +172,7 @@
             }
           },
           "403": {
-            "description": "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)",
+            "description": "`email_not_verified`: the account's email address isn't confirmed yet (a link was sent to it)",
             "content": {
               "application/json": {
                 "schema": {
@@ -183,6 +183,16 @@
           },
           "429": {
             "description": "Too many failed attempts with this name or from this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`email_failed`: the account's email address isn't confirmed yet, and the link couldn't be sent",
             "content": {
               "application/json": {
                 "schema": {
@@ -422,6 +432,16 @@
           "204": {
             "description": "Password changed"
           },
+          "400": {
+            "description": "`invalid_password`: the new one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "403": {
             "content": {
               "application/json": {
@@ -449,7 +469,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Sends a password reset link to the account's confirmed email address. Always answers\n202, whether or not the account exists, so it can't be used to find accounts.",
+        "summary": "Sends a password reset link to the account's confirmed email address. Always answers\n202 at once, before it looks for the account, so neither the answer nor the time it takes\ncan be used to find accounts.",
         "operationId": "request_reset",
         "requestBody": {
           "content": {
@@ -510,6 +530,7 @@
             "description": "Password changed"
           },
           "400": {
+            "description": "`invalid_password`",
             "content": {
               "application/json": {
                 "schema": {
@@ -638,7 +659,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in\n(201), or, when new accounts must confirm their email address, sends the link and\nanswers 202.",
+        "summary": "Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in\n(201), or, when new accounts must confirm their email address, sends the link and\nanswers 202. The account is there also when that email fails: `emailSent` is false then.",
         "operationId": "signup",
         "requestBody": {
           "content": {
@@ -661,7 +682,7 @@
             }
           },
           "202": {
-            "description": "Check your email",
+            "description": "The account waits for its email address to be confirmed",
             "content": {
               "application/json": {
                 "schema": {
@@ -671,6 +692,7 @@
             }
           },
           "400": {
+            "description": "`invalid_username`, `invalid_password`, `invalid_email` (also when one is needed and missing) or `bad_request`",
             "content": {
               "application/json": {
                 "schema": {
@@ -862,6 +884,7 @@
             }
           },
           "400": {
+            "description": "`invalid_email` or `bad_request`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2774,7 +2797,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Changes your own profile: the name other people see, and your email address. A new\naddress gets a confirmation link (when email is set up); until it's confirmed, reset\nlinks don't go there.",
+        "summary": "Changes your own profile: the name other people see, and your email address. A new\naddress gets a confirmation link (when email is set up); until it's confirmed, reset\nlinks don't go there. Changing or removing the address needs your current password, and an\nearlier confirmed address is told.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -2797,6 +2820,37 @@
             }
           },
           "400": {
+            "description": "`invalid_email`, `bad_request` (the name), or `password_required`: the address changes and `currentPassword` is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The email address is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many new addresses or wrong passwords in a short time",
             "content": {
               "application/json": {
                 "schema": {
@@ -3667,6 +3721,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "`view_limit`: you keep as many views as an account may",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -3897,7 +3961,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Changes a notification destination. A secret left out stays as it is. Any change clears\nits delivery problem and drops what was waiting to be sent to it.",
+        "summary": "Changes a notification destination. A secret left out stays as it is, unless `serverUrl`\nchanges: a saved access token is only ever sent to the server it was entered for, so it\nmust be sent again or removed (`clearSecret`). Any change clears the delivery problem and\ndrops what was waiting to be sent.",
         "operationId": "update_destination",
         "parameters": [
           {
@@ -3931,6 +3995,7 @@
             }
           },
           "400": {
+            "description": "Something its kind needs is missing or wrong, or `secret_required`: `serverUrl` changed and the saved token wasn't entered again",
             "content": {
               "application/json": {
                 "schema": {
@@ -6437,6 +6502,16 @@
               }
             }
           },
+          "400": {
+            "description": "`invalid_username`, `invalid_password` or `bad_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Wrong setup token",
             "content": {
@@ -6625,7 +6700,7 @@
             "description": "Sent"
           },
           "400": {
-            "description": "No address to send to",
+            "description": "No address to send to, or `invalid_email`",
             "content": {
               "application/json": {
                 "schema": {
@@ -7334,7 +7409,7 @@
             }
           },
           "400": {
-            "description": "A role or library that doesn't exist, or a library list for a role with full library access",
+            "description": "`invalid_username`, `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access",
             "content": {
               "application/json": {
                 "schema": {
@@ -7450,7 +7525,7 @@
             }
           },
           "400": {
-            "description": "A role or library that doesn't exist, or a library list for a role with full library access",
+            "description": "`invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access",
             "content": {
               "application/json": {
                 "schema": {
@@ -13619,12 +13694,17 @@
         "type": "object",
         "description": "The account exists, but its email address must be confirmed before signing in.",
         "required": [
-          "email"
+          "email",
+          "emailSent"
         ],
         "properties": {
           "email": {
             "type": "string",
-            "description": "Where the confirmation link went."
+            "description": "The address to confirm."
+          },
+          "emailSent": {
+            "type": "boolean",
+            "description": "The confirmation link was sent there. When it couldn't be, signing in sends a new one."
           }
         }
       },
@@ -14537,7 +14617,7 @@
               "string",
               "null"
             ],
-            "description": "A new secret. Left out or empty: the secret stays as it is."
+            "description": "A new secret. Left out or empty: the secret stays as it is, which a new `serverUrl`\ndoesn't allow."
           },
           "serverUrl": {
             "type": [
@@ -14578,6 +14658,13 @@
         "type": "object",
         "description": "Changes to your own profile; fields left out stay as they are.",
         "properties": {
+          "currentPassword": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your current password. Needed when `email` changes the address."
+          },
           "displayName": {
             "type": [
               "string",

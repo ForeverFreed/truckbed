@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { ACCOUNT_SHOTS, adminApi, BASE, createUser, expectSignedIn, freshPage, PASSWORD } from "./accounts";
-import { signIn } from "./fixtures";
+import { audit, signIn } from "./fixtures";
 
 /**
  * Account flows end to end (docs/architecture.md, "Accounts and sign-in"): invite → sign-up,
@@ -243,4 +243,65 @@ test("list settings are one entry per line", async ({ page }, info) => {
   await expect(page.getByRole("region", { name: "Unsaved changes" })).toContainText("1 unsaved change");
   await page.screenshot({ path: `${ACCOUNT_SHOTS}/trusted-proxies-lg.png` });
   await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Discard" }).click();
+});
+
+test("a new email address asks for the current password", async ({ page }, info) => {
+  await signIn(page, `viewer-${info.project.name}`);
+  const sent: unknown[] = [];
+  let answer = { status: 403, json: { code: "wrong_password", message: "test" } as Record<string, unknown> };
+  await page.route("**/api/v1/me", (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill(answer);
+  });
+  const me = (await (await page.request.get("/api/v1/auth/me")).json()) as Record<string, unknown>;
+  await page.goto("/settings/profile");
+  const email = page.getByLabel("Email", { exact: true });
+  const password = page.getByLabel("Current password");
+  const save = page.getByRole("button", { name: "Save email" });
+  await expect(save).toBeDisabled();
+  await expect(password, "asked for only when the address changes").toHaveCount(0);
+  await email.fill("new@example.test");
+  await save.click();
+  await expect(password).toHaveAccessibleDescription("Enter your current password.");
+  expect(sent, "nothing sent").toEqual([]);
+
+  await password.fill("a-guess");
+  await save.click();
+  await expect(password).toHaveAccessibleDescription("That isn't your current password.");
+  await expect(email, "what was typed stays").toHaveValue("new@example.test");
+  await audit(page, "profile-email-password", { path: `${ACCOUNT_SHOTS}/profile-email-password-${info.project.name}.png`, fullPage: true });
+  answer = { status: 409, json: { code: "conflict", message: "test" } };
+  await password.fill(PASSWORD);
+  await save.click();
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  await expect(password).not.toHaveAttribute("aria-invalid", "true");
+  answer = { status: 200, json: { ...me, email: "new@example.test", emailVerified: false } };
+  await save.click();
+  await expect(page.getByText("Not confirmed")).toBeVisible();
+  await expect(password).toHaveCount(0);
+  expect(sent[sent.length - 1]).toEqual({ email: "new@example.test", currentPassword: PASSWORD });
+});
+
+test("sign-up says whether the confirmation link was sent", async ({ page }) => {
+  await page.route("**/api/v1/auth/options", (route) =>
+    route.fulfill({ json: { openSignup: true, verifyEmail: true, passwordReset: false, quickConnect: true, emailLinks: true } }),
+  );
+  let emailSent = false;
+  await page.route("**/api/v1/auth/signup", (route) => route.fulfill({ status: 202, json: { email: "sam@example.test", emailSent } }));
+  const signUp = async () => {
+    await page.goto("/signup");
+    await page.getByLabel("Username").fill("sam");
+    await page.getByLabel("Email").fill("sam@example.test");
+    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await page.getByLabel("Confirm password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Create account" }).click();
+  };
+  await signUp();
+  await expect(page.getByRole("heading", { name: "Your account was created" })).toBeVisible();
+  await expect(page.getByText("The link to confirm sam@example.test couldn't be sent. Sign in later to get a new one.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to sign in" })).toBeVisible();
+  emailSent = true;
+  await signUp();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
 });

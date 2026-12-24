@@ -3,6 +3,7 @@ import { Ellipsis, Film, Plus, Tv, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
+import { hasCode } from "@/api/client";
 import { useActivity, useLibraries, useLibraryMutations } from "@/api/queries";
 import { Badge } from "@/components/Badge";
 import { Button, IconButton } from "@/components/Button";
@@ -166,7 +167,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
   );
 }
 
-/** Whether an error is about this folder: the server quotes the path in backticks. */
+/** Whether an error at the folders is about this one: the server quotes its path in backticks. */
 const namesFolder = (error: string, path: string) => error.includes(`\`${path}\``);
 
 /** Add (no `library`) or edit a library. */
@@ -197,11 +198,7 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
           setPaths([""]);
         }
       },
-      // The server names the folder it refuses.
-      onError: (err: unknown) => {
-        const reason = refusalText(err);
-        setErrors({ [clean.some((p) => namesFolder(reason, p)) ? "paths" : "form"]: reason });
-      },
+      onError: (err: unknown) => setErrors({ [hasCode(err, "invalid_folder") ? "paths" : "form"]: refusalText(err) }),
     };
     if (library) m.update.mutate({ id: library.id, name: name.trim(), paths: clean }, done);
     else m.create.mutate({ name: name.trim(), kind, paths: clean }, done);

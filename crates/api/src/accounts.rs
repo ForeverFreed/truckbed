@@ -338,8 +338,8 @@ pub struct Accounts {
     pub policy: RwLock<AccountPolicy>,
     pub mailer: Mailer,
     pub pending: PendingSteps,
-    /// Unauthenticated actions that cost something (sign-up, reset emails, new quick-connect
-    /// codes), per IP.
+    /// Actions that cost something: without an account (sign-up, reset emails, new
+    /// quick-connect codes) per IP, a new email address per account.
     pub action_limiter: LoginLimiter,
     /// Code guessing: second-step codes per challenge user, quick-connect codes per approver.
     pub code_limiter: LoginLimiter,

@@ -664,3 +664,67 @@ async fn notifications_follow_the_server_and_a_failing_destination_is_a_problem(
     assert_eq!(second["text"], "newbie signed up.");
     assert_eq!(got.len(), 2);
 }
+
+/// A saved access token goes only to the server it was entered for: whoever changes the
+/// address enters the token again, or removes it.
+#[tokio::test]
+async fn an_ntfy_token_isnt_sent_to_an_address_it_wasnt_entered_for() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let elsewhere = service().await;
+    let created = h
+        .post(
+            DESTINATIONS,
+            Some(&admin),
+            json!({"name": "ntfy", "kind": "ntfy", "serverUrl": "http://ntfy.example",
+                   "topic": "alerts", "secret": "tk_saved"}),
+        )
+        .await
+        .json_at(StatusCode::CREATED);
+    let url = format!("{DESTINATIONS}/{}", created["id"]);
+    let change = async |body: Value| h.patch(&url, Some(&admin), body).await;
+    let test = async || {
+        h.post(&format!("{url}/test"), Some(&admin), json!({}))
+            .await
+            .json_ok()
+    };
+
+    for body in [
+        json!({"serverUrl": elsewhere.uri()}),
+        json!({"serverUrl": elsewhere.uri(), "secret": " "}),
+        // Another scheme sends the token in the clear, or to another service on the host.
+        json!({"serverUrl": "https://ntfy.example"}),
+        json!({"serverUrl": "http://ntfy.example:8080"}),
+    ] {
+        let r = change(body.clone()).await;
+        assert_eq!(
+            r.json_at(StatusCode::BAD_REQUEST)["code"],
+            "secret_required",
+            "{body}: {}",
+            r.text()
+        );
+    }
+    let list = h.get(DESTINATIONS, Some(&admin)).await.json_ok();
+    assert_eq!(list[0]["serverUrl"], "http://ntfy.example/", "unchanged");
+
+    // The same address, written differently, and other fields keep the token.
+    let same = change(json!({"serverUrl": " HTTP://NTFY.example ", "topic": "news"})).await;
+    assert_eq!(same.json_ok()["secretSet"], true);
+    assert_eq!(same.json()["topic"], "news");
+
+    // With the token removed, or entered again, the address can change.
+    let removed = change(json!({"serverUrl": elsewhere.uri(), "clearSecret": true})).await;
+    assert_eq!(removed.json_ok()["secretSet"], false);
+    assert_eq!(test().await["ok"], true);
+    let got = posted(&elsewhere, "/", 1).await;
+    assert!(got[0].headers.get("authorization").is_none());
+    let added = change(json!({"secret": "tk_other"})).await;
+    assert_eq!(added.json_ok()["secretSet"], true);
+    let moved = change(json!({"serverUrl": "http://ntfy.example", "secret": "tk_new"})).await;
+    assert_eq!(moved.json_ok()["secretSet"], true);
+    let back = change(json!({"serverUrl": elsewhere.uri(), "secret": "tk_entered"})).await;
+    assert_eq!(back.json_ok()["secretSet"], true);
+    assert_eq!(test().await["ok"], true);
+    let got = posted(&elsewhere, "/", 2).await;
+    assert_eq!(got[1].headers["authorization"], "Bearer tk_entered");
+}

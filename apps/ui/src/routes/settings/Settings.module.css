@@ -502,6 +502,12 @@
   max-inline-size: 480px;
 }
 
+.profileFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .inlineControl {
   display: flex;
   flex-wrap: wrap;

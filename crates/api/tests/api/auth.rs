@@ -173,6 +173,29 @@ async fn an_account_locked_under_both_names_refuses_the_right_password() {
     assert_eq!(lockouts(&mut rx), []);
 }
 
+/// A typed name that looks like the throttle's own name for an account is only a name: wrong
+/// passwords for it don't count against the account.
+#[tokio::test]
+async fn a_typed_name_cant_lock_an_account_by_its_id() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (sam, _) = user(&h, &admin, "sam", json!({})).await;
+    for name in [
+        format!("#{sam}"),
+        format!("account:{sam}"),
+        format!("a:{sam}"),
+    ] {
+        for _ in 0..3 {
+            let r = h.login(&name, "wrong").await;
+            assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{name}: {}", r.text());
+        }
+        let r = h.login(&name, "wrong").await;
+        assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{name}");
+        let r = h.login("sam", PASSWORD).await;
+        assert_eq!(r.status, StatusCode::OK, "after {name}: {}", r.text());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn simultaneous_wrong_current_passwords_get_exactly_the_limit() {
     let h = Harness::new().await;

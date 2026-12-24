@@ -2,19 +2,20 @@
 //! reset, two-step sign-in (authenticator codes, recovery codes, enforcement), quick
 //! connect, passkeys (with a software authenticator), and the test email.
 
-use crate::common::Harness;
+use crate::common::{Harness, wait_for};
 use axum::http::{Method, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::time::Duration;
 use truckbed_api::accounts::{AccountPolicy, MfaRequirement};
 use truckbed_auth::mail::{OutgoingEmail, SmtpConfig, SmtpSecurity};
 
 const ORIGIN: &str = "https://media.example.com";
 const HOST: &str = "media.example.com";
 
-fn smtp() -> SmtpConfig {
+pub fn smtp() -> SmtpConfig {
     SmtpConfig {
         host: "smtp.example.com".into(),
         port: 587,
@@ -26,7 +27,7 @@ fn smtp() -> SmtpConfig {
 }
 
 /// Email works and the server knows its address; everything else is the default.
-fn mail_policy() -> AccountPolicy {
+pub fn mail_policy() -> AccountPolicy {
     AccountPolicy {
         smtp: Some(smtp()),
         public_url: Some(ORIGIN.into()),
@@ -34,7 +35,7 @@ fn mail_policy() -> AccountPolicy {
     }
 }
 
-async fn harness() -> Harness {
+pub async fn harness() -> Harness {
     Harness::builder()
         .login_attempts(20)
         .account_policy(mail_policy())
@@ -43,7 +44,7 @@ async fn harness() -> Harness {
 }
 
 /// Creates a user and returns their id.
-async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> i64 {
+pub async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> i64 {
     let r = h
         .post(
             "/api/v1/users",
@@ -55,7 +56,7 @@ async fn user(h: &Harness, admin: &str, name: &str, email: Option<&str>) -> i64 
 }
 
 /// The query value (`?token=`, `?invite=`) of the first link in an email.
-fn link_token(email: &OutgoingEmail) -> String {
+pub fn link_token(email: &OutgoingEmail) -> String {
     let query = email.body.find(&format!("{ORIGIN}/")).expect("a link");
     let start = query + email.body[query..].find('=').expect("a query") + 1;
     email.body[start..]
@@ -253,13 +254,15 @@ async fn invites_open_signup_and_email_confirmation() {
             Method::PATCH,
             "/api/v1/me",
             Some(&riley_token),
-            Some(json!({"email": "riley@new.example.com"})),
+            Some(json!({"email": "riley@new.example.com", "currentPassword": "riley-password"})),
             &[],
         )
         .await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.text());
     assert_eq!(changed.json()["emailVerified"], false);
-    assert_eq!(h.take_mail()[0].to, "riley@new.example.com");
+    let mut told: Vec<_> = next_mails(&h, 2).await.into_iter().map(|m| m.to).collect();
+    told.sort();
+    assert_eq!(told, ["riley@example.com", "riley@new.example.com"]);
 
     // Revoking an invite kills its link.
     let second = h
@@ -294,11 +297,29 @@ async fn invites_open_signup_and_email_confirmation() {
     assert_eq!(not_admin.status, StatusCode::FORBIDDEN);
 }
 
+/// The emails sent since the last look, once there are `n`.
+pub async fn next_mails(h: &Harness, n: usize) -> Vec<OutgoingEmail> {
+    wait_for(
+        &format!("{n} emails"),
+        Duration::from_secs(10),
+        async || {
+            let sent = h.outbox.lock().unwrap().len();
+            if sent >= n {
+                Ok(h.take_mail())
+            } else {
+                Err(format!("{sent}"))
+            }
+        },
+    )
+    .await
+}
+
 #[tokio::test]
 async fn password_reset_by_email() {
     let h = harness().await;
     let admin = h.admin().await;
     user(&h, &admin, "sam", Some("sam@example.com")).await;
+    user(&h, &admin, "kim", Some("kim@example.com")).await;
     user(&h, &admin, "noemail", None).await;
     let old_session = h.login("sam", "user-password").await.json_ok()["token"]
         .as_str()
@@ -320,7 +341,6 @@ async fn password_reset_by_email() {
             .await;
         assert_eq!(r.status, StatusCode::ACCEPTED, "same answer for {login}");
     }
-    assert!(h.take_mail().is_empty());
     let r = h
         .post(
             "/api/v1/auth/password-reset",
@@ -329,7 +349,8 @@ async fn password_reset_by_email() {
         )
         .await;
     assert_eq!(r.status, StatusCode::ACCEPTED);
-    let mail = h.take_mail();
+    // Sent after the answer; the ones asked for before it sent nothing.
+    let mail = next_mails(&h, 1).await;
     assert_eq!(mail.len(), 1);
     assert_eq!(mail[0].to, "sam@example.com");
     assert!(
@@ -338,10 +359,15 @@ async fn password_reset_by_email() {
             .contains(&format!("{ORIGIN}/reset-password?token="))
     );
     let token = link_token(&mail[0]);
-    // Asking again right away doesn't send another (or spam the inbox).
-    h.post("/api/v1/auth/password-reset", None, json!({"login": "sam"}))
-        .await;
-    assert!(h.take_mail().is_empty());
+    // Asking again right away doesn't send another (or spam the inbox): only the one asked
+    // for after it arrives.
+    for login in ["sam", "kim"] {
+        h.post("/api/v1/auth/password-reset", None, json!({"login": login}))
+            .await;
+    }
+    let mail = next_mails(&h, 1).await;
+    assert_eq!(mail.len(), 1);
+    assert_eq!(mail[0].to, "kim@example.com");
 
     let short = h
         .post(
@@ -1304,4 +1330,271 @@ async fn passkeys_register_and_sign_in() {
         .await;
     assert_eq!(removed.status, StatusCode::NO_CONTENT);
     assert_eq!(h.login("sam", "user-password").await.status, StatusCode::OK);
+}
+
+/// The client's name is cut like the device's, wherever a request may bring one: nobody
+/// stores a megabyte by signing in, signing up or asking for a code.
+#[tokio::test]
+async fn client_names_are_trimmed_and_cut() {
+    let h = Harness::builder()
+        .account_policy(AccountPolicy {
+            open_signup: true,
+            ..AccountPolicy::default()
+        })
+        .build()
+        .await;
+    let admin = h.admin().await;
+    let (_, sam) = crate::common::user(&h, &admin, "sam", json!({})).await;
+    let long = format!("  {}", "é".repeat(100_000));
+    let cut = "é".repeat(80);
+    let clients = async |token: &str| -> Vec<String> {
+        h.get("/api/v1/me/sessions", Some(token))
+            .await
+            .json_ok()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["client"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let login = async |client: &str| {
+        h.post(
+            "/api/v1/auth/login",
+            None,
+            json!({"username": "sam", "password": crate::common::PASSWORD, "client": client}),
+        )
+        .await
+        .json_ok()
+    };
+    login(&long).await;
+    login("   ").await;
+    let names = clients(&sam).await;
+    assert!(names.contains(&cut), "sign-in: {} names", names.len());
+    assert!(names.iter().all(|c| c.chars().count() <= 80));
+    assert!(names.contains(&"unknown".to_owned()), "a blank one");
+
+    let signup = h
+        .post(
+            "/api/v1/auth/signup",
+            None,
+            json!({"username": "riley", "password": "riley-password", "client": long}),
+        )
+        .await
+        .json_at(StatusCode::CREATED);
+    let riley = signup["token"].as_str().unwrap();
+    assert_eq!(clients(riley).await, [cut.as_str()], "sign-up");
+
+    let start = h
+        .post(
+            "/api/v1/auth/quick-connect",
+            None,
+            json!({"deviceName": "TV", "client": long}),
+        )
+        .await
+        .json_ok();
+    h.post(
+        "/api/v1/me/quick-connect",
+        Some(riley),
+        json!({"code": start["code"]}),
+    )
+    .await
+    .json_ok();
+    let tv = h
+        .post(
+            "/api/v1/auth/quick-connect/poll",
+            None,
+            json!({"secret": start["secret"]}),
+        )
+        .await
+        .json_ok();
+    assert_eq!(
+        clients(tv["token"].as_str().unwrap()).await,
+        [cut.as_str(), cut.as_str()],
+        "quick connect"
+    );
+}
+
+/// An invite keeps working when the server changes after it was made: a library of its list
+/// that is deleted leaves the list, and a role that got full library access gives it.
+#[tokio::test]
+async fn an_invite_outlives_changes_to_its_libraries_and_role() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let mut libraries = Vec::new();
+    for name in ["Films", "Shows"] {
+        let (id, _) = crate::common::movie(&h, name).await;
+        libraries.push(id);
+    }
+    let role = crate::common::role(&h, &admin, json!({"name": "Friends"})).await;
+    let invite = async |access: &str| {
+        h.post(
+            "/api/v1/invites",
+            Some(&admin),
+            json!({"roleId": role, "libraryAccess": access, "libraryIds": libraries, "maxUses": 5}),
+        )
+        .await
+        .json_at(StatusCode::CREATED)["token"]
+            .clone()
+    };
+    let own = invite("own").await;
+    let plus = invite("role_plus").await;
+    let signup = async |name: &str, token: &Value| {
+        let r = h
+            .post(
+                "/api/v1/auth/signup",
+                None,
+                json!({"username": name, "password": "user-password", "inviteToken": token}),
+            )
+            .await;
+        r.json_at(StatusCode::CREATED)["user"].clone()
+    };
+
+    let r = h
+        .delete(&format!("/api/v1/libraries/{}", libraries[0]), Some(&admin))
+        .await;
+    assert!(r.status.is_success(), "{}", r.text());
+    let sam = signup("sam", &own).await;
+    assert_eq!(sam["allLibraries"], false);
+    assert_eq!(sam["libraryIds"], json!([libraries[1]]));
+    let invites = h.get("/api/v1/invites", Some(&admin)).await.json_ok();
+    assert_eq!(invites[1]["ownLibraryIds"], json!([libraries[1]]));
+
+    let r = h
+        .patch(
+            &format!("/api/v1/roles/{role}"),
+            Some(&admin),
+            json!({"permissions": ["manage_libraries"]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    for (name, token) in [("riley", &own), ("kim", &plus)] {
+        let user = signup(name, token).await;
+        assert_eq!(user["allLibraries"], true, "{name}");
+        assert_eq!(user["libraryAccess"], "role", "{name}");
+    }
+}
+
+/// A refused username, password, email address or library folder has a code of its own, so a
+/// form can show it at its field without reading the message.
+#[tokio::test]
+async fn each_refused_field_has_its_code() {
+    let h = harness().await;
+    let refused = async |method: Method, path: &str, token: Option<&str>, body: Value| {
+        let r = h.send(method, path, token, Some(body.clone()), &[]).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{path} {body}");
+        r.json()["code"].as_str().unwrap().to_owned()
+    };
+    let good = "a good password";
+    let setup = async |username: &str, password: &str| {
+        refused(
+            Method::POST,
+            "/api/v1/setup",
+            None,
+            json!({"setupToken": crate::common::SETUP_TOKEN, "username": username, "password": password}),
+        )
+        .await
+    };
+    assert_eq!(setup("Jane Smith", good).await, "invalid_username");
+    assert_eq!(setup("jane", "short").await, "invalid_password");
+
+    let token = h.admin().await;
+    let admin = Some(token.as_str());
+    h.set_policy(|p| {
+        p.open_signup = true;
+        p.verify_email = true;
+    });
+    let long = "x".repeat(1025);
+    for (path, token) in [("/api/v1/users", admin), ("/api/v1/auth/signup", None)] {
+        for (username, password, email, code) in [
+            ("Jane Smith", good, "jane@example.com", "invalid_username"),
+            ("jane", "short", "jane@example.com", "invalid_password"),
+            (
+                "jane",
+                long.as_str(),
+                "jane@example.com",
+                "invalid_password",
+            ),
+            ("jane", good, "jane@", "invalid_email"),
+        ] {
+            let body = json!({"username": username, "password": password, "email": email});
+            assert_eq!(
+                refused(Method::POST, path, token, body).await,
+                code,
+                "{path}"
+            );
+        }
+    }
+    let sam = user(&h, &token, "sam", None).await;
+    let sam = format!("/api/v1/users/{sam}");
+    for (method, path, token, body, code) in [
+        (
+            Method::POST,
+            "/api/v1/auth/signup",
+            None,
+            json!({"username": "jane", "password": good}),
+            "invalid_email",
+        ),
+        (
+            Method::PATCH,
+            sam.as_str(),
+            admin,
+            json!({"password": "short"}),
+            "invalid_password",
+        ),
+        (
+            Method::PATCH,
+            &sam,
+            admin,
+            json!({"email": "sam@"}),
+            "invalid_email",
+        ),
+        (
+            Method::PATCH,
+            "/api/v1/me",
+            admin,
+            json!({"email": "me@"}),
+            "invalid_email",
+        ),
+        (
+            Method::PUT,
+            "/api/v1/auth/password",
+            admin,
+            json!({"currentPassword": crate::common::ADMIN_PASSWORD, "newPassword": "short"}),
+            "invalid_password",
+        ),
+        (
+            Method::POST,
+            "/api/v1/auth/password-reset/confirm",
+            None,
+            json!({"token": "any", "newPassword": "short"}),
+            "invalid_password",
+        ),
+        (
+            Method::POST,
+            "/api/v1/invites",
+            admin,
+            json!({"email": "friend@"}),
+            "invalid_email",
+        ),
+        // Something else about the same requests keeps the general code.
+        (
+            Method::POST,
+            "/api/v1/users",
+            admin,
+            json!({"username": "jane", "password": good, "roleId": 9999}),
+            "bad_request",
+        ),
+    ] {
+        assert_eq!(
+            refused(method, path, token, body.clone()).await,
+            code,
+            "{path} {body}"
+        );
+    }
+    for folder in ["/no/such/folder", "relative"] {
+        let body = json!({"name": "Films", "kind": "movies", "paths": [folder]});
+        let code = refused(Method::POST, "/api/v1/libraries", admin, body).await;
+        assert_eq!(code, "invalid_folder", "{folder}");
+    }
 }

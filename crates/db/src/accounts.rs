@@ -21,7 +21,7 @@ pub struct Invite {
     pub role_id: i64,
     /// Where its accounts' libraries come from.
     pub library_access: LibraryAccess,
-    /// The library list its accounts get as their own.
+    /// The library list its accounts get as their own. A deleted library leaves it.
     pub library_ids: Vec<i64>,
     pub max_uses: i64,
     pub uses: i64,
@@ -56,6 +56,7 @@ struct InviteRow {
     note: String,
     role_id: i64,
     library_access: String,
+    /// A JSON array.
     library_ids: String,
     max_uses: i64,
     uses: i64,
@@ -74,7 +75,8 @@ impl TryFrom<InviteRow> for Invite {
             note: r.note,
             role_id: r.role_id,
             library_access: parse_enum(&r.library_access)?,
-            library_ids: serde_json::from_str(&r.library_ids).unwrap_or_default(),
+            library_ids: serde_json::from_str(&r.library_ids)
+                .map_err(|e| DbError::Corrupt(format!("invite {}'s libraries: {e}", r.id)))?,
             max_uses: r.max_uses,
             uses: r.uses,
             created_at: r.created_at,
@@ -83,7 +85,10 @@ impl TryFrom<InviteRow> for Invite {
     }
 }
 
-const INVITE_COLUMNS: &str = "id, created_by, email, note, role_id, library_access, library_ids,
+const INVITE_COLUMNS: &str = "id, created_by, email, note, role_id, library_access,
+    (SELECT json_group_array(library_id) FROM
+        (SELECT library_id FROM invite_library_access
+         WHERE invite_id = invites.id ORDER BY library_id)) AS library_ids,
     max_uses, uses, created_at, expires_at";
 
 /// Creates an invite for someone whose role holds `cap`. Refused when the invite's role
@@ -104,10 +109,10 @@ pub async fn create_invite(db: &Db, new: &NewInvite<'_>, cap: Permissions) -> Re
         return Err(Refusal::FullAccessRole.into());
     }
     roles::check_libraries(&mut tx, new.library_ids).await?;
-    let id = sqlx::query_scalar(
+    let id: i64 = sqlx::query_scalar(
         "INSERT INTO invites (token_hash, created_by, email, note, role_id, library_access,
-             library_ids, max_uses, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             max_uses, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(new.token_hash)
     .bind(new.created_by)
@@ -115,12 +120,20 @@ pub async fn create_invite(db: &Db, new: &NewInvite<'_>, cap: Permissions) -> Re
     .bind(new.note)
     .bind(role.id)
     .bind(new.library_access.as_str())
-    .bind(serde_json::to_string(new.library_ids).unwrap_or_else(|_| "[]".into()))
     .bind(new.max_uses)
     .bind(now_ms())
     .bind(new.expires_at)
     .fetch_one(&mut *tx)
     .await?;
+    for library_id in new.library_ids {
+        sqlx::query(
+            "INSERT OR IGNORE INTO invite_library_access (invite_id, library_id) VALUES (?, ?)",
+        )
+        .bind(id)
+        .bind(library_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(id)
 }
@@ -206,68 +219,102 @@ pub struct EmailToken {
     pub expires_at: i64,
 }
 
-/// Stores a new link token. Earlier links of the same purpose for the user stop working.
-pub async fn create_email_token(
-    db: &Db,
-    user_id: i64,
-    purpose: EmailPurpose,
-    token_hash: &[u8],
-    email: &str,
-    expires_at: i64,
-) -> Result<i64> {
-    let mut tx = db.pool().begin().await?;
-    sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
-        .bind(user_id)
-        .bind(purpose.as_str())
-        .execute(&mut *tx)
-        .await?;
-    let id = sqlx::query_scalar(
-        "INSERT INTO email_tokens (user_id, purpose, token_hash, email, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-    )
-    .bind(user_id)
-    .bind(purpose.as_str())
-    .bind(token_hash)
-    .bind(email)
-    .bind(now_ms())
-    .bind(expires_at)
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(id)
+/// A link about to be emailed.
+pub struct NewEmailToken<'a> {
+    pub user_id: i64,
+    pub purpose: EmailPurpose,
+    pub token_hash: &'a [u8],
+    /// Where the link goes.
+    pub email: &'a str,
+    pub expires_at: i64,
 }
 
-/// When the user's last link of this purpose was sent, if it's still valid.
-pub async fn last_email_token_at(
+/// Stores a link's token before its email is sent. `None`, with nothing stored, when one like
+/// it went out (or is being sent) less than `resend_after_ms` ago: a password reset for this
+/// account, or a confirmation of this address for this account. The check and the insert are
+/// one statement, so requests at the same moment send one email.
+///
+/// Say how sending went with [`email_token_sent`] or [`drop_email_token`].
+pub async fn claim_email_token(
     db: &Db,
-    user_id: i64,
-    purpose: EmailPurpose,
+    new: &NewEmailToken<'_>,
+    resend_after_ms: i64,
 ) -> Result<Option<i64>> {
+    let now = now_ms();
     Ok(sqlx::query_scalar(
-        "SELECT MAX(created_at) FROM email_tokens WHERE user_id = ? AND purpose = ? AND expires_at > ?",
+        "INSERT INTO email_tokens (user_id, purpose, token_hash, email, created_at, expires_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6
+         WHERE NOT EXISTS (SELECT 1 FROM email_tokens
+             WHERE user_id = ?1 AND purpose = ?2 AND created_at > ?7
+                 AND (?8 OR email = ?4 COLLATE NOCASE))
+         RETURNING id",
     )
-    .bind(user_id)
-    .bind(purpose.as_str())
-    .bind(now_ms())
-    .fetch_one(db.pool())
+    .bind(new.user_id)
+    .bind(new.purpose.as_str())
+    .bind(new.token_hash)
+    .bind(new.email)
+    .bind(now)
+    .bind(new.expires_at)
+    .bind(now - resend_after_ms)
+    .bind(new.purpose == EmailPurpose::ResetPassword)
+    .fetch_optional(db.pool())
     .await?)
 }
 
-/// Uses up a link token: returns it (and deletes it) when it's valid for this purpose.
+/// The email with this link went out: the earlier links it replaces stop working. A
+/// confirmation link to another address stays: it confirms nothing unless the account has that
+/// address, and it counts for that address's limit.
+pub async fn email_token_sent(db: &Db, id: i64) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM email_tokens WHERE id IN (
+             SELECT old.id FROM email_tokens old JOIN email_tokens sent
+                 ON old.user_id = sent.user_id AND old.purpose = sent.purpose AND old.id < sent.id
+             WHERE sent.id = ?1 AND (?2 = sent.purpose OR old.email = sent.email COLLATE NOCASE))",
+    )
+    .bind(id)
+    .bind(EmailPurpose::ResetPassword.as_str())
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// The email with this link couldn't be sent: it doesn't count as one that was.
+pub async fn drop_email_token(db: &Db, id: i64) -> Result<()> {
+    sqlx::query("DELETE FROM email_tokens WHERE id = ?")
+        .bind(id)
+        .execute(db.pool())
+        .await?;
+    Ok(())
+}
+
+/// Uses up a link token: returns it (and deletes it) when it's valid for this purpose. A
+/// used reset link takes the account's other reset links with it.
 pub async fn take_email_token(
     db: &Db,
     purpose: EmailPurpose,
     token_hash: &[u8],
 ) -> Result<Option<EmailToken>> {
-    Ok(sqlx::query_as(
+    let mut tx = db.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let token: Option<EmailToken> = sqlx::query_as(
         "DELETE FROM email_tokens WHERE token_hash = ? AND purpose = ? AND expires_at > ?
          RETURNING id, user_id, email, created_at, expires_at",
     )
     .bind(token_hash)
     .bind(purpose.as_str())
     .bind(now_ms())
-    .fetch_optional(db.pool())
-    .await?)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(token) = &token
+        && purpose == EmailPurpose::ResetPassword
+    {
+        sqlx::query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?")
+            .bind(token.user_id)
+            .bind(purpose.as_str())
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(token)
 }
 
 pub async fn delete_expired_email_tokens(db: &Db) -> Result<u64> {
@@ -527,6 +574,58 @@ mod tests {
         use_invite(&mut conn, id).await.unwrap()
     }
 
+    /// The migration that gives invites library rows (0026) keeps the libraries that exist,
+    /// and repairs invites into a role that always sees every library.
+    #[tokio::test]
+    async fn invites_from_before_library_rows_keep_their_libraries() {
+        let options = "sqlite::memory:"
+            .parse::<sqlx::sqlite::SqliteConnectOptions>()
+            .unwrap()
+            .foreign_keys(true);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        let before = sqlx::migrate::Migrator {
+            migrations: crate::MIGRATOR
+                .iter()
+                .filter(|m| m.version < 26)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into(),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        before.run(&pool).await.unwrap();
+        for statement in [
+            "INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES
+                (2, 'Shows', 'shows', 1, 1), (3, 'Kids', 'movies', 1, 1)",
+            "INSERT INTO roles (id, name, manage_libraries, created_at, updated_at)
+             VALUES (9, 'Curators', 1, 1, 1)",
+            "INSERT INTO invites (id, token_hash, role_id, library_access, library_ids, created_at, expires_at)
+             SELECT 1, x'0a', id, 'own', '[3,1,2,3]', 1, 9999999999999 FROM roles WHERE builtin = 'default'",
+            "INSERT INTO invites (id, token_hash, role_id, library_access, library_ids, created_at, expires_at)
+             VALUES (2, x'0b', 9, 'role_plus', '[2]', 1, 9999999999999), (3, x'0c', 9, 'role', 'x', 1, 1)",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+        crate::MIGRATOR.run(&pool).await.unwrap();
+        let db = Db { pool };
+        let invites = list_invites(&db).await.unwrap();
+        let access: Vec<_> = invites
+            .iter()
+            .map(|i| (i.id, i.library_access, i.library_ids.clone()))
+            .collect();
+        assert_eq!(
+            access,
+            [
+                (3, LibraryAccess::Role, vec![]),
+                (2, LibraryAccess::Role, vec![2]),
+                (1, LibraryAccess::Own, vec![2, 3]),
+            ]
+        );
+    }
+
     #[tokio::test]
     async fn invites_are_used_up_and_expire() {
         let db = test_support::db().await;
@@ -650,56 +749,97 @@ mod tests {
         assert!(find_invite(&db, b"tok").await.unwrap().is_none());
     }
 
-    #[tokio::test]
-    async fn email_tokens_are_single_use_and_replace_older_ones() {
-        let db = test_support::db().await;
-        let user = test_support::user(&db, "sam", Role::User).await;
-        let later = now_ms() + 60_000;
-        create_email_token(&db, user, EmailPurpose::ResetPassword, b"a", "s@x", later)
-            .await
-            .unwrap();
-        create_email_token(&db, user, EmailPurpose::ResetPassword, b"b", "s@x", later)
-            .await
-            .unwrap();
-        create_email_token(&db, user, EmailPurpose::VerifyEmail, b"v", "s@x", later)
-            .await
-            .unwrap();
-        assert!(
-            take_email_token(&db, EmailPurpose::ResetPassword, b"a")
-                .await
-                .unwrap()
-                .is_none(),
-            "replaced by the newer link"
-        );
-        assert!(
-            take_email_token(&db, EmailPurpose::VerifyEmail, b"b")
-                .await
-                .unwrap()
-                .is_none(),
-            "wrong purpose"
-        );
-        let token = take_email_token(&db, EmailPurpose::ResetPassword, b"b")
+    /// Claims a link to `email` with `token` as its hash; none of the earlier ones is recent.
+    async fn claim(
+        db: &Db,
+        user_id: i64,
+        purpose: EmailPurpose,
+        token: &str,
+        email: &str,
+        resend_after_ms: i64,
+    ) -> Option<i64> {
+        claim_email_token(
+            db,
+            &NewEmailToken {
+                user_id,
+                purpose,
+                token_hash: token.as_bytes(),
+                email,
+                expires_at: now_ms() + 60_000,
+            },
+            resend_after_ms,
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn take(db: &Db, purpose: EmailPurpose, token: &str) -> Option<EmailToken> {
+        take_email_token(db, purpose, token.as_bytes())
             .await
             .unwrap()
-            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn email_tokens_are_single_use_and_replace_older_ones() {
+        use EmailPurpose::{ResetPassword, VerifyEmail};
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "sam", Role::User).await;
+        // No link is recent: the limit is in the next test.
+        let claim =
+            async |purpose, token: &str| claim(&db, user, purpose, token, "s@x", -1).await.unwrap();
+        claim(ResetPassword, "a").await;
+        let b = claim(ResetPassword, "b").await;
+        claim(VerifyEmail, "v").await;
+        email_token_sent(&db, b).await.unwrap();
+        assert_eq!(
+            take(&db, ResetPassword, "a").await,
+            None,
+            "replaced by the newer link"
+        );
+        assert_eq!(take(&db, VerifyEmail, "b").await, None, "wrong purpose");
+        // One that couldn't be sent replaces nothing.
+        let failed = claim(ResetPassword, "c").await;
+        drop_email_token(&db, failed).await.unwrap();
+        claim(ResetPassword, "being sent").await;
+        let token = take(&db, ResetPassword, "b").await.unwrap();
         assert_eq!((token.user_id, token.email.as_str()), (user, "s@x"));
-        assert!(
-            take_email_token(&db, EmailPurpose::ResetPassword, b"b")
-                .await
-                .unwrap()
-                .is_none(),
-            "single use"
-        );
-        assert!(
-            last_email_token_at(&db, user, EmailPurpose::VerifyEmail)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        create_email_token(&db, user, EmailPurpose::VerifyEmail, b"gone", "s@x", 1)
+        for gone in ["b", "c", "being sent"] {
+            assert_eq!(take(&db, ResetPassword, gone).await, None, "{gone}");
+        }
+        assert!(take(&db, VerifyEmail, "v").await.is_some());
+
+        claim(VerifyEmail, "old").await;
+        sqlx::query("UPDATE email_tokens SET expires_at = 1")
+            .execute(db.pool())
             .await
             .unwrap();
+        assert_eq!(take(&db, VerifyEmail, "old").await, None, "expired");
         assert_eq!(delete_expired_email_tokens(&db).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_link_goes_out_once_per_window() {
+        use EmailPurpose::{ResetPassword, VerifyEmail};
+        let db = test_support::db().await;
+        let sam = test_support::user(&db, "sam", Role::User).await;
+        let eve = test_support::user(&db, "eve", Role::User).await;
+        let mut n = 0;
+        let mut claim = async |user, purpose, email: &str| {
+            n += 1;
+            claim(&db, user, purpose, &format!("t{n}"), email, 60_000).await
+        };
+        // Confirmations: per address. A sent one keeps the others' limits.
+        assert!(claim(sam, VerifyEmail, "typo@x").await.is_some());
+        let right = claim(sam, VerifyEmail, "sam@x").await.unwrap();
+        email_token_sent(&db, right).await.unwrap();
+        assert_eq!(claim(sam, VerifyEmail, "TYPO@x").await, None);
+        assert_eq!(claim(sam, VerifyEmail, "sam@x").await, None);
+        assert!(claim(eve, VerifyEmail, "sam@x").await.is_some());
+        // Resets: per account.
+        let reset = claim(sam, ResetPassword, "sam@x").await.unwrap();
+        assert_eq!(claim(sam, ResetPassword, "other@x").await, None);
+        drop_email_token(&db, reset).await.unwrap();
+        assert!(claim(sam, ResetPassword, "other@x").await.is_some());
     }
 
     #[tokio::test]

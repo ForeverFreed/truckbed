@@ -155,7 +155,7 @@ export function useLogout() {
 export function useUpdateMe() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { displayName?: string; email?: string }) => call(api.PATCH("/api/v1/me", { body })),
+    mutationFn: (body: { displayName?: string; email?: string; currentPassword?: string }) => call(api.PATCH("/api/v1/me", { body })),
     onSuccess: (user) => {
       qc.setQueryData(keys.me, user);
       void qc.invalidateQueries({ queryKey: keys.users });

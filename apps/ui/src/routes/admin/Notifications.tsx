@@ -285,7 +285,9 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
       setErrors(
         isApiError(err, 409) && err.code !== "destination_limit"
           ? { name: t("admin.notifications.nameTaken") }
-          : { form: refusalText(err) },
+          : isApiError(err, 400) && err.code === "secret_required"
+            ? { secret: t("admin.notifications.tokenAgain") }
+            : { form: refusalText(err) },
       );
     if (destination) {
       const body: { id: number } & UpdateDestination = { id: destination.id, ...fields, clearSecret: clearSecret && !fields.secret };
@@ -378,7 +380,7 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
                 {(p) => <TextInput {...p} mono autoComplete="off" spellCheck={false} maxLength={64} value={topic} onChange={(e) => setTopic(e.target.value)} />}
               </Field>
             </FieldRow>
-            <Field label={t("admin.notifications.token")} optional={t("common.optional")} helper={secretHelp(t("admin.notifications.tokenHelp"))}>
+            <Field label={t("admin.notifications.token")} optional={t("common.optional")} helper={secretHelp(t("admin.notifications.tokenHelp"))} error={errors.secret}>
               {(p) => (
                 <TextInput {...p} type="password" mono autoComplete="off" spellCheck={false} value={secret} disabled={clearSecret} onChange={(e) => setSecret(e.target.value)} />
               )}

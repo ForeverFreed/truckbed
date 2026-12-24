@@ -28,7 +28,7 @@ export default function Signup() {
   const token = params.get("invite");
   const options = useAuthOptions();
   const invite = useInviteInfo(token);
-  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ email: string; sent: boolean } | null>(null);
   const [closed, setClosed] = useState(false);
   const [badInvite, setBadInvite] = useState(false);
   const back = (
@@ -37,9 +37,12 @@ export default function Signup() {
     </Link>
   );
 
-  if (sentTo)
+  if (pending)
     return (
-      <AuthPage title={t("signup.checkEmailTitle")} lead={t("signup.checkEmailBody", { email: sentTo })}>
+      <AuthPage
+        title={pending.sent ? t("signup.checkEmailTitle") : t("signup.emailFailedTitle")}
+        lead={t(pending.sent ? "signup.checkEmailBody" : "signup.emailFailedBody", { email: pending.email })}
+      >
         {back}
       </AuthPage>
     );
@@ -79,7 +82,7 @@ export default function Signup() {
         token={token}
         prefillEmail={invite.data?.email ?? ""}
         emailRequired={Boolean(options.data?.verifyEmail)}
-        onCheckEmail={setSentTo}
+        onCheckEmail={(email, sent) => setPending({ email, sent })}
         onClosed={() => setClosed(true)}
         onBadInvite={() => setBadInvite(true)}
       />
@@ -106,7 +109,7 @@ function SignupForm({
   token: string | null;
   prefillEmail: string;
   emailRequired: boolean;
-  onCheckEmail: (email: string) => void;
+  onCheckEmail: (email: string, sent: boolean) => void;
   onClosed: () => void;
   onBadInvite: () => void;
 }) {
@@ -141,7 +144,7 @@ function SignupForm({
       },
       {
         onSuccess: (res) => {
-          if (res.kind === "checkEmail") onCheckEmail(res.email);
+          if (res.kind === "checkEmail") onCheckEmail(res.email, res.sent);
         },
         onError: (err) => {
           if (hasCode(err, "signup_closed")) onClosed();

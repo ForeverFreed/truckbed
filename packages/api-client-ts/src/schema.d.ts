@@ -204,7 +204,8 @@ export interface paths {
         put?: never;
         /**
          * Sends a password reset link to the account's confirmed email address. Always answers
-         *     202, whether or not the account exists, so it can't be used to find accounts.
+         *     202 at once, before it looks for the account, so neither the answer nor the time it takes
+         *     can be used to find accounts.
          */
         post: operations["request_reset"];
         delete?: never;
@@ -279,7 +280,7 @@ export interface paths {
         /**
          * Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in
          *     (201), or, when new accounts must confirm their email address, sends the link and
-         *     answers 202.
+         *     answers 202. The account is there also when that email fails: `emailSent` is false then.
          */
         post: operations["signup"];
         delete?: never;
@@ -919,7 +920,8 @@ export interface paths {
         /**
          * Changes your own profile: the name other people see, and your email address. A new
          *     address gets a confirmation link (when email is set up); until it's confirmed, reset
-         *     links don't go there.
+         *     links don't go there. Changing or removing the address needs your current password, and an
+         *     earlier confirmed address is told.
          */
         patch: operations["update_me"];
         trace?: never;
@@ -1300,8 +1302,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Changes a notification destination. A secret left out stays as it is. Any change clears
-         *     its delivery problem and drops what was waiting to be sent to it.
+         * Changes a notification destination. A secret left out stays as it is, unless `serverUrl`
+         *     changes: a saved access token is only ever sent to the server it was entered for, so it
+         *     must be sent again or removed (`clearSecret`). Any change clears the delivery problem and
+         *     drops what was waiting to be sent.
          */
         patch: operations["update_destination"];
         trace?: never;
@@ -4699,8 +4703,10 @@ export interface components {
         Severity: "error" | "warning";
         /** @description The account exists, but its email address must be confirmed before signing in. */
         SignupPending: {
-            /** @description Where the confirmation link went. */
+            /** @description The address to confirm. */
             email: string;
+            /** @description The confirmation link was sent there. When it couldn't be, signing in sends a new one. */
+            emailSent: boolean;
         };
         SignupRequest: {
             client?: string | null;
@@ -5054,7 +5060,10 @@ export interface components {
             enabled?: boolean | null;
             events?: components["schemas"]["NotificationEvent"][] | null;
             name?: string | null;
-            /** @description A new secret. Left out or empty: the secret stays as it is. */
+            /**
+             * @description A new secret. Left out or empty: the secret stays as it is, which a new `serverUrl`
+             *     doesn't allow.
+             */
             secret?: string | null;
             serverUrl?: string | null;
             topic?: string | null;
@@ -5065,6 +5074,8 @@ export interface components {
         };
         /** @description Changes to your own profile; fields left out stay as they are. */
         UpdateMeRequest: {
+            /** @description Your current password. Needed when `email` changes the address. */
+            currentPassword?: string | null;
             /** @description The name other people see: 1-64 characters. */
             displayName?: string | null;
             /**
@@ -5475,7 +5486,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `email_not_verified`: the account's email address isn't confirmed yet (a new link was sent) */
+            /** @description `email_not_verified`: the account's email address isn't confirmed yet (a link was sent to it) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5486,6 +5497,15 @@ export interface operations {
             };
             /** @description Too many failed attempts with this name or from this address */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `email_failed`: the account's email address isn't confirmed yet, and the link couldn't be sent */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5692,6 +5712,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `invalid_password`: the new one */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5770,6 +5799,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `invalid_password` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5891,7 +5921,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
-            /** @description Check your email */
+            /** @description The account waits for its email address to be confirmed */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -5900,6 +5930,7 @@ export interface operations {
                     "application/json": components["schemas"]["SignupPending"];
                 };
             };
+            /** @description `invalid_username`, `invalid_password`, `invalid_email` (also when one is needed and missing) or `bad_request` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6066,6 +6097,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteCreated"];
                 };
             };
+            /** @description `invalid_email` or `bad_request` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7284,7 +7316,35 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
+            /** @description `invalid_email`, `bad_request` (the name), or `password_required`: the address changes and `currentPassword` is missing */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `wrong_password` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The email address is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Too many new addresses or wrong passwords in a short time */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8017,6 +8077,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description `view_limit`: you keep as many views as an account may */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
         };
     };
     update_view: {
@@ -8224,6 +8293,7 @@ export interface operations {
                     "application/json": components["schemas"]["NotificationDestination"];
                 };
             };
+            /** @description Something its kind needs is missing or wrong, or `secret_required`: `serverUrl` changed and the saved token wasn't entered again */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10184,6 +10254,15 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
+            /** @description `invalid_username`, `invalid_password` or `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             /** @description Wrong setup token */
             403: {
                 headers: {
@@ -10330,7 +10409,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No address to send to */
+            /** @description No address to send to, or `invalid_email` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10922,7 +11001,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
-            /** @description A role or library that doesn't exist, or a library list for a role with full library access */
+            /** @description `invalid_username`, `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11014,7 +11093,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
-            /** @description A role or library that doesn't exist, or a library list for a role with full library access */
+            /** @description `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access */
             400: {
                 headers: {
                     [name: string]: unknown;

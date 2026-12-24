@@ -309,3 +309,45 @@ async fn simultaneous_remote_starts_get_exactly_the_limit() {
     assert_eq!(remote.len(), 3);
     assert!(remote.iter().all(|(_, remote)| *remote));
 }
+
+/// Views saved at the same moment: exactly as many as there is room for. A count followed by
+/// an insert would let more through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn simultaneous_views_get_exactly_the_limit() {
+    let h = Harness::new().await;
+    let admin = h.admin().await;
+    let (library, _) = movie(&h, "Film").await;
+    let (sam, token) = user(&h, &admin, "sam", json!({})).await;
+    truckbed_db::sqlx::query(
+        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 97)
+         INSERT INTO smart_views (user_id, library_id, name, query, position, created_at, updated_at)
+         SELECT ?, ?, 'v' || x, '{}', x, 0, 0 FROM n",
+    )
+    .bind(sam)
+    .bind(library)
+    .execute(h.state.db.pool())
+    .await
+    .unwrap();
+    let answers = futures::future::join_all((0..20).map(|n| {
+        h.post(
+            "/api/v1/me/views",
+            Some(&token),
+            json!({"libraryId": library, "name": format!("New {n}"), "query": {}}),
+        )
+    }))
+    .await;
+    let with = |status: StatusCode| answers.iter().filter(|r| r.status == status).count();
+    assert_eq!(
+        (with(StatusCode::CREATED), with(StatusCode::CONFLICT)),
+        (3, 17),
+        "{:?}",
+        answers.iter().map(|r| r.status).collect::<Vec<_>>()
+    );
+    let refused = answers
+        .iter()
+        .find(|r| r.status == StatusCode::CONFLICT)
+        .unwrap();
+    assert_eq!(refused.json()["code"], "view_limit", "{}", refused.text());
+    let kept = h.get("/api/v1/me/views", Some(&token)).await.json_ok();
+    assert_eq!(kept.as_array().unwrap().len(), 100);
+}

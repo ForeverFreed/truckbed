@@ -13,9 +13,9 @@ use axum::response::{IntoResponse, Response};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use truckbed_auth::mail::{OutgoingEmail, check_email};
+use truckbed_auth::mail::OutgoingEmail;
+use truckbed_auth::mfa;
 use truckbed_auth::passkeys::prelude::{Passkey, PublicKeyCredential};
-use truckbed_auth::{check_password_policy, check_username, mfa};
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, LibraryAccess};
 use truckbed_db::accounts::{self, EmailPurpose};
@@ -24,9 +24,11 @@ use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, UserUpdate};
 use utoipa::ToSchema;
 
-use super::auth::{client_ip, device_name, sign_in};
+use super::auth::{client_ip, client_name, device_name, sign_in};
+use super::users::{invalid, valid_email, valid_password, valid_username};
 use crate::accounts::Pending;
 use crate::dto::LoginResponse;
+use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageSettings};
 
@@ -48,14 +50,16 @@ async fn throttle_action(
     action: &str,
     ip: Option<std::net::IpAddr>,
 ) -> ApiResult<()> {
-    let key = format!(
-        "{action}@{}",
-        ip.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
-    );
+    let ip = ip.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
+    throttle(state, &format!("{action}@{ip}")).await
+}
+
+/// Counts something that costs an email or an account under `key`: 429 past the limit.
+pub(crate) async fn throttle(state: &AppState, key: &str) -> ApiResult<()> {
     state
         .accounts
         .action_limiter
-        .attempt(&key, None)
+        .attempt(key, None)
         .await
         .map_err(too_many)?
         .failed();
@@ -117,8 +121,10 @@ pub struct SignupRequest {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SignupPending {
-    /// Where the confirmation link went.
+    /// The address to confirm.
     pub email: String,
+    /// The confirmation link was sent there. When it couldn't be, signing in sends a new one.
+    pub email_sent: bool,
 }
 
 /// What an invite link offers, for the sign-up page.
@@ -159,12 +165,12 @@ fn invite_invalid() -> ApiError {
 
 /// Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in
 /// (201), or, when new accounts must confirm their email address, sends the link and
-/// answers 202.
+/// answers 202. The account is there also when that email fails: `emailSent` is false then.
 #[utoipa::path(post, path = "/auth/signup", tag = "auth", security(), request_body = SignupRequest,
     responses(
         (status = 201, body = LoginResponse),
-        (status = 202, description = "Check your email", body = SignupPending),
-        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 202, description = "The account waits for its email address to be confirmed", body = SignupPending),
+        (status = 400, description = "`invalid_username`, `invalid_password`, `invalid_email` (also when one is needed and missing) or `bad_request`", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`signup_closed`", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`invite_invalid`", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Username or email address taken", body = truckbed_core::ApiErrorBody),
@@ -195,8 +201,8 @@ pub async fn signup(
         }
     };
     throttle_action(&state, "signup", ip).await?;
-    check_username(&req.username).map_err(ApiError::bad_request)?;
-    check_password_policy(&req.password).map_err(ApiError::bad_request)?;
+    valid_username(&req.username)?;
+    valid_password(&req.password)?;
     let display_name =
         super::users::display_name(req.display_name)?.unwrap_or_else(|| req.username.clone());
     let email = match req
@@ -205,12 +211,13 @@ pub async fn signup(
         .map(str::trim)
         .filter(|e| !e.is_empty())
     {
-        Some(e) => Some(check_email(e).map_err(ApiError::bad_request)?),
+        Some(e) => Some(valid_email(e)?),
         None => None,
     };
     let verify = policy.verification_required();
     if verify && email.is_none() {
-        return Err(ApiError::bad_request(
+        return Err(invalid(
+            "invalid_email",
             "an email address is needed to create an account here",
         ));
     }
@@ -276,11 +283,20 @@ pub async fn signup(
         && !email_verified
     {
         if awaiting_email {
-            crate::emails::send_verify_link(&state, id, &user.display_name, email).await?;
+            // The account and the invite's use are written: a failed email can't undo them.
+            let sent = crate::emails::send_verify_link(&state, id, &user.display_name, email).await;
+            if let Err(e) = &sent {
+                tracing::warn!(
+                    user_id = id,
+                    "confirmation email for a new account failed: {}",
+                    e.message()
+                );
+            }
             return Ok((
                 StatusCode::ACCEPTED,
                 Json(SignupPending {
                     email: email.clone(),
+                    email_sent: matches!(sent, Ok(LinkEmail::Sent | LinkEmail::Recent)),
                 }),
             )
                 .into_response());
@@ -297,7 +313,7 @@ pub async fn signup(
         }
     }
     let device = device_name(&headers, req.device_name);
-    let client = req.client.unwrap_or_else(|| "unknown".into());
+    let client = client_name(req.client);
     sign_in(&state, user, &device, &client, StatusCode::CREATED).await
 }
 
@@ -380,7 +396,8 @@ pub struct ResetRequest {
 }
 
 /// Sends a password reset link to the account's confirmed email address. Always answers
-/// 202, whether or not the account exists, so it can't be used to find accounts.
+/// 202 at once, before it looks for the account, so neither the answer nor the time it takes
+/// can be used to find accounts.
 #[utoipa::path(post, path = "/auth/password-reset", tag = "auth", security(), request_body = ResetRequest,
     responses(
         (status = 202, description = "If the account has a confirmed address, a link is on its way"),
@@ -402,7 +419,18 @@ pub async fn request_reset(
     }
     let ip = client_ip(&state, &headers, peer);
     throttle_action(&state, "reset", ip).await?;
-    let login = req.login.trim();
+    tokio::spawn(async move {
+        if let Err(e) = send_requested_reset(&state, req.login.trim()).await {
+            tracing::warn!("a requested password reset email failed: {}", e.message());
+        }
+    });
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Emails the reset link someone asked for on the sign-in page, if `login` (a username or an
+/// email address) is an account that can get one. At most one per account every few minutes,
+/// whoever asks. Runs after the answer: only the log says what came of it.
+async fn send_requested_reset(state: &AppState, login: &str) -> ApiResult<()> {
     let user = match users::get_for_login(&state.db, login).await? {
         Some((user, _)) => Some(user),
         None if login.contains('@') => users::find_by_email(&state.db, login).await?,
@@ -413,24 +441,11 @@ pub async fn request_reset(
         && user.email_verified
         && let Some(email) = &user.email
     {
-        // At most one reset email per account every few minutes, whoever asks.
-        let recent = accounts::last_email_token_at(&state.db, user.id, EmailPurpose::ResetPassword)
-            .await?
-            .is_some_and(|at| {
-                truckbed_db::now_ms() - at < crate::emails::RESEND_AFTER.as_millis() as i64
-            });
-        if !recent
-            && let Err(e) =
-                crate::emails::send_reset_link(&state, user.id, &user.display_name, email).await
-        {
-            tracing::warn!(
-                user_id = user.id,
-                "password reset email failed: {}",
-                e.message()
-            );
-        }
+        let link = crate::emails::send_reset_link(state, user.id, &user.display_name, email).await;
+        tracing::info!(user_id = user.id, sent = ?link.as_ref().ok(), "password reset requested");
+        link?;
     }
-    Ok(StatusCode::ACCEPTED)
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -444,14 +459,14 @@ pub struct ResetConfirmRequest {
 #[utoipa::path(post, path = "/auth/password-reset/confirm", tag = "auth", security(), request_body = ResetConfirmRequest,
     responses(
         (status = 204, description = "Password changed"),
-        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "`invalid_password`", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`link_invalid`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn confirm_reset(
     State(state): State<AppState>,
     Json(req): Json<ResetConfirmRequest>,
 ) -> ApiResult<StatusCode> {
-    check_password_policy(&req.new_password).map_err(ApiError::bad_request)?;
+    valid_password(&req.new_password)?;
     let token = accounts::take_email_token(
         &state.db,
         EmailPurpose::ResetPassword,
@@ -906,7 +921,7 @@ pub async fn quick_connect_start(
             Pending::QuickConnect {
                 code: code.clone(),
                 device: device_name(&headers, req.device_name),
-                client: req.client.unwrap_or_else(|| "unknown".into()),
+                client: client_name(req.client),
                 approved_by: None,
             },
             QUICK_CONNECT_TTL,
@@ -1075,7 +1090,7 @@ pub struct TestEmailRequest {
 #[utoipa::path(post, path = "/system/email/test", tag = "settings", request_body = TestEmailRequest,
     responses(
         (status = 204, description = "Sent"),
-        (status = 400, description = "No address to send to", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "No address to send to, or `invalid_email`", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "`email_not_configured`", body = truckbed_core::ApiErrorBody),
         (status = 502, description = "`email_failed`: the mail server refused or couldn't be reached", body = truckbed_core::ApiErrorBody),
     ))]
@@ -1085,7 +1100,7 @@ pub async fn test_email(
     Json(req): Json<TestEmailRequest>,
 ) -> ApiResult<StatusCode> {
     let to = match req.to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        Some(to) => check_email(to).map_err(ApiError::bad_request)?,
+        Some(to) => valid_email(to)?,
         None => admin.user.email.clone().ok_or_else(|| {
             ApiError::bad_request("add your email address to your profile, or enter one")
         })?,

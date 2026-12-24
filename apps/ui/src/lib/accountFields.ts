@@ -10,14 +10,16 @@ export function usernameError(username: string): string | undefined {
   return USERNAME.test(username) ? undefined : i18n.t("auth.usernameRule");
 }
 
-/**
- * The field of an account form a refusal (400) is about, or `null` for the form as a whole. The
- * server gives them all one code, so its message says which: it starts with the field's name, or
- * asks for an email address.
- */
-export function refusedField(e: unknown): "username" | "password" | "email" | null {
-  if (!isApiError(e, 400)) return null;
-  if (e.message.startsWith("username ")) return "username";
-  if (e.message.startsWith("password ")) return "password";
-  return e.message.includes("email address") ? "email" : null;
+type AccountField = "username" | "password" | "email";
+
+/** The server's code for each field of an account form it refuses. */
+const REFUSED = new Map<string, AccountField>([
+  ["invalid_username", "username"],
+  ["invalid_password", "password"],
+  ["invalid_email", "email"],
+]);
+
+/** The field of an account form a refusal is about, or `null` for the form as a whole. */
+export function refusedField(e: unknown): AccountField | null {
+  return isApiError(e, 400) ? (REFUSED.get(e.code) ?? null) : null;
 }

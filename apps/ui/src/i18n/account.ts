@@ -36,6 +36,8 @@ export const enAccount = {
     rejected: "That didn't work: {{reason}}.",
     checkEmailTitle: "Check your email",
     checkEmailBody: "A link was sent to {{email}}. Open it to finish creating your account.",
+    emailFailedTitle: "Your account was created",
+    emailFailedBody: "The link to confirm {{email}} couldn't be sent. Sign in later to get a new one.",
     inviteInvalidTitle: "This invite link doesn't work any more",
     inviteInvalidBody: "It was used up, revoked or it expired. Ask whoever sent it for a new one.",
     closedTitle: "This server doesn't take sign-ups",

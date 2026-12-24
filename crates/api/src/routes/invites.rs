@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use truckbed_auth::mail::{OutgoingEmail, check_email};
+use truckbed_auth::mail::OutgoingEmail;
 use truckbed_core::model::LibraryAccess;
 use truckbed_db::accounts::{self, Invite, NewInvite};
 use truckbed_db::now_ms;
@@ -153,7 +153,7 @@ pub async fn list_invites(
 #[utoipa::path(post, path = "/invites", tag = "users", request_body = CreateInviteRequest,
     responses(
         (status = 201, body = InviteCreated),
-        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "`invalid_email` or `bad_request`", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "The role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_invite(
@@ -179,7 +179,7 @@ pub async fn create_invite(
         .map(str::trim)
         .filter(|e| !e.is_empty())
     {
-        Some(e) => Some(check_email(e).map_err(ApiError::bad_request)?),
+        Some(e) => Some(super::users::valid_email(e)?),
         None => None,
     };
     let role = super::roles::role_for_new(&state, req.role_id, None).await?;

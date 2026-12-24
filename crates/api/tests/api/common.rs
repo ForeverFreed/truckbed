@@ -50,6 +50,7 @@ pub struct HarnessBuilder {
     ffmpeg: String,
     login_attempts: u32,
     account_policy: AccountPolicy,
+    mailer: Option<Mailer>,
     settings: Option<SettingsRegistry>,
     plugins: bool,
     plugin_limits: truckbed_plugin_host::Limits,
@@ -84,6 +85,12 @@ impl HarnessBuilder {
 
     pub fn account_policy(mut self, policy: AccountPolicy) -> Self {
         self.account_policy = policy;
+        self
+    }
+
+    /// Sends emails with this mailer: [`Harness::outbox`] then stays empty.
+    pub fn mailer(mut self, mailer: Mailer) -> Self {
+        self.mailer = Some(mailer);
         self
     }
 
@@ -160,7 +167,8 @@ impl HarnessBuilder {
             playback_policy: None,
             allow_plugin_scripts: None,
         });
-        let (mailer, outbox) = Mailer::memory();
+        let (memory, outbox) = Mailer::memory();
+        let mailer = self.mailer.unwrap_or(memory);
         // Retries without waiting, and a Telegram that's local (and closed): no test reaches
         // the internet.
         let notifications = truckbed_notifications::Notifier::new(
@@ -279,6 +287,7 @@ impl Harness {
             ffmpeg: "ffmpeg".into(),
             login_attempts: 3,
             account_policy: AccountPolicy::default(),
+            mailer: None,
             settings: None,
             plugins: false,
             plugin_limits: Default::default(),

@@ -399,6 +399,8 @@ pub struct UpdateMeRequest {
     /// Your email address; `""` removes it. A new address must be confirmed through the
     /// link sent to it (when email is set up) before reset links go there.
     pub email: Option<String>,
+    /// Your current password. Needed when `email` changes the address.
+    pub current_password: Option<String>,
 }
 
 /// A new account. Its role must be one whose permissions the person creating it holds.
@@ -2085,7 +2087,8 @@ pub struct UpdateDestinationRequest {
     pub topic: Option<String>,
     pub chat_id: Option<String>,
     pub email: Option<String>,
-    /// A new secret. Left out or empty: the secret stays as it is.
+    /// A new secret. Left out or empty: the secret stays as it is, which a new `serverUrl`
+    /// doesn't allow.
     pub secret: Option<String>,
     /// Removes the secret: an ntfy destination's access token, the only one that's optional.
     #[serde(default)]

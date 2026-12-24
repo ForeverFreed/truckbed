@@ -8,13 +8,14 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
-use truckbed_auth::{LoginLimiter, check_password_policy, check_username};
+use truckbed_auth::LimitKey;
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, LibraryAccess};
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
 use utoipa::ToSchema;
 
+use super::users::{valid_password, valid_username};
 use crate::accounts::Pending;
 use crate::dto::{
     ChangePasswordRequest, LoginRequest, LoginResponse, SetupRequest, SetupStatus, UserDto,
@@ -99,18 +100,28 @@ pub(crate) fn client_ip(
     crate::accounts::client_ip(headers, peer, &trusted)
 }
 
-/// The device name for the device list: what the client said, else its user agent.
-pub(crate) fn device_name(headers: &HeaderMap, given: Option<String>) -> String {
+/// A name a client gives for itself or its device: trimmed and cut to 80 characters, `None`
+/// when blank. It is kept in memory or in the database, also for callers without an account.
+fn given_name(given: Option<String>) -> Option<String> {
     given
         .map(|d| d.trim().chars().take(80).collect::<String>())
         .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| {
-            headers
-                .get(header::USER_AGENT)
-                .and_then(|v| v.to_str().ok())
-                .map(|ua| ua.chars().take(80).collect())
-                .unwrap_or_else(|| "Unknown device".into())
-        })
+}
+
+/// The client's name for the device list, e.g. `truckbed-tv`.
+pub(crate) fn client_name(given: Option<String>) -> String {
+    given_name(given).unwrap_or_else(|| "unknown".into())
+}
+
+/// The device name for the device list: what the client said, else its user agent.
+pub(crate) fn device_name(headers: &HeaderMap, given: Option<String>) -> String {
+    given_name(given).unwrap_or_else(|| {
+        headers
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .map(|ua| ua.chars().take(80).collect())
+            .unwrap_or_else(|| "Unknown device".into())
+    })
 }
 
 /// The user as the signed-in client sees themselves: with what the sign-in policy still
@@ -169,6 +180,7 @@ pub async fn setup_status(State(state): State<AppState>) -> ApiResult<Json<Setup
 #[utoipa::path(post, path = "/setup", tag = "auth", security(), request_body = SetupRequest,
     responses(
         (status = 201, body = LoginResponse),
+        (status = 400, description = "`invalid_username`, `invalid_password` or `bad_request`", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Wrong setup token", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Already set up", body = truckbed_core::ApiErrorBody),
     ))]
@@ -183,8 +195,8 @@ pub async fn setup(
     if !truckbed_auth::constant_time_eq(req.setup_token.trim(), &expected) {
         return Err(ApiError::forbidden("wrong setup token"));
     }
-    check_username(&req.username).map_err(ApiError::bad_request)?;
-    check_password_policy(&req.password).map_err(ApiError::bad_request)?;
+    valid_username(&req.username)?;
+    valid_password(&req.password)?;
 
     let hash = truckbed_auth::hash_password(req.password).await?;
     // The check for existing accounts and the insert are one transaction, so two setups at
@@ -231,8 +243,9 @@ pub async fn setup(
         (status = 200, body = LoginResponse),
         (status = 202, description = "A second step is needed", body = MfaChallenge),
         (status = 401, description = "Wrong username or password", body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a new link was sent)", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`email_not_verified`: the account's email address isn't confirmed yet (a link was sent to it)", body = truckbed_core::ApiErrorBody),
         (status = 429, description = "Too many failed attempts with this name or from this address", body = truckbed_core::ApiErrorBody),
+        (status = 502, description = "`email_failed`: the account's email address isn't confirmed yet, and the link couldn't be sent", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn login(
     State(state): State<AppState>,
@@ -264,7 +277,7 @@ pub async fn login(
     // isn't looked at.
     let locked = match &found {
         Some((user, _)) => attempt
-            .count_also(&LoginLimiter::account_key(user.id))
+            .count_also(LimitKey::Account(user.id))
             .await
             .is_err(),
         None => false,
@@ -301,7 +314,14 @@ pub async fn login(
         if let Some(email) = &user.email {
             crate::emails::send_verify_link(&state, user.id, &user.display_name, email)
                 .await
-                .ok();
+                .map_err(|_| {
+                    ApiError::new(
+                        StatusCode::BAD_GATEWAY,
+                        "email_failed",
+                        "confirm your email address first; the link couldn't be sent, so try \
+                         again later",
+                    )
+                })?;
         }
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -311,7 +331,7 @@ pub async fn login(
     }
 
     let device = device_name(&headers, req.device_name);
-    let client = req.client.unwrap_or_else(|| "unknown".into());
+    let client = client_name(req.client);
     if user.has_mfa() {
         let mut methods = Vec::new();
         if user.totp_enabled {
@@ -371,6 +391,7 @@ pub async fn me(State(state): State<AppState>, current: CurrentUser) -> ApiResul
 #[utoipa::path(put, path = "/auth/password", tag = "auth", request_body = ChangePasswordRequest,
     responses(
         (status = 204, description = "Password changed"),
+        (status = 400, description = "`invalid_password`: the new one", body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 429, description = "Too many wrong current passwords", body = truckbed_core::ApiErrorBody),
     ))]
@@ -382,7 +403,7 @@ pub async fn change_password(
     if !super::security::check_own_password(&state, current.user.id, req.current_password).await? {
         return Err(ApiError::forbidden("current password is wrong"));
     }
-    check_password_policy(&req.new_password).map_err(ApiError::bad_request)?;
+    valid_password(&req.new_password)?;
     let hash = truckbed_auth::hash_password(req.new_password).await?;
     users::update(
         &state.db,
