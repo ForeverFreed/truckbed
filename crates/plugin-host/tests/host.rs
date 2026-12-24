@@ -227,6 +227,42 @@ async fn files_that_are_not_plugins_are_reported() {
     assert_eq!(f.host.broken().len(), 1);
 }
 
+/// `/away` on `server` redirects to the same server under a name the probe wasn't approved
+/// for. That address answers, and [`MockServer::verify`] fails once anything asked it.
+async fn mock_redirect_to_localhost(server: &MockServer) {
+    let elsewhere = format!("http://localhost:{}/elsewhere", server.address().port());
+    Mock::given(method("GET"))
+        .and(path("/away"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", elsewhere))
+        .expect(1)
+        .mount(server)
+        .await;
+    Mock::given(path("/elsewhere"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("reached"))
+        .expect(0)
+        .named("a host that wasn't approved")
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn downloads_stay_within_the_approved_hosts() {
+    let server = MockServer::start().await;
+    mock_redirect_to_localhost(&server).await;
+    let f = fixture(Limits::default()).await;
+    f.host.install(plugin("probe")).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+
+    let direct = format!("http://localhost:{}/elsewhere", server.address().port());
+    let err = f.host.download("probe", &direct, 1024).await.unwrap_err();
+    assert!(err.contains("allowed to reach"), "{err}");
+    let redirected = format!("{}/away", server.uri());
+    let answer = f.host.download("probe", &redirected, 1024).await;
+    assert!(answer.is_err(), "{answer:?}");
+    server.verify().await;
+}
+
 #[tokio::test]
 #[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
 async fn host_functions_follow_settings_and_capabilities() {
@@ -238,13 +274,7 @@ async fn host_functions_follow_settings_and_capabilities() {
         .respond_with(ResponseTemplate::new(200).set_body_string("hello"))
         .mount(&server)
         .await;
-    Mock::given(method("GET"))
-        .and(path("/away"))
-        .respond_with(
-            ResponseTemplate::new(302).insert_header("location", "http://localhost:1/elsewhere"),
-        )
-        .mount(&server)
-        .await;
+    mock_redirect_to_localhost(&server).await;
     let f = fixture(Limits::default()).await;
     f.host.install(bytes).await.unwrap();
     f.host.enable("probe", asked()).await.unwrap();
@@ -277,6 +307,7 @@ async fn host_functions_follow_settings_and_capabilities() {
     f.host.reload_settings("probe").await;
     let err = f.host.run_task("probe", "fetch").await.unwrap_err();
     assert!(err.to_string().contains("request failed"), "{err}");
+    server.verify().await;
     set("file:///etc/passwd".into());
     f.host.reload_settings("probe").await;
     let err = f.host.run_task("probe", "fetch").await.unwrap_err();
