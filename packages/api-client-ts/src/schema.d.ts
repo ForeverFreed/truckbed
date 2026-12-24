@@ -279,7 +279,7 @@ export interface paths {
         /**
          * Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in
          *     (201), or, when new accounts must confirm their email address, sends the link and
-         *     answers 202.
+         *     answers 202. The account is there also when that email fails: `emailSent` is false then.
          */
         post: operations["signup"];
         delete?: never;
@@ -4701,8 +4701,10 @@ export interface components {
         Severity: "error" | "warning";
         /** @description The account exists, but its email address must be confirmed before signing in. */
         SignupPending: {
-            /** @description Where the confirmation link went. */
+            /** @description The address to confirm. */
             email: string;
+            /** @description The confirmation link was sent there. When it couldn't be, signing in sends a new one. */
+            emailSent: boolean;
         };
         SignupRequest: {
             client?: string | null;
@@ -5905,7 +5907,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
-            /** @description Check your email */
+            /** @description The account waits for its email address to be confirmed */
             202: {
                 headers: {
                     [name: string]: unknown;

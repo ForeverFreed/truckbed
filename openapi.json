@@ -648,7 +648,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in\n(201), or, when new accounts must confirm their email address, sends the link and\nanswers 202.",
+        "summary": "Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in\n(201), or, when new accounts must confirm their email address, sends the link and\nanswers 202. The account is there also when that email fails: `emailSent` is false then.",
         "operationId": "signup",
         "requestBody": {
           "content": {
@@ -671,7 +671,7 @@
             }
           },
           "202": {
-            "description": "Check your email",
+            "description": "The account waits for its email address to be confirmed",
             "content": {
               "application/json": {
                 "schema": {
@@ -13660,12 +13660,17 @@
         "type": "object",
         "description": "The account exists, but its email address must be confirmed before signing in.",
         "required": [
-          "email"
+          "email",
+          "emailSent"
         ],
         "properties": {
           "email": {
             "type": "string",
-            "description": "Where the confirmation link went."
+            "description": "The address to confirm."
+          },
+          "emailSent": {
+            "type": "boolean",
+            "description": "The confirmation link was sent there. When it couldn't be, signing in sends a new one."
           }
         }
       },

@@ -29,7 +29,7 @@ export function useInviteInfo(token: string | null) {
   });
 }
 
-export type SignupResult = { kind: "signedIn" } | { kind: "checkEmail"; email: string };
+export type SignupResult = { kind: "signedIn" } | { kind: "checkEmail"; email: string; sent: boolean };
 
 /** Creates an account: signed in at once (201), or after confirming the address (202). */
 export function useSignup() {
@@ -48,7 +48,7 @@ export function useSignup() {
         signedIn(qc, data.user);
         return { kind: "signedIn" };
       }
-      return { kind: "checkEmail", email: data.email };
+      return { kind: "checkEmail", email: data.email, sent: data.emailSent };
     },
   });
 }

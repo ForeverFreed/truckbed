@@ -177,3 +177,53 @@ async fn simultaneous_reset_emails_send_one() {
     );
     assert_eq!(mailed(&h), ["sam@example.com"]);
 }
+
+/// Signing up works when the confirmation email doesn't: the account is there, the answer
+/// says the link wasn't sent, and signing in sends one.
+#[tokio::test]
+async fn a_sign_up_whose_email_fails_says_so_and_keeps_the_account() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    h.set_policy(|p| p.verify_email = true);
+    let invite = h
+        .post("/api/v1/invites", Some(&admin), json!({"maxUses": 2}))
+        .await
+        .json_at(StatusCode::CREATED);
+    let signup = async |name: &str| {
+        h.post(
+            "/api/v1/auth/signup",
+            None,
+            json!({"username": name, "password": PASSWORD, "email": format!("{name}@example.com"),
+                   "inviteToken": invite["token"]}),
+        )
+        .await
+    };
+    break_mail(&h);
+    let r = signup("sam").await;
+    assert_eq!(
+        r.json_at(StatusCode::ACCEPTED),
+        json!({"email": "sam@example.com", "emailSent": false})
+    );
+    repair_mail(&h);
+    let r = signup("riley").await;
+    assert_eq!(
+        r.json_at(StatusCode::ACCEPTED),
+        json!({"email": "riley@example.com", "emailSent": true})
+    );
+    assert_eq!(mailed(&h), ["riley@example.com"]);
+
+    let r = h.login("sam", PASSWORD).await;
+    assert_eq!(
+        r.json_at(StatusCode::FORBIDDEN)["code"],
+        "email_not_verified"
+    );
+    let mail = h.take_mail();
+    let r = h
+        .post(
+            "/api/v1/auth/verify-email",
+            None,
+            json!({"token": link_token(&mail[0])}),
+        )
+        .await;
+    assert_eq!(r.json_ok()["user"]["username"], "sam");
+}

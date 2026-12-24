@@ -27,6 +27,7 @@ use utoipa::ToSchema;
 use super::auth::{client_ip, client_name, device_name, sign_in};
 use crate::accounts::Pending;
 use crate::dto::LoginResponse;
+use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser, ManageSettings};
 
@@ -119,8 +120,10 @@ pub struct SignupRequest {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SignupPending {
-    /// Where the confirmation link went.
+    /// The address to confirm.
     pub email: String,
+    /// The confirmation link was sent there. When it couldn't be, signing in sends a new one.
+    pub email_sent: bool,
 }
 
 /// What an invite link offers, for the sign-up page.
@@ -161,11 +164,11 @@ fn invite_invalid() -> ApiError {
 
 /// Creates an account: with an invite link, or by anyone when open sign-up is on. Signs in
 /// (201), or, when new accounts must confirm their email address, sends the link and
-/// answers 202.
+/// answers 202. The account is there also when that email fails: `emailSent` is false then.
 #[utoipa::path(post, path = "/auth/signup", tag = "auth", security(), request_body = SignupRequest,
     responses(
         (status = 201, body = LoginResponse),
-        (status = 202, description = "Check your email", body = SignupPending),
+        (status = 202, description = "The account waits for its email address to be confirmed", body = SignupPending),
         (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`signup_closed`", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`invite_invalid`", body = truckbed_core::ApiErrorBody),
@@ -278,11 +281,20 @@ pub async fn signup(
         && !email_verified
     {
         if awaiting_email {
-            crate::emails::send_verify_link(&state, id, &user.display_name, email).await?;
+            // The account and the invite's use are written: a failed email can't undo them.
+            let sent = crate::emails::send_verify_link(&state, id, &user.display_name, email).await;
+            if let Err(e) = &sent {
+                tracing::warn!(
+                    user_id = id,
+                    "confirmation email for a new account failed: {}",
+                    e.message()
+                );
+            }
             return Ok((
                 StatusCode::ACCEPTED,
                 Json(SignupPending {
                     email: email.clone(),
+                    email_sent: matches!(sent, Ok(LinkEmail::Sent | LinkEmail::Recent)),
                 }),
             )
                 .into_response());

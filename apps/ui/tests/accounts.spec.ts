@@ -244,3 +244,26 @@ test("list settings are one entry per line", async ({ page }, info) => {
   await page.screenshot({ path: `${ACCOUNT_SHOTS}/trusted-proxies-lg.png` });
   await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Discard" }).click();
 });
+
+test("sign-up says whether the confirmation link was sent", async ({ page }) => {
+  await page.route("**/api/v1/auth/options", (route) =>
+    route.fulfill({ json: { openSignup: true, verifyEmail: true, passwordReset: false, quickConnect: true, emailLinks: true } }),
+  );
+  let emailSent = false;
+  await page.route("**/api/v1/auth/signup", (route) => route.fulfill({ status: 202, json: { email: "sam@example.test", emailSent } }));
+  const signUp = async () => {
+    await page.goto("/signup");
+    await page.getByLabel("Username").fill("sam");
+    await page.getByLabel("Email").fill("sam@example.test");
+    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await page.getByLabel("Confirm password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Create account" }).click();
+  };
+  await signUp();
+  await expect(page.getByRole("heading", { name: "Your account was created" })).toBeVisible();
+  await expect(page.getByText("The link to confirm sam@example.test couldn't be sent. Sign in later to get a new one.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to sign in" })).toBeVisible();
+  emailSent = true;
+  await signUp();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+});
