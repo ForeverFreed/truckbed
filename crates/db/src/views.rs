@@ -17,6 +17,9 @@ pub struct SmartView {
     pub updated_at: i64,
 }
 
+/// The most views one account keeps.
+pub const MAX_VIEWS: i64 = 100;
+
 const COLUMNS: &str = "id, user_id, library_id, name, query, position, created_at, updated_at";
 
 /// A user's views, in sidebar order.
@@ -27,15 +30,6 @@ pub async fn list(db: &Db, user_id: i64) -> Result<Vec<SmartView>> {
     .bind(user_id)
     .fetch_all(db.pool())
     .await?)
-}
-
-pub async fn count(db: &Db, user_id: i64) -> Result<i64> {
-    Ok(
-        sqlx::query_scalar("SELECT COUNT(*) FROM smart_views WHERE user_id = ?")
-            .bind(user_id)
-            .fetch_one(db.pool())
-            .await?,
-    )
 }
 
 /// One of the user's views (`None` for someone else's).
@@ -49,28 +43,30 @@ pub async fn get(db: &Db, user_id: i64, id: i64) -> Result<Option<SmartView>> {
     .await?)
 }
 
-/// Adds a view at the end of the user's list.
+/// Adds a view at the end of the user's list. `None` when the user already keeps
+/// [`MAX_VIEWS`]: the count and the insert are one statement.
 pub async fn create(
     db: &Db,
     user_id: i64,
     library_id: i64,
     name: &str,
     query: &str,
-) -> Result<SmartView> {
+) -> Result<Option<SmartView>> {
     let now = now_ms();
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "INSERT INTO smart_views (user_id, library_id, name, query, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM smart_views WHERE user_id = ?), ?, ?)
+         SELECT ?1, ?2, ?3, ?4,
+             (SELECT COALESCE(MAX(position), -1) + 1 FROM smart_views WHERE user_id = ?1), ?5, ?5
+         WHERE (SELECT COUNT(*) FROM smart_views WHERE user_id = ?1) < ?6
          RETURNING {COLUMNS}"
     )))
     .bind(user_id)
     .bind(library_id)
     .bind(name)
     .bind(query)
-    .bind(user_id)
     .bind(now)
-    .bind(now)
-    .fetch_one(db.pool())
+    .bind(MAX_VIEWS)
+    .fetch_optional(db.pool())
     .await?)
 }
 
@@ -119,8 +115,14 @@ mod tests {
         let b = test_support::user(&db, "b", Role::User).await;
         let lib = test_support::library(&db, LibraryKind::Movies).await;
 
-        let first = create(&db, a, lib, "Unwatched 4K", "{}").await.unwrap();
-        let second = create(&db, a, lib, "Short ones", "{}").await.unwrap();
+        let first = create(&db, a, lib, "Unwatched 4K", "{}")
+            .await
+            .unwrap()
+            .unwrap();
+        let second = create(&db, a, lib, "Short ones", "{}")
+            .await
+            .unwrap()
+            .unwrap();
         create(&db, b, lib, "B's", "{}").await.unwrap();
         assert_eq!((first.position, second.position), (0, 1));
         let mine: Vec<_> = list(&db, a)
@@ -130,7 +132,6 @@ mod tests {
             .map(|v| v.name)
             .collect();
         assert_eq!(mine, ["Unwatched 4K", "Short ones"]);
-        assert_eq!(count(&db, a).await.unwrap(), 2);
 
         // Someone else's view can't be read, changed or deleted.
         assert!(get(&db, b, first.id).await.unwrap().is_none());
@@ -144,7 +145,15 @@ mod tests {
         assert_eq!(renamed.name, "4K to watch");
         assert_eq!(renamed.query, r#"{"sort":"year"}"#);
         assert!(delete(&db, a, second.id).await.unwrap());
-        assert_eq!(count(&db, a).await.unwrap(), 1);
+        assert_eq!(list(&db, a).await.unwrap().len(), 1);
+
+        // Full: refused, whoever else has room.
+        for n in 1..MAX_VIEWS {
+            let view = create(&db, a, lib, &format!("v{n}"), "{}").await.unwrap();
+            assert!(view.is_some(), "{n}");
+        }
+        assert_eq!(create(&db, a, lib, "Over", "{}").await.unwrap(), None);
+        assert!(create(&db, b, lib, "B's 2", "{}").await.unwrap().is_some());
 
         // Deleting the library deletes its views.
         crate::libraries::delete(&db, lib).await.unwrap();

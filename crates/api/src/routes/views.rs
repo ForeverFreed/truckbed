@@ -9,8 +9,6 @@ use crate::dto::{SavedQuery, SmartViewDto, SmartViewRequest};
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, CurrentUser};
 
-/// The most views one user can keep.
-const MAX_VIEWS: i64 = 100;
 const MAX_NAME: usize = 80;
 
 fn dto(v: views::SmartView) -> SmartViewDto {
@@ -77,19 +75,26 @@ pub async fn list_views(
 /// Saves a library view under a name; it's added at the end of your sidebar list.
 #[utoipa::path(post, path = "/me/views", tag = "users", request_body = SmartViewRequest,
     responses((status = 201, body = SmartViewDto), (status = 400, body = truckbed_core::ApiErrorBody),
-        (status = 404, body = truckbed_core::ApiErrorBody)))]
+        (status = 404, body = truckbed_core::ApiErrorBody),
+        (status = 409, description = "`view_limit`: you keep as many views as an account may", body = truckbed_core::ApiErrorBody)))]
 pub async fn create_view(
     State(state): State<AppState>,
     current: CurrentUser,
     Json(req): Json<SmartViewRequest>,
 ) -> ApiResult<(StatusCode, Json<SmartViewDto>)> {
     let (name, query) = validate(&state, &current, &req).await?;
-    if views::count(&state.db, current.user.id).await? >= MAX_VIEWS {
-        return Err(ApiError::bad_request(format!(
-            "you can keep at most {MAX_VIEWS} views; delete one first"
-        )));
-    }
-    let view = views::create(&state.db, current.user.id, req.library_id, &name, &query).await?;
+    let view = views::create(&state.db, current.user.id, req.library_id, &name, &query)
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "view_limit",
+                format!(
+                    "you can keep at most {} views; delete one first",
+                    views::MAX_VIEWS
+                ),
+            )
+        })?;
     Ok((StatusCode::CREATED, Json(dto(view))))
 }
 
