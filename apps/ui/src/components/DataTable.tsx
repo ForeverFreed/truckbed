@@ -135,6 +135,9 @@ export function DataTable<T>({
       })
       .join(" ") + " var(--control-md)";
   const headScroll = useRef<HTMLDivElement>(null);
+  const bodyScroll = useRef<HTMLDivElement>(null);
+  /** Where the header was put to follow the body: only a scroll to elsewhere is its own. */
+  const followed = useRef(0);
 
   useLayoutEffect(() => {
     const el = bodyRef.current;
@@ -184,9 +187,17 @@ export function DataTable<T>({
       aria-rowcount={count + 1}
     >
       {/* The header sits outside the horizontal scroller so it can stick to the page;
-          it follows the body's horizontal scroll. */}
+          it follows the body's horizontal scroll, and the body the header's, which scrolls
+          by itself to show a control that gets focus. */}
       <div className={s.header} role="rowgroup">
-        <div ref={headScroll} className={s.headScroll}>
+        <div
+          ref={headScroll}
+          className={s.headScroll}
+          onScroll={(e) => {
+            const { scrollLeft } = e.currentTarget;
+            if (bodyScroll.current && scrollLeft !== followed.current) bodyScroll.current.scrollLeft = scrollLeft;
+          }}
+        >
           <div className={s.row} role="row" style={{ gridTemplateColumns: template }}>
             {selection && (
               <div role="columnheader" className={s.headerCell}>
@@ -219,9 +230,12 @@ export function DataTable<T>({
         </div>
       </div>
       <div
+        ref={bodyScroll}
         className={s.scroll}
         onScroll={(e) => {
-          if (headScroll.current) headScroll.current.scrollLeft = e.currentTarget.scrollLeft;
+          if (!headScroll.current) return;
+          headScroll.current.scrollLeft = e.currentTarget.scrollLeft;
+          followed.current = headScroll.current.scrollLeft;
         }}
       >
         <div ref={bodyRef} role="rowgroup" className={s.body} style={{ blockSize: virtualizer.getTotalSize() }}>
@@ -323,7 +337,7 @@ export function DataTable<T>({
                   </div>
                 ))}
                 {/* Under the header's columns menu. */}
-                <div role={cell} />
+                <div role={cell} className={s.lastCell} />
               </div>
             );
           })}

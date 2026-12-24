@@ -172,6 +172,12 @@
   text-overflow: ellipsis;
 }
 
+/* Empty, but as tall as the row: a box without a height isn't scrolled to, and the rows would
+   scroll less far than the header. */
+.lastCell {
+  align-self: stretch;
+}
+
 /* The link on a row's title: as tall as the row and as wide as its cell, where it cuts the text
    off, without moving it. */
 .linkCell {

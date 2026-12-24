@@ -150,3 +150,27 @@ test("rows that do nothing are no tab stops and don't look like they open", asyn
     expect(await row.evaluate((el) => { const s = getComputedStyle(el); return [s.cursor, s.backgroundColor]; })).toEqual(["auto", "rgba(0, 0, 0, 0)"]);
   }
 });
+
+test("a header control scrolled into view takes the columns under it along", async ({ page }, info) => {
+  // Narrow enough at every tier for the columns not to fit.
+  await page.setViewportSize({ width: Math.min(900, page.viewportSize()!.width), height: 800 });
+  const { table, rows } = await openList(page, info, "table-sideways");
+  // Where the headings are, against the cells under them, and how far the table is scrolled.
+  const columns = async () => {
+    const heads = await table.getByRole("columnheader").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+    const cells = await rows.first().getByRole("gridcell").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+    return { apart: heads.map((x, i) => x - cells[i]!), first: heads[0]! };
+  };
+  const start = await columns();
+  expect(start.apart.every((d) => d === 0), JSON.stringify(start)).toBe(true);
+  // The columns menu is the last control: focusing it scrolls the header as Tab would.
+  const last = table.getByRole("button", { name: "Columns" });
+  await last.focus();
+  // All of it but the edge of a fingertip-sized button, which is wider than its cell.
+  await expect(last).toBeInViewport({ ratio: 0.95 });
+  await expect.poll(async () => (await columns()).first).toBeLessThan(start.first);
+  await expect.poll(async () => (await columns()).apart.filter((d) => d !== 0), "headings away from their columns").toEqual([]);
+  // And the other way: scrolling the rows takes the header along.
+  await rows.first().evaluate((el) => (el.parentElement!.parentElement!.scrollLeft = 0));
+  await expect.poll(columns).toEqual(start);
+});
