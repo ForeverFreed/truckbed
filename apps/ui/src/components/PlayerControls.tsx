@@ -190,6 +190,10 @@ export function PlayerControls(props: {
             seekTo(v);
             setScrub(null);
           }}
+          // A second is right for the pointer; the arrows do what they do everywhere here.
+          onKeyDown={(e) => {
+            if (props.player && handleArrow(e.nativeEvent, props.player, props.chapters)) e.preventDefault();
+          }}
         />
         {/* One row; on phones two (the stylesheet): playing and Next, then the time and the options. */}
         <div className={s.row}>
@@ -273,6 +277,21 @@ function joinChapter(position: string, chapter: string | null | undefined): stri
   return chapter ? i18n.t("player.positionInChapter", { position, chapter }) : position;
 }
 
+/** The arrow keys: ←/→ 10 s, Shift+←/→ chapter (or 60 s), ↑/↓ volume. */
+function handleArrow(e: KeyboardEvent, player: Player, chapters: readonly ChapterMarker[]): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    setVolume(player, stepVolume(player.volume, e.key === "ArrowUp" ? VOLUME_STEP : -VOLUME_STEP));
+    return true;
+  }
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return false;
+  const way = e.key === "ArrowLeft" ? -1 : 1;
+  const chapter = e.shiftKey ? neighborChapterStartSec(chapters, player.currentTime, way) : null;
+  const end = player.duration || Infinity;
+  player.seek(chapter ?? Math.min(end, Math.max(0, player.currentTime + way * (e.shiftKey ? LONG_SKIP_SECONDS : SKIP_SECONDS))));
+  return true;
+}
+
 /**
  * Keyboard shortcuts (DESIGN.md §8.1), unless a control that uses the key is focused:
  * Space/K (and OK/Enter with no control focused) play-pause, ←/→ 10 s, Shift+←/→ chapter (or 60 s), ↑/↓ volume, F full screen,
@@ -287,15 +306,13 @@ export function handlePlayerKey(e: KeyboardEvent, player: Player | null, root: H
   const inMenu = Boolean(target?.closest("[role=menu]"));
   const key = e.key;
   if (inMenu || tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) return false;
-  if (e.shiftKey && (key === "ArrowLeft" || key === "ArrowRight")) {
-    const back = key === "ArrowLeft";
-    const chapter = neighborChapterStartSec(actions.chapters, player.currentTime, back ? -1 : 1);
-    const end = player.duration || Infinity;
-    player.seek(chapter ?? Math.min(end, Math.max(0, player.currentTime + (back ? -LONG_SKIP_SECONDS : LONG_SKIP_SECONDS))));
-    return true;
+  if (key.startsWith("Arrow")) {
+    // On a control, arrows are its own (a slider's) or move between controls (a remote's);
+    // jumping a chapter works from anywhere.
+    if ((onButton || onSlider) && !(e.shiftKey && (key === "ArrowLeft" || key === "ArrowRight"))) return false;
+    return handleArrow(e, player, actions.chapters);
   }
   if ((key === " " || key === "Enter") && onButton) return false;
-  if (onSlider && key.startsWith("Arrow")) return false;
   if (key.length === 1 && key >= "0" && key <= "9" && !onSlider) {
     if (player.duration <= 0) return false;
     player.seek((player.duration * Number(key)) / 10);
@@ -314,24 +331,11 @@ export function handlePlayerKey(e: KeyboardEvent, player: Player | null, root: H
     case "MediaPause":
       player.pause();
       return true;
-    case "ArrowLeft":
     case "MediaRewind":
-      // On a TV, Left/Right move between controls once one is focused.
-      if (onButton && key === "ArrowLeft") return false;
       player.seek(Math.max(0, player.currentTime - SKIP_SECONDS));
       return true;
-    case "ArrowRight":
     case "MediaFastForward":
-      if (onButton && key === "ArrowRight") return false;
       player.seek(player.currentTime + SKIP_SECONDS);
-      return true;
-    case "ArrowUp":
-      if (onButton) return false;
-      setVolume(player, stepVolume(player.volume, VOLUME_STEP));
-      return true;
-    case "ArrowDown":
-      if (onButton) return false;
-      setVolume(player, stepVolume(player.volume, -VOLUME_STEP));
       return true;
     case "f":
       platform.fullscreen.toggle(root);

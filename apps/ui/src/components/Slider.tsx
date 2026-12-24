@@ -1,5 +1,5 @@
 import { Slider as S } from "radix-ui";
-import { useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import s from "./Slider.module.css";
 
@@ -8,6 +8,7 @@ import s from "./Slider.module.css";
  * release, for values that are expensive to apply (seeking). `buffered` (0–1) draws a
  * second fill behind the value, for media. `preview` shows where a click would land while a
  * mouse hovers: a lighter fill up to the pointer and a bubble with that value in words.
+ * `onKeyDown` sees a key first: one it prevents doesn't move the thumb.
  */
 export function Slider({
   value,
@@ -15,6 +16,7 @@ export function Slider({
   step = 1,
   onValueChange,
   onValueCommit,
+  onKeyDown,
   label,
   valueText,
   buffered,
@@ -28,6 +30,7 @@ export function Slider({
   step?: number;
   onValueChange: (value: number) => void;
   onValueCommit?: (value: number) => void;
+  onKeyDown?: (e: KeyboardEvent) => void;
   label: string;
   valueText?: string;
   buffered?: number;
@@ -57,6 +60,7 @@ export function Slider({
       step={step}
       onValueChange={(v) => onValueChange(v[0] ?? 0)}
       onValueCommit={(v) => onValueCommit?.(v[0] ?? 0)}
+      onKeyDown={onKeyDown}
       onPointerMove={track}
       onPointerLeave={() => setHover(null)}
     >
