@@ -20,6 +20,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 use truckbed_api::AppState;
+use truckbed_api::dto::Problem;
 
 use crate::config::{LogFormat, LoggingSettings, ServerSettings};
 
@@ -253,14 +254,23 @@ pub fn restart_process() -> anyhow::Error {
 
 /// Sets up the global tracing subscriber. `RUST_LOG` overrides the configured level. Every
 /// line that passes the filter is also kept in the returned buffer (the dashboard's log view).
-pub fn init_logging(logging: &LoggingSettings) -> anyhow::Result<truckbed_events::LogBuffer> {
+///
+/// A filter that doesn't parse is replaced by the default one, with a warning. When it came
+/// from the settings, the problem to list in the dashboard is returned too.
+pub fn init_logging(
+    logging: &LoggingSettings,
+) -> anyhow::Result<(truckbed_events::LogBuffer, Option<Problem>)> {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
-    let filter = match std::env::var("RUST_LOG") {
-        Ok(env) if !env.is_empty() => EnvFilter::try_new(env),
-        _ => EnvFilter::try_new(&logging.level),
-    }
-    .context("invalid log filter")?;
+    let env = std::env::var("RUST_LOG").ok().filter(|v| !v.is_empty());
+    let wanted = env.as_deref().unwrap_or(&logging.level);
+    let (filter, invalid) = match EnvFilter::try_new(wanted) {
+        Ok(filter) => (filter, None),
+        Err(e) => (
+            EnvFilter::new(LoggingSettings::default().level),
+            Some(format!("`{wanted}` isn't a log filter: {e}")),
+        ),
+    };
     let buffer = truckbed_events::LogBuffer::default();
     let registry = tracing_subscriber::registry()
         .with(filter)
@@ -272,7 +282,15 @@ pub fn init_logging(logging: &LoggingSettings) -> anyhow::Result<truckbed_events
             .try_init(),
     };
     result.map_err(|e| anyhow::anyhow!("cannot init logging: {e}"))?;
-    Ok(buffer)
+    let problem = match invalid {
+        Some(reason) if env.is_some() => {
+            tracing::warn!("RUST_LOG can't be used, so the default log detail is: {reason}");
+            None
+        }
+        Some(reason) => Some(startup::setting_fallback("logging.level", reason)),
+        None => None,
+    };
+    Ok((buffer, problem))
 }
 
 /// Address to probe for a server bound to `bind`: wildcard binds are reached via loopback.
@@ -487,7 +505,7 @@ mod tests {
         )
         .unwrap();
         let settings = config::registry().load(None).unwrap().settings;
-        let started = startup::start(&dirs, &settings, Default::default())
+        let started = startup::start(&dirs, &settings, Default::default(), vec![])
             .await
             .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -567,7 +585,7 @@ mod tests {
         )
         .unwrap();
         let settings = config::registry().load(None).unwrap().settings;
-        let started = startup::start(&dirs, &settings, Default::default())
+        let started = startup::start(&dirs, &settings, Default::default(), vec![])
             .await
             .unwrap();
         let host = started.state.plugins.clone().expect("plugins are on");

@@ -4,7 +4,8 @@
 //! struct, and registered here. From that single declaration we get:
 //!
 //! * **layered loading**: built-in defaults < `truckbed.toml` < `TRUCKBED__SECTION__KEY` env vars;
-//! * **validation**: unknown keys and bad values are errors that name the offending key;
+//! * **validation**: unknown keys and bad values are errors that name the offending key, and a
+//!   section can check more when a value is saved ([`SettingsSection::check_save`]);
 //! * **a JSON Schema** of all sections, which the dashboard renders forms from (so a new
 //!   setting appears in the UI without frontend work) and which is committed as
 //!   `settings.schema.json` so changes show up in review.
@@ -71,8 +72,17 @@ pub trait SettingsSection:
     /// Dashboard page of the section's settings; fields can override it with `x-category`.
     const CATEGORY: &'static str = "general";
 
-    /// Cross-field validation beyond what the types already enforce.
+    /// Cross-field validation beyond what the types already enforce. It runs whenever the
+    /// settings are loaded, so what it refuses stops the server from starting.
     fn validate(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Checks made only when settings are saved or imported, never when they're loaded: ones
+    /// that touch the disk, and ones for values the server can start without. `fields` holds
+    /// what this save sets, so a value that went bad since doesn't refuse a save of another
+    /// one. The error names the field. May block.
+    fn check_save(&self, _fields: &Map<String, Value>) -> Result<(), String> {
         Ok(())
     }
 
@@ -125,12 +135,15 @@ impl From<Box<figment::Error>> for SettingsError {
 /// A section's validated values and the warnings loading it gave.
 type Extract = fn(&Figment) -> Result<(Value, Vec<String>), SettingsError>;
 type Upgrade = fn(&mut Map<String, Value>) -> Vec<String>;
+/// [`SettingsSection::check_save`] of a section's validated values.
+type CheckSave = fn(&Value, &Map<String, Value>) -> Result<(), SettingsError>;
 
 struct Entry {
     title: &'static str,
     schema: Value,
     default: Value,
     extract: Extract,
+    check_save: CheckSave,
     retired: &'static [&'static str],
     upgrade: Upgrade,
 }
@@ -209,6 +222,7 @@ impl SettingsRegistry {
                 schema: section_schema::<S>(),
                 default,
                 extract: extract_section::<S>,
+                check_save: check_save_section::<S>,
                 retired: S::RETIRED,
                 upgrade: S::upgrade,
             },
@@ -333,8 +347,9 @@ impl SettingsRegistry {
     /// kept. A secret sent back as [`MASK`] keeps its saved value.
     ///
     /// The result (with environment variables on top) is validated before anything is
-    /// written, so a bad value never reaches the file. Returns the settings the file now
-    /// gives, which apply after a restart.
+    /// written, and the section's [`check_save`](SettingsSection::check_save) runs, so a bad
+    /// value never reaches the file. Returns the settings the file now gives, which apply
+    /// after a restart. Blocks: call it on a blocking thread.
     pub fn save_section(
         &self,
         config_file: &Path,
@@ -432,6 +447,14 @@ impl SettingsRegistry {
             .merge(Toml::string(&new_text))
             .merge(Env::prefixed(ENV_PREFIX).split(ENV_SEPARATOR));
         let loaded = self.load_from(&figment)?;
+        for (key, fields) in sections {
+            if let (Some(entry), Some(values)) = (
+                self.sections.get(key.as_str()),
+                loaded.settings.section(key),
+            ) {
+                (entry.check_save)(values, fields)?;
+            }
+        }
         if let Some(dir) = config_file.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -860,6 +883,20 @@ fn extract_section<S: SettingsSection>(
     ))
 }
 
+fn check_save_section<S: SettingsSection>(
+    values: &Value,
+    fields: &Map<String, Value>,
+) -> Result<(), SettingsError> {
+    let section: S =
+        serde_json::from_value(values.clone()).expect("validated settings deserialize");
+    section
+        .check_save(fields)
+        .map_err(|message| SettingsError::Invalid {
+            section: S::KEY,
+            message,
+        })
+}
+
 fn section_schema<S: SettingsSection>() -> Value {
     let mut settings = SchemaSettings::draft2020_12();
     settings.inline_subschemas = true;
@@ -1048,6 +1085,13 @@ mod tests {
             }
             Ok(())
         }
+
+        fn check_save(&self, fields: &Map<String, Value>) -> Result<(), String> {
+            if fields.contains_key("name") && self.name == "taken" {
+                return Err("name is taken".into());
+            }
+            Ok(())
+        }
     }
 
     fn registry() -> SettingsRegistry {
@@ -1068,6 +1112,38 @@ mod tests {
             "applies when saved"
         );
         assert!(registry.restart_pending(&moved, &running));
+    }
+
+    /// A save-only check refuses what is being saved or imported, and leaves loading and
+    /// saves of other fields alone.
+    #[test]
+    fn save_checks_run_only_for_what_is_saved() {
+        Jail::expect_with(|jail| {
+            let path = jail.directory().join("truckbed.toml");
+            let reg = registry();
+            let set = |v: Value| v.as_object().unwrap().clone();
+            let error = reg
+                .save_section(&path, "demo", &set(json!({"name": "taken"})))
+                .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "invalid settings in [demo]: name is taken"
+            );
+            let import = "[demo]\nport = 9000\nname = \"taken\"\n";
+            assert!(reg.import_toml(&path, import).is_err());
+            assert!(!path.exists(), "a refused save writes nothing");
+
+            jail.create_file("truckbed.toml", import)?;
+            let demo: Demo = reg.load(Some(&path)).unwrap().settings.get();
+            assert_eq!(demo.name, "taken", "loading doesn't run the check");
+            let saved = reg
+                .save_section(&path, "demo", &set(json!({"port": 9001})))
+                .unwrap();
+            assert_eq!(saved.settings.get::<Demo>().port, 9001);
+            reg.save_section(&path, "demo", &set(json!({"name": null})))
+                .unwrap();
+            Ok(())
+        });
     }
 
     #[test]
