@@ -26,7 +26,16 @@ struct Fixture {
     db: Db,
     bus: EventBus,
     settings: Arc<Mutex<Map<String, Value>>>,
+    held: Arc<Mutex<Option<Held>>>,
     _dir: tempfile::TempDir,
+}
+
+/// The next read of a plugin's settings waits: it reports that it began, then blocks until
+/// it's let go. That holds the host in the middle of loading that plugin.
+struct Held {
+    id: &'static str,
+    began: tokio::sync::oneshot::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
 }
 
 async fn fixture(limits: Limits) -> Fixture {
@@ -35,6 +44,8 @@ async fn fixture(limits: Limits) -> Fixture {
     let bus = EventBus::default();
     let settings = Arc::new(Mutex::new(Map::new()));
     let source = settings.clone();
+    let held: Arc<Mutex<Option<Held>>> = Arc::default();
+    let hold = held.clone();
     let host = PluginHost::start(
         db.clone(),
         &bus,
@@ -42,6 +53,13 @@ async fn fixture(limits: Limits) -> Fixture {
         limits,
         Arc::new(move |id| {
             assert!(id == "probe" || id == "legacy", "{id}");
+            let held = hold.lock().unwrap().take_if(|h| h.id == id);
+            if let Some(held) = held {
+                held.began.send(()).unwrap();
+                held.release
+                    .recv_timeout(Duration::from_secs(30))
+                    .expect("the test lets the read go");
+            }
             source.lock().unwrap().clone()
         }),
     )
@@ -52,8 +70,30 @@ async fn fixture(limits: Limits) -> Fixture {
         db,
         bus,
         settings,
+        held,
         _dir: dir,
     }
+}
+
+/// Runs `switch` while a rescan is held where it loads the plugin `id`. Whether the switch
+/// gets through at once or waits for the rescan is the host's business: the rescan goes on
+/// once the switch is done, or has had half a second to be.
+async fn during_a_rescan<T>(f: &Fixture, id: &'static str, switch: impl Future<Output = T>) -> T {
+    let (began, has_begun) = tokio::sync::oneshot::channel();
+    let (let_go, release) = std::sync::mpsc::channel();
+    *f.held.lock().unwrap() = Some(Held { id, began, release });
+    let rescan = async { f.host.rescan().await.unwrap() };
+    let switch = async {
+        has_begun.await.unwrap();
+        let mut switch = std::pin::pin!(switch);
+        let done = tokio::time::timeout(Duration::from_millis(500), &mut switch).await;
+        let_go.send(()).unwrap();
+        match done {
+            Ok(done) => done,
+            Err(_) => switch.await,
+        }
+    };
+    tokio::join!(rescan, switch).1
 }
 
 fn asked() -> Capabilities {
@@ -190,6 +230,30 @@ async fn install_approve_enable_and_remove() {
         f.host.info("probe").await.unwrap_err(),
         PluginError::NotFound(_)
     ));
+}
+
+/// Turning a plugin on or off while a rescan loads another one: memory and database agree
+/// afterwards, on what was switched last.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_switch_during_a_rescan_stays() {
+    let f = fixture(Limits::default()).await;
+    // Files load in name order: the probe is done when the rescan is held at `legacy`.
+    std::fs::write(f.host.dir().join("a-probe.wasm"), plugin("probe")).unwrap();
+    std::fs::write(f.host.dir().join("legacy.wasm"), plugin("legacy")).unwrap();
+    f.host.rescan().await.unwrap();
+    let state = async || {
+        let on = db::get(&f.db, "probe").await.unwrap().unwrap().enabled;
+        (f.host.info("probe").await.unwrap().state, on)
+    };
+
+    let info = during_a_rescan(&f, "legacy", f.host.enable("probe", asked())).await;
+    assert_eq!(info.unwrap().state, PluginState::Enabled);
+    assert_eq!(state().await, (PluginState::Enabled, true), "turned on");
+
+    let info = during_a_rescan(&f, "legacy", f.host.disable("probe")).await;
+    assert_eq!(info.unwrap().state, PluginState::Disabled);
+    assert_eq!(state().await, (PluginState::Disabled, false), "turned off");
 }
 
 #[tokio::test]

@@ -40,6 +40,9 @@ pub const MAX_PLUGIN_BYTES: usize = 64 << 20;
 const MAX_CONSECUTIVE_TRAPS: u32 = 3;
 /// Events waiting for one plugin; beyond this they're dropped (with a warning).
 const EVENT_QUEUE: usize = 256;
+/// How often a rescan reads the files that changed since it last read them, before it reports
+/// those as broken.
+const SCAN_PASSES: u32 = 3;
 
 /// A plugin's settings as the server stores them (before defaults and checks). It may block
 /// (the server's reads its config file): the host calls it through [`read_settings`].
@@ -159,6 +162,18 @@ pub struct PluginHost {
     inner: Arc<Inner>,
 }
 
+/// The host's locks, in the order they are taken. A path that needs two takes the earlier one
+/// first; none takes them the other way round.
+///
+/// 1. `changes` (async): which plugins there are and whether each one is on, in the database
+///    and in memory together. Held by everything that changes either (install, remove, the
+///    end of a rescan, enable, disable, new settings, turning a plugin off after crashes), so
+///    those happen one after another. Held only for short database and file operations: files
+///    are read and compiled before it's taken, and no plugin is called under it.
+/// 2. [`Loaded::sandbox`] (async): one plugin's instance. Whoever holds it is the plugin's
+///    one call at a time. A call lets go of it before it takes `changes` to record a failure.
+/// 3. `plugins`, then [`Loaded::status`], and `broken` (sync): the values themselves. Held for
+///    a read or a write, never across an await.
 struct Inner {
     runtime: Arc<Runtime>,
     db: Db,
@@ -168,8 +183,39 @@ struct Inner {
     settings: SettingsSource,
     plugins: RwLock<BTreeMap<String, Arc<Loaded>>>,
     broken: Mutex<Vec<BrokenPlugin>>,
-    /// Serializes installs, removals and rescans.
-    changes: tokio::sync::Mutex<()>,
+    /// Shared with every [`Loaded`], whose calls record their failures under it.
+    changes: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// Tells one state of a plugin file from another without reading it.
+#[derive(Debug, Clone, PartialEq)]
+struct Stamp {
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    /// When the file's inode last changed: a copy that keeps the size and the modification
+    /// time still shows here.
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+impl Stamp {
+    fn of(meta: &std::fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            size: meta.len(),
+            modified: meta.modified().ok(),
+            #[cfg(unix)]
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        }
+    }
+}
+
+/// A plugin file that was read and compiled.
+struct Checked {
+    /// The file's stamp from before it was read.
+    stamp: Stamp,
+    plugin: Result<(Manifest, Component), PluginError>,
 }
 
 struct Loaded {
@@ -186,6 +232,8 @@ struct Loaded {
     sandbox: tokio::sync::Mutex<Option<Sandbox>>,
     events: mpsc::Sender<(String, Arc<String>)>,
     bus: EventBus,
+    /// [`Inner::changes`].
+    changes: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Debug, Clone)]
@@ -252,7 +300,7 @@ impl PluginHost {
                 settings,
                 plugins: RwLock::new(BTreeMap::new()),
                 broken: Mutex::new(Vec::new()),
-                changes: tokio::sync::Mutex::new(()),
+                changes: Arc::default(),
             }),
         };
         host.rescan().await?;
@@ -270,7 +318,6 @@ impl PluginHost {
 
     /// Loads the plugins folder again (new, changed and removed files).
     pub async fn rescan(&self) -> Result<(), PluginError> {
-        let _guard = self.inner.changes.lock().await;
         self.inner.rescan().await
     }
 
@@ -303,8 +350,8 @@ impl PluginHost {
             for file in old.into_iter().filter(|f| *f != target) {
                 let _ = tokio::fs::remove_file(file).await;
             }
-            self.inner.rescan().await?;
         }
+        self.inner.rescan().await?;
         tracing::info!(plugin = id, version = manifest.version, "plugin installed");
         self.info(&id).await
     }
@@ -316,6 +363,7 @@ impl PluginHost {
         id: &str,
         approved: Capabilities,
     ) -> Result<PluginInfo, PluginError> {
+        let changes = self.inner.changes.lock().await;
         let plugin = self.require(id)?;
         if !plugin.manifest.capabilities.within(&approved) {
             return Err(PluginError::NotApproved(id.to_owned()));
@@ -330,6 +378,7 @@ impl PluginHost {
             status.traps = 0;
             status.lookups_failing_since = None;
         }
+        drop(changes);
         // Restart it, so it runs with what was just approved.
         *plugin.sandbox.lock().await = None;
         tracing::info!(plugin = id, "plugin enabled");
@@ -337,6 +386,7 @@ impl PluginHost {
     }
 
     pub async fn disable(&self, id: &str) -> Result<PluginInfo, PluginError> {
+        let changes = self.inner.changes.lock().await;
         let plugin = self.require(id)?;
         db::set_enabled(&self.inner.db, id, false, None).await?;
         {
@@ -344,6 +394,7 @@ impl PluginHost {
             status.enabled = false;
             status.error = None;
         }
+        drop(changes);
         *plugin.sandbox.lock().await = None;
         tracing::info!(plugin = id, "plugin disabled");
         self.info(id).await
@@ -351,7 +402,7 @@ impl PluginHost {
 
     /// Removes the plugin's file, its storage and what was approved for it.
     pub async fn remove(&self, id: &str) -> Result<(), PluginError> {
-        let _guard = self.inner.changes.lock().await;
+        let changes = self.inner.changes.lock().await;
         let plugin = self.require(id)?;
         match tokio::fs::remove_file(&plugin.file).await {
             Ok(()) => {}
@@ -363,6 +414,7 @@ impl PluginHost {
             meta::delete(&self.inner.db, &task_key(id, &task.name)).await?;
         }
         drop(plugin);
+        drop(changes);
         self.inner.rescan().await?;
         tracing::info!(plugin = id, "plugin removed");
         Ok(())
@@ -370,6 +422,7 @@ impl PluginHost {
 
     /// The plugin's settings changed: they're checked again and it restarts with them.
     pub async fn reload_settings(&self, id: &str) {
+        let changes = self.inner.changes.lock().await;
         let Some(plugin) = self.loaded(id) else {
             return;
         };
@@ -379,6 +432,7 @@ impl PluginHost {
             status.settings = resolved;
             status.lookups_failing_since = None;
         }
+        drop(changes);
         *plugin.sandbox.lock().await = None;
     }
 
@@ -629,36 +683,93 @@ fn too_large() -> PluginError {
 }
 
 impl Inner {
-    /// Loads every `.wasm` in the folder. Callers hold `changes`.
+    /// Loads every `.wasm` in the folder. Reading and compiling take a while, so they happen
+    /// without `changes`; what an admin switches meanwhile is in the database by the time the
+    /// plugins are put in place. A file that changed after it was read is read again.
     async fn rescan(&self) -> Result<(), PluginError> {
+        let mut checked: HashMap<PathBuf, Checked> = HashMap::new();
+        let mut passes = 0;
+        loop {
+            let unread: Vec<(PathBuf, Stamp)> = {
+                let _changes = self.changes.lock().await;
+                let files = self.files().await?;
+                let unread: Vec<_> = files
+                    .iter()
+                    .filter(|(path, stamp)| checked.get(path).is_none_or(|c| c.stamp != *stamp))
+                    .cloned()
+                    .collect();
+                if unread.is_empty() || passes == SCAN_PASSES {
+                    return self.put_in_place(files, checked).await;
+                }
+                unread
+            };
+            passes += 1;
+            for (path, stamp) in unread {
+                let plugin = self.check(&path).await;
+                checked.insert(path, Checked { stamp, plugin });
+            }
+        }
+    }
+
+    /// The plugin files in the folder, in name order.
+    async fn files(&self) -> Result<Vec<(PathBuf, Stamp)>, PluginError> {
         let mut files = Vec::new();
         let mut entries = tokio::fs::read_dir(&self.dir).await?;
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
-            if path.extension().is_some_and(|e| e == "wasm") && entry.file_type().await?.is_file() {
-                files.push(path);
+            if path.extension().is_none_or(|e| e != "wasm") {
+                continue;
+            }
+            match entry.metadata().await {
+                Ok(meta) if meta.is_file() => files.push((path, Stamp::of(&meta))),
+                Ok(_) => {}
+                // Deleted since the folder was listed.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
             }
         }
-        files.sort();
+        files.sort_by(|(a, _), (b, _)| a.cmp(b));
+        Ok(files)
+    }
+
+    /// Makes the plugins in `files` the loaded ones, each with what the database says about
+    /// it. Callers hold `changes`.
+    async fn put_in_place(
+        &self,
+        files: Vec<(PathBuf, Stamp)>,
+        mut checked: HashMap<PathBuf, Checked>,
+    ) -> Result<(), PluginError> {
         let mut loaded: BTreeMap<String, Arc<Loaded>> = BTreeMap::new();
         let mut broken = Vec::new();
-        for path in files {
+        for (path, stamp) in files {
             let file = file_name(&path);
-            match self.load(&path).await {
+            let plugin = match checked.remove(&path) {
+                Some(c) if c.stamp == stamp => c.plugin,
+                _ => Err(PluginError::Invalid(
+                    "the file kept changing while it was read".into(),
+                )),
+            };
+            let plugin = match plugin {
+                Ok((manifest, _)) if loaded.contains_key(&manifest.id) => {
+                    let first = file_name(&loaded[&manifest.id].file);
+                    broken.push(BrokenPlugin {
+                        file,
+                        error: format!(
+                            "another file ({first}) already has the plugin id `{}`",
+                            manifest.id
+                        ),
+                        id: Some(manifest.id),
+                    });
+                    continue;
+                }
+                Ok((manifest, component)) => {
+                    self.load(&path, stamp.size, manifest, component).await
+                }
+                Err(e) => Err(e),
+            };
+            match plugin {
                 Ok(plugin) => {
-                    let id = plugin.manifest.id.clone();
-                    if let Some(first) = loaded.get(&id) {
-                        broken.push(BrokenPlugin {
-                            file,
-                            id: Some(id.clone()),
-                            error: format!(
-                                "another file ({}) already has the plugin id `{id}`",
-                                file_name(&first.file)
-                            ),
-                        });
-                    } else {
-                        loaded.insert(id, plugin);
-                    }
+                    loaded.insert(plugin.manifest.id.clone(), plugin);
                 }
                 Err(e) => {
                     tracing::warn!(file, "plugin not loaded: {e}");
@@ -681,6 +792,15 @@ impl Inner {
         *self.plugins.write().expect("plugins lock") = loaded;
         *self.broken.lock().expect("broken lock") = broken;
         Ok(())
+    }
+
+    /// Reads a plugin file and compiles it.
+    async fn check(&self, path: &Path) -> Result<(Manifest, Component), PluginError> {
+        let bytes = tokio::fs::read(path).await?;
+        if bytes.len() > MAX_PLUGIN_BYTES {
+            return Err(too_large());
+        }
+        self.inspect(&bytes).await
     }
 
     /// Compiles a file and reads its manifest in a sandbox that may do nothing.
@@ -710,12 +830,15 @@ impl Inner {
         Ok((manifest, component))
     }
 
-    async fn load(&self, path: &Path) -> Result<Arc<Loaded>, PluginError> {
-        let bytes = tokio::fs::read(path).await?;
-        if bytes.len() > MAX_PLUGIN_BYTES {
-            return Err(too_large());
-        }
-        let (manifest, component) = self.inspect(&bytes).await?;
+    /// The plugin from the file at `path`, switched on or off as the database says. Callers
+    /// hold `changes`.
+    async fn load(
+        &self,
+        path: &Path,
+        size: u64,
+        manifest: Manifest,
+        component: Component,
+    ) -> Result<Arc<Loaded>, PluginError> {
         let manifest_json = serde_json::to_string(&manifest).expect("manifest serializes");
         let row = db::upsert(&self.db, &manifest.id, &manifest.version, &manifest_json).await?;
         let granted: Capabilities = serde_json::from_str(&row.granted).unwrap_or_default();
@@ -738,7 +861,7 @@ impl Inner {
             capabilities,
             http,
             file: path.to_owned(),
-            size: bytes.len() as u64,
+            size,
             status: Mutex::new(Status {
                 enabled: row.enabled,
                 granted,
@@ -750,6 +873,7 @@ impl Inner {
             sandbox: tokio::sync::Mutex::new(None),
             events: tx,
             bus: self.bus.clone(),
+            changes: self.changes.clone(),
         });
         if loaded.manifest.provides("events") {
             tokio::spawn(event_worker(
@@ -831,8 +955,10 @@ async fn call_locked<R>(
     result
 }
 
+/// Callers have let go of the plugin's sandbox (see [`Inner`] for the order of the locks).
 async fn record_failure(db: &Db, plugin: &Loaded, error: &CallError) {
     let id = plugin.manifest.id.as_str();
+    let _changes = plugin.changes.lock().await;
     let (message, stop) = {
         let mut status = plugin.status.lock().expect("status lock");
         if matches!(error, CallError::Trap(_)) {
