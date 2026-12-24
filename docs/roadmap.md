@@ -9,7 +9,6 @@ When work changes the status of an area, update this file in the same commit.
 *Proposed list, for the maintainer to edit.* The first tagged release is the server and the web UI. The Android shell, the desktop and TV apps, Intel QSV and further plugin UI extensions wait until after it.
 
 - [ ] **Fix a wrong match** *(planned)*: search the provider from a title's page, pick the right one, and keep it through later refreshes.
-- [ ] **Settings permissions per area, in the web UI** *(planned, [decision](decisions.md#roles-and-permissions))*: the server grants settings per area; the role editor still shows one switch, and the areas that reach further (email, sign-in, the server's address, the ffmpeg program) aren't marked.
 - [ ] **Use it for real:** the release image on a real library for a week, with one TV, one phone and one slow connection. Each "not tried" line under [Open items by feature](#open-items-by-feature) is either tried or moved to after the release, and one real message goes through each kind of notification destination.
 - [ ] **Release mechanics:** the tag scheme and a changelog (see [Known issues](#known-issues)).
 - [ ] **Compatibility starts at the first tag:** remove what is kept for older clients, settings files and the plugin interface's older version (with its test plugin), then apply the [policy](decisions.md#api-and-bridge-compatibility-policy) from that tag on.
@@ -17,14 +16,13 @@ When work changes the status of an area, update this file in the same commit.
 
 ## Audit: medium findings *(planned)*
 
-A plan, not started. An audit in December 2026 left medium findings open, of which this plan still holds 27; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
+A plan, not started. An audit in December 2026 left medium findings open, of which this plan still holds 26; their full text is kept outside the repository until each is fixed or moved into [Known issues](#known-issues). Most were not checked by hand, so every fix starts by reproducing the finding with a failing test, and one that can't be reproduced is dropped as wrong. Each wave runs in parallel worktrees split by the files they own, is merged and checked on `main`, and deletes its line here.
 
 **Still to settle**
 - The look ([open question](#open-questions)): wave 3 waits on it.
 - Wave 4's simplifications are each proposed before they are done.
 
 **Wave 2: what is left of it**
-- **Settings permissions per area, in the web UI** ([decision](decisions.md#roles-and-permissions); the server side is built): the role editor lists the areas and marks the four that reach further, the Server menu and the settings pages show what an account's areas allow, export and import say what they cover, and the email page asks for the password again when the mail server changes. API-002.
 - **The bulk bar after the whole list** (`apps/ui/src/components/BulkBar.tsx`): after selecting a title, a keyboard user tabs through every other card to reach "Mark watched". It waits for a decision on whether a list is one tab stop. UICOMP-021.
 
 **Wave 3: the look** (one worktree, alone, after the open question is settled)
@@ -200,7 +198,7 @@ What is still open in features that are built: paths nobody has tried, known lim
 
 [Decision](decisions.md#roles-and-permissions).
 
-- No end-to-end test signs in with a role that only manages settings or only manages plugins.
+- No end-to-end test signs in with a role that only manages plugins.
 - A role only invites use shows "0 users" with Delete enabled; the server then refuses the delete.
 
 ### Every playback is a session the server knows
@@ -364,6 +362,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **RUST-071** (`crates/transcode/src/session.rs`). Left open by the segment cleanup: where the encoder can't be paused (Windows) a playback keeps everything ahead of the player, and Windows was linted, not run. Making a deleted part of a repackaged file's lower quality again needs a free conversion slot and answers 503 on a full server; it takes a skip back of over 3 minutes near the end of a film with every slot taken, and the copied quality still plays. In `mfa_login` (`crates/api/src/routes/account.rs`) a database error after the challenge was taken still loses the challenge.
 - **RUST-079** (`crates/settings/src/lib.rs`). A mail password that only an environment variable sets isn't asked for again when the mail server is changed on the dashboard, so someone with the `email` area can have a test email deliver it to a server of their choice. Refusing would leave no way to change the server there. Take the typed password and compare it with the environment's without storing it, or refuse and say to change the server where the password is set.
 - **RUST-080** (`crates/api/src/routes/users.rs`, `crates/api/src/routes/playback.rs`). Reported while fixing, not re-checked: signing an account out, resetting its two-step sign-in, clearing its history and sending it a reset email compare the caller's reach with the account before the write, outside its transaction. A running conversion keeps serving its playlists and segments after the account lost the library. Quick-connect polls, the reuse of one two-step challenge and email confirmation links have no test with overlapping requests.
+- **RUST-081** (`crates/api/src/routes/settings.rs`). An import with a section the server doesn't have answers "settings section not found" without naming the section, so the dashboard can't say which one.
 - **RUST-078** (`crates/api/src/routes/items.rs`, `crates/api/src/routes/settings.rs`). Reported while fixing, not re-checked: 412 and 416 on the file routes (the original file, images, HLS files, subtitles) come from the file-serving layer without the API's error body. `POST /settings/import` answers 404 for a file with an unknown section, where 400 fits. A broken config file on disk makes `GET /settings` answer 400 and `GET /settings/export` answer 500. Give the two range answers codes of their own and settle the settings answers.
 - **RUST-075** (`crates/transcode`). Reported while fixing, not re-checked: when a file's last frame can't be read within 5 s the playlist may list a last segment that is never made; a repackaged MPEG-TS file can have sound up to 0.5 s before the picture after a seek; HEVC with parameter sets inside the stream is tagged `hvc1` without removing them; in a file with very close keyframes, segments made by different jobs can differ by one frame at the join. Try each on a real file before changing anything.
 - **RUST-076** (`crates/plugin-host/src/lib.rs`). Reported while fixing, not re-checked: the plugin host puts whole URLs into its error messages, and a URL can carry a key. A plugin setting that pairs an address with a key keeps the key when the address changes, as notification destinations did. If an admin's connection drops while a plugin is switched on or off, the handler can stop between the database write and the change in memory.
@@ -384,6 +383,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 
 **Smaller**
 - **UI-065** (`apps/ui/src/routes/admin/AdminUsers.tsx`, `crates/api/src/routes/users.rs`). The Add user form finds the email field of a 409 from the message's text, because creating and updating a user answer every conflict with the code `conflict`. Give the two conflicts codes of their own (`username_taken`, `email_taken`) and switch the form to them.
+- **UI-067** (`apps/ui/src/components/FilterBuilder.tsx`, `apps/ui/tests/filter-builder.spec.ts`). Reported while fixing, not re-checked: on a loaded machine the filter builder's number test fails at the TV tier about one run in eight (a rule keeps 10 where 7.05 was typed), with and without the settings areas. An edit to one rule seems to be built from rules that are out of date, which undoes the edit just before it.
 - **UI-066** (`apps/ui/src/components/AddToPlaylist.tsx`, `apps/ui/src/App.tsx`, `apps/ui/src/components/SignInMethods.tsx`). Reported while fixing, not re-checked: when the answer to "create playlist" itself is lost, Create and add tried again still makes a second playlist; it needs one request that creates and fills, or a key the server recognizes a repeat by. The screen stays blank while the player's own code loads. Two calls in the sign-in methods and the test email put their messages in per-call `mutate` callbacks, which are dropped when the page is left.
 - **UI-033** (`apps/ui/src/routes/Player.tsx`). `PlayerView` (about 800 lines) still holds session start, the progress reports, the ended-session handling, keys and subtitle timing; the menus, overlays, engine and reconnect handling are their own modules. A reports hook needs an Effect Event across the hook boundary, which `react-hooks/rules-of-hooks` refuses: find a shape that passes the lint without mirrored refs, then extract the session and report logic.
 
