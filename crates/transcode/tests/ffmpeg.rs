@@ -482,6 +482,14 @@ fn bright_share(init: &Path, segment: &Path) -> f64 {
 }
 
 fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
+    let band = "scale=1280:720,crop=640:100:320:570";
+    let pixels = gray_frame(init, segment, at_secs, band);
+    assert_eq!(pixels.len(), 640 * 100);
+    pixels.iter().filter(|&&p| p > 200).count() as f64 / pixels.len() as f64
+}
+
+/// The luma of a segment's frame `at_secs` in, after the video filter `filter`.
+fn gray_frame(init: &Path, segment: &Path, at_secs: f64, filter: &str) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
     let joined = dir.path().join("seg.mp4");
     let mut bytes = std::fs::read(init).unwrap();
@@ -490,19 +498,8 @@ fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
     let out = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(&joined)
-        .args([
-            "-ss",
-            &format!("{at_secs:.3}"),
-            "-vf",
-            "scale=1280:720,crop=640:100:320:570",
-            "-frames:v",
-            "1",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "gray",
-            "-",
-        ])
+        .args(["-ss", &format!("{at_secs:.3}"), "-vf", filter])
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
         .output()
         .unwrap();
     assert!(
@@ -510,31 +507,27 @@ fn bright_share_at(init: &Path, segment: &Path, at_secs: f64) -> f64 {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(out.stdout.len(), 640 * 100);
-    out.stdout.iter().filter(|&&p| p > 200).count() as f64 / out.stdout.len() as f64
+    out.stdout
+}
+
+/// The box of bright pixels (luma > 200) in a segment's frame 1.5 s in, which is `width`
+/// wide: left, top, right and bottom, the last ones included.
+fn bright_box(init: &Path, segment: &Path, width: usize) -> Option<[usize; 4]> {
+    let frame = gray_frame(init, segment, 1.5, "null");
+    let bright = (0..frame.len()).filter(|&i| frame[i] > 200);
+    let (mut found, mut b) = (false, [usize::MAX, usize::MAX, 0, 0]);
+    for (x, y) in bright.map(|i| (i % width, i / width)) {
+        found = true;
+        b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+    }
+    found.then_some(b)
 }
 
 /// Mean luma (0–255) of a segment's frame 1.5 s in.
 fn mean_luma(init: &Path, segment: &Path) -> f64 {
-    let dir = tempfile::tempdir().unwrap();
-    let joined = dir.path().join("seg.mp4");
-    let mut bytes = std::fs::read(init).unwrap();
-    bytes.extend(std::fs::read(segment).unwrap());
-    std::fs::write(&joined, bytes).unwrap();
-    let out = std::process::Command::new("ffmpeg")
-        .args(["-v", "error", "-i"])
-        .arg(&joined)
-        .args(["-ss", "1.5", "-vf", "scale=96:54", "-frames:v", "1"])
-        .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(out.stdout.len(), 96 * 54);
-    out.stdout.iter().map(|&p| f64::from(p)).sum::<f64>() / out.stdout.len() as f64
+    let pixels = gray_frame(init, segment, 1.5, "scale=96:54");
+    assert_eq!(pixels.len(), 96 * 54);
+    pixels.iter().map(|&p| f64::from(p)).sum::<f64>() / pixels.len() as f64
 }
 
 /// Burns in PGS, embedded ASS and an external ASS file; captions must also show in jobs
@@ -587,6 +580,36 @@ async fn burn_in_image_and_text_subtitles() {
             }
             m.stop(&s.id).await;
         }
+    }
+}
+
+/// Image captions keep their shape and stay inside a picture whose black bars were cropped.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn image_subtitles_keep_their_shape_on_a_cropped_picture() {
+    let path = sample("conversion/image-subs.mkv");
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    // The white box inside the captions: 472x46 on the 960x540 canvas, 352x49 on the 720x576
+    // one, which covers the same 16:9 frame.
+    for (index, what, expect) in [
+        (1, "at the bottom", [244, 305, 715, 350]),
+        (2, "at the top", [244, 34, 715, 79]),
+        (3, "SD canvas", [246, 306, 713, 350]),
+    ] {
+        let req = Request {
+            burn_subtitle: Some(BurnSource::Stream(index)),
+            ..Default::default()
+        };
+        let s = start(&m, &path, &ClientCapabilities::default(), req).await;
+        let init = s.init_segment().await.unwrap();
+        let seg = s.segment(0).await.unwrap();
+        let found = bright_box(&init, &seg, 960).unwrap_or_else(|| panic!("{what}: no caption"));
+        assert!(
+            found.iter().zip(expect).all(|(f, e)| f.abs_diff(e) <= 2),
+            "{what}: {found:?}, expected {expect:?}"
+        );
+        m.stop(&s.id).await;
     }
 }
 

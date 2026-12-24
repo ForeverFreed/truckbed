@@ -22,10 +22,65 @@ pub enum Overlay<'a> {
     Text { start_secs: f64, offset_ms: i64 },
 }
 
-/// Builds `[video] → pre → subtitle → post → [vout]` for CPU frames. Subtitles are drawn at
-/// the source size (after tone-mapping, so they keep their brightness) and scaled with the
-/// picture.
-pub fn burn_graph(video: &str, pre: &str, overlay: Option<Overlay<'_>>, post: &str) -> String {
+/// The picture a subtitle is drawn on: its size at that point of the graph, and the source's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub source_width: u32,
+    pub source_height: u32,
+}
+
+/// Draws the image subtitles `subs` on `[base]`, up to the end of the overlay filter.
+///
+/// Their canvas is the disc's or the broadcast's whole frame, while the video often has its
+/// black bars cropped. So the canvas is scaled to the picture's width and keeps its shape,
+/// and what doesn't fit in height is taken out between its two parts: the upper one is
+/// aligned with the top of the picture and the rest with the bottom, so captions stay inside
+/// it wherever they were. The parts meet a third down the canvas, where captions rarely are.
+fn draw_canvas(subs: &str, picture: Picture) -> String {
+    const OVERLAY: &str = "eof_action=pass:repeatlast=0";
+    let Picture {
+        width,
+        height,
+        source_width,
+        source_height,
+    } = picture;
+    if width == 0 || height == 0 {
+        return format!("[base]{subs}overlay=(W-w)/2:H-h:{OVERLAY}");
+    }
+    let own_shape = format!("{width}*ih/iw");
+    let scaled = if source_width > 720 {
+        // A DVD's or DVB canvas under a larger picture: its pixels aren't square, and it
+        // covers a 16:9 or a 4:3 frame.
+        let frame = if source_width * 2 >= source_height * 3 {
+            "9/16"
+        } else {
+            "3/4"
+        };
+        format!("if(gt(iw,720),{own_shape},{width}*{frame})")
+    } else {
+        own_shape
+    };
+    let upper = format!("2*trunc(max(ih/3,ih-{height})/2)");
+    format!(
+        "{subs}scale=w={width}:h='{scaled}',split[sub0][sub1];\
+         [sub0]crop=iw:'{upper}':0:0[upper];\
+         [sub1]crop=iw:'ih-{upper}':0:'{upper}'[lower];\
+         [base][upper]overlay=0:0:{OVERLAY}[drawn];\
+         [drawn][lower]overlay=0:H-h:{OVERLAY}"
+    )
+}
+
+/// Builds `[video] → pre → subtitle → post → [vout]` for CPU frames, which are `picture` when
+/// the subtitle is drawn. That is after tone-mapping, so subtitles keep their brightness.
+pub fn burn_graph(
+    video: &str,
+    pre: &str,
+    overlay: Option<Overlay<'_>>,
+    post: &str,
+    picture: Picture,
+) -> String {
     let chain = |parts: &[&str]| {
         parts
             .iter()
@@ -36,7 +91,6 @@ pub fn burn_graph(video: &str, pre: &str, overlay: Option<Overlay<'_>>, post: &s
     };
     match overlay {
         None => format!("{video}{}[vout]", chain(&[pre, post])),
-        // The subtitle canvas can differ from the video size: scale it to match first.
         Some(Overlay::Image { label, offset_ms }) => {
             let shift = if offset_ms == 0 {
                 String::new()
@@ -46,17 +100,10 @@ pub fn burn_graph(video: &str, pre: &str, overlay: Option<Overlay<'_>>, post: &s
                     offset_ms as f64 / 1000.0
                 )
             };
-            let sub = if offset_ms == 0 { label } else { "[shifted]" };
-            format!(
-                "{shift}{video}{}[base0];{sub}[base0]scale2ref[subs][base];\
-                 [base][subs]overlay=eof_action=pass:repeatlast=0{}[vout]",
-                if pre.is_empty() { "null" } else { pre },
-                if post.is_empty() {
-                    String::new()
-                } else {
-                    format!(",{post}")
-                },
-            )
+            let subs = if offset_ms == 0 { label } else { "[shifted]" };
+            let pre = if pre.is_empty() { "null" } else { pre };
+            let drawn = draw_canvas(subs, picture);
+            format!("{shift}{video}{pre}[base];{}[vout]", chain(&[&drawn, post]))
         }
         Some(Overlay::Text {
             start_secs,
@@ -108,6 +155,22 @@ pub enum Keyframes {
 }
 
 impl EncodeTarget {
+    /// The picture a subtitle is drawn on: the output's size where frames were scaled before
+    /// that (`scaled`), else the source's.
+    pub fn picture(&self, scaled: bool) -> Picture {
+        let (width, height) = if scaled {
+            (self.width, self.height)
+        } else {
+            (self.source_width, self.source_height)
+        };
+        Picture {
+            width,
+            height,
+            source_width: self.source_width,
+            source_height: self.source_height,
+        }
+    }
+
     /// `-force_key_frames` value.
     pub fn force_key_frames(&self) -> String {
         match self.keyframes {
@@ -227,7 +290,7 @@ impl VideoEncoder for Software {
             post.push(format!("scale={}:{}:flags=bicubic", t.width, t.height));
         }
         post.push("format=yuv420p".into());
-        burn_graph(video, &pre, overlay, &post.join(","))
+        burn_graph(video, &pre, overlay, &post.join(","), t.picture(false))
     }
 
     fn encoder_args(&self, t: &EncodeTarget) -> Vec<String> {
@@ -489,6 +552,13 @@ mod tests {
         }
     }
 
+    const HD: Picture = Picture {
+        width: 1920,
+        height: 1080,
+        source_width: 1920,
+        source_height: 1080,
+    };
+
     fn joined(spec: &JobSpec) -> String {
         spec.args().join(" ")
     }
@@ -503,6 +573,7 @@ mod tests {
                 offset_ms: 1500,
             }),
             "",
+            HD,
         );
         assert_eq!(
             text,
@@ -516,8 +587,56 @@ mod tests {
                 offset_ms: -1500,
             }),
             "",
+            HD,
         );
-        assert!(image.contains("[s]setpts=PTS-1.500/TB[shifted]"), "{image}");
+        assert!(
+            image.starts_with(
+                "[s]setpts=PTS-1.500/TB[shifted];[v]null[base];[shifted]scale=w=1920:"
+            ),
+            "{image}"
+        );
+    }
+
+    #[test]
+    fn image_subtitles_keep_their_shape() {
+        let scale = |picture: Picture| {
+            let graph = draw_canvas("[0:3]", picture);
+            let start = graph.strip_prefix("[0:3]scale=w=").expect("scaled first");
+            start.split_once(",split").unwrap().0.to_owned()
+        };
+        // By width, whatever was cropped off the height; SD canvases by their frame's shape.
+        let scope = Picture {
+            height: 800,
+            source_height: 800,
+            ..HD
+        };
+        assert_eq!(scale(scope), "1920:h='if(gt(iw,720),1920*ih/iw,1920*9/16)'");
+        let old_film = Picture {
+            width: 960,
+            height: 720,
+            source_width: 1440,
+            source_height: 1080,
+        };
+        assert_eq!(scale(old_film), "960:h='if(gt(iw,720),960*ih/iw,960*3/4)'");
+        // An SD video has the pixels of its SD canvas.
+        let dvd = Picture {
+            width: 720,
+            height: 432,
+            source_width: 720,
+            source_height: 432,
+        };
+        assert_eq!(scale(dvd), "720:h='720*ih/iw'");
+        // A size that isn't known: drawn as it is.
+        let unknown = Picture {
+            width: 0,
+            height: 0,
+            source_width: 0,
+            source_height: 0,
+        };
+        assert_eq!(
+            draw_canvas("[0:3]", unknown),
+            "[base][0:3]overlay=(W-w)/2:H-h:eof_action=pass:repeatlast=0"
+        );
     }
 
     #[test]
@@ -635,7 +754,12 @@ mod tests {
             "{s}"
         );
         assert!(s.contains(
-            "[0:0]null[base0];[0:4][base0]scale2ref[subs][base];[base][subs]overlay=eof_action=pass:repeatlast=0,format=yuv420p[vout]"
+            "[0:0]null[base];\
+             [0:4]scale=w=1920:h='if(gt(iw,720),1920*ih/iw,1920*9/16)',split[sub0][sub1];\
+             [sub0]crop=iw:'2*trunc(max(ih/3,ih-1080)/2)':0:0[upper];\
+             [sub1]crop=iw:'ih-2*trunc(max(ih/3,ih-1080)/2)':0:'2*trunc(max(ih/3,ih-1080)/2)'[lower];\
+             [base][upper]overlay=0:0:eof_action=pass:repeatlast=0[drawn];\
+             [drawn][lower]overlay=0:H-h:eof_action=pass:repeatlast=0,format=yuv420p[vout]"
         ), "{s}");
 
         // Text subtitles: libass on the source timeline, whatever the job's start.

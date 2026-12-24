@@ -402,7 +402,7 @@ impl VideoEncoder for Nvenc {
         };
         // What the overlay hands back isn't always NV12.
         let post = if overlay.is_some() { "format=nv12" } else { "" };
-        burn_graph(video, &pre, overlay, post)
+        burn_graph(video, &pre, overlay, post, t.picture(true))
     }
 
     fn cpu_decode_fallback(
@@ -607,12 +607,12 @@ mod tests {
         );
         assert!(
             g.starts_with(
-                "[0:0]scale_cuda=w=1280:h=720:format=nv12,hwdownload,format=nv12[base0];[0:3][base0]scale2ref"
+                "[0:0]scale_cuda=w=1280:h=720:format=nv12,hwdownload,format=nv12[base];[0:3]scale=w=1280:h='if(gt(iw,720),1280*ih/iw,1280*9/16)',split"
             ),
             "{g}"
         );
         assert!(
-            g.ends_with("overlay=eof_action=pass:repeatlast=0,format=nv12[vout]"),
+            g.ends_with("[lower]overlay=0:H-h:eof_action=pass:repeatlast=0,format=nv12[vout]"),
             "{g}"
         );
     }

@@ -13,6 +13,8 @@
 #   conversion/  clips of a few seconds for the conversion tests, in no library:
 #            av1.mkv (10-bit) and hevc.mkv, which are repackaged into HLS as they are
 #            utf16le.srt and utf16be.srt, subtitles as Windows editors write them
+#            image-subs.mkv, a 960x400 film (its bars cropped) with PGS tracks: a 960x540
+#            canvas with captions at the bottom, the same at the top, and a 720x576 canvas
 #
 # A stamp file (.version) in the output folder records which sample set the folder holds, and is
 # written last. `gen-media.sh --ensure [dir]` generates only when the stamp is missing or differs
@@ -205,6 +207,23 @@ ff -f lavfi -i "$pattern:duration=6" -f lavfi -i "sine=duration=6" \
     printf '\xfe\xff'
     printf '1\r\n00:00:01,000 --> 00:00:04,000\r\nΚαλημέρα\r\n' | iconv -f UTF-8 -t UTF-16BE
 } > "$clips/utf16be.srt"
+python3 "$(dirname "$0")/make-pgs.py" "$clips/bottom.sup" 960 540 6
+python3 "$(dirname "$0")/make-pgs.py" "$clips/sd.sup" 720 576 6
+# The caption box of the first moved from line 441 to line 30 of its canvas.
+python3 - "$clips/bottom.sup" "$clips/top.sup" <<'EOF'
+import struct
+import sys
+
+data = open(sys.argv[1], "rb").read()
+at = [struct.pack(">HH", 240, line) for line in (441, 30)]
+if at[0] not in data:
+    sys.exit("gen-media: the caption box isn't at 240,441")
+open(sys.argv[2], "wb").write(data.replace(*at))
+EOF
+ff -copyts -f lavfi -i "color=c=0x203040:size=960x400:rate=25:duration=6" \
+   -i "$clips/bottom.sup" -i "$clips/top.sup" -i "$clips/sd.sup" \
+   -map 0:v -map 1:s -map 2:s -map 3:s "${X264[@]}" -crf 23 -g 50 -c:s copy "$clips/image-subs.mkv"
+rm "$clips/bottom.sup" "$clips/top.sup" "$clips/sd.sup"
 
 echo "sample media in $OUT:"
 find "$OUT" -type f -not -path "$OUT/many/*" | sort | sed "s|^$OUT/|  |"
