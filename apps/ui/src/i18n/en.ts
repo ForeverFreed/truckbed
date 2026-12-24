@@ -441,6 +441,10 @@ export const en = {
     noLibrariesAdmin: "Add a folder of movies or shows to get started.",
     noLibrariesUser: "Ask your server admin to add a library.",
     addLibrary: "Add library",
+    emptyTitle: "Nothing here yet",
+    emptyAdmin: "A scan may still be running. Titles show up here as it finds them.",
+    emptyUser: "Nothing has been added to your libraries yet.",
+    goToActivity: "Go to Activity",
   },
   search: {
     label: "Search titles",
