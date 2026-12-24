@@ -8,7 +8,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
-use truckbed_auth::{LoginLimiter, check_password_policy, check_username};
+use truckbed_auth::{LimitKey, check_password_policy, check_username};
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, LibraryAccess};
 use truckbed_db::sessions;
@@ -264,7 +264,7 @@ pub async fn login(
     // isn't looked at.
     let locked = match &found {
         Some((user, _)) => attempt
-            .count_also(&LoginLimiter::account_key(user.id))
+            .count_also(LimitKey::Account(user.id))
             .await
             .is_err(),
         None => false,
