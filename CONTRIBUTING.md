@@ -18,7 +18,7 @@ Linux is the main development platform. Install on your machine:
 
 - **rustup.** It reads [`rust-toolchain.toml`](rust-toolchain.toml) and installs the pinned Rust, rustfmt, clippy and targets the first time you run `cargo`.
 - **Node 24** ([`.node-version`](.node-version)) and **pnpm through corepack** (`corepack enable`). The pnpm version comes from `packageManager` in `package.json`.
-- **The MinGW-w64 C compiler** (`x86_64-w64-mingw32-gcc`), which the Windows-target lint needs.
+- **The MinGW-w64 C compiler** (`x86_64-w64-mingw32-gcc`), optional: without it `dev/truckbed check quick` says it skipped the Windows-target lint, which CI still runs.
 - **`cargo-deny`** at the version `ARG CARGO_DENY` pins in `dev/Dockerfile` (`cargo install --locked cargo-deny@<version>`).
 - **Docker and bash**, for the dev container behind `dev/truckbed`. It holds what depends on the machine: ffmpeg, headless Chromium and the browser tests. You don't install those.
 

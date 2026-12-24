@@ -2,10 +2,13 @@
 # Everything CI checks, in one place, so `dev/truckbed check` locally == CI. Two parts:
 #   check.sh quick    the host part: what needs only the pinned toolchain (rust-toolchain.toml,
 #                     .node-version, packageManager). For each commit. Runs on the host
-#                     (dev/truckbed check quick) and in the dev container alike.
-#   check.sh image    the dev image part: the tests that run the real ffmpeg and ffprobe, the
-#                     license notices and the browser tests. Runs only in the dev container
-#                     (dev/truckbed check image), and builds everything it uses itself.
+#                     (dev/truckbed check quick) and in the dev container alike. It lints the
+#                     Windows build where that lint's tools are installed, and otherwise says
+#                     that it skipped it.
+#   check.sh image    the dev image part: the Windows lint (required here), the tests that run
+#                     the real ffmpeg and ffprobe, the license notices and the browser tests.
+#                     Runs only in the dev container (dev/truckbed check image), and builds
+#                     everything it uses itself.
 #   check.sh          both parts, one after the other, in the dev container.
 # The full check, what must pass before a push, is `dev/truckbed check`: the quick check on the
 # host, then the image part in the dev container.
@@ -22,6 +25,27 @@ esac
 
 step() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 skipped() { printf '\n\033[1;33m==> skipped by the quick check: %s\033[0m\n' "$*"; }
+
+# The Windows lint is clippy for x86_64-pc-windows-gnu: it lints the cfg(windows) code the Linux
+# build never compiles (and flags what only cfg(unix) code uses). CI's Windows job (MSVC) is the one
+# that builds the workspace and runs its tests. The lint needs the Rust target and the MinGW-w64 C
+# compiler (some build scripts compile C even for a check).
+# Prints what is missing here; nothing when the lint can run.
+windows_lint_missing() {
+    local libdir
+    libdir="$(rustc --print target-libdir --target x86_64-pc-windows-gnu)"
+    if ! compgen -G "$libdir/libcore-*.rlib" >/dev/null; then
+        echo "the Rust target x86_64-pc-windows-gnu isn't installed (rustup target add x86_64-pc-windows-gnu)"
+    elif ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+        echo "the MinGW-w64 C compiler (x86_64-w64-mingw32-gcc) isn't installed"
+    fi
+}
+windows_lint() {
+    step "clippy (Windows target, x86_64-pc-windows-gnu)"
+    cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+}
+# Why the quick check left the Windows lint out; empty when it ran.
+windows_skip=
 
 quick_part() {
     step "toolchain versions (rust-toolchain.toml and .node-version against the Dockerfiles)"
@@ -67,10 +91,8 @@ quick_part() {
     step "clippy"
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
-    # Lints the cfg(windows) code the Linux build never compiles (and flags what only cfg(unix) code
-    # uses). CI's Windows job (MSVC) is still the one that builds the workspace and runs its tests.
-    step "clippy (Windows target, x86_64-pc-windows-gnu)"
-    cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+    windows_skip="$(windows_lint_missing)"
+    [ -n "$windows_skip" ] || windows_lint
 
     step "dependency licenses and sources (deny.toml)"
     cargo deny check licenses bans sources
@@ -117,6 +139,15 @@ image_part() {
         exit 2
     fi
 
+    # The image has the lint's tools, so their absence is a failure, not a skip.
+    local missing
+    missing="$(windows_lint_missing)"
+    if [ -n "$missing" ]; then
+        echo "the dev image can't run the Windows lint: $missing" >&2
+        exit 1
+    fi
+    windows_lint
+
     step "tests that need real tools (ffmpeg, ffprobe, the built plugins)"
     # Synthetic sample media for the tests that run the real ffprobe and ffmpeg.
     # Regenerated when its version stamp is missing or differs from gen-media.sh's.
@@ -148,6 +179,7 @@ case "$mode" in
     quick)
         quick_part
         prune
+        [ -z "$windows_skip" ] || skipped "the Windows lint (clippy for x86_64-pc-windows-gnu): $windows_skip"
         skipped "tests that need real tools, third-party license notices, UI end-to-end (the dev image part: dev/truckbed check image, or the specs your change touches: dev/truckbed ui-e2e tests/<spec>.ts)"
         step "quick check passed (the full check runs before a push and in CI)"
         ;;

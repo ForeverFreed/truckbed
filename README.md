@@ -136,16 +136,16 @@ Day-to-day work uses a host toolchain; what depends on the machine runs in a Doc
 **On the host** you need:
 - rustup, which installs the Rust version, components and targets that [`rust-toolchain.toml`](rust-toolchain.toml) names on first use;
 - Node 24 ([`.node-version`](.node-version)) and pnpm through corepack (`corepack enable`; the version is `packageManager` in `package.json`);
-- the MinGW-w64 C compiler (`x86_64-w64-mingw32-gcc`), for the Windows-target clippy;
+- optionally the MinGW-w64 C compiler (`x86_64-w64-mingw32-gcc`), for the Windows-target clippy: without it the quick check says it skipped that lint;
 - `cargo-deny` at the version `ARG CARGO_DENY` pins in `dev/Dockerfile` (`cargo install --locked cargo-deny@<version>`);
 - Docker, for the image part only. ffmpeg, cargo-about and Chromium stay in the image.
 
 The host builds into `target/`, the container into `dev/state/target`; dev data, caches and sample media live in `dev/state/`. A check that passes ends by deleting build output no build has used for a week from its build folder (`dev/scripts/prune-target.sh`).
 
 ```sh
-dev/truckbed check quick # on the host, no Docker, about 40 s warm: fmt, clippy (Linux and Windows), licenses, plugins, tests, codegen drift, UI typecheck/lint/build. For each commit
+dev/truckbed check quick # on the host, no Docker, about 40 s warm: fmt, clippy (Linux; Windows with MinGW-w64), licenses, plugins, tests, codegen drift, UI typecheck/lint/build. For each commit
 dev/truckbed image       # build the dev image (once, and when dev/Dockerfile changes)
-dev/truckbed check image # in the image: real ffmpeg tests, license notices, browser tests
+dev/truckbed check image # in the image: Windows clippy, real ffmpeg tests, license notices, browser tests
 dev/truckbed check       # the full check, before a push: the quick check, then the image part
 dev/truckbed ui-e2e      # the browser tests alone; Playwright arguments narrow them (tests/player.spec.ts)
 dev/truckbed codegen     # regenerate openapi.json, settings.schema.json and the TS client

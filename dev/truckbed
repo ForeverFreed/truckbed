@@ -4,9 +4,11 @@
 # dev container, whose image (dev/Dockerfile) adds ffmpeg and headless Chromium.
 #   dev/truckbed image               -> build the dev image
 #   dev/truckbed check quick         -> on the host: fmt, clippy, licenses, plugins, tests, codegen drift,
-#                                       UI typecheck/lint/build/budget (no Docker)
-#   dev/truckbed check image         -> in the container: the real-tool tests, the license notices and the
-#                                       browser tests, building all it uses itself
+#                                       UI typecheck/lint/build/budget (no Docker). The Windows-target
+#                                       clippy runs where its tools are installed
+#   dev/truckbed check image         -> in the container: the Windows-target clippy, the real-tool tests,
+#                                       the license notices and the browser tests, building all it uses
+#                                       itself
 #   dev/truckbed check               -> everything CI runs: the quick check on the host, then the image part
 #   dev/truckbed ui-e2e [args]       -> UI end-to-end only: Chromium 85 smoke + Playwright (needs the UI built);
 #                                       Playwright arguments narrow it, e.g. tests/player.spec.ts
