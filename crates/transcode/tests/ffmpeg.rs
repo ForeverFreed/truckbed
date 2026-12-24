@@ -161,8 +161,15 @@ fn start_of(init: &Path, segment: &Path) -> i64 {
     mp4::segment_start_ms(&tracks, &std::fs::read(segment).unwrap()).unwrap()
 }
 
-/// Earliest video presentation time (s) in a served segment, by ffprobe.
+/// Earliest video presentation time (s) in a served segment.
 fn first_video_pts(init: &Path, segment: &Path) -> f64 {
+    video_pts(init, segment)
+        .into_iter()
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Presentation times (s) of the video in a served segment, by ffprobe.
+fn video_pts(init: &Path, segment: &Path) -> Vec<f64> {
     let dir = tempfile::tempdir().unwrap();
     let joined = dir.path().join("s.mp4");
     let mut bytes = std::fs::read(init).unwrap();
@@ -184,7 +191,12 @@ fn first_video_pts(init: &Path, segment: &Path) -> f64 {
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.trim().trim_end_matches(',').parse::<f64>().ok())
-        .fold(f64::INFINITY, f64::min)
+        .collect()
+}
+
+/// How many video frames a served segment holds.
+fn frames(init: &Path, segment: &Path) -> usize {
+    video_pts(init, segment).len()
 }
 
 /// Every track of `segment` starts within 200 ms of `expect_ms`.
@@ -1156,7 +1168,8 @@ async fn deleting_manager(dir: &Path, rendition_idle: Duration) -> TranscodeMana
     .unwrap()
 }
 
-/// An ffmpeg that dies after 4 s of video each of its first `times` runs, written to `dir`.
+/// An ffmpeg that dies after 5 s of video each of its first `times` runs, written to `dir`:
+/// in the middle of the third 2 s segment, which it still closes and lists.
 #[cfg(unix)]
 fn dying_ffmpeg(dir: &Path, times: u32) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -1166,7 +1179,7 @@ fn dying_ffmpeg(dir: &Path, times: u32) -> PathBuf {
         "#!/bin/bash\n\
          echo run >> {runs}\n\
          [ $(wc -l < {runs}) -gt {times} ] && exec ffmpeg \"$@\"\n\
-         ffmpeg \"${{@:1:$#-1}}\" -t 4 \"${{@: -1}}\"\n\
+         ffmpeg \"${{@:1:$#-1}}\" -t 5 \"${{@: -1}}\"\n\
          echo 'Error while decoding: Input/output error' >&2\n\
          exit 1\n",
         runs = runs.display()
@@ -1217,11 +1230,14 @@ async fn a_failure_after_the_first_segment_is_retried() {
                 .unwrap();
             let r = s.top().clone();
             let init = r.init_segment().await.unwrap();
-            // Each run that dies leaves two segments (a copy may write a third).
+            // Each run that dies leaves two whole segments, and a third that isn't served.
             let mut end = None;
             for i in 0..14 {
                 match r.segment(i).await {
-                    Ok(segment) => assert_tracks_aligned(&init, &segment, r.plan.start_ms(i)),
+                    Ok(segment) => {
+                        assert_tracks_aligned(&init, &segment, r.plan.start_ms(i));
+                        assert_eq!(frames(&init, &segment), 50, "{what}: segment {i}");
+                    }
                     Err(e) => {
                         end = Some((i, e.to_string()));
                         break;
@@ -1233,7 +1249,7 @@ async fn a_failure_after_the_first_segment_is_retried() {
                 assert_eq!((end, failures.len()), (None, 0), "{what}");
             } else {
                 let (at, error) = end.unwrap_or_else(|| panic!("{what}: never fails"));
-                assert!((6..=12).contains(&at), "{what}: three runs, then {at}");
+                assert_eq!(at, 6, "{what}: three runs of two segments");
                 assert!(error.contains("Input/output error"), "{what}: {error}");
                 assert_eq!(failures.len(), 1, "{what}: told once: {failures:?}");
             }

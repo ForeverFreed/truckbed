@@ -769,11 +769,12 @@ impl Rendition {
                     break (child.wait().await.ok(), true);
                 }
                 status = child.wait() => break (status.ok(), false),
-                _ = tick.tick() => self.collect(job_id).await,
+                _ = tick.tick() => self.collect(job_id, None).await,
             }
         };
+        let ok = status.is_some_and(|s| s.success());
         if !killed {
-            self.collect(job_id).await;
+            self.collect(job_id, Some(ok)).await;
         }
         let mut st = self.state.lock().await;
         let current = st.job.as_ref().is_some_and(|j| j.id == job_id);
@@ -782,7 +783,6 @@ impl Rendition {
             if let Some(job) = st.job.as_mut() {
                 job.exited = true;
             }
-            let ok = status.is_some_and(|s| s.success());
             if !ok && !killed {
                 let detail = self
                     .stderr
@@ -946,13 +946,16 @@ impl Rendition {
         }
     }
 
-    /// Files the segments a job has finished under their playlist index.
+    /// Files the segments a job has finished under their playlist index. `succeeded` is how
+    /// the job ended, once it has: an ffmpeg that fails still closes the segment it was
+    /// writing and lists it, so the last one of an ended playlist waits for that answer, and
+    /// is deleted when the job failed.
     ///
     /// The files are read and renamed without the state lock held, so segment requests don't
     /// wait on that I/O; the lock is taken to check the job and to record what was filed. The
     /// job's frontier moves in the same step as `ready`: a segment being filed never looks
     /// like one the job has passed without making it.
-    async fn collect(&self, job_id: u32) {
+    async fn collect(&self, job_id: u32, succeeded: Option<bool>) {
         let (tracks, seen) = {
             let st = self.state.lock().await;
             match st.job.as_ref().filter(|j| j.id == job_id) {
@@ -981,13 +984,20 @@ impl Rendition {
         let text = tokio::fs::read_to_string(&playlist)
             .await
             .unwrap_or_default();
-        let mut found = Vec::new();
-        for name in text
+        let mut names: Vec<&str> = text
             .lines()
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .map(|l| l.rsplit('/').next().unwrap_or(l))
-            .filter(|name| !seen.contains(*name))
+            .collect();
+        if succeeded != Some(true)
+            && text.contains("#EXT-X-ENDLIST")
+            && let Some(unfinished) = names.pop()
+            && succeeded == Some(false)
         {
+            let _ = tokio::fs::remove_file(self.dir.join(unfinished)).await;
+        }
+        let mut found = Vec::new();
+        for name in names.into_iter().filter(|name| !seen.contains(*name)) {
             let start_ms = match tokio::fs::File::open(self.dir.join(name)).await {
                 Ok(mut file) => match mp4::read_segment_start_ms(&tracks, &mut file).await {
                     Ok(start_ms) => start_ms,
