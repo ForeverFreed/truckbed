@@ -1498,8 +1498,8 @@ async fn each_refused_field_has_its_code() {
     assert_eq!(setup("Jane Smith", good).await, "invalid_username");
     assert_eq!(setup("jane", "short").await, "invalid_password");
 
-    let admin = h.admin().await;
-    let admin = Some(admin.as_str());
+    let token = h.admin().await;
+    let admin = Some(token.as_str());
     h.set_policy(|p| {
         p.open_signup = true;
         p.verify_email = true;
@@ -1525,7 +1525,7 @@ async fn each_refused_field_has_its_code() {
             );
         }
     }
-    let sam = user(&h, admin.unwrap(), "sam", None).await;
+    let sam = user(&h, &token, "sam", None).await;
     let sam = format!("/api/v1/users/{sam}");
     for (method, path, token, body, code) in [
         (
