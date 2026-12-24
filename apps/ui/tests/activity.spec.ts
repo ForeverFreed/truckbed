@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { audit, signIn } from "./fixtures";
-import { settled } from "./wait";
+import { opened, settled } from "./wait";
 
 /**
  * Server → Activity (DESIGN.md §10): what's playing with Message and Stop in reach at every
@@ -48,6 +48,8 @@ async function openActivity(page: Page) {
 }
 
 const actions = (page: Page, n: number) => page.getByRole("button", { name: `More actions for viewer-${n}, watching ${TITLE}` });
+/** A row's open menu, or the sheet it is on a phone. */
+const menu = (page: Page) => page.getByRole("menu").or(page.getByRole("dialog", { name: /^More actions/ }));
 /** An action in the open menu, or in the sheet it is on a phone. */
 const action = (page: Page, name: string) =>
   page.getByRole("menuitem", { name, exact: true }).or(page.getByRole("dialog", { name: /^More actions/ }).getByRole("button", { name, exact: true }));
@@ -95,6 +97,7 @@ test("the keyboard and a remote reach a row's actions and leave them again", asy
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   await expect(action(page, "Stop")).toBeVisible();
+  await opened(menu(page));
   await page.keyboard.press("Escape");
   await expect(action(page, "Stop")).toHaveCount(0);
   await expect(actions(page, 1)).toBeFocused();
