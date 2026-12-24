@@ -508,6 +508,7 @@ export const en = {
     colSize: "Size",
     colAdded: "Added",
     colWatched: "Watched",
+    someFailed: "Some of these titles couldn't be loaded.",
     emptyTitle: "This library is empty",
     emptyBody: "Nothing has been found yet. If a scan is running, items appear as it finds them.",
   },

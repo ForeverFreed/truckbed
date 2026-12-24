@@ -1,8 +1,8 @@
 import type { FilterGroup, GenreSection, GroupBy, ItemSummary, LibraryFilters, LibraryFilterOptions, SmartView, SortField } from "@truckbed/api-client";
 import { useQueries } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDownNarrowWide, ArrowUpNarrowWide, BookmarkPlus, Check, Ellipsis, LayoutGrid, List, Search, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowDownNarrowWide, ArrowUpNarrowWide, BookmarkPlus, Check, CircleAlert, Ellipsis, LayoutGrid, List, Search, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import {
@@ -466,10 +466,16 @@ type ViewPages = {
   /** The rows on screen (first and last), reported by the virtualizer. */
   setRange: (first: number, last: number) => void;
   titleOf: (id: number) => string | undefined;
-  failed: { error: Error | null; refetch: () => unknown } | undefined;
+  /** Pages on screen that couldn't be loaded, also while they are tried again. */
+  failed: PageResult[];
   /** Grouped by genre: each group's heading row and how many titles follow it, in order. */
   groups?: Group[];
 };
+
+type PageResult = { data?: unknown; error: Error | null; errorUpdateCount: number; isFetching: boolean; refetch: () => unknown };
+
+/** The error itself is gone while the page is tried again, so the count of errors tells. */
+const failedIn = (results: PageResult[]) => results.filter((r) => !r.data && r.errorUpdateCount > 0);
 
 type Group = { start: number; count: number; genre: string | null };
 
@@ -504,7 +510,7 @@ function useLibraryPages(libraryId: number, view: LibraryViewState) {
     const next: [number, number] = [Math.floor(firstItem / LIBRARY_PAGE_SIZE), Math.floor(lastItem / LIBRARY_PAGE_SIZE)];
     setVisiblePages((prev) => (prev[0] === next[0] && prev[1] === next[1] ? prev : next));
   };
-  const pagesOf: ViewPages = { count: total ?? 0, itemAt, setRange, titleOf: titleIn(results), failed: results.find((r) => r.error) };
+  const pagesOf: ViewPages = { count: total ?? 0, itemAt, setRange, titleOf: titleIn(results), failed: failedIn(results) };
   return { first, total, pages: pagesOf };
 }
 
@@ -549,7 +555,7 @@ function useGroupPages(libraryId: number, view: LibraryViewState, sections: Genr
     }
     if (next.length) setVisible((prev) => (prev.join() === next.join() ? prev : next));
   };
-  return { count, itemAt, setRange, titleOf: titleIn(results), failed: results.find((r) => r.error), groups };
+  return { count, itemAt, setRange, titleOf: titleIn(results), failed: failedIn(results), groups };
 }
 
 /** A title's name from the pages fetched so far (the bulk bar's messages). */
@@ -614,7 +620,8 @@ function ItemsBody({
   pages: ViewPages;
 }) {
   const { t } = useTranslation();
-  const { failed } = pages;
+  const retry = useRef<HTMLButtonElement>(null);
+  const [barHeight, setBarHeight] = useState(0);
   // A fresh selection per view: this component is keyed by the view's query.
   const [selection] = useState(createSelection);
   useSelectionKeys(selection, libraryId, view);
@@ -628,15 +635,36 @@ function ItemsBody({
   return (
     <SelectionContext.Provider value={{ selection, idAt: (i) => pages.itemAt(i)?.id }}>
       <p className={s.count}>{t("library.count", { count: total, formatted: formatNumber(total) })}</p>
-      {view.view === "list" ? (
-        <ItemTable pages={pages} columns={columns} onColumnsChange={onColumnsChange} sort={view} onSort={onSort} libraryId={libraryId} selection={selection} />
-      ) : (
-        <PosterGrid pages={pages} />
-      )}
-      {failed?.error && <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />}
-      <SelectionBar selection={selection} libraryId={libraryId} view={view} total={total} titleOf={pages.titleOf} />
+      <div onKeyDownCapture={(e) => toRetry(e, retry.current)}>
+        {view.view === "list" ? (
+          <ItemTable pages={pages} columns={columns} onColumnsChange={onColumnsChange} sort={view} onSort={onSort} libraryId={libraryId} selection={selection} />
+        ) : (
+          <PosterGrid pages={pages} />
+        )}
+      </div>
+      <FailedTitles failed={pages.failed} retryRef={retry} above={barHeight} />
+      <SelectionBar selection={selection} libraryId={libraryId} view={view} total={total} titleOf={pages.titleOf} onHeight={setBarHeight} />
     </SelectionContext.Provider>
   );
+}
+
+/**
+ * Up or Down from the last loaded title that way, with rows ahead that couldn't be loaded: on to
+ * Try again. Nothing in those rows takes focus, so a remote would stop there.
+ */
+function toRetry(e: ReactKeyboardEvent<HTMLElement>, retry: HTMLElement | null) {
+  const down = e.key === "ArrowDown";
+  if (!retry || !(down || e.key === "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const from = e.target as HTMLElement;
+  // A card's link in the grid (its caption is one too, out of the tab order), a row in the list.
+  const title = "a[href]:not([tabindex='-1']), [role='row'][tabindex]";
+  if (!from.matches(title)) return;
+  const { top, height } = from.getBoundingClientRect();
+  const ahead = (what: string) =>
+    Array.from(e.currentTarget.querySelectorAll(what)).some((el) => (el.getBoundingClientRect().top - top) * (down ? 1 : -1) > height / 2);
+  if (ahead(title) || !ahead("[data-skeleton]")) return;
+  e.preventDefault();
+  retry.focus();
 }
 
 /** A group's heading: the genre (or "No genre") and how many titles it holds. */
@@ -650,14 +678,77 @@ function GroupHeading({ group, inTable = false }: { group: Group; inTable?: bool
   );
 }
 
+/**
+ * Titles on screen that couldn't be loaded (DESIGN.md §9), pinned to the bottom edge where the
+ * viewer is: the list can be thousands of rows long. It follows the list in tab order.
+ */
+function FailedTitles({
+  failed,
+  retryRef,
+  above,
+}: {
+  failed: PageResult[];
+  retryRef: RefObject<HTMLButtonElement | null>;
+  /** The height of the bulk bar below it, 0 without one. */
+  above: number;
+}) {
+  const { t } = useTranslation();
+  // The last reason stays while the titles are tried again.
+  const [reason, setReason] = useState<Error | null>(null);
+  const error = failed.find((r) => r.error)?.error ?? null;
+  if (error && error !== reason) setReason(error);
+  if (failed.length === 0) return null;
+  return (
+    <div className={s.failed} style={above ? { marginBlockEnd: above } : undefined} role="alert">
+      <Icon icon={CircleAlert} size="md" className={s.failedIcon} />
+      <p className={s.failedText}>
+        {t("library.someFailed")} {reason && <span className={s.failedReason}>{errorText(reason)}</span>}
+      </p>
+      <Button
+        ref={retryRef}
+        size="sm"
+        variant="secondary"
+        className={s.failedRetry}
+        loading={failed.every((r) => r.isFetching)}
+        onClick={() => {
+          for (const r of failed) void r.refetch();
+        }}
+      >
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+}
+
+type SelectionBarProps = { selection: Selection; libraryId: number; view: LibraryViewState; total: number; titleOf: (id: number) => string | undefined };
+
 /** The bulk bar, while anything is selected (its own component: selecting re-renders only it). */
-function SelectionBar(props: { selection: Selection; libraryId: number; view: LibraryViewState; total: number; titleOf: (id: number) => string | undefined }) {
+function SelectionBar({ onHeight, ...props }: SelectionBarProps & { onHeight: (px: number) => void }) {
+  const around = useRef<HTMLDivElement>(null);
   if (!useSelecting(props.selection)) return null;
   return (
-    <Suspense fallback={null}>
-      <BulkBar {...props} />
-    </Suspense>
+    <div ref={around}>
+      <Suspense fallback={null}>
+        <BulkBar {...props} />
+        <BarHeight around={around} onHeight={onHeight} />
+      </Suspense>
+    </div>
   );
+}
+
+/** Reports the bulk bar's height, which depends on how its actions wrap; 0 when it leaves. */
+function BarHeight({ around, onHeight }: { around: RefObject<HTMLDivElement | null>; onHeight: (px: number) => void }) {
+  useEffect(() => {
+    const bar = around.current?.firstElementChild;
+    if (!bar) return;
+    const ro = new ResizeObserver(() => onHeight(Math.ceil(bar.getBoundingClientRect().height)));
+    ro.observe(bar);
+    return () => {
+      ro.disconnect();
+      onHeight(0);
+    };
+  }, [around, onHeight]);
+  return null;
 }
 
 /**
