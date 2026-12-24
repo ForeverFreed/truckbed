@@ -15,6 +15,7 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
+import { copyText } from "@/lib/copyText";
 import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { usePermissions } from "@/lib/session";
@@ -131,15 +132,6 @@ function StatusBadge({ invite }: { invite: Invite }) {
   return <Badge tone="warning">{t("admin.invites.expiredBadge")}</Badge>;
 }
 
-async function copyText(text: string, done: string, failed: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast({ title: done });
-  } catch {
-    toast({ title: failed, tone: "error" });
-  }
-}
-
 const clampInt = (v: string, min: number, max: number) => {
   const n = Number(v);
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
@@ -217,7 +209,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
             {(p) => (
               <div className={s.linkRow}>
                 <TextInput {...p} mono readOnly value={link} onFocus={(e) => e.target.select()} />
-                <Button icon={Copy} onClick={() => void copyText(link, t("common.copied"), t("common.copyFailed"))}>
+                <Button icon={Copy} onClick={() => void copyText(link)}>
                   {t("admin.invites.copyLink")}
                 </Button>
               </div>

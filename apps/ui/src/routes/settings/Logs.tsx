@@ -13,7 +13,7 @@ import { Page } from "@/components/Page";
 import { Select } from "@/components/Select";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
-import { toast } from "@/components/Toast";
+import { copyText } from "@/lib/copyText";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/format";
 import { useDraft } from "@/lib/useDraft";
@@ -158,15 +158,6 @@ function LogView({ level, text, onClear }: { level: LogLevel | undefined; text: 
     if (atBottom.current && shown.length > 0) virtualizer.scrollToIndex(shown.length - 1, { align: "end" });
   }, [shown.length, virtualizer]);
 
-  const copy = async (l: LogLine) => {
-    try {
-      await navigator.clipboard.writeText(lineText(l));
-      toast({ title: t("common.copied") });
-    } catch {
-      toast({ title: t("common.copyFailed"), tone: "error" });
-    }
-  };
-
   const download = () => {
     const blob = new Blob([shown.map(lineText).join("\n") + "\n"], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
@@ -255,7 +246,7 @@ function LogView({ level, text, onClear }: { level: LogLevel | undefined; text: 
                   className={cx(s.line, l.level === "error" && s.lineError)}
                   style={{ transform: `translateY(${v.start}px)` }}
                   title={t("logs.copyLine")}
-                  onClick={() => void copy(l)}
+                  onClick={() => void copyText(lineText(l))}
                 >
                   <span className={s.time}>{clock(l.at)}</span>
                   <span className={cx(s.level, l.level === "error" && s.error, l.level === "warn" && s.warn)}>{l.level.toUpperCase()}</span>

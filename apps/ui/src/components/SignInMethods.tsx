@@ -28,6 +28,7 @@ import { SpokenLabel } from "./SpokenLabel";
 import { ErrorState } from "./States";
 import { toast } from "./Toast";
 import { Checkbox } from "./Toggle";
+import { copyText } from "@/lib/copyText";
 import { errorText, tooManyText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { useUser } from "@/lib/session";
@@ -239,14 +240,6 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
   const user = useUser();
   const [saved, setSaved] = useState(false);
   const text = codes.join("\n");
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast({ title: t("common.copied") });
-    } catch {
-      toast({ title: t("common.copyFailed"), tone: "error" });
-    }
-  };
   const download = () => {
     const header = t("security.codesFileHeader", { user: user.username, server: location.host });
     const url = URL.createObjectURL(new Blob([`${header}\n\n${text}\n`], { type: "text/plain" }));
@@ -268,7 +261,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
         ))}
       </ul>
       <div className={s.actions}>
-        <Button icon={Copy} onClick={() => void copy()}>
+        <Button icon={Copy} onClick={() => void copyText(text)}>
           {t("security.copyAll")}
         </Button>
         <Button icon={Download} onClick={download}>
