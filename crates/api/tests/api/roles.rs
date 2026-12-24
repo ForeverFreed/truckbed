@@ -10,12 +10,15 @@ use serde_json::{Value, json};
 use truckbed_api::accounts::MfaRequirement;
 use truckbed_core::model::Permission;
 
+/// Adds a library over a folder of its own.
 async fn library(h: &Harness, admin: &str, name: &str) -> i64 {
+    let folder = h.media.path().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
     let r = h
         .post(
             "/api/v1/libraries",
             Some(admin),
-            json!({"name": name, "kind": "movies", "paths": [h.media.path()]}),
+            json!({"name": name, "kind": "movies", "paths": [folder]}),
         )
         .await;
     r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()

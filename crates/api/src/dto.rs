@@ -555,6 +555,9 @@ pub struct IndexActivity {
     pub state: IndexState,
     /// What it's reading files for right now.
     pub phase: Option<IndexPhase>,
+    /// Why it reads nothing although files are left (its state is `running`). It goes on
+    /// after the next scan. `None`: it didn't stop.
+    pub stopped: Option<IndexStopped>,
     /// Files in every library.
     pub files: u64,
     /// Files whose tracks are known (or that couldn't be read).
@@ -567,12 +570,22 @@ pub struct IndexActivity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum IndexState {
-    /// Reading files.
+    /// Reading files, or waiting to: see `stopped`.
     Running,
     /// An admin paused it; it stays paused until resumed.
     Paused,
     /// Every file is read.
     Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum IndexStopped {
+    /// ffprobe can't be started.
+    FfprobeMissing,
+    /// The files left can't be read for now: a disk is away, or ffprobe was stopped or took
+    /// too long.
+    FilesUnreadable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -952,7 +965,7 @@ pub struct HomeParams {
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
 pub struct SearchParams {
-    /// Text to find in titles (case-insensitive).
+    /// Text to find in titles, without regard to case and accents.
     pub q: String,
     /// 1–200 (default 50).
     pub limit: Option<i64>,
@@ -1872,9 +1885,9 @@ pub enum Severity {
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     /// `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
-    /// `scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,
-    /// `email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`,
-    /// `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,
+    /// `library_folders_overlap`, `scan_failures`, `library_titles_missing`,
+    /// `errors_logged`, `restart_required`, `email_links_unavailable`, `plugins_unavailable`,
+    /// `plugin_needs_approval`, `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,
     /// `notification_failing`, `setting_fallback` (the server started with a setting's
     /// default). New codes may be added; show a generic text for unknown ones.
     pub code: String,

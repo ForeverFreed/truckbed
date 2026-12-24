@@ -131,27 +131,33 @@ const ITEM_COLUMNS: &str =
     index_number, index_number_end, overview, tagline, premiere_date, runtime_ms, community_rating,
     official_rating, genres, studios, path, metadata_refreshed_at, missing_since, created_at";
 
-/// Version of the [`sort_title`] rules. Bump it when they change: [`upgrade_sort_titles`]
-/// then recomputes every stored key once at startup.
-pub const SORT_KEY_VERSION: i64 = 2;
+/// Version of the [`sort_title`] and [`search_title`] rules. Bump it when they change:
+/// [`upgrade_sort_titles`] then recomputes every stored key once at startup.
+pub const SORT_KEY_VERSION: i64 = 3;
+
+/// The key searches compare: a text case-folded and with accents removed, so “amelie” finds
+/// “Amélie”. A title's is stored beside it, and what someone searches for is folded alike.
+pub fn search_title(title: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    use unicode_normalization::char::is_combining_mark;
+
+    title
+        .trim()
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect::<String>()
+        .to_lowercase()
+}
 
 /// Sort key derived from a title (DESIGN.md §6):
-/// - case-folded, with accents removed (“Élite” sorts with “Elite”);
+/// - case-folded, with accents removed ([`search_title`]: “Élite” sorts with “Elite”);
 /// - leading English articles dropped (“The Matrix” sorts under M);
 /// - runs of digits zero-padded, so numbers sort naturally (“Part 2” before “Part 10”).
 ///
 /// SQLite can only compare bytes (NOCASE is ASCII-only), so the locale-aware parts live in
 /// the key. Idempotent: applying it to a key gives the same key.
 pub fn sort_title(title: &str) -> String {
-    use unicode_normalization::UnicodeNormalization;
-    use unicode_normalization::char::is_combining_mark;
-
-    let folded: String = title
-        .trim()
-        .nfkd()
-        .filter(|c| !is_combining_mark(*c))
-        .collect::<String>()
-        .to_lowercase();
+    let folded = search_title(title);
     let mut rest = folded.as_str();
     for article in ["the ", "a ", "an "] {
         if let Some(r) = rest.strip_prefix(article)
@@ -192,8 +198,9 @@ fn pad_numbers(s: &str) -> String {
     out
 }
 
-/// Recomputes stored sort keys if they were made by older rules. Keys are recomputed from
-/// the stored key itself, so sort titles that came from NFO files are kept.
+/// Recomputes stored sort and search keys if they were made by older rules. Sort keys are
+/// recomputed from the stored key itself, so sort titles that came from NFO files are kept.
+/// Returns how many titles got another key.
 pub async fn upgrade_sort_titles(db: &Db) -> Result<u64> {
     let current: Option<String> =
         sqlx::query_scalar("SELECT value FROM meta WHERE key = 'sort_key_version'")
@@ -202,16 +209,18 @@ pub async fn upgrade_sort_titles(db: &Db) -> Result<u64> {
     if current.and_then(|v| v.parse::<i64>().ok()) == Some(SORT_KEY_VERSION) {
         return Ok(0);
     }
-    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, sort_title FROM items")
-        .fetch_all(db.pool())
-        .await?;
+    let rows: Vec<(i64, String, String, Option<String>)> =
+        sqlx::query_as("SELECT id, title, sort_title, search_title FROM items")
+            .fetch_all(db.pool())
+            .await?;
     let mut tx = db.pool().begin().await?;
     let mut changed = 0;
-    for (id, key) in rows {
-        let new = sort_title(&key);
-        if new != key {
-            sqlx::query("UPDATE items SET sort_title = ? WHERE id = ?")
-                .bind(new)
+    for (id, title, sort, search) in rows {
+        let (new_sort, new_search) = (sort_title(&sort), search_title(&title));
+        if new_sort != sort || search.as_ref() != Some(&new_search) {
+            sqlx::query("UPDATE items SET sort_title = ?, search_title = ? WHERE id = ?")
+                .bind(new_sort)
+                .bind(new_search)
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -243,9 +252,9 @@ async fn upsert_scanned_on(
     let now = now_ms();
     // Insert first and fall back to updating, so concurrent scans can't both insert.
     let inserted: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title, year,
-            index_number, index_number_end, path, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO items (library_id, parent_id, kind, identity, title, sort_title, search_title,
+            year, index_number, index_number_end, path, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (library_id, identity) DO NOTHING
          RETURNING id",
     )
@@ -255,6 +264,7 @@ async fn upsert_scanned_on(
     .bind(item.identity)
     .bind(item.title)
     .bind(sort_title(item.title))
+    .bind(search_title(item.title))
     .bind(item.year)
     .bind(item.index_number)
     .bind(item.index_number_end)
@@ -266,11 +276,28 @@ async fn upsert_scanned_on(
     if let Some(id) = inserted {
         return Ok((id, true));
     }
+    if item.kind == ItemKind::Episode {
+        // Under another number it is another episode: what was fetched for the old one goes.
+        let renumbered: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM items WHERE library_id = ? AND identity = ?
+               AND (index_number IS NOT ? OR parent_id IS NOT ?)",
+        )
+        .bind(item.library_id)
+        .bind(item.identity)
+        .bind(item.index_number)
+        .bind(item.parent_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some(id) = renumbered {
+            forget_metadata_on(conn, id).await?;
+        }
+    }
     let id: i64 = sqlx::query_scalar(
         "UPDATE items SET
             parent_id = ?, path = ?, index_number = ?, index_number_end = ?, missing_since = NULL,
             title      = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE title END,
             sort_title = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE sort_title END,
+            search_title = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE search_title END,
             year       = CASE WHEN metadata_refreshed_at IS NULL THEN ? ELSE year END,
             updated_at = ?
          WHERE library_id = ? AND identity = ?
@@ -282,6 +309,7 @@ async fn upsert_scanned_on(
     .bind(item.index_number_end)
     .bind(item.title)
     .bind(sort_title(item.title))
+    .bind(search_title(item.title))
     .bind(item.year)
     .bind(now)
     .bind(item.library_id)
@@ -289,6 +317,27 @@ async fn upsert_scanned_on(
     .fetch_one(&mut *conn)
     .await?;
     Ok((id, false))
+}
+
+/// Drops what was fetched for an item, so that the scan's title counts and the next refresh
+/// looks the item up afresh. Its files, local artwork and watch state stay.
+async fn forget_metadata_on(conn: &mut SqliteConnection, id: i64) -> Result<()> {
+    sqlx::query(
+        "UPDATE items SET original_title = NULL, overview = NULL, tagline = NULL,
+            premiere_date = NULL, runtime_ms = NULL, community_rating = NULL,
+            official_rating = NULL, genres = '[]', studios = '[]', metadata_refreshed_at = NULL
+         WHERE id = ?",
+    )
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    for sql in [
+        "DELETE FROM item_external_ids WHERE item_id = ?",
+        "DELETE FROM item_images WHERE item_id = ? AND source != 'local'",
+    ] {
+        sqlx::query(sql).bind(id).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// An item by id, a missing one too: what shows titles to a user checks `missing_since`.
@@ -314,12 +363,13 @@ pub async fn list_by_kind(db: &Db, library_id: i64, kind: ItemKind) -> Result<Ve
     rows.into_iter().map(Item::try_from).collect()
 }
 
-/// Items whose metadata was never refreshed, oldest first. Missing ones wait until they are
-/// back.
+/// Items whose metadata was never fetched or is to be fetched again
+/// ([`clear_metadata_refreshed`]), oldest first. Missing ones wait until they are back.
 pub async fn needing_metadata(db: &Db, library_id: i64) -> Result<Vec<Item>> {
     let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM items
-         WHERE library_id = ? AND metadata_refreshed_at IS NULL AND missing_since IS NULL
+         WHERE library_id = ? AND (metadata_refreshed_at IS NULL OR metadata_wanted)
+           AND missing_since IS NULL
          ORDER BY CASE kind WHEN 'series' THEN 0 WHEN 'movie' THEN 1 WHEN 'season' THEN 2 ELSE 3 END, id"
     )))
     .bind(library_id)
@@ -339,6 +389,7 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
             title            = COALESCE(?, title),
             original_title   = COALESCE(?, original_title),
             sort_title       = COALESCE(?, sort_title),
+            search_title     = COALESCE(?, search_title),
             year             = COALESCE(?, year),
             overview         = COALESCE(?, overview),
             tagline          = COALESCE(?, tagline),
@@ -349,12 +400,14 @@ pub async fn set_metadata(db: &Db, id: i64, m: &ItemMetadata) -> Result<()> {
             genres           = COALESCE(?, genres),
             studios          = COALESCE(?, studios),
             metadata_refreshed_at = ?,
+            metadata_wanted  = 0,
             updated_at       = ?
          WHERE id = ?",
     )
     .bind(&m.title)
     .bind(&m.original_title)
     .bind(sort)
+    .bind(m.title.as_deref().map(search_title))
     .bind(m.year)
     .bind(&m.overview)
     .bind(&m.tagline)
@@ -377,8 +430,9 @@ fn json_ids(ids: &[i64]) -> Result<String> {
     serde_json::to_string(ids).map_err(|e| crate::DbError::Corrupt(e.to_string()))
 }
 
-/// Forgets that metadata was fetched for an item, and with `descendants` for everything
-/// below it too, so the next refresh redoes it. Returns the ids to refresh, parents before
+/// Has an item's metadata, and with `descendants` that of everything below it, fetched again:
+/// now by the caller, or else by the next scan. Until that succeeds the items keep what they
+/// have, their titles included. Returns the ids to refresh, parents before
 /// children (the item first); empty when there is no such item. Missing ones aren't among
 /// them: they are refreshed when they are back.
 pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Result<Vec<i64>> {
@@ -399,7 +453,7 @@ pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Re
     .await?;
     let ids: Vec<i64> = subtree.iter().map(|(id, _)| *id).collect();
     sqlx::query(
-        "UPDATE items SET metadata_refreshed_at = NULL
+        "UPDATE items SET metadata_wanted = 1
          WHERE id IN (SELECT value FROM json_each(?))",
     )
     .bind(json_ids(&ids)?)
@@ -412,9 +466,9 @@ pub async fn clear_metadata_refreshed(db: &Db, id: i64, descendants: bool) -> Re
         .collect())
 }
 
-/// Marks every item of a library for metadata refresh.
+/// [`clear_metadata_refreshed`] for every item of a library.
 pub async fn clear_library_metadata_refreshed(db: &Db, library_id: i64) -> Result<()> {
-    sqlx::query("UPDATE items SET metadata_refreshed_at = NULL WHERE library_id = ?")
+    sqlx::query("UPDATE items SET metadata_wanted = 1 WHERE library_id = ?")
         .bind(library_id)
         .execute(db.pool())
         .await?;
@@ -426,11 +480,12 @@ pub async fn clear_library_metadata_refreshed(db: &Db, library_id: i64) -> Resul
 ///
 /// `vanished` are the files the scan looked for and didn't find. Each is marked missing at
 /// `now` (Unix ms), unless it is already; one missing for longer than `grace_ms` is deleted.
-/// Then movies and episodes without any file row, seasons without episodes and series
-/// without seasons are deleted, and every other item is marked missing when nothing of it is
-/// on disk, or unmarked when something is: a movie or an episode by its files, a season by
-/// its episodes, a series by its seasons. A missing item keeps its rows, everyone's watch
-/// state included.
+/// Then movies and episodes that have no file row and have been missing for longer than
+/// `grace_ms`, seasons without episodes and series without seasons are deleted, and every
+/// other item is marked missing when nothing of it is on disk, or unmarked when something is:
+/// a movie or an episode by its files, a season by its episodes, a series by its seasons. A
+/// missing item keeps its rows, everyone's watch state included. So does a title whose only
+/// file became another title's: it is missing from then on.
 pub async fn settle_missing(
     db: &Db,
     library_id: i64,
@@ -457,11 +512,17 @@ pub async fn settle_missing(
     .execute(&mut *tx)
     .await?;
 
-    let mut removed: Vec<i64> = Vec::new();
-    for sql in [
+    let mut removed: Vec<i64> = sqlx::query_scalar(
         "DELETE FROM items WHERE library_id = ? AND kind IN ('movie', 'episode')
+           AND missing_since < ?
            AND NOT EXISTS (SELECT 1 FROM media_files f WHERE f.item_id = items.id)
          RETURNING id",
+    )
+    .bind(library_id)
+    .bind(now.saturating_sub(grace_ms))
+    .fetch_all(&mut *tx)
+    .await?;
+    for sql in [
         "DELETE FROM items WHERE library_id = ? AND kind = 'season'
            AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)
          RETURNING id",
@@ -698,7 +759,7 @@ impl Cmp {
 /// rule also matches items with no value at all (no codec, no year...).
 #[derive(Debug, Clone, PartialEq)]
 pub enum FilterRule {
-    /// Title contains (case-insensitive).
+    /// Title contains, without regard to case and accents.
     Title(String, bool),
     Year(Cmp, i64),
     Rating(Cmp, f64),
@@ -791,11 +852,11 @@ impl FilterRule {
         match self {
             FilterRule::Title(t, not) => {
                 qb.push(if *not {
-                    "(q.title NOT LIKE "
+                    "(q.search_key NOT LIKE "
                 } else {
-                    "(q.title LIKE "
+                    "(q.search_key LIKE "
                 })
-                .push_bind(format!("%{}%", like_escape(t.trim())))
+                .push_bind(format!("%{}%", like_escape(&search_title(t))))
                 .push(" ESCAPE '\\')");
             }
             FilterRule::Year(cmp, y) => number(qb, "q.year", *cmp, *y),
@@ -922,6 +983,10 @@ impl ListQuery {
     }
 }
 
+/// What searches look for text in: an item's [`search_title`], or its title as it is until the
+/// key is computed ([`upgrade_sort_titles`]).
+const SEARCH_KEY: &str = "COALESCE(i.search_title, i.title)";
+
 /// The item and every descendant (seasons, episodes), as a subquery on the outer `i`.
 const SUBTREE: &str = "(SELECT i.id UNION ALL SELECT c.id FROM items c WHERE c.parent_id = i.id
     UNION ALL SELECT g.id FROM items g JOIN items c2 ON g.parent_id = c2.id WHERE c2.parent_id = i.id)";
@@ -981,8 +1046,9 @@ pub(crate) fn push_summary_select_with(
             COALESCE(u.position_ms, 0) AS position_ms,
             COALESCE(u.played, 0) AS played,
             i.created_at,
-            i.sort_title AS sort_key",
+            i.sort_title AS sort_key, ",
     );
+    qb.push(SEARCH_KEY).push(" AS search_key");
     extra(qb);
     qb.push(
         " FROM items i
@@ -1056,11 +1122,13 @@ fn push_top_level(qb: &mut QueryBuilder<Sqlite>, library_id: i64, user_id: i64, 
     if let Some(s) = query
         .search
         .as_deref()
-        .map(str::trim)
+        .map(search_title)
         .filter(|s| !s.is_empty())
     {
-        qb.push(" AND i.title LIKE ")
-            .push_bind(format!("%{}%", like_escape(s)))
+        qb.push(" AND ")
+            .push(SEARCH_KEY)
+            .push(" LIKE ")
+            .push_bind(format!("%{}%", like_escape(&s)))
             .push(" ESCAPE '\\'");
     }
     match &query.genre {
@@ -1308,8 +1376,8 @@ pub async fn latest(
     Ok(qb.build_query_as().fetch_all(db.pool()).await?)
 }
 
-/// Movies, series and episodes whose title contains `query` (case-insensitive), best
-/// matches first: titles starting with the query, then movies/series before episodes, then
+/// Movies, series and episodes whose title contains `query`, without regard to case and
+/// accents, best matches first: titles starting with the query, then movies/series before episodes, then
 /// by sort title.
 pub async fn search(
     db: &Db,
@@ -1318,21 +1386,25 @@ pub async fn search(
     query: &str,
     limit: i64,
 ) -> Result<Vec<ItemSummary>> {
-    let query = query.trim();
+    let query = search_title(query);
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let escaped = like_escape(query);
+    let escaped = like_escape(&query);
     let mut qb = QueryBuilder::<Sqlite>::new("");
     push_summary_select(&mut qb, user_id);
     qb.push(
         " WHERE i.missing_since IS NULL AND i.kind IN ('movie', 'series', 'episode')
-           AND i.title LIKE ",
+           AND ",
     )
+    .push(SEARCH_KEY)
+    .push(" LIKE ")
     .push_bind(format!("%{escaped}%"))
     .push(" ESCAPE '\\'");
     push_library_filter(&mut qb, libraries);
-    qb.push(" ORDER BY (i.title LIKE ")
+    qb.push(" ORDER BY (")
+        .push(SEARCH_KEY)
+        .push(" LIKE ")
         .push_bind(format!("{escaped}%"))
         .push(" ESCAPE '\\') DESC, i.kind = 'episode', i.sort_title COLLATE NOCASE, i.id LIMIT ");
     qb.push_bind(limit.clamp(1, 200));
@@ -2122,30 +2194,33 @@ impl ScanBatch {
         upsert_scanned_on(&mut self.tx, item).await
     }
 
-    /// Before a movie or an episode is written: when no item of its library has its identity,
-    /// gives that identity to the item of the same library and kind that one of its files
-    /// (at `paths`) belongs to, so the [`Self::upsert_scanned`] that follows updates that item
-    /// instead of making a new one.
+    /// Before a movie or an episode is written: gives its identity to the item of the same
+    /// library and kind that one of its files (at `paths`) belongs to, so the
+    /// [`Self::upsert_scanned`] that follows updates that item instead of making a new one.
+    ///
+    /// An item that has the identity already keeps it when one of the files is its own, or
+    /// when none of them belongs to an item yet (a new copy of a known title). Otherwise the
+    /// files' own item takes the identity over, so it isn't left without a file. The former
+    /// holder keeps everything else, and is found again by its files.
     ///
     /// An item whose identity is among `planned`, the identities the scan is writing, stays
     /// what it is. That includes one that took a new identity earlier in the scan: of two
     /// titles whose files belong to one item, the first written gets it.
+    ///
+    /// Returns the item that took the identity, with the one it had before.
     pub async fn follow_file(
         &mut self,
         item: &ScannedItem<'_>,
         paths: &[String],
         planned: &HashSet<&str>,
-    ) -> Result<()> {
-        let known: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM items WHERE library_id = ? AND identity = ?)",
-        )
-        .bind(item.library_id)
-        .bind(item.identity)
-        .fetch_one(&mut *self.tx)
-        .await?;
-        if known {
-            return Ok(());
-        }
+    ) -> Result<Option<(i64, String)>> {
+        let holder: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM items WHERE library_id = ? AND identity = ?")
+                .bind(item.library_id)
+                .bind(item.identity)
+                .fetch_optional(&mut *self.tx)
+                .await?;
+        let mut follower = None;
         for path in paths {
             let owner: Option<(i64, String)> = sqlx::query_as(
                 "SELECT i.id, i.identity FROM media_files f JOIN items i ON i.id = f.item_id
@@ -2156,17 +2231,39 @@ impl ScanBatch {
             .bind(item.kind.as_str())
             .fetch_optional(&mut *self.tx)
             .await?;
-            let Some((id, _)) = owner.filter(|(_, held)| !planned.contains(held.as_str())) else {
+            let Some((id, held)) = owner else {
                 continue;
             };
+            if Some(id) == holder {
+                return Ok(None);
+            }
+            if follower.is_none() && !planned.contains(held.as_str()) {
+                follower = Some((id, held));
+            }
+        }
+        let Some((id, former)) = follower else {
+            return Ok(None);
+        };
+        // The holder first: an identity belongs to one item of a library at a time. What it
+        // gets instead is no title's, so a file of its own can take it along again.
+        for (identity, id) in holder
+            .map(|id| (format!("displaced:{id}"), id))
+            .into_iter()
+            .chain([(item.identity.to_owned(), id)])
+        {
             sqlx::query("UPDATE items SET identity = ? WHERE id = ?")
-                .bind(item.identity)
+                .bind(identity)
                 .bind(id)
                 .execute(&mut *self.tx)
                 .await?;
-            return Ok(());
         }
-        Ok(())
+        Ok(Some((id, former)))
+    }
+
+    /// Drops what was fetched for an item that turned out to be another title, so that the
+    /// scan's title counts and the next refresh looks it up afresh.
+    pub async fn forget_metadata(&mut self, id: i64) -> Result<()> {
+        forget_metadata_on(&mut self.tx, id).await
     }
 
     /// [`set_external_id`] in the batch.
@@ -2279,6 +2376,123 @@ mod tests {
             0,
             "second run is a no-op"
         );
+    }
+
+    /// Search, a library's search and the filter builder's title rule find titles whatever the
+    /// case and accents, on both sides, and take `%` and `_` as themselves.
+    #[tokio::test]
+    async fn titles_are_found_without_regard_to_case_and_accents() {
+        let db = test_support::db().await;
+        let user = test_support::user(&db, "u", Role::User).await;
+        let lib = test_support::library(&db, LibraryKind::Movies).await;
+        for title in [
+            "Amélie",
+            "Élite",
+            "Матрица",
+            "ΑΘΗΝΑ",
+            "100% Wolf",
+            "Room 100",
+        ] {
+            let identity = format!("movie:{title}");
+            upsert_scanned(&db, &scanned(lib, ItemKind::Movie, &identity, title))
+                .await
+                .unwrap();
+        }
+        // One whose title came from metadata.
+        let (id, _) = upsert_scanned(&db, &scanned(lib, ItemKind::Movie, "movie:x", "File"))
+            .await
+            .unwrap();
+        let metadata = ItemMetadata {
+            title: Some("Señorita Übermut".into()),
+            ..Default::default()
+        };
+        set_metadata(&db, id, &metadata).await.unwrap();
+
+        // The three ways to look for a text in titles.
+        let all = async || -> Vec<(&str, Vec<String>)> {
+            let mut answers = Vec::new();
+            for text in [
+                "amelie",
+                "AMÉLIE",
+                "élite",
+                "elite",
+                "матрица",
+                "МАТРИЦА",
+                "αθηνα",
+                "0% w",
+                "100_",
+                "senorita",
+                "ÜBER",
+                "file",
+                "\u{301}",
+            ] {
+                let names = |rows: Vec<ItemSummary>| -> Vec<String> {
+                    rows.into_iter().map(|r| r.title).collect()
+                };
+                let found = names(search(&db, user, None, text, 50).await.unwrap());
+                let list = async |query: ListQuery| {
+                    let query = ListQuery { limit: 50, ..query };
+                    names(list_top_level(&db, lib, user, &query).await.unwrap().0)
+                };
+                let listed = list(ListQuery {
+                    search: Some(text.into()),
+                    ..Default::default()
+                })
+                .await;
+                let rule = |not| ListQuery {
+                    expr: Some(FilterExpr::Rule(FilterRule::Title(text.into(), not))),
+                    ..Default::default()
+                };
+                let ruled = list(rule(false)).await;
+                if text != "\u{301}" {
+                    assert_eq!(listed, found, "{text}");
+                    assert_eq!(ruled, found, "{text}");
+                    let others = list(rule(true)).await;
+                    assert_eq!(others.len(), 7 - found.len(), "{text}: {others:?}");
+                    assert!(others.iter().all(|t| !found.contains(t)), "{text}");
+                }
+                answers.push((text, found));
+            }
+            answers
+        };
+        let wanted = [
+            ("amelie", "Amélie"),
+            ("AMÉLIE", "Amélie"),
+            ("élite", "Élite"),
+            ("elite", "Élite"),
+            ("матрица", "Матрица"),
+            ("МАТРИЦА", "Матрица"),
+            ("αθηνα", "ΑΘΗΝΑ"),
+            ("0% w", "100% Wolf"),
+            ("100_", ""),
+            ("senorita", "Señorita Übermut"),
+            ("ÜBER", "Señorita Übermut"),
+            ("file", ""),
+            ("\u{301}", ""),
+        ]
+        .map(|(text, title)| {
+            let titles = Some(title.to_owned()).filter(|t| !t.is_empty());
+            (text, titles.into_iter().collect::<Vec<_>>())
+        });
+        assert_eq!(all().await, wanted);
+
+        // Titles stored before there were search keys get theirs at the next start.
+        sqlx::query("UPDATE items SET search_title = NULL")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE meta SET value = '2' WHERE key = 'sort_key_version'")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(
+            search(&db, user, None, "wolf", 50).await.unwrap().len(),
+            1,
+            "found by its title until then"
+        );
+        assert_eq!(upgrade_sort_titles(&db).await.unwrap(), 7);
+        assert_eq!(all().await, wanted);
+        assert_eq!(upgrade_sort_titles(&db).await.unwrap(), 0);
     }
 
     #[tokio::test]
@@ -2476,7 +2690,8 @@ mod tests {
         let other = insert(None, "series", "other").await;
         let cleared = || async {
             let ids: Vec<i64> = sqlx::query_scalar(
-                "SELECT id FROM items WHERE metadata_refreshed_at IS NULL ORDER BY id",
+                "SELECT id FROM items WHERE metadata_wanted AND metadata_refreshed_at = 1
+                 ORDER BY id",
             )
             .fetch_all(db.pool())
             .await

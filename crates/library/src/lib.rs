@@ -10,8 +10,8 @@ pub mod watch;
 mod tests;
 
 pub use manager::{
-    IndexPhase, IndexStatus, LibraryManager, MetadataRefresher, NoMetadata, Phase, Progress,
-    ScanOptions, TaskStatus,
+    IndexPhase, IndexStatus, IndexStop, LibraryManager, MetadataRefresher, NoMetadata, Phase,
+    Progress, ScanOptions, TaskStatus,
 };
 pub use probe::Prober;
 pub use watch::LibraryWatcher;

@@ -716,7 +716,10 @@ export interface paths {
         /** Libraries the signed-in user can see. */
         get: operations["list_libraries"];
         put?: never;
-        /** Adds a library and starts scanning it. */
+        /**
+         * Adds a library and starts scanning it. Refused with `library_folder_overlaps` when one of
+         *     its folders is, contains or lies inside another of them or a folder of any library.
+         */
         post: operations["create_library"];
         delete?: never;
         options?: never;
@@ -809,6 +812,11 @@ export interface paths {
         delete: operations["delete_library"];
         options?: never;
         head?: never;
+        /**
+         * Renames a library or replaces its folders. A folder it doesn't have yet is refused with
+         *     `library_folder_overlaps` when it is, contains or lies inside another of them or a folder
+         *     of any other library.
+         */
         patch: operations["update_library"];
         trace?: never;
     };
@@ -3449,11 +3457,14 @@ export interface components {
             keyframes?: number | null;
             phase?: components["schemas"]["IndexPhase"] | null;
             state: components["schemas"]["IndexState"];
+            stopped?: components["schemas"]["IndexStopped"] | null;
         };
         /** @enum {string} */
         IndexPhase: "analyzing" | "keyframes";
         /** @enum {string} */
         IndexState: "running" | "paused" | "done";
+        /** @enum {string} */
+        IndexStopped: "ffprobeMissing" | "filesUnreadable";
         InviteCreated: {
             /** @description Why emailing it failed (the invite still works). */
             emailError?: string | null;
@@ -4366,9 +4377,9 @@ export interface components {
         Problem: {
             /**
              * @description `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
-             *     `scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,
-             *     `email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`,
-             *     `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,
+             *     `library_folders_overlap`, `scan_failures`, `library_titles_missing`,
+             *     `errors_logged`, `restart_required`, `email_links_unavailable`, `plugins_unavailable`,
+             *     `plugin_needs_approval`, `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,
              *     `notification_failing`, `setting_fallback` (the server started with a setting's
              *     default). New codes may be added; show a generic text for unknown ones.
              */
@@ -6987,6 +6998,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
             404: {
@@ -10016,7 +10035,7 @@ export interface operations {
     search: {
         parameters: {
             query: {
-                /** @description Text to find in titles (case-insensitive). */
+                /** @description Text to find in titles, without regard to case and accents. */
                 q: string;
                 /** @description 1–200 (default 50). */
                 limit?: number;

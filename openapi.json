@@ -1882,7 +1882,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Adds a library and starts scanning it.",
+        "summary": "Adds a library and starts scanning it. Refused with `library_folder_overlaps` when one of\nits folders is, contains or lies inside another of them or a folder of any library.",
         "operationId": "create_library",
         "requestBody": {
           "content": {
@@ -2077,6 +2077,7 @@
         "tags": [
           "libraries"
         ],
+        "summary": "Renames a library or replaces its folders. A folder it doesn't have yet is refused with\n`library_folder_overlaps` when it is, contains or lies inside another of them or a folder\nof any other library.",
         "operationId": "update_library",
         "parameters": [
           {
@@ -2106,6 +2107,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LibraryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -6186,7 +6196,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Text to find in titles (case-insensitive).",
+            "description": "Text to find in titles, without regard to case and accents.",
             "required": true,
             "schema": {
               "type": "string"
@@ -10562,6 +10572,17 @@
           },
           "state": {
             "$ref": "#/components/schemas/IndexState"
+          },
+          "stopped": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IndexStopped",
+                "description": "Why it reads nothing although files are left (its state is `running`). It goes on\nafter the next scan. `None`: it didn't stop."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10578,6 +10599,13 @@
           "running",
           "paused",
           "done"
+        ]
+      },
+      "IndexStopped": {
+        "type": "string",
+        "enum": [
+          "ffprobeMissing",
+          "filesUnreadable"
         ]
       },
       "InviteCreated": {
@@ -12882,7 +12910,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,\n`email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`,\n`plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,\n`notification_failing`, `setting_fallback` (the server started with a setting's\ndefault). New codes may be added; show a generic text for unknown ones."
+            "description": "`gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,\n`library_folders_overlap`, `scan_failures`, `library_titles_missing`,\n`errors_logged`, `restart_required`, `email_links_unavailable`, `plugins_unavailable`,\n`plugin_needs_approval`, `plugin_misconfigured`, `plugin_stopped`, `plugin_file_invalid`,\n`notification_failing`, `setting_fallback` (the server started with a setting's\ndefault). New codes may be added; show a generic text for unknown ones."
           },
           "detail": {
             "type": [

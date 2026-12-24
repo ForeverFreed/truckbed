@@ -977,6 +977,8 @@ export const en = {
     ffmpeg_missing: "ffmpeg wasn't found at {{path}}, so videos that need converting can't play.",
     ffprobe_missing: "ffprobe wasn't found at {{path}}, so new files can't be analyzed.",
     library_folder_missing: "A folder of {{library}} can't be reached, or is empty: {{path}}.",
+    library_folders_overlap:
+      "Two library folders overlap: {{path}} in {{library}} and {{otherPath}} in {{otherLibrary}}. A file can be in only one of them, so change one of the folders.",
     scan_failures_one: "The last scan of {{library}} couldn't read or look up 1 file.",
     scan_failures_other: "The last scan of {{library}} couldn't read or look up {{count}} files.",
     library_titles_missing_one:
@@ -995,6 +997,7 @@ export const en = {
       ffmpeg_missing: "Go to transcoding",
       ffprobe_missing: "Go to library settings",
       library_folder_missing: "Go to libraries",
+      library_folders_overlap: "Go to libraries",
       scan_failures: "Show warnings in the log",
       library_titles_missing: "Go to libraries",
       errors_logged: "Show errors in the log",

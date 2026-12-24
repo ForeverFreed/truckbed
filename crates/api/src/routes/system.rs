@@ -1,7 +1,10 @@
 //! Server operation: the live log and server-wide problems (the `manage_settings`
 //! permission), and the live event stream every client follows.
 
+use std::collections::HashMap;
 use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use axum::Json;
@@ -10,7 +13,8 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use futures::Stream;
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 use truckbed_core::events::Event;
 use truckbed_core::logs::{LogLevel, LogLine};
 use truckbed_core::model::Permission;
@@ -52,19 +56,34 @@ pub async fn problems(
     let mut out = state.startup_problems.clone();
 
     // A library folder that's gone, or empty although the library has files there (unmounted
-    // share, unplugged disk): the rule the scan goes by. Network file systems can hang, so
-    // each check gets a short deadline.
-    for lib in truckbed_db::libraries::list(&state.db).await? {
-        for path in lib.paths {
-            let has_files = items::has_files_under(&state.db, lib.id, &path).await?;
-            let probe = path.clone();
-            let check = tokio::task::spawn_blocking(move || {
-                folder_available(probe.as_ref(), has_files, Duration::from_secs(1))
-            });
-            let ok = matches!(
-                tokio::time::timeout(Duration::from_secs(2), check).await,
-                Ok(Ok(true))
-            );
+    // share, unplugged disk): the rule the scan goes by. All are checked at once, so folders
+    // that don't answer don't add up.
+    let libs = truckbed_db::libraries::list(&state.db).await?;
+    let mut folders = Vec::new();
+    for lib in &libs {
+        for path in &lib.paths {
+            let has_files = items::has_files_under(&state.db, lib.id, path).await?;
+            folders.push(folder_answers(path, FOLDER_TIMEOUT, move |folder| {
+                folder_available(folder, has_files, Duration::from_secs(1))
+            }));
+        }
+    }
+    let mut available = futures::future::join_all(folders).await.into_iter();
+    // Folders that overlap, stored before saving a library refused them.
+    for overlap in truckbed_db::libraries::overlaps(&libs) {
+        let (folder, other) = (overlap.folder, overlap.other);
+        out.push(
+            Problem::new("library_folders_overlap", Severity::Warning)
+                .param("library", folder.library)
+                .param("libraryId", folder.library_id.to_string())
+                .param("path", folder.path)
+                .param("otherLibrary", other.library)
+                .param("otherLibraryId", other.library_id.to_string())
+                .param("otherPath", other.path),
+        );
+    }
+    for lib in libs {
+        for (path, ok) in lib.paths.into_iter().zip(&mut available) {
             if !ok {
                 out.push(
                     Problem::new("library_folder_missing", Severity::Error)
@@ -176,6 +195,71 @@ pub async fn problems(
 
     out.sort_by_key(|p| p.severity != Severity::Error);
     Ok(Json(out))
+}
+
+/// How long a library folder has to answer before it counts as missing: network file systems
+/// can hang.
+const FOLDER_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// A folder's check that is running: its answer once there is one, and when it is overdue.
+#[derive(Clone)]
+struct FolderCheck {
+    answer: watch::Receiver<Option<bool>>,
+    deadline: Instant,
+}
+
+/// The checks that are running. A thread that hangs on a folder can't be stopped, so there is
+/// one for each folder at most, whoever asks and how often.
+static FOLDER_CHECKS: LazyLock<Mutex<HashMap<PathBuf, FolderCheck>>> =
+    LazyLock::new(Mutex::default);
+
+/// What `check` says about `folder`, or `false` when it takes longer than `within`. While a
+/// check of the folder is running this waits for that one, no longer than it was given.
+async fn folder_answers(
+    folder: &str,
+    within: Duration,
+    check: impl FnOnce(&Path) -> bool + Send + 'static,
+) -> bool {
+    let folder = PathBuf::from(folder);
+    let mut running = {
+        let mut checks = FOLDER_CHECKS.lock().expect("folder checks lock");
+        match checks.get(&folder) {
+            Some(running) => running.clone(),
+            None => {
+                let (answer, receiver) = watch::channel(None);
+                let running = FolderCheck {
+                    answer: receiver,
+                    deadline: Instant::now() + within,
+                };
+                checks.insert(folder.clone(), running.clone());
+                tokio::task::spawn_blocking(move || {
+                    // Off the list however the check ends.
+                    let done = Checked(folder);
+                    let ok = check(&done.0);
+                    drop(done);
+                    let _ = answer.send(Some(ok));
+                });
+                running
+            }
+        }
+    };
+    let deadline = running.deadline;
+    let answer = running.answer.wait_for(Option::is_some);
+    matches!(
+        tokio::time::timeout_at(deadline, answer).await,
+        Ok(Ok(answer)) if *answer == Some(true)
+    )
+}
+
+/// Takes a folder's check off [`FOLDER_CHECKS`] when it is over.
+struct Checked(PathBuf);
+
+impl Drop for Checked {
+    fn drop(&mut self) {
+        if let Ok(mut checks) = FOLDER_CHECKS.lock() {
+            checks.remove(&self.0);
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -422,5 +506,54 @@ pub fn visible(user: &User, event: &Event) -> bool {
         Event::LibraryScanStarted { .. }
         | Event::ItemUpdated { .. }
         | Event::MetadataRefreshed { .. } => user.can(Permission::ManageLibraries),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc as std_mpsc};
+
+    use super::*;
+
+    /// A folder on a mount that hangs has one check waiting for it, however often it's asked
+    /// for, and is checked again once that check is over.
+    #[tokio::test]
+    async fn a_folder_that_hangs_holds_one_thread() {
+        let started = Arc::new(AtomicUsize::new(0));
+        let (release, gate) = std_mpsc::channel::<()>();
+        let gate = Arc::new(Mutex::new(gate));
+        let ask = |within| {
+            let (started, gate) = (started.clone(), gate.clone());
+            folder_answers("/hangs/films", within, move |_| {
+                started.fetch_add(1, Ordering::SeqCst);
+                gate.lock().unwrap().recv().is_ok()
+            })
+        };
+        let short = Duration::from_millis(50);
+        for _ in 0..5 {
+            assert!(!ask(short).await);
+        }
+        // Another folder isn't held up by it.
+        assert!(folder_answers("/hangs/shows", FOLDER_TIMEOUT, |_| true).await);
+        assert_eq!(started.load(Ordering::SeqCst), 1);
+
+        // The mount answers again. The gate is left open for the checks that follow.
+        drop(release);
+        let again = || {
+            let started = started.clone();
+            folder_answers("/hangs/films", FOLDER_TIMEOUT, move |_| {
+                started.fetch_add(1, Ordering::SeqCst);
+                true
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !again().await {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the folder never counted as available again");
+        assert_eq!(started.load(Ordering::SeqCst), 2);
     }
 }

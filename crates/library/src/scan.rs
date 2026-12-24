@@ -99,7 +99,7 @@ pub fn walk(root: &Path) -> Walk {
         walk.unreadable = true;
         return walk;
     }
-    let mut videos = Vec::new();
+    let mut videos: BTreeMap<PathBuf, Vec<(PathBuf, u64, i64)>> = BTreeMap::new();
     let mut subtitles: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     let mut unreadable_names = Vec::new();
 
@@ -124,7 +124,11 @@ pub fn walk(root: &Path) -> Walk {
                 }
                 return false;
             }
-            !naming::is_ignored(e.path())
+            let ignored = naming::is_ignored(e.path());
+            if ignored && is_video(e) {
+                tracing::debug!(path = %e.path().display(), "skipped by its name");
+            }
+            !ignored
         });
     for entry in entries {
         let entry = match entry {
@@ -150,7 +154,10 @@ pub fn walk(root: &Path) -> Walk {
                         .ok()
                         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
-                    videos.push((path.to_path_buf(), meta.len(), mtime_ms));
+                    videos
+                        .entry(path.parent().unwrap_or(root).to_path_buf())
+                        .or_default()
+                        .push((path.to_path_buf(), meta.len(), mtime_ms));
                 }
                 Err(e) => {
                     walk.unread.push(path.to_path_buf());
@@ -167,7 +174,10 @@ pub fn walk(root: &Path) -> Walk {
         }
     }
 
-    for (path, size, mtime_ms) in videos {
+    for folder in videos.values_mut() {
+        naming::main_videos(folder, |(path, ..)| path);
+    }
+    for (path, size, mtime_ms) in videos.into_values().flatten() {
         let stem = file_stem(&path);
         let sidecars = path
             .parent()
@@ -292,14 +302,13 @@ fn plan_movies(root: &Path, files: Vec<FoundFile>) -> Vec<PlannedMovie> {
 
     let mut movies = Vec::new();
     for (dir, files) in by_dir {
-        let bases: HashSet<String> = files
-            .iter()
-            .map(|f| naming::split_part(&file_stem(&f.path)).0.to_lowercase())
-            .collect();
+        let stems: Vec<String> = files.iter().map(|f| file_stem(&f.path)).collect();
+        let names = naming::movie_names(&stems);
+        let bases: HashSet<String> = names.iter().map(|name| name.to_lowercase()).collect();
         let folder_movie = dir != root && bases.len() == 1;
         if folder_movie {
             let folder = naming::parse_title(&file_name(&dir));
-            let from_file = naming::parse_title(&naming::split_part(&file_stem(&files[0].path)).0);
+            let from_file = naming::parse_title(&names[0]);
             let use_folder =
                 !folder.title.is_empty() && (folder.year.is_some() || from_file.year.is_none());
             let chosen = if use_folder { &folder } else { &from_file };
@@ -312,12 +321,11 @@ fn plan_movies(root: &Path, files: Vec<FoundFile>) -> Vec<PlannedMovie> {
                 files,
             });
         } else {
-            // Loose files, or a folder of unrelated movies: one movie per file (parts of
-            // the same movie still group by their shared base name).
+            // Loose files, or a folder of unrelated movies: one movie per file (the pieces
+            // of one movie still group by the name they share).
             let mut groups: BTreeMap<String, Vec<FoundFile>> = BTreeMap::new();
-            for file in files {
-                let base = naming::split_part(&file_stem(&file.path)).0;
-                groups.entry(base).or_default().push(file);
+            for (name, file) in names.into_iter().zip(files) {
+                groups.entry(name).or_default().push(file);
             }
             for (base, files) in groups {
                 let parsed = naming::parse_title(&base);
@@ -477,10 +485,8 @@ pub struct ScanReport {
 pub struct Found {
     /// The path of every video.
     pub seen: HashSet<String>,
-    /// The library's folders that could be walked.
-    pub available: Vec<PathBuf>,
-    /// The ones that couldn't ([`Walk::available`]), and what couldn't be read below the
-    /// others ([`Walk::unread`]).
+    /// The library's folders that couldn't be walked ([`Walk::available`]), and what couldn't
+    /// be read below the others ([`Walk::unread`]).
     pub unavailable: Vec<PathBuf>,
 }
 
@@ -606,6 +612,23 @@ pub async fn apply(
     Ok(())
 }
 
+/// Whether a movie that went by the identity `former` was looked up under another title than
+/// `identity` gives it: both name it by its files in the same folder, and the names say
+/// different titles. A movie that was its whole folder stays the movie it is.
+fn is_another_movie(former: &str, identity: &str) -> bool {
+    let (Some(former), Some(identity)) = (
+        former.strip_prefix("movie:").map(Path::new),
+        identity.strip_prefix("movie:").map(Path::new),
+    ) else {
+        return false;
+    };
+    let title = |path: &Path| {
+        let parsed = naming::parse_title(&file_name(path));
+        (parsed.title, parsed.year)
+    };
+    former.parent() == identity.parent() && title(former) != title(identity)
+}
+
 /// One title's writes in progress, and what they will add to the scan's report, its seen
 /// paths and its events once they are committed.
 struct Title {
@@ -637,7 +660,12 @@ impl Title {
         planned: &HashSet<&str>,
         item: ScannedItem<'_>,
     ) -> Result<i64, DbError> {
-        self.batch.follow_file(&item, paths, planned).await?;
+        let followed = self.batch.follow_file(&item, paths, planned).await?;
+        if let Some((id, former)) = followed
+            && is_another_movie(&former, item.identity)
+        {
+            self.batch.forget_metadata(id).await?;
+        }
         self.upsert(item).await
     }
 
@@ -713,8 +741,9 @@ impl Title {
 /// missing for more than [`MISSING_GRACE_DAYS`], then hides the titles without a file on disk
 /// and deletes the ones without a file row.
 ///
-/// Only files the scan looked for and didn't find are considered: under a folder that is
-/// unreachable (NFS share down, USB disk unplugged) or couldn't be read, nothing changes.
+/// Under a folder of the library that is unreachable (NFS share down, USB disk unplugged) or
+/// couldn't be read, nothing changes. Every other file the scan didn't find is gone, one
+/// under a folder that was taken out of the library too.
 pub async fn mark_missing(
     db: &Db,
     bus: &EventBus,
@@ -723,16 +752,16 @@ pub async fn mark_missing(
     now: i64,
     report: &mut ScanReport,
 ) -> Result<(), DbError> {
-    let under =
-        |roots: &[PathBuf], path: &str| roots.iter().any(|r| Path::new(path).starts_with(r));
+    let unknown = |path: &str| {
+        found
+            .unavailable
+            .iter()
+            .any(|folder| Path::new(path).starts_with(folder))
+    };
     let vanished: Vec<i64> = items::library_file_paths(db, library_id)
         .await?
         .into_iter()
-        .filter(|(_, path)| {
-            !found.seen.contains(path)
-                && under(&found.available, path)
-                && !under(&found.unavailable, path)
-        })
+        .filter(|(_, path)| !found.seen.contains(path) && !unknown(path))
         .map(|(id, _)| id)
         .collect();
     if !vanished.is_empty() {
@@ -800,6 +829,93 @@ mod tests {
         // Built with the platform's separator, like the scanner (`\` on Windows).
         let rocky = Path::new("/m/Collection").join("Rocky (1976)");
         assert_eq!(movies[2].identity, format!("movie:{}", rocky.display()));
+    }
+
+    /// `Part N` is a piece of a split movie only when the pieces are complete.
+    #[test]
+    fn part_numbers_are_pieces_or_part_of_the_title() {
+        /// A folder's files, and the title, year and number of files of each movie in it.
+        type Case<'a> = (&'a [&'a str], &'a [(&'a str, Option<i32>, usize)]);
+        let titles = |files: &[&str]| -> Vec<(String, Option<i32>, usize)> {
+            let files = files.iter().map(|f| file(f)).collect();
+            plan_movies(Path::new("/m"), files)
+                .into_iter()
+                .map(|m| (m.title, m.year, m.files.len()))
+                .collect()
+        };
+        let cases: &[Case] = &[
+            (
+                &[
+                    "/m/The Godfather.mkv",
+                    "/m/The Godfather Part 2.mkv",
+                    "/m/The Godfather Part 3.mkv",
+                ],
+                &[
+                    ("The Godfather", None, 1),
+                    ("The Godfather Part 2", None, 1),
+                    ("The Godfather Part 3", None, 1),
+                ],
+            ),
+            (
+                &[
+                    "/m/Trilogy/The.Godfather.mkv",
+                    "/m/Trilogy/The.Godfather.Part.2.mkv",
+                ],
+                &[
+                    ("The Godfather", None, 1),
+                    ("The Godfather Part 2", None, 1),
+                ],
+            ),
+            (
+                &["/m/Saw.mkv", "/m/Saw Part 1.mkv", "/m/Saw Part 2.mkv"],
+                &[
+                    ("Saw", None, 1),
+                    ("Saw Part 1", None, 1),
+                    ("Saw Part 2", None, 1),
+                ],
+            ),
+            (&["/m/Dune Part 2.mkv"], &[("Dune Part 2", None, 1)]),
+            (&["/m/Dune Part 1.mkv"], &[("Dune Part 1", None, 1)]),
+            (
+                &["/m/Harry Potter and the Deathly Hallows Part 2 (2011).mkv"],
+                &[("Harry Potter and the Deathly Hallows Part 2", Some(2011), 1)],
+            ),
+            (&["/m/Rampart 2.mkv"], &[("Rampart 2", None, 1)]),
+            (&["/m/ABCD 1.mkv"], &[("ABCD 1", None, 1)]),
+            (
+                &["/m/Movie (2000) - part1.mkv", "/m/Movie (2000) - part2.mkv"],
+                &[("Movie", Some(2000), 2)],
+            ),
+            (
+                &["/m/Movie (2000)/part1.mkv", "/m/Movie (2000)/part2.mkv"],
+                &[("Movie", Some(2000), 2)],
+            ),
+            (
+                &[
+                    "/m/movie_[pt1].mkv",
+                    "/m/movie_[pt2].mkv",
+                    "/m/movie_[pt3].mkv",
+                ],
+                &[("movie", None, 3)],
+            ),
+            (
+                &["/m/Movie (2000) - part1.mkv"],
+                &[("Movie", Some(2000), 1)],
+            ),
+            // Discs are always pieces.
+            (&["/m/Kill Bill cd1.mkv"], &[("Kill Bill", None, 1)]),
+            (
+                &["/m/Kill Bill (2003)/CD1.mkv", "/m/Kill Bill (2003)/CD2.mkv"],
+                &[("Kill Bill", Some(2003), 2)],
+            ),
+        ];
+        for (files, wanted) in cases {
+            let wanted: Vec<_> = wanted
+                .iter()
+                .map(|(title, year, n)| ((*title).to_owned(), *year, *n))
+                .collect();
+            assert_eq!(titles(files), wanted, "{files:?}");
+        }
     }
 
     #[test]
@@ -892,6 +1008,49 @@ mod tests {
             .map(|s| s.language.as_deref())
             .collect();
         assert_eq!(forced, vec![Some("ger")]);
+    }
+
+    /// Titles end in the words that mark extras, too. Only `-<word>` marks one, not in the
+    /// name of an episode, and only beside the video it belongs to.
+    #[test]
+    fn a_title_that_ends_like_an_extra_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let found = [
+            "The.Big.Short.2015.mkv",
+            "The.Big.Short.mkv",
+            "The_Interview.mkv",
+            "Interview.with.the.Vampire.1994.mkv",
+            "Deleted/Short.mkv",
+            "The-Interview/the-interview.mkv",
+            "Alien (1979)/Alien (1979).mkv",
+            "Show/Show.S01E05.The.Interview.mkv",
+            "Show/Show - S01E06 -Extra.mkv",
+            "Show/Show 1x07-Short.mkv",
+        ];
+        let skipped = [
+            "Alien (1979)/Alien (1979)-interview.mkv",
+            "Alien (1979)/Alien (1979)-scene.mkv",
+            "Alien (1979)/Alien (1979)-deleted.mkv",
+            "Alien (1979)/extra.mkv",
+            "Alien (1979)/Alien (1979)-short.mkv",
+            "Alien (1979)/Alien (1979)-trailer.mkv",
+            "Coming (2030)/Coming (2030)-trailer.mkv",
+            // The video they belong to isn't there.
+            "Brazil (1985)/Brazil (1985)-interview.mkv",
+            "Clue/Clue-deleted.mkv",
+        ];
+        for name in found.iter().chain(&skipped) {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        let walk = walk(root);
+        let mut wanted: Vec<PathBuf> = found.iter().map(|name| root.join(name)).collect();
+        wanted.sort();
+        let files: Vec<PathBuf> = walk.files.into_iter().map(|f| f.path).collect();
+        assert_eq!(files, wanted);
+        assert!(walk.errors.is_empty());
     }
 
     #[test]
@@ -1124,7 +1283,6 @@ mod tests {
                     apply(&db, &bus, library, &plan, &mut found.seen, report)
                         .await
                         .unwrap();
-                    found.available.push(root.into());
                 }
                 None => found.unavailable.push(root.into()),
             }

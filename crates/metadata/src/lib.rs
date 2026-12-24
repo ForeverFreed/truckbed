@@ -833,19 +833,40 @@ impl MetadataRefresher for MetadataService {
     }
 }
 
+/// After this many titles in a row for which TMDB couldn't be reached, a refresh stops: each
+/// of the others would wait out the timeout, too, and no library is scanned meanwhile.
+const MAX_UNREACHABLE: u32 = 3;
+
 impl MetadataService {
     async fn refresh_all(&self, item_ids: &[i64], progress: &truckbed_library::Progress) -> u64 {
         let mut failed = 0;
+        let mut unreachable = 0;
         let mut seasons = SeasonCache::default();
         for (n, id) in item_ids.iter().enumerate() {
             progress(n as u64);
-            if let Err(e) = self.refresh_in_batch(*id, &mut seasons).await {
-                tracing::warn!(item_id = id, "metadata refresh failed: {e}");
-                failed += 1;
-                if matches!(e, MetadataError::Tmdb(TmdbError::Unauthorized)) {
+            let Err(e) = self.refresh_in_batch(*id, &mut seasons).await else {
+                unreachable = 0;
+                continue;
+            };
+            tracing::warn!(item_id = id, "metadata refresh failed: {e}");
+            failed += 1;
+            let left = (item_ids.len() - n - 1) as u64;
+            match e {
+                MetadataError::Tmdb(TmdbError::Unauthorized) => {
                     tracing::error!("TMDB rejected the API key; skipping the rest of this refresh");
-                    return failed + (item_ids.len() - n - 1) as u64;
+                    return failed + left;
                 }
+                MetadataError::Tmdb(e) if e.is_unreachable() => {
+                    unreachable += 1;
+                    if unreachable == MAX_UNREACHABLE {
+                        tracing::error!(
+                            left,
+                            "TMDB can't be reached; the rest of this refresh waits for the next scan"
+                        );
+                        return failed + left;
+                    }
+                }
+                _ => unreachable = 0,
             }
         }
         progress(item_ids.len() as u64);
@@ -859,19 +880,18 @@ fn stem_of(path: &Path) -> Option<String> {
     path.file_stem().map(|s| s.to_string_lossy().into_owned())
 }
 
-/// Video files directly in `dir`. Blocking: reads the folder.
+/// The video files directly in `dir` that a scan takes for titles. Blocking: reads the folder.
 fn count_videos(dir: &Path) -> usize {
-    std::fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|e| {
-                    let p = e.path();
-                    naming::has_extension(&p, naming::VIDEO_EXTENSIONS) && !naming::is_ignored(&p)
-                })
-                .count()
-        })
-        .unwrap_or(0)
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut videos: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| naming::has_extension(p, naming::VIDEO_EXTENSIONS) && !naming::is_ignored(p))
+        .collect();
+    naming::main_videos(&mut videos, |path| path);
+    videos.len()
 }
 
 /// The first NFO named `<name>.nfo` in `dir`, parsed. Blocking: reads the folder and file.

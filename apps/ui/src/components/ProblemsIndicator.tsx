@@ -20,6 +20,7 @@ const KNOWN = [
   "ffmpeg_missing",
   "ffprobe_missing",
   "library_folder_missing",
+  "library_folders_overlap",
   "scan_failures",
   "library_titles_missing",
   "errors_logged",
@@ -40,6 +41,7 @@ const FIX: Record<Known, string> = {
   ffmpeg_missing: "/admin/transcoding",
   ffprobe_missing: "/admin/libraries",
   library_folder_missing: "/admin/libraries",
+  library_folders_overlap: "/admin/libraries",
   scan_failures: "/admin/logs?level=warn",
   library_titles_missing: "/admin/libraries",
   errors_logged: "/admin/logs?level=error",
@@ -85,6 +87,13 @@ function problemText(p: Problem, t: TFunction): string {
       return t("problems.ffprobe_missing", { path: v.path ?? "" });
     case "library_folder_missing":
       return t("problems.library_folder_missing", { library: v.library ?? "", path: v.path ?? "" });
+    case "library_folders_overlap":
+      return t("problems.library_folders_overlap", {
+        library: v.library ?? "",
+        path: v.path ?? "",
+        otherLibrary: v.otherLibrary ?? "",
+        otherPath: v.otherPath ?? "",
+      });
     case "scan_failures":
       return t("problems.scan_failures", { library: v.library ?? "", count: Number(v.count ?? 0) });
     case "library_titles_missing":

@@ -16,11 +16,25 @@ pub const DEFAULT_IMAGE_URL: &str = "https://image.tmdb.org/t/p";
 #[derive(Debug, thiserror::Error)]
 pub enum TmdbError {
     #[error("TMDB request failed: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
     #[error("TMDB rejected the API key (HTTP 401)")]
     Unauthorized,
     #[error("TMDB returned HTTP {0}")]
     Status(u16),
+}
+
+impl TmdbError {
+    /// Whether TMDB didn't answer at all: no connection, or none that lasted.
+    pub fn is_unreachable(&self) -> bool {
+        matches!(self, Self::Http(e) if !e.is_decode())
+    }
+}
+
+impl From<reqwest::Error> for TmdbError {
+    /// Without the URL, which holds a v3 key: errors are logged.
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(e.without_url())
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -185,6 +199,7 @@ impl TmdbClient {
     ) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(concat!("TruckBed/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()
             .expect("HTTP client");
@@ -421,6 +436,29 @@ mod tests {
         );
         assert!(best_match(&results, "Heat", Some(1950), fields).is_none());
         assert!(best_match::<MovieResult>(&[], "x", None, fields).is_none());
+    }
+
+    /// A v3 key is part of the URL, and errors end up in the log.
+    #[tokio::test]
+    async fn errors_do_not_name_the_key() {
+        const KEY: &str = "0123456789abcdef0123456789abcdef";
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::query_param("api_key", KEY))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_string("no JSON"))
+            .mount(&server)
+            .await;
+        // A port nothing listens on.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        for url in [server.uri(), format!("http://{closed}")] {
+            let client = TmdbClient::with_urls(KEY, "en-US", &url, &url);
+            let e = client.movie(1).await.unwrap_err();
+            assert!(matches!(e, TmdbError::Http(_)), "{e}");
+            let text = format!("{e} {e:?}");
+            assert!(!text.contains(KEY), "{text}");
+        }
     }
 
     #[test]

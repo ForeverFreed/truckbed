@@ -290,6 +290,137 @@ async fn season_details_are_fetched_once_per_refresh() {
     find(&f.db, f.shows, ItemKind::Episode, "Dulcinea (renamed)").await;
 }
 
+/// A refresh that fails changes nothing: the titles keep what they have, also when the next
+/// scan writes them again, and wait to be looked up until TMDB answers.
+#[tokio::test]
+async fn a_refresh_that_fails_keeps_the_titles() {
+    let server = mock_tmdb().await;
+    let f = fixture(&server).await;
+    f.manager.scan(f.shows, false).await.unwrap();
+    let before = items::list_by_kind(&f.db, f.shows, ItemKind::Episode)
+        .await
+        .unwrap();
+    assert_eq!(before[0].title, "Dulcinea");
+    let first = before[0].id;
+    let season = before[0].parent_id.unwrap();
+
+    server.reset().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    // All of the library, then one season on its own.
+    let report = f.manager.scan(f.shows, true).await.unwrap();
+    assert_eq!(report.failed, 4);
+    let unchanged = async || {
+        let titles = items::list_by_kind(&f.db, f.shows, ItemKind::Episode)
+            .await
+            .unwrap();
+        let names = |list: &[items::Item]| -> Vec<(String, String)> {
+            list.iter()
+                .map(|i| (i.title.clone(), i.sort_title.clone()))
+                .collect()
+        };
+        assert_eq!(names(&titles), names(&before));
+    };
+    unchanged().await;
+    let report = f.manager.scan(f.shows, false).await.unwrap();
+    assert_eq!(report.failed, 4, "still waiting, so tried again");
+    unchanged().await;
+    let ids = items::clear_metadata_refreshed(&f.db, season, true)
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 3);
+    f.manager.scan(f.shows, false).await.unwrap();
+    unchanged().await;
+
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/3/tv/63639/season/1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "name": "Season 1",
+            "episodes": [{"episode_number": 1, "name": "Dulcinea (renamed)"}]
+        })))
+        .mount(&server)
+        .await;
+    let report = f.manager.scan(f.shows, false).await.unwrap();
+    assert_eq!(report.failed, 0);
+    let renamed = items::get(&f.db, first).await.unwrap().unwrap();
+    assert_eq!(renamed.title, "Dulcinea (renamed)");
+    assert!(
+        items::needing_metadata(&f.db, f.shows)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// When TMDB can't be reached, a refresh stops after a few titles instead of waiting out the
+/// timeout for each. The titles count as failed and stay waiting; one failure alone doesn't
+/// stop it.
+#[tokio::test]
+async fn a_refresh_stops_when_tmdb_cannot_be_reached() {
+    // Hangs up on every connection, and counts them.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let connections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = connections.clone();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+    let db = Db::in_memory().await.unwrap();
+    let lib = libraries::create(&db, "M", LibraryKind::Movies, &[])
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for n in 0..20 {
+        let item = items::ScannedItem {
+            library_id: lib,
+            parent_id: None,
+            kind: ItemKind::Movie,
+            identity: &format!("m:{n}"),
+            title: "Heat",
+            year: Some(1995),
+            index_number: None,
+            index_number_end: None,
+            path: None,
+        };
+        ids.push(items::upsert_scanned(&db, &item).await.unwrap().0);
+    }
+    let service = |api: &str| {
+        let options = MetadataOptions {
+            images_dir: std::env::temp_dir(),
+            download_images: false,
+            language: "en-US".into(),
+        };
+        let tmdb = TmdbClient::with_urls("k", "en-US", api, api);
+        MetadataService::new(db.clone(), EventBus::default(), Some(tmdb), options)
+    };
+    let failed = service(&url).refresh(&ids, &|_| {}).await;
+    assert_eq!(failed, 20);
+    assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 3);
+    let waiting = async || items::needing_metadata(&db, lib).await.unwrap().len();
+    assert_eq!(waiting().await, 20);
+
+    // TMDB answers, with an error for some titles: those fail alone.
+    let server = mock_tmdb().await;
+    Mock::given(method("GET"))
+        .and(path("/3/search/movie"))
+        .respond_with(ResponseTemplate::new(500))
+        .up_to_n_times(5)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let failed = service(&format!("{}/3", server.uri()))
+        .refresh(&ids, &|_| {})
+        .await;
+    assert_eq!(failed, 5);
+    assert_eq!(waiting().await, 5);
+}
+
 #[test]
 fn average_color_of_an_image() {
     let dir = tempfile::tempdir().unwrap();
