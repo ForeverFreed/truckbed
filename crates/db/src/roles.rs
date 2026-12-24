@@ -550,11 +550,14 @@ pub async fn update(db: &Db, id: i64, update: &RoleUpdate, cap: Permissions) -> 
         .await?;
     }
     if full_library_access(existing.builtin()?, permissions) {
-        // Its users see every library, so a list of their own has nothing to add.
-        sqlx::query("UPDATE users SET library_access = 'role' WHERE role_id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        // Its users see every library, so a list of their own has nothing to add. The same
+        // for the accounts its invites make, which would be refused with one.
+        for sql in [
+            "UPDATE users SET library_access = 'role' WHERE role_id = ?",
+            "UPDATE invites SET library_access = 'role' WHERE role_id = ?",
+        ] {
+            sqlx::query(sql).bind(id).execute(&mut *tx).await?;
+        }
     }
     tx.commit().await?;
     Ok(true)

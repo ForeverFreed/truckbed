@@ -1388,3 +1388,63 @@ async fn client_names_are_trimmed_and_cut() {
         "quick connect"
     );
 }
+
+/// An invite keeps working when the server changes after it was made: a library of its list
+/// that is deleted leaves the list, and a role that got full library access gives it.
+#[tokio::test]
+async fn an_invite_outlives_changes_to_its_libraries_and_role() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    let mut libraries = Vec::new();
+    for name in ["Films", "Shows"] {
+        let (id, _) = crate::common::movie(&h, name).await;
+        libraries.push(id);
+    }
+    let role = crate::common::role(&h, &admin, json!({"name": "Friends"})).await;
+    let invite = async |access: &str| {
+        h.post(
+            "/api/v1/invites",
+            Some(&admin),
+            json!({"roleId": role, "libraryAccess": access, "libraryIds": libraries, "maxUses": 5}),
+        )
+        .await
+        .json_at(StatusCode::CREATED)["token"]
+            .clone()
+    };
+    let own = invite("own").await;
+    let plus = invite("role_plus").await;
+    let signup = async |name: &str, token: &Value| {
+        let r = h
+            .post(
+                "/api/v1/auth/signup",
+                None,
+                json!({"username": name, "password": "user-password", "inviteToken": token}),
+            )
+            .await;
+        r.json_at(StatusCode::CREATED)["user"].clone()
+    };
+
+    let r = h
+        .delete(&format!("/api/v1/libraries/{}", libraries[0]), Some(&admin))
+        .await;
+    assert!(r.status.is_success(), "{}", r.text());
+    let sam = signup("sam", &own).await;
+    assert_eq!(sam["allLibraries"], false);
+    assert_eq!(sam["libraryIds"], json!([libraries[1]]));
+    let invites = h.get("/api/v1/invites", Some(&admin)).await.json_ok();
+    assert_eq!(invites[1]["ownLibraryIds"], json!([libraries[1]]));
+
+    let r = h
+        .patch(
+            &format!("/api/v1/roles/{role}"),
+            Some(&admin),
+            json!({"permissions": ["manage_libraries"]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    for (name, token) in [("riley", &own), ("kim", &plus)] {
+        let user = signup(name, token).await;
+        assert_eq!(user["allLibraries"], true, "{name}");
+        assert_eq!(user["libraryAccess"], "role", "{name}");
+    }
+}

@@ -21,7 +21,7 @@ pub struct Invite {
     pub role_id: i64,
     /// Where its accounts' libraries come from.
     pub library_access: LibraryAccess,
-    /// The library list its accounts get as their own.
+    /// The library list its accounts get as their own. A deleted library leaves it.
     pub library_ids: Vec<i64>,
     pub max_uses: i64,
     pub uses: i64,
@@ -56,6 +56,7 @@ struct InviteRow {
     note: String,
     role_id: i64,
     library_access: String,
+    /// A JSON array.
     library_ids: String,
     max_uses: i64,
     uses: i64,
@@ -74,7 +75,8 @@ impl TryFrom<InviteRow> for Invite {
             note: r.note,
             role_id: r.role_id,
             library_access: parse_enum(&r.library_access)?,
-            library_ids: serde_json::from_str(&r.library_ids).unwrap_or_default(),
+            library_ids: serde_json::from_str(&r.library_ids)
+                .map_err(|e| DbError::Corrupt(format!("invite {}'s libraries: {e}", r.id)))?,
             max_uses: r.max_uses,
             uses: r.uses,
             created_at: r.created_at,
@@ -83,7 +85,10 @@ impl TryFrom<InviteRow> for Invite {
     }
 }
 
-const INVITE_COLUMNS: &str = "id, created_by, email, note, role_id, library_access, library_ids,
+const INVITE_COLUMNS: &str = "id, created_by, email, note, role_id, library_access,
+    (SELECT json_group_array(library_id) FROM
+        (SELECT library_id FROM invite_library_access
+         WHERE invite_id = invites.id ORDER BY library_id)) AS library_ids,
     max_uses, uses, created_at, expires_at";
 
 /// Creates an invite for someone whose role holds `cap`. Refused when the invite's role
@@ -104,10 +109,10 @@ pub async fn create_invite(db: &Db, new: &NewInvite<'_>, cap: Permissions) -> Re
         return Err(Refusal::FullAccessRole.into());
     }
     roles::check_libraries(&mut tx, new.library_ids).await?;
-    let id = sqlx::query_scalar(
+    let id: i64 = sqlx::query_scalar(
         "INSERT INTO invites (token_hash, created_by, email, note, role_id, library_access,
-             library_ids, max_uses, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             max_uses, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(new.token_hash)
     .bind(new.created_by)
@@ -115,12 +120,20 @@ pub async fn create_invite(db: &Db, new: &NewInvite<'_>, cap: Permissions) -> Re
     .bind(new.note)
     .bind(role.id)
     .bind(new.library_access.as_str())
-    .bind(serde_json::to_string(new.library_ids).unwrap_or_else(|_| "[]".into()))
     .bind(new.max_uses)
     .bind(now_ms())
     .bind(new.expires_at)
     .fetch_one(&mut *tx)
     .await?;
+    for library_id in new.library_ids {
+        sqlx::query(
+            "INSERT OR IGNORE INTO invite_library_access (invite_id, library_id) VALUES (?, ?)",
+        )
+        .bind(id)
+        .bind(library_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(id)
 }
@@ -559,6 +572,58 @@ mod tests {
     async fn use_once(db: &Db, id: i64) -> bool {
         let mut conn = db.pool().acquire().await.unwrap();
         use_invite(&mut conn, id).await.unwrap()
+    }
+
+    /// The migration that gives invites library rows (0026) keeps the libraries that exist,
+    /// and repairs invites into a role that always sees every library.
+    #[tokio::test]
+    async fn invites_from_before_library_rows_keep_their_libraries() {
+        let options = "sqlite::memory:"
+            .parse::<sqlx::sqlite::SqliteConnectOptions>()
+            .unwrap()
+            .foreign_keys(true);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        let before = sqlx::migrate::Migrator {
+            migrations: crate::MIGRATOR
+                .iter()
+                .filter(|m| m.version < 26)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into(),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        before.run(&pool).await.unwrap();
+        for statement in [
+            "INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES
+                (2, 'Shows', 'shows', 1, 1), (3, 'Kids', 'movies', 1, 1)",
+            "INSERT INTO roles (id, name, manage_libraries, created_at, updated_at)
+             VALUES (9, 'Curators', 1, 1, 1)",
+            "INSERT INTO invites (id, token_hash, role_id, library_access, library_ids, created_at, expires_at)
+             SELECT 1, x'0a', id, 'own', '[3,1,2,3]', 1, 9999999999999 FROM roles WHERE builtin = 'default'",
+            "INSERT INTO invites (id, token_hash, role_id, library_access, library_ids, created_at, expires_at)
+             VALUES (2, x'0b', 9, 'role_plus', '[2]', 1, 9999999999999), (3, x'0c', 9, 'role', 'x', 1, 1)",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+        crate::MIGRATOR.run(&pool).await.unwrap();
+        let db = Db { pool };
+        let invites = list_invites(&db).await.unwrap();
+        let access: Vec<_> = invites
+            .iter()
+            .map(|i| (i.id, i.library_access, i.library_ids.clone()))
+            .collect();
+        assert_eq!(
+            access,
+            [
+                (3, LibraryAccess::Role, vec![]),
+                (2, LibraryAccess::Role, vec![2]),
+                (1, LibraryAccess::Own, vec![2, 3]),
+            ]
+        );
     }
 
     #[tokio::test]
