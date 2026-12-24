@@ -1156,6 +1156,92 @@ async fn deleting_manager(dir: &Path, rendition_idle: Duration) -> TranscodeMana
     .unwrap()
 }
 
+/// An ffmpeg that dies after 4 s of video each of its first `times` runs, written to `dir`.
+#[cfg(unix)]
+fn dying_ffmpeg(dir: &Path, times: u32) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("dying-ffmpeg");
+    let runs = dir.join("runs");
+    let script = format!(
+        "#!/bin/bash\n\
+         echo run >> {runs}\n\
+         [ $(wc -l < {runs}) -gt {times} ] && exec ffmpeg \"$@\"\n\
+         ffmpeg \"${{@:1:$#-1}}\" -t 4 \"${{@: -1}}\"\n\
+         echo 'Error while decoding: Input/output error' >&2\n\
+         exit 1\n",
+        runs = runs.display()
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// An ffmpeg that fails in the middle of a video is started again where the player is, with
+/// the segments on the same timeline; one that keeps failing ends the conversion.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn a_failure_after_the_first_segment_is_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, streams, keyframes) = probe(&long_clip(dir.path())).await;
+    for (mode, force_transcode) in [(PlayMode::Transcode, true), (PlayMode::Remux, false)] {
+        for (times, survives) in [(2, true), (100, false)] {
+            let what = format!("{mode:?}, {times} failures");
+            let bin = tempfile::tempdir().unwrap();
+            let m = TranscodeManager::start(
+                TranscodeConfig {
+                    ffmpeg_path: dying_ffmpeg(bin.path(), times).display().to_string(),
+                    work_dir: dir.path().join("transcodes"),
+                    segment_secs: 2,
+                    segment_wait: SEGMENT_WAIT,
+                    ..Default::default()
+                },
+                software(),
+            )
+            .await
+            .unwrap();
+            let failures = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = failures.clone();
+            m.on_failure(Arc::new(move |f| seen.lock().unwrap().push(f.error)));
+            let req = Request {
+                has_keyframes: true,
+                force_transcode,
+                ..Default::default()
+            };
+            let caps = ClientCapabilities::default();
+            let d = decision::decide(&file, &streams, &caps, &req).unwrap();
+            assert_eq!(d.mode, mode);
+            let s = m
+                .create(spec(&file, &streams, keyframes.clone(), d))
+                .await
+                .unwrap();
+            let r = s.top().clone();
+            let init = r.init_segment().await.unwrap();
+            // Each run that dies leaves two segments (a copy may write a third).
+            let mut end = None;
+            for i in 0..14 {
+                match r.segment(i).await {
+                    Ok(segment) => assert_tracks_aligned(&init, &segment, r.plan.start_ms(i)),
+                    Err(e) => {
+                        end = Some((i, e.to_string()));
+                        break;
+                    }
+                }
+            }
+            let failures = failures.lock().unwrap().clone();
+            if survives {
+                assert_eq!((end, failures.len()), (None, 0), "{what}");
+            } else {
+                let (at, error) = end.unwrap_or_else(|| panic!("{what}: never fails"));
+                assert!((6..=12).contains(&at), "{what}: three runs, then {at}");
+                assert!(error.contains("Input/output error"), "{what}: {error}");
+                assert_eq!(failures.len(), 1, "{what}: told once: {failures:?}");
+            }
+            m.stop_all().await;
+        }
+    }
+}
+
 /// The segments in a rendition's folder, by index.
 fn segments_on_disk(dir: &Path) -> Vec<usize> {
     let mut found: Vec<usize> = std::fs::read_dir(dir)

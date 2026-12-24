@@ -231,6 +231,8 @@ struct Job {
     paused: bool,
     ever_paused: bool,
     exited: bool,
+    /// It failed, and [`Rendition::retry`] will start another at the segment last asked for.
+    retrying: bool,
     started: Instant,
     /// The job's place among the session's encoders (video encodes only), given back when
     /// the job ends.
@@ -260,6 +262,25 @@ impl Job {
         if let Some(kill) = self.kill.take() {
             let _ = kill.send(());
         }
+    }
+}
+
+/// How long after a failure in the middle of a video ffmpeg is started again: the first time,
+/// and the second within [`RETRY_WINDOW`]. Another failure in that time ends the rendition.
+const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
+const RETRY_WINDOW: Duration = Duration::from_secs(60);
+
+/// When a rendition's ffmpeg failed lately.
+#[derive(Default)]
+struct Failures(VecDeque<Instant>);
+
+impl Failures {
+    /// Notes a failure at `now`, and says after how long to try again, if at all.
+    fn retry_after(&mut self, now: Instant) -> Option<Duration> {
+        self.0.retain(|at| now.duration_since(*at) < RETRY_WINDOW);
+        let delay = RETRY_AFTER.get(self.0.len()).copied()?;
+        self.0.push_back(now);
+        Some(delay)
     }
 }
 
@@ -294,6 +315,7 @@ struct State {
     tracks: Option<Vec<Track>>,
     requested: usize,
     error: Option<String>,
+    failures: Failures,
     /// The latest job's speed, as ffmpeg last reported it.
     speed: Option<f64>,
 }
@@ -559,7 +581,7 @@ impl Rendition {
                 let reachable = st
                     .job
                     .as_ref()
-                    .is_some_and(|j| j.will_reach(&self.plan, index));
+                    .is_some_and(|j| j.retrying || j.will_reach(&self.plan, index));
                 if reachable || restarted {
                     self.throttle(&mut st);
                 } else {
@@ -664,6 +686,7 @@ impl Rendition {
             paused: false,
             ever_paused: false,
             exited: false,
+            retrying: false,
             started: Instant::now(),
             encoder: encoder_guard,
         });
@@ -754,6 +777,7 @@ impl Rendition {
         }
         let mut st = self.state.lock().await;
         let current = st.job.as_ref().is_some_and(|j| j.id == job_id);
+        let mut retry = None;
         if current {
             if let Some(job) = st.job.as_mut() {
                 job.exited = true;
@@ -802,18 +826,32 @@ impl Rendition {
                         }
                     }
                     None => {
-                        self.failure.report(&last);
-                        st.error = Some(last);
+                        // The encoder worked before: a driver reset or a read error on a
+                        // network share can be over in a moment.
+                        retry = (st.tracks.is_some())
+                            .then(|| st.failures.retry_after(Instant::now()))
+                            .flatten();
+                        if retry.is_none() {
+                            self.failure.report(&last);
+                            st.error = Some(last);
+                        }
                     }
                 }
             }
         }
-        // A finished encoder gives its place back (a restarted job has its own).
+        // A finished encoder gives its place back (a restarted job has its own); one that is
+        // tried again keeps it until then.
         if let Some(job) = st.job.as_mut().filter(|j| j.id == job_id && j.exited) {
-            job.encoder = None;
+            job.retrying = retry.is_some();
+            if retry.is_none() {
+                job.encoder = None;
+            }
         }
         drop(st);
         self.changed.notify_waiters();
+        if let Some(delay) = retry {
+            self.retry(job_id, delay).await;
+        }
         // Partial output of a killed job.
         if killed {
             let prefix = format!("job{job_id}");
@@ -825,6 +863,34 @@ impl Rendition {
                 }
             }
         }
+    }
+
+    /// Starts the encoder again `delay` after job `job_id` failed, at the segment last asked
+    /// for. Does nothing when another job has taken over or the session stopped this one, and
+    /// when that segment is there: the next missing one that is asked for starts the encoder.
+    async fn retry(self: &Arc<Self>, job_id: u32, delay: Duration) {
+        tokio::time::sleep(delay).await;
+        let mut st = self.state.lock().await;
+        let at = st.requested;
+        let wanted = !st.ready.contains(&at);
+        let Some(job) = st.job.as_mut().filter(|j| j.id == job_id) else {
+            return;
+        };
+        job.retrying = false;
+        if !wanted {
+            job.encoder = None;
+            return;
+        }
+        tracing::info!(session = %self.session_id, rendition = %self.id, index = at, "starting ffmpeg again after a failure");
+        if let Err(e) = self.start_job(&mut st, at) {
+            if let Some(job) = st.job.as_mut() {
+                job.encoder = None;
+            }
+            self.failure.report(&e.to_string());
+            st.error = Some(e.to_string());
+        }
+        drop(st);
+        self.changed.notify_waiters();
     }
 
     /// Deletes the segments outside the kept range ([`outside_kept_range`]). After a request
@@ -1691,9 +1757,23 @@ mod tests {
             paused: false,
             ever_paused: false,
             exited: false,
+            retrying: false,
             started: Instant::now(),
             encoder: None,
         }
+    }
+
+    #[test]
+    fn failures_are_retried_twice_a_minute() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut failures = Failures::default();
+        assert_eq!(failures.retry_after(at(0)), Some(RETRY_AFTER[0]));
+        assert_eq!(failures.retry_after(at(10)), Some(RETRY_AFTER[1]));
+        assert_eq!(failures.retry_after(at(59)), None);
+        // The first is a minute old: one more try.
+        assert_eq!(failures.retry_after(at(61)), Some(RETRY_AFTER[1]));
+        assert_eq!(failures.retry_after(at(200)), Some(RETRY_AFTER[0]));
     }
 
     #[test]
