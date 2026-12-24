@@ -684,6 +684,35 @@ async fn events_outlast_a_restart_and_an_update() {
     assert_eq!(kinds(&expected).await, expected);
 }
 
+/// An upstream that never answers is an error the plugin gets in time to end its call: it
+/// doesn't run out of time, which would count as a crash.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_slow_upstream_is_not_a_crash() {
+    let server = HeldServer::start().await;
+    let f = fixture(Limits {
+        task: Duration::from_secs(2),
+        ..Limits::default()
+    })
+    .await;
+    (f.settings.lock().unwrap()).insert("url".into(), Value::String(server.url.clone()));
+    f.host.install(plugin("probe")).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    f.host.run_task("probe", "counter").await.unwrap();
+
+    let (task, call) = tokio::join!(
+        within("the task to end", f.host.run_task("probe", "fetch")),
+        server.asked()
+    );
+    assert!(
+        matches!(&task, Err(PluginError::Call(CallError::Plugin(m))) if m == "the request timed out"),
+        "{task:?}"
+    );
+    call.hung_up().await;
+    f.host.run_task("probe", "counter").await.unwrap();
+    assert_eq!(stored(&f, "counter").await.as_deref(), Some("2"));
+}
+
 /// A caller that goes away in the middle of a call doesn't leave a sandbox behind that fails
 /// the next one.
 #[tokio::test]
@@ -917,6 +946,15 @@ async fn misbehaving_plugins_are_stopped() {
         "{err}"
     );
     // The crashed sandbox was replaced: memory starts over.
+    f.host.run_task("probe", "counter").await.unwrap();
+    assert_eq!(stored(&f, "counter").await.as_deref(), Some("1"));
+
+    // Waiting in the host counts like computing.
+    let err = within("the sleep to be cut off", f.host.run_task("probe", "sleep")).await;
+    assert!(
+        matches!(&err, Err(PluginError::Call(CallError::Trap(m))) if m.contains("out of time")),
+        "{err:?}"
+    );
     f.host.run_task("probe", "counter").await.unwrap();
     assert_eq!(stored(&f, "counter").await.as_deref(), Some("1"));
 

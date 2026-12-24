@@ -77,6 +77,11 @@ impl Plugin for Probe {
             "spin" => loop {
                 std::hint::spin_loop();
             },
+            // Waits in the host: no wasm runs meanwhile.
+            "sleep" => {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+                Ok(())
+            }
             "alloc" => {
                 let mut blocks = Vec::new();
                 loop {

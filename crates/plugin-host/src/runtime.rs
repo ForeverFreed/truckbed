@@ -7,8 +7,9 @@
 //! are looked up one by one and may be missing.
 //!
 //! Every plugin instance gets its own store with a memory cap, and every call into it a
-//! time budget (epoch interruption), so a plugin that loops or allocates forever traps
-//! instead of taking the server down. Running wasm yields to the async runtime at every
+//! time budget, so a plugin that loops, waits or allocates forever traps instead of taking
+//! the server down. Epoch interruption ends wasm that runs past the budget; a plugin that
+//! waits in the host (a timer, a request) is ended by a timer around the call ([`until`]). Running wasm yields to the async runtime at every
 //! epoch tick, so a plugin that computes for a long time doesn't hold one of the server's
 //! threads (and the tasks queued on it) for the whole budget. A trapped instance is thrown
 //! away; the next call starts a fresh one.
@@ -52,8 +53,13 @@ const TICK: Duration = Duration::from_millis(10);
 pub const MAX_KEY_BYTES: usize = 256;
 pub const MAX_VALUE_BYTES: usize = 1 << 20;
 pub const MAX_KEYS: i64 = 10_000;
-/// HTTP limits.
+/// HTTP limits. A plugin's request gets this long, but always ends [`ANSWER_TIME`] before the
+/// call that makes it.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+/// What a call keeps of its budget after its last request (at most an eighth of it), so a
+/// plugin whose upstream is slow gets that request's error and can still answer, instead of
+/// running out of time, which counts as a crash.
+const ANSWER_TIME: Duration = Duration::from_secs(5);
 const MAX_RESPONSE_BYTES: usize = 16 << 20;
 const MAX_REDIRECTS: usize = 5;
 
@@ -62,7 +68,8 @@ pub struct Limits {
     /// What one plugin instance may allocate: all of its linear memories and tables
     /// together.
     pub memory_bytes: usize,
-    /// Time budget per call: reading the manifest, an event, a metadata lookup, a task.
+    /// Time budget per call, on the clock (waiting counts): reading the manifest, an event, a
+    /// metadata lookup, a task.
     pub manifest: Duration,
     pub event: Duration,
     pub lookup: Duration,
@@ -90,8 +97,8 @@ impl Default for Limits {
             event: Duration::from_secs(60),
             lookup: Duration::from_secs(60),
             task: Duration::from_secs(10 * 60),
-            // Above `HTTP_TIMEOUT`: a route that waits on a server that never answers gets
-            // the fetch's error and can still answer, instead of running out of time.
+            // Like the others above `HTTP_TIMEOUT` and `ANSWER_TIME` together, so one request
+            // gets all of its time.
             route: Duration::from_secs(45),
             route_wait: Duration::from_secs(10),
             lookup_retry: Duration::from_secs(24 * 3600),
@@ -180,12 +187,15 @@ impl Runtime {
             .allow_udp(false)
             .allow_ip_name_lookup(false)
             .build();
+        let deadline = Instant::now() + self.limits.manifest;
         let state = State {
             wasi,
             table: ResourceTable::new(),
             limits: InstanceLimiter::new(self.limits.memory_bytes),
             ctx,
-            deadline: Instant::now() + self.limits.manifest,
+            deadline,
+            // Nothing is asked while it starts.
+            requests_until: deadline,
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
@@ -205,7 +215,7 @@ impl Runtime {
         let metadata_exports = metadata::GuestIndices::new(&pre).map_err(failed)?;
         // Added in 1.1: a plugin built against 1.0 doesn't have it.
         let routes_exports = routes::GuestIndices::new(&pre).ok();
-        let instance: Instance = match pre.instantiate_async(&mut store).await {
+        let instance: Instance = match until(deadline, pre.instantiate_async(&mut store)).await {
             Ok(instance) => instance,
             Err(e) => return Err(trap(e, &store.data().limits)),
         };
@@ -323,7 +333,7 @@ impl PluginContext {
         read_body(response, max_bytes).await
     }
 
-    async fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+    async fn fetch(&self, request: HttpRequest, timeout: Duration) -> Result<HttpResponse, String> {
         let url = self.check_url(&request.url)?;
         let method = match request.method.to_ascii_uppercase().as_str() {
             m @ ("GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD") => {
@@ -331,7 +341,7 @@ impl PluginContext {
             }
             other => return Err(format!("method `{other}` isn't allowed")),
         };
-        let mut builder = self.http()?.request(method, url);
+        let mut builder = self.http()?.request(method, url).timeout(timeout);
         for (name, value) in &request.headers {
             builder = builder.header(name, value);
         }
@@ -378,6 +388,8 @@ pub(crate) struct State {
     ctx: Arc<PluginContext>,
     /// When the current call runs out of time.
     deadline: Instant,
+    /// When the current call's HTTP requests do.
+    requests_until: Instant,
 }
 
 /// Holds one plugin instance to its memory budget. A component can have several linear
@@ -496,7 +508,13 @@ impl host::Host for State {
         if self.ctx.capabilities.network.is_empty() {
             return Err("this plugin may not use the network".into());
         }
-        self.ctx.fetch(request).await
+        let left = self
+            .requests_until
+            .saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("this call has no time left for a request".into());
+        }
+        self.ctx.fetch(request, left.min(HTTP_TIMEOUT)).await
     }
 
     async fn storage_get(&mut self, key: String) -> Option<Vec<u8>> {
@@ -563,11 +581,15 @@ pub struct Sandbox {
 }
 
 impl Sandbox {
-    fn budget(&mut self, budget: Duration) {
+    /// Starts a call's time budget. Returns when it's over.
+    fn budget(&mut self, budget: Duration) -> Instant {
+        let deadline = Instant::now() + budget;
         let state = self.store.data_mut();
-        state.deadline = Instant::now() + budget;
+        state.deadline = deadline;
+        state.requests_until = deadline - ANSWER_TIME.min(budget / 8);
         state.limits.out_of_memory = false;
         self.store.set_epoch_deadline(1);
+        deadline
     }
 
     fn trap(&self, error: wasmtime::Error) -> CallError {
@@ -575,35 +597,34 @@ impl Sandbox {
     }
 
     pub async fn manifest(&mut self) -> Result<String, CallError> {
-        self.budget(self.runtime.limits.manifest);
-        self.plugin
-            .call_manifest(&mut self.store)
+        let deadline = self.budget(self.runtime.limits.manifest);
+        until(deadline, self.plugin.call_manifest(&mut self.store))
             .await
             .map_err(|e| self.trap(e))
     }
 
     pub async fn on_event(&mut self, kind: &str, payload: &str) -> Result<(), CallError> {
-        self.budget(self.runtime.limits.event);
-        self.plugin
-            .call_on_event(&mut self.store, kind, payload)
-            .await
-            .map_err(|e| self.trap(e))?
-            .map_err(CallError::Plugin)
+        let deadline = self.budget(self.runtime.limits.event);
+        until(
+            deadline,
+            self.plugin.call_on_event(&mut self.store, kind, payload),
+        )
+        .await
+        .map_err(|e| self.trap(e))?
+        .map_err(CallError::Plugin)
     }
 
     pub async fn run_task(&mut self, name: &str) -> Result<(), CallError> {
-        self.budget(self.runtime.limits.task);
-        self.plugin
-            .call_run_task(&mut self.store, name)
+        let deadline = self.budget(self.runtime.limits.task);
+        until(deadline, self.plugin.call_run_task(&mut self.store, name))
             .await
             .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
 
     pub async fn lookup(&mut self, query: &LookupQuery) -> Result<Option<ItemMetadata>, CallError> {
-        self.budget(self.runtime.limits.lookup);
-        self.metadata
-            .call_lookup(&mut self.store, query)
+        let deadline = self.budget(self.runtime.limits.lookup);
+        until(deadline, self.metadata.call_lookup(&mut self.store, query))
             .await
             .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
@@ -616,18 +637,29 @@ impl Sandbox {
 
     /// Answers an HTTP request (`routes` export).
     pub async fn handle(&mut self, request: &RouteRequest) -> Result<RouteResponse, CallError> {
-        self.budget(self.runtime.limits.route);
+        let deadline = self.budget(self.runtime.limits.route);
         let Some(routes) = &self.routes else {
             return Err(CallError::Plugin(
                 "the plugin doesn't answer HTTP requests (built for interface 1.0)".into(),
             ));
         };
-        routes
-            .call_handle(&mut self.store, request)
+        until(deadline, routes.call_handle(&mut self.store, request))
             .await
             .map_err(|e| self.trap(e))?
             .map_err(CallError::Plugin)
     }
+}
+
+/// Waits for a call into an instance, at most until `deadline`: then it fails like wasm that
+/// is interrupted. The epoch can't do that for a plugin that waits in the host, since no wasm
+/// runs then. The instance can't be entered again afterwards.
+async fn until<T>(
+    deadline: Instant,
+    call: impl Future<Output = wasmtime::Result<T>>,
+) -> wasmtime::Result<T> {
+    tokio::time::timeout_at(deadline.into(), call)
+        .await
+        .unwrap_or_else(|_| Err(wasmtime::Trap::Interrupt.into()))
 }
 
 /// What a failed call into the instance means, for the admin.
@@ -734,6 +766,16 @@ mod tests {
         assert!(limiter.table_growing(0, fits, None).unwrap());
         assert!(limiter.table_growing(fits, 2 * fits, None).is_err());
         assert!(limiter.table_growing(0, usize::MAX, None).is_err());
+    }
+
+    #[test]
+    fn every_budget_has_room_for_a_whole_request() {
+        let limits = Limits::default();
+        // Reading the manifest isn't listed: it may not use the network.
+        for budget in [limits.event, limits.lookup, limits.task, limits.route] {
+            let for_requests = budget - ANSWER_TIME.min(budget / 8);
+            assert!(for_requests >= HTTP_TIMEOUT, "{budget:?}");
+        }
     }
 
     #[test]
