@@ -10,8 +10,9 @@ import { Artwork } from "@/components/Artwork";
 import { Button, IconButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { MediaCard, ProgressBar, progressOf } from "@/components/MediaCard";
-import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/Menu";
+import { Menu, MenuItem, MenuLabel, MenuNote, MenuSeparator } from "@/components/Menu";
 import { Page } from "@/components/Page";
+import { PlayLink, usePlayOff } from "@/components/PlayLink";
 import { Row, RowItem, rowWidth } from "@/components/Row";
 import { Delayed, Skeleton, SkeletonText } from "@/components/Skeleton";
 import { ErrorState, NotFound } from "@/components/States";
@@ -186,6 +187,7 @@ function SimilarRow({ item }: { item: ItemDetail }) {
 function PlayButtons({ item }: { item: ItemDetail }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const playOff = usePlayOff();
   const best = bestVersion(item.files);
   const [chosen, setChosen] = useState<number | null>(null);
   const file: MediaFile | undefined = item.files.find((f) => f.id === chosen) ?? best;
@@ -201,17 +203,18 @@ function PlayButtons({ item }: { item: ItemDetail }) {
   return (
     <div className={s.split}>
       <Button asChild variant="primary" size="lg" className={more ? s.splitMain : undefined}>
-        <Link to={url(resumeMs === 0)} data-nav-entry="">
+        <PlayLink to={url(resumeMs === 0)} data-nav-entry="">
           <Icon icon={Play} size="lg" />
           {resumeMs > 0 ? t("item.resumeFrom", { time: formatClock(resumeMs) }) : t("item.play")}
-        </Link>
+        </PlayLink>
       </Button>
       {more && (
         <Menu
           label={t("item.playOptions")}
           trigger={<IconButton icon={ChevronDown} label={t("item.playOptions")} variant="primary" size="lg" className={s.splitMore} />}
         >
-          {resumeMs > 0 && <MenuItem onSelect={() => void navigate(url(true))}>{t("item.fromBeginning")}</MenuItem>}
+          {resumeMs > 0 && playOff && <MenuNote>{playOff}</MenuNote>}
+          {resumeMs > 0 && <MenuItem disabled={Boolean(playOff)} onSelect={() => void navigate(url(true))}>{t("item.fromBeginning")}</MenuItem>}
           {item.files.length > 1 && (
             <>
               {resumeMs > 0 && <MenuSeparator />}
@@ -371,10 +374,10 @@ function SeriesView({ item }: { item: ItemDetail }) {
         <div className={s.actions}>
           {nextEpisode && (
             <Button asChild variant="primary" size="lg">
-              <Link to={`/play/${nextEpisode.id}`} data-nav-entry="">
+              <PlayLink to={`/play/${nextEpisode.id}`} data-nav-entry="">
                 <Icon icon={Play} size="lg" />
                 {t("player.playNext")}
-              </Link>
+              </PlayLink>
             </Button>
           )}
           <IconButton
@@ -447,12 +450,12 @@ function Episodes({ season }: { season: ItemSummary }) {
       {next && (
         <div>
           <Button asChild variant="secondary" size="md">
-            <Link to={next.userData.positionMs > 0 ? `/play/${next.id}` : `/play/${next.id}?t=0`}>
+            <PlayLink to={next.userData.positionMs > 0 ? `/play/${next.id}` : `/play/${next.id}?t=0`}>
               <Icon icon={Play} size="md" />
               {next.userData.positionMs > 0
                 ? t("item.resumeEpisode", { episode: episodeLabel(season.indexNumber, next.indexNumber, next.indexNumberEnd) })
                 : t("item.playEpisode", { episode: episodeLabel(season.indexNumber, next.indexNumber, next.indexNumberEnd) })}
-            </Link>
+            </PlayLink>
           </Button>
         </div>
       )}
@@ -472,7 +475,7 @@ function Episode({ ep, seasonNumber }: { ep: ChildItem; seasonNumber: number | n
   const label = episodeLabel(seasonNumber, ep.indexNumber, ep.indexNumberEnd);
   return (
     <li className={s.episode}>
-      <Link
+      <PlayLink
         to={`/play/${ep.id}${resume ? "" : "?t=0"}`}
         className={s.episodeThumb}
         aria-label={resume ? t("item.resumeTitle", { title: `${label} · ${ep.title}` }) : t("item.playTitle", { title: `${label} · ${ep.title}` })}
@@ -481,7 +484,7 @@ function Episode({ ep, seasonNumber }: { ep: ChildItem; seasonNumber: number | n
         <span className={s.thumbProgress}>
           <ProgressBar value={progressOf(ep)} />
         </span>
-      </Link>
+      </PlayLink>
       <div className={s.episodeInfo}>
         <h3 className={s.episodeTitle}>
           <Link to={`/item/${ep.id}`}>{ep.title}</Link>

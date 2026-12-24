@@ -17,7 +17,8 @@ import { isWatched, useWatchedToggle } from "@/lib/useWatchedToggle";
 import { Artwork, type ArtShape } from "./Artwork";
 import { Icon } from "./Icon";
 import s from "./MediaCard.module.css";
-import { Menu, MenuItem, MenuSeparator } from "./Menu";
+import { Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
+import { PlayLink, usePlayOff } from "./PlayLink";
 import { toast } from "./Toast";
 
 // The add-to-playlist picker loads when a menu opens it.
@@ -147,6 +148,9 @@ export function MediaCard({
   const sub = subtitle ?? cardSubtitle(item);
   const imageKind = shape === "poster" ? "poster" : item.kind === "episode" ? "thumb" : "backdrop";
   const href = to ?? (playOnOpen ? playUrl(item) : `/item/${item.id}`);
+  const playOff = usePlayOff();
+  /** The card itself plays, and can't right now. */
+  const off = playOnOpen ? playOff : undefined;
   const list = useContext(SelectionContext);
   const sel = list?.selection ?? null;
   const selecting = useSelecting(sel);
@@ -160,7 +164,10 @@ export function MediaCard({
   };
 
   const onClick = (e: MouseEvent) => {
-    if (!list || !(selecting || e.shiftKey)) return;
+    if (!list || !(selecting || e.shiftKey)) {
+      if (off) e.preventDefault();
+      return;
+    }
     e.preventDefault();
     toggleSelected(e.shiftKey && selecting);
   };
@@ -230,7 +237,8 @@ export function MediaCard({
           <Link
             to={href}
             className={s.link}
-            title={item.title}
+            title={off ?? item.title}
+            aria-disabled={off ? true : undefined}
             onClick={onClick}
             onKeyDown={onKeyDown}
             onKeyUp={onKeyUp}
@@ -303,9 +311,9 @@ function PlayButton({ item }: { item: ItemSummary }) {
   const { t } = useTranslation();
   return (
     // A pointer shortcut only: keyboard and screen-reader users get Play from the menu.
-    <Link to={playUrl(item)} className={s.play} tabIndex={-1} aria-hidden="true" title={t("item.playTitle", { title: item.title })}>
+    <PlayLink to={playUrl(item)} className={s.play} tabIndex={-1} aria-hidden="true" title={t("item.playTitle", { title: item.title })}>
       <Icon icon={Play} size="lg" />
-    </Link>
+    </PlayLink>
   );
 }
 
@@ -334,6 +342,7 @@ function CardMenu({
   const refreshes = useCan("manage_libraries");
   const playlists = usePlaylistsOn();
   const refresh = useRefreshItem();
+  const playOff = usePlayOff();
   const label = t("media.menuFor", { title: item.title });
   return (
     <Menu
@@ -347,10 +356,11 @@ function CardMenu({
         </button>
       }
     >
+      {playable(item) && playOff && <MenuNote>{playOff}</MenuNote>}
       {playable(item) && (
-        <MenuItem onSelect={() => void navigate(playUrl(item))}>{resumable(item) ? t("item.resume") : t("item.play")}</MenuItem>
+        <MenuItem disabled={Boolean(playOff)} onSelect={() => void navigate(playUrl(item))}>{resumable(item) ? t("item.resume") : t("item.play")}</MenuItem>
       )}
-      {resumable(item) && <MenuItem onSelect={() => void navigate(`/play/${item.id}?t=0`)}>{t("item.fromBeginning")}</MenuItem>}
+      {resumable(item) && <MenuItem disabled={Boolean(playOff)} onSelect={() => void navigate(`/play/${item.id}?t=0`)}>{t("item.fromBeginning")}</MenuItem>}
       <MenuItem onSelect={onToggleWatched} shortcut="W">
         {isWatched(item) ? t("item.markUnwatched") : t("item.markWatched")}
       </MenuItem>

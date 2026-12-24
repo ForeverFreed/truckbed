@@ -21,7 +21,8 @@
   transform: scale(0.98);
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled="true"]:not(.loading) {
   cursor: not-allowed;
   opacity: 0.5;
 }

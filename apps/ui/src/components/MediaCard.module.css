@@ -181,6 +181,16 @@ html[data-tv] .media {
 }
 
 .more:hover,
+/* Off while the server can't be reached. */
+.play[aria-disabled="true"] svg,
+.link[aria-disabled="true"] ~ .playHint svg {
+  opacity: 0.5;
+}
+
+.link[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 .play:hover {
   background: var(--surface-3);
 }

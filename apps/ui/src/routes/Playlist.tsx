@@ -11,9 +11,10 @@ import { ConfirmDialog } from "@/components/Dialog";
 import { FormError } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { playUrl, ProgressBar, progressOf } from "@/components/MediaCard";
-import { Menu, MenuItem, MenuSeparator } from "@/components/Menu";
+import { Menu, MenuItem, MenuNote, MenuSeparator } from "@/components/Menu";
 import { NameDialog } from "@/components/NameDialog";
 import { Page } from "@/components/Page";
+import { PlayLink, usePlayOff } from "@/components/PlayLink";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState, NotFound } from "@/components/States";
 import { toast } from "@/components/Toast";
@@ -111,10 +112,10 @@ function PlaylistView({ detail }: { detail: PlaylistDetail }) {
         <>
           {first && (
             <Button asChild variant="primary">
-              <Link to={queueUrl(first, playlist.id)} data-nav-entry="">
+              <PlayLink to={queueUrl(first, playlist.id)} data-nav-entry="">
                 <Icon icon={Play} size="md" />
                 {t("playlists.play")}
-              </Link>
+              </PlayLink>
             </Button>
           )}
           <Menu label={t("playlists.actions", { name: playlist.name })} trigger={<IconButton icon={Ellipsis} label={t("playlists.actions", { name: playlist.name })} variant="secondary" />}>
@@ -211,6 +212,7 @@ function EntryRow({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const playOff = usePlayOff();
   const { item } = entry;
   const name = entryName(entry);
   const meta =
@@ -234,12 +236,12 @@ function EntryRow({
   return (
     <div className={s.entry}>
       {drag?.handle}
-      <Link to={queueUrl(entry, playlistId)} className={s.thumb} aria-label={t("playlists.playFromTitle", { title: name })} onKeyDown={onKeyDown}>
+      <PlayLink to={queueUrl(entry, playlistId)} className={s.thumb} aria-label={t("playlists.playFromTitle", { title: name })} onKeyDown={onKeyDown}>
         <Artwork item={item} kind={item.kind === "episode" ? "thumb" : "backdrop"} shape="landscape" width={200} />
         <span className={s.thumbProgress}>
           <ProgressBar value={progressOf(item)} />
         </span>
-      </Link>
+      </PlayLink>
       <div className={s.info}>
         <Link to={`/item/${item.id}`} className={s.title} title={item.title} onKeyDown={onKeyDown}>
           {item.title}
@@ -250,7 +252,8 @@ function EntryRow({
         label={t("playlists.entryActions", { title: name })}
         trigger={<IconButton icon={Ellipsis} label={t("playlists.entryActions", { title: name })} variant="ghost" onKeyDown={onKeyDown} />}
       >
-        <MenuItem onSelect={() => void navigate(queueUrl(entry, playlistId))}>{t("playlists.playFrom")}</MenuItem>
+        {playOff && <MenuNote>{playOff}</MenuNote>}
+        <MenuItem disabled={Boolean(playOff)} onSelect={() => void navigate(queueUrl(entry, playlistId))}>{t("playlists.playFrom")}</MenuItem>
         <MenuItem disabled={first} onSelect={() => onMove(-1)} shortcut="Alt+↑">
           {t("playlists.moveUp")}
         </MenuItem>

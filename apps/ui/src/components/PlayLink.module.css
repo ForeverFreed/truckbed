@@ -1,0 +1,4 @@
+/* On artwork the Play symbol dims (MediaCard.module.css), on a button the whole of it (Button.module.css). */
+.off {
+  cursor: not-allowed;
+}

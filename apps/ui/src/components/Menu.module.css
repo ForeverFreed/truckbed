@@ -97,6 +97,14 @@
   letter-spacing: var(--tracking-micro);
   text-transform: uppercase;
 }
+
+/* Why the items under it can't be chosen. */
+.note {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-2);
+  font: var(--text-small);
+}
+
 /* Touch: every item is at least a fingertip tall (DESIGN.md §6.1). */
 @media (pointer: coarse) {
   .item {

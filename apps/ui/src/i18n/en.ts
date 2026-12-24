@@ -69,6 +69,7 @@ export const en = {
     browserOn: "{{browser}} on {{os}}",
   },
   states: {
+    playOff: "Can't play while the server can't be reached.",
     notFoundTitle: "This item no longer exists",
     notFoundBody: "It may have been removed from the library.",
     pageNotFoundTitle: "There's nothing here",
