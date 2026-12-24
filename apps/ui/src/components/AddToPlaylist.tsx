@@ -1,6 +1,6 @@
 import type { AddToPlaylistResult } from "@truckbed/api-client";
 import type { TFunction } from "i18next";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { hasCode } from "@/api/client";
 import { MAX_PLAYLIST_NAME, useAddToPlaylist, useCreatePlaylist, usePlaylists } from "@/api/playlists";
@@ -29,6 +29,8 @@ export default function AddToPlaylist({ itemIds, title, onAdded, onClose }: { it
   const add = useAddToPlaylist();
   const create = useCreatePlaylist();
   const [failure, setFailure] = useState<string | null>(null);
+  /** The playlist "Create and add" made while the adding failed: the same name tried again fills it. */
+  const made = useRef<{ typed: string; id: number; name: string } | null>(null);
   const busy = add.isPending || create.isPending;
 
   const failed = (name: string) => (e: unknown) =>
@@ -66,10 +68,14 @@ export default function AddToPlaylist({ itemIds, title, onAdded, onClose }: { it
       }}
       onCreate={(name) => {
         setFailure(null);
-        create
-          .mutateAsync(name)
-          .then((playlist) => addTo(playlist.id, playlist.name))
-          .catch(failed(name));
+        const again = made.current?.typed === name ? made.current : null;
+        (again
+          ? addTo(again.id, again.name)
+          : create.mutateAsync(name).then((playlist) => {
+              made.current = { typed: name, id: playlist.id, name: playlist.name };
+              return addTo(playlist.id, playlist.name);
+            })
+        ).catch(failed(name));
       }}
       onClose={onClose}
     />
