@@ -118,11 +118,11 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 - **Decision:** notifications are part of the server, with their own page (Server → Notifications, `manage_settings`). They need no plugin.
 - **Rejected:** shipping them as bundled plugins on the event hooks, and a core system that plugins add destinations to.
-- **Destinations:** any number of named destinations, each with its own list of events and an on/off switch. Kinds: Discord (webhook), ntfy, Telegram (bot), email (the server's SMTP setup) and a generic webhook (JSON `POST`). Each has a Send test button.
+- **Destinations:** up to 50 named destinations, each with its own list of events and an on/off switch. Kinds: Discord (webhook), ntfy, Telegram (bot), email (the server's SMTP setup) and a generic webhook (JSON `POST`). Each has a Send test button.
 - **Rejected:** one destination per kind with one shared list of events. Playback to one place and problems to another needs a list per destination.
 - **Events that can notify:** playback started, playback stopped, titles added to a library (one notification per scan, not one per file), a sign-up, an invite used, a sign-in lockout, a failed scan, a failed transcode, and a plugin stopped after crashing.
 - **Storage:** destinations are rows in the database, not settings. A destination's secret (webhook URL, bot token, ntfy token) is write-only in the API, like a secret setting.
-- **Delivery** never holds up what caused it: notifications go through a bounded queue with a few retries, and a destination that keeps failing shows as a problem.
+- **Delivery** never holds up what caused it: notifications go through a bounded queue with a few retries, and a destination that keeps failing shows as a problem. A notification's text is made before it is queued, with the names looked up then.
 - **Consequences:** the webhook plugin stays as an example. Every event a notification needs is a server event, so plugins get it too. The texts are server English, like the setting descriptions.
 
 ### Local and remote networks
@@ -141,7 +141,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 
 *2026-12-07*
 
-- **Decision:** the app shell, the signed-out pages and the browser tab show `server.name`. An uploaded logo replaces TruckBed's mark in the same places. The About page keeps TruckBed's name and notices.
+- **Decision:** the app shell, the signed-out pages and the browser tab show `server.name`. An uploaded logo replaces TruckBed's mark in the same places. The About page keeps TruckBed's name and notices, and first-run setup keeps TruckBed's name.
 - **The logo** is a PNG, JPEG or WebP file of at most 1 MiB, uploaded on Server → Appearance (`manage_settings`). It is checked by its content and kept in the data folder as a PNG of at most 1024 × 256. Anyone can fetch it, since the sign-in page shows it.
 - **Not offered:** SVG logos (a file anyone can fetch from the server's own address must not be able to carry scripts), a logo per theme, and replacing the favicon or the installed app's icon.
 - **Consequences:** `GET /system/info` says whether there is a logo. Open signed-in clients pick up a new one without a reload; the sign-in page shows it at its next load. A new `server.name` needs a restart.
@@ -153,9 +153,9 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Who sees it:** accounts with `manage_users` see every user's history and statistics, on Server → Statistics. A user sees their own in My settings → History.
 - **Clearing a user's watch history** removes the history and resets watched marks and resume positions. The user can do it for themselves, an account with `manage_users` for anyone whose role holds no permission theirs lacks.
 - **Rejected:** clearing only the history log, and asking each time which of the two to clear.
-- **What becomes an entry:** a playback with at least `playback.history_min_seconds` (default 60) of playing time. A change of quality, audio or subtitles stays one entry.
+- **What becomes an entry:** a playback with at least `playback.history_min_seconds` (default 60) of playing time. A change of quality, audio or subtitles stays one entry. It is written once the playing time reaches the threshold, again at most once a minute while the playback runs, and when the playback ends, a graceful shutdown included.
 - **Kept until cleared.** There is no retention setting. An entry outlives its title: it keeps the title's name when the title leaves the library.
-- **Removing one entry** also resets that title's watched mark and resume position, like clearing everything does for every title.
+- **Removing one entry** also resets that title's watched mark and resume position, like clearing everything does for every title. Open clients hear of it as `item_played`.
 - **Most played:** the top 10 movies and the top 10 series, ranked by number of entries, over 7, 30 or 90 days or all time. A series counts its episodes' entries. Only accounts with `manage_users` see it, on Server → Statistics.
 - **Rejected:** ranking by different viewers or by time watched; a "Most played" row on Home; a retention period.
 
@@ -179,8 +179,8 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Decision:** a playlist is private to the account that made it. It holds movies and episodes in an order the owner sets; adding a series or a season adds its episodes in order. A title is in a playlist once.
 - **Rejected for now:** a per-playlist "visible to everyone" switch, sharing with chosen users, shuffle and repeat.
 - **Playing** a playlist starts at the chosen entry and carries on down the list: the player holds the queue, and the queue's next entry wins over a series' next episode.
-- **A role's Playlists switch** (on by default) hides them and makes the routes answer 403. Turning it off deletes nothing.
-- **Consequences:** an entry goes when its title leaves the library. An entry in a library the account can't see is hidden, not removed. The number of playlists per account and of entries per playlist is capped, enforced in one statement.
+- **A role's Playlists switch** (on by default, existing roles included) hides them and makes the routes answer 403. Turning it off deletes nothing.
+- **Consequences:** an entry goes when its title leaves the library. An entry in a library the account can't see is hidden, not removed. An account keeps at most 500 playlists and a playlist at most 5000 entries, each cap enforced in one statement or one transaction.
 - The add-to menu and the reordering are shared components, for collections *(planned)* to use.
 
 ### System metrics
@@ -188,9 +188,9 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 *2026-12-07*
 
 - **Decision:** the server samples CPU, memory, GPU and bandwidth use every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30). Server → Metrics (`manage_settings`) graphs them over the last hour, day, week or 30 days.
-- **What is measured:** CPU and memory as the server's environment reports them (in a container, the container's view and its memory limit). Bandwidth is the bytes the server itself sent and received over HTTP, not a network interface's counters.
+- **What is measured:** CPU and memory as the server's environment reports them (in a container, the container's view and its memory limit). Bandwidth is the bytes the server itself sent and received over HTTP, counted as they flow, not a network interface's counters.
 - **GPU:** AMD from the kernel's sysfs files, NVIDIA through NVML when the container runtime provides it. Intel *(planned)*. With no readable card the GPU graphs aren't shown.
-- **Storage:** samples are rows in the database, written in batches. Samples older than a day are averaged into 5-minute points, so the full retention stays small.
+- **Storage:** samples are rows in the database, written in batches. Samples older than a day are averaged into 5-minute points, so the full retention stays small. `GET /system/metrics` answers with at most about 360 points for a range.
 - **Consequences:** the `[metrics]` settings (`enabled`, `sample_seconds` 5–300, `retention_days` 1–365) apply after a restart. NVML is loaded with `nvml-wrapper` when the server starts, so the server builds and runs without NVIDIA's libraries. Processor and memory come from Linux's files only; other systems report them as not measured.
 - **Rejected:** 7 days of retention, 30-second samples, and a charting library (the graphs are the UI's own SVG, for the size budget and Chromium 85).
 
@@ -477,7 +477,7 @@ For how the pieces fit together, see [`architecture.md`](architecture.md); for s
 - **Custom themes** change colors only (background, surfaces, text, accent, status). The configurator previews them live and warns about low contrast. Only someone with `manage_settings` makes them; they are server-wide and can be offered to roles like built-in ones.
 - **Match device:** the server's theme, and a user's, is either one theme or a pair, one dark and one light, that follows the device's light or dark setting.
 - **Per role:** whether its users choose their own theme, and which themes they may pick. The server's theme is what everyone else sees, signed-out pages included.
-- **Stored in the database, not `truckbed.toml`:** the server's theme names custom themes, which are database rows, and changes without a restart.
+- **Stored in the database, not `truckbed.toml`:** the server's theme names custom themes, which are database rows, and changes without a restart. Open clients pick up a change to the server's theme, a custom theme or a role's rule without a reload.
 - **Rejected:** requiring animated themes to run on Chromium 85 TVs; themes limited to colors, fonts and shapes; users making private themes; radius and font choices in the configurator; animation on controls or page transitions.
 - **Consequences:** `DESIGN.md` §4.2 describes themes and §4.7 names the animated backdrop as its one exception. Pixel baselines are kept for the default theme; `apps/ui/scripts/check-themes.mjs` holds every built-in theme to the contrast rules.
 

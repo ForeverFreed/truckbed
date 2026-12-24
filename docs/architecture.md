@@ -16,7 +16,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 | R6 | One dashboard for every setting | A typed settings registry; the dashboard is generated from it, so nothing is left out |
 | R7 | A strong plugin API, no reinstall needed | Sandboxed plugins, loaded at run time, behind a stable interface |
 | R8 | Optional email sign-up, password reset, MFA | Each one toggled by the owner, SMTP configured in the dashboard |
-| R9 | Themes | Dark with the logo's red as the accent for v1 ([`DESIGN.md`](../DESIGN.md)); every color is a semantic token, so a light theme is a second token block *(planned)* |
+| R9 | Themes | Eleven built-in themes (dark, light and animated) and custom ones made on the server ([decision](decisions.md#themes), [`DESIGN.md`](../DESIGN.md) §4.2); every color is a semantic token, so a theme is a block of token values |
 | R10 | One repo for server, web, desktop, mobile and TV | Server, shared UI, generated clients and thin shells share one API contract; clients that share only the API live in their own repos |
 
 ## Overview
@@ -81,7 +81,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 - **Scanning:** a scanner plus a file watcher (`notify`), with periodic rescans as the fallback. A scan walks the folders, stores the titles and fetches their metadata; it doesn't open the files, so a new library fills in quickly.
 - **Library index:** a second worker reads the files while scans go on: ffprobe for every file's audio and subtitle streams and chapters, then each video's keyframes (a read of the whole file). Someone who manages libraries can pause and resume it on the Activity page; a pause stops the read in flight and survives a restart. Playback analyzes a file on the spot if the index hasn't reached it.
 - **Metadata providers,** in order: local files (Kodi-style NFO, sidecar artwork), then TMDB with the project's bundled key ([decision](decisions.md#bundled-tmdb-key)), then metadata plugins, which fill only empty fields. Other sources (Wikidata, TheTVDB, …) come as plugins. A subtitle provider such as OpenSubtitles *(planned)* would be a plugin too.
-- **Tracks:** external `.srt`, `.ass` and `.vtt` files are picked up by file name. Text subtitles are converted to WebVTT once per track and cached. Image subtitles (PGS, VobSub) and styled ASS are burned in only when the client can't draw them. Audio and subtitle choices are remembered per user per series; per-user language preferences *(planned)*.
+- **Tracks:** external `.srt`, `.ass` and `.vtt` files are picked up by file name. Text subtitles are converted to WebVTT once per track and cached. Image subtitles (PGS, VobSub) and styled ASS are burned in only when the client can't draw them. Audio and subtitle choices are remembered per user per series; where nothing is remembered, the account's default languages, then its role's, pick the tracks ([decision](decisions.md#default-audio-and-subtitle-languages)).
 
 ### Accounts and sign-in
 
@@ -144,7 +144,8 @@ Alternatives considered: Flutter with flutter_rust_bridge (good on mobile and An
 ### Theming
 
 - Defined by `DESIGN.md` §3–4. All tokens (color, type, space, radius, elevation, motion, z-index) live in `apps/ui/src/styles/tokens.css`; components use semantic tokens only, enforced by stylelint.
-- v1 is dark only. A light theme *(planned)* is a second token block, with System/Dark/Light per user. Native shells would get constants generated from `tokens.css` when they need them.
+- A theme is a set of values for the color tokens ([decision](decisions.md#themes), `DESIGN.md` §4.2). `tokens.css` holds the default, TruckBed Dark; `themes.css` next to it holds one block per other built-in theme; a custom theme's colors come from the server. The server's theme, and a user's own where their role allows one, is one theme or a dark and light pair that follows the device.
+- Native shells would get constants generated from `tokens.css` when they need them.
 
 ## Repository layout
 

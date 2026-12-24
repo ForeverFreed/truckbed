@@ -21,7 +21,7 @@ When work changes the status of an area, update this file in the same commit.
 | [TV apps](#tv-apps) | Android TV spike next; webOS and Tizen on hold |
 | [API compatibility](#api-compatibility) | Policy decided; tooling planned |
 | [Later](#later) | Planned |
-| [Planned features](#planned-features) | Built; each group lists what is still open |
+| [Open items by feature](#open-items-by-feature) | Built; each group lists what is still open |
 
 ### Foundations
 
@@ -29,7 +29,7 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Library and metadata
 
-**Done:** movie and TV libraries on a generic `items` schema, the scanner and file watcher with periodic rescans, quick scans with a separate pausable index of the files ([decision](decisions.md#scans-are-quick-the-index-is-separate)), ffprobe with keyframe, chapter and commentary detection, local NFO and artwork, TMDB, watch state and resume, next episode, audio and subtitle choices remembered per series, and [default audio and subtitle languages](#7-default-audio-and-subtitle-languages) per account and role.
+**Done:** movie and TV libraries on a generic `items` schema, the scanner and file watcher with periodic rescans, quick scans with a separate pausable index of the files ([decision](decisions.md#scans-are-quick-the-index-is-separate)), ffprobe with keyframe, chapter and commentary detection, local NFO and artwork, TMDB, watch state and resume, next episode, audio and subtitle choices remembered per series, and [default audio and subtitle languages](#default-audio-and-subtitle-languages) per account and role.
 
 **Not yet:**
 - People data (cast and crew pages, people in the command palette).
@@ -39,7 +39,7 @@ When work changes the status of an area, update this file in the same commit.
 
 **Done:** first-run setup, configurable roles with permissions and per-library access, open sign-up, invites, email confirmation and password reset over SMTP, two-step sign-in (TOTP with recovery codes, passkeys), passwordless passkey sign-in, quick connect, devices and session management.
 
-**Not yet:** the per-role settings that belong to unbuilt features ([roles](#1-roles-and-permissions)).
+**Not yet:** the per-role settings that belong to unbuilt features ([roles](decisions.md#roles-and-permissions)).
 
 ### Transcoding
 
@@ -67,7 +67,7 @@ When work changes the status of an area, update this file in the same commit.
 
 ### Dashboard and settings
 
-**Done:** schema-driven server settings with search, defaults, reset, restart flow, conflict detection, audit log and export/import; My settings; Activity, live logs, devices and the problems indicator; a live event stream; [system metrics](#10-system-metrics) over time.
+**Done:** schema-driven server settings with search, defaults, reset, restart flow, conflict detection, audit log and export/import; My settings; Activity, live logs, devices and the problems indicator; a live event stream; [system metrics](#system-metrics) over time.
 
 **Not yet:** localized setting descriptions (they're server English).
 
@@ -140,7 +140,7 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 
 - Intro and credit markers.
 - Trickplay (thumbnail previews on the scrub bar).
-- Offline downloads, including a cached UI build in the shells. A [role permission](#1-roles-and-permissions) turns them on or off.
+- Offline downloads, including a cached UI build in the shells. A [role permission](decisions.md#roles-and-permissions) turns them on or off.
 - Watch-together (SyncPlay-style).
 - Live TV and DVR.
 - Music (libraries, square cards and views) and books.
@@ -150,111 +150,87 @@ The [policy](decisions.md#api-and-bridge-compatibility-policy) is decided. Still
 - A pinned ffmpeg build with every hardware backend.
 - An optional Jellyfin compatibility layer.
 
-## Planned features
+## Open items by feature
 
-Every group is built, except what a group lists as open or leaves to an unbuilt feature (offline downloads in group 1). The groups are in the order they were planned: by how much existing code each one touched, most first.
+What is still open in features that are built: paths nobody has tried, known limits and gaps. How each feature works is in the docs its group links to. When a group's last item is done, delete the group.
 
-In each group, **New** is something TruckBed doesn't have, and **Changes** alters something it has. Left out because they exist: Mark unwatched in the card and details menus, an admin setting a user's password, the server path of a file shown to admins only, and sorting by date added and by file size.
+### Roles and permissions
 
-### 1. Roles and permissions
+[Decision](decisions.md#roles-and-permissions).
 
-**Built**, except offline downloads below ([decision](decisions.md#roles-and-permissions)); the per-role theme rule is built with [themes](#3-themes), and the role's default languages with [group 7](#7-default-audio-and-subtitle-languages): named roles an admin creates and edits, with a built-in Admin role and a built-in default role for new users; library access on the role, with a user's own libraries on top of or instead of it; four permissions (manage users, libraries, settings, plugins) any role can hold; and file details (size, bitrate, codecs) shown or hidden per role. A restricted (kids) role is a role an admin makes.
-
-- **New**, set per role, each built with the feature it belongs to:
-  - Playlists on or off: **built** with [playlists](#9-playlists).
-  - How many remote streams a user may run at once: **built** with [stream limits](#4-stream-limits-and-transcode-caps).
-  - Offline downloads on or off (takes effect when [downloads](#later) exist).
-
-**Open:**
 - No end-to-end test signs in with a role that only manages settings or only manages plugins.
 - A role only invites use shows "0 users" with Delete enabled; the server then refuses the delete.
 
-### 2. Every playback is a session the server knows
+### Every playback is a session the server knows
 
-**Built** ([decision](decisions.md#every-playback-is-a-session)): every playback, direct play included, is a session with a start, an end, the device, the client's address and the play method; the player reports playing, paused and buffering; `playback_started`, `playback_paused`, `playback_resumed` and `playback_stopped` are server events, for plugins and for [notifications](#11-notifications). [Watch history and statistics](#6-watch-history-and-statistics) and [messages to players](#8-session-control-and-messages) and [notifications](#11-notifications) are built on it; stream limits will be.
+[Decision](decisions.md#every-playback-is-a-session).
 
-**Open:**
 - Not tried in the Android shell: its native engine's `play`, `pause` and `ready` events drive the reports.
 - With the real hls.js engine, the reports are covered only through the fake engine's tests.
 - A direct play paused at 0:00 sends no reports, so its session ends after 90 seconds and a new one starts at the next play.
 
-### 3. Themes
+### Themes
 
-**Built** ([decision](decisions.md#themes), `DESIGN.md` §4.2): eleven built-in themes (six dark, two light, three animated), custom themes made in a configurator with a live preview and contrast warnings, the server's theme (Server → Appearance), a role's rule for whether its users choose and from which themes, and each user's own choice (My settings → Display). The choice is one theme, or a dark and light pair that follows the device. A change to the server's theme, a custom theme or a role's rule reaches open clients without a reload. Animated themes stay still on TVs and with reduced motion.
+[Decision](decisions.md#themes), `DESIGN.md` §4.2.
 
-**Open:**
 - No theme has been looked at on a real TV or in the Android shell. The shell's own surfaces (splash, server picker, native tab bar) keep their dark colors.
 - Pixel baselines cover TruckBed Dark only. The other themes rely on the contrast lint and the accessibility sweep in a light and an animated theme.
 - The contrast lint checks token pairs, not every place a color is used: a component that puts text on an unusual surface can still fall short in one theme.
 - A user's own choice reaches their other devices at the next load, not live.
 - No end-to-end test picks the server's theme on Server → Appearance: the specs share one server, and its theme would change under the others. The API tests cover the save.
 
-### 4. Stream limits and transcode caps
+### Stream limits and transcode caps
 
-**Built** (decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.md#local-and-remote-networks); settings: [local networks](settings.md#local-networks), [remote bitrate](settings.md#bitrate-limit-for-remote-streams), [conversions at once](settings.md#conversions-at-once)): `server.local_networks` decides which playbacks are remote; `playback.remote_max_bitrate_mbps` caps what a remote playback is sent; a role's remote stream count is taken in one step and refused with 429 `remote_stream_limit`; `transcoding.max_cpu_transcodes` and `transcoding.max_gpu_transcodes` replace `max_transcodes`, which an old config file may still set. Server → Activity marks remote streams.
+Decisions: [slots](decisions.md#transcode-slots), [local and remote](decisions.md#local-and-remote-networks). Settings: [local networks](settings.md#local-networks), [remote bitrate](settings.md#bitrate-limit-for-remote-streams), [conversions at once](settings.md#conversions-at-once).
 
-**Open:**
 - A graphics-card encoder falling back to software in mid-session is covered by a unit test of the slots only, not on a real card.
 - The two API tests that start playbacks at once use a stand-in ffmpeg script and run on Unix only.
 - A file whose bitrate isn't known is not converted for the remote limit, as for the client's own limit.
 
-### 5. Hardware codec switches
+### Hardware codec switches
 
-**Built** ([decision](decisions.md#hardware-codec-switches), [settings](settings.md#codecs-on-the-graphics-card), `DESIGN.md` §11): `transcoding.hardware_decode_off` and `transcoding.hardware_encode_off` list the codecs the graphics card doesn't decode or encode, empty by default, applied at a restart. Server → Transcoding shows them as two groups of switches, one per codec, with the highest bit depth the card decodes; a codec the card can't do, or every codec while no card is in use, is a disabled switch with the reason. A codec whose decoding is off is decoded on the CPU and still encoded on the card. With H.264 encoding off, the software encoder converts video from start to end and the page still describes the card. The hardware report (`GET /system/transcoding`) lists every switch, what the card can do and why a codec is unavailable.
+[Decision](decisions.md#hardware-codec-switches), [settings](settings.md#codecs-on-the-graphics-card), `DESIGN.md` §11.
 
-**Open:**
 - On an Intel card, HEVC or VP9 HDR whose decoding is off is tone-mapped on the CPU without the 4K cap the CPU chain gets elsewhere (the cap looks at the card's tone mapping, not the source's decoder).
 - The NVENC side is covered by argument tests only: `dev/hwtest nvenc` runs the decode-off pass, but nobody has run it on an NVIDIA card yet. The VAAPI pass ran on an AMD card.
 - No end-to-end test saves a switch through the real server: the specs share one server, and a saved transcoding setting would mark it "restart required" for all of them. The spec answers the save itself; the server tests cover the real one.
 - With every switch disabled (no card), settings search opens the page with nothing focused.
 
-### 6. Watch history and statistics
+### Watch history and statistics
 
-**Built** ([decision](decisions.md#watch-history-and-statistics)): a playback that played for at least `playback.history_min_seconds` (default 60, Server → Playback) becomes one watch history entry, across changes of quality, audio or subtitles. An entry says what was played (by name, so it outlives the title), when, for how long, on which device and from where, the heaviest play method, how often it ran out of data, and the average bitrate sent. It is written once the playing time reaches the threshold, again at most once a minute, and when the playback ends, also on a graceful shutdown.
+[Decision](decisions.md#watch-history-and-statistics).
 
-- My settings → History: your statistics for 7, 30 or 90 days or all time (plays, time watched, play methods, devices, buffering, the bitrate when your role shows file details), then your history with Remove per entry and Clear history.
-- Server → Statistics (`manage_users`): the 10 most played movies and series and every user's totals; a user's page has their statistics and history with the same Remove and Clear.
-- Clearing a history resets every watched mark and resume position of that user; removing an entry resets its title's. Open clients hear of it (`watch_history_cleared`, `item_played`).
-
-**Open:**
 - Playing time counts from the player's reports while it says it's playing. A playback started at 0:00 reports nothing until its first 10-second report, so up to 10 seconds of it aren't counted.
 - The bitrate is what the server meant to send (the file's bitrate, or the encoder's targets for the best rendition), not what the player pulled: a player that switched to a lower rendition counts at the top one.
 - A history cleared while a playback runs doesn't get that playback back: its entry stays removed.
 - No end-to-end test plays long enough for the default threshold: the e2e server sets it to 0 (`dev/scripts/ui-e2e.sh`). The API tests cover the threshold with a test clock.
 - Not tried in the Android shell or on a TV.
 
-### 7. Default audio and subtitle languages
+### Default audio and subtitle languages
 
-**Built** ([decision](decisions.md#default-audio-and-subtitle-languages), `DESIGN.md` §8, §11): an account's default audio language, default subtitle language and when subtitles show (off, always, or only when the audio isn't in the subtitle language) on My settings → Playback, each unset or its own; a role's same three in the role dialog. A choice remembered for a series wins, then the account's own, then the role's, then the file's default track. The server validates languages and stores one form of each code; `GET /auth/me` carries what applies, so the player picks at the start without another request. A change to a role reaches its open clients without a reload.
+[Decision](decisions.md#default-audio-and-subtitle-languages), `DESIGN.md` §8, §11.
 
-**Open:**
 - The settings offer about 50 common languages; a file tagged with another one (`isl` is in, `fil` isn't) can't be asked for.
 - The subtitle mode "only when the audio isn't in the subtitle language" is decided once, at the start: changing the audio in the player doesn't turn subtitles on or off.
 - The player test covers one sample (German audio, Spanish sidecar subtitles); the samples have no forced or hearing-impaired tracks, so those rules are covered by the unit tests only.
 - An account's own change reaches its other open devices at their next load, not live.
 - Not tried in the Android shell's native player.
+- A change to a role's default languages reaches its accounts' open clients at their next load or reconnect, not live: the client doesn't refetch the account on `role_updated`.
 
-### 8. Session control and messages
+### Session control and messages
 
-**Built** ([decision](decisions.md#messages-to-players), `DESIGN.md` §8, §10): someone with `manage_users` sends a message to one playback (Server → Activity, **Message** on its row) or to everyone watching; the player shows it over the picture and keeps playing, queued until dismissed. Stop takes an optional message, shown with the player's stopped notice. `playback.paused_timeout_minutes` (Server → Playback, default off) ends a playback paused for longer, and the player says why. When the server stops or restarts, every live feed gets `server_stopping` last, with `playback.shutdown_message` if set, and the player shows it until the server answers again.
+[Decision](decisions.md#messages-to-players), `DESIGN.md` §8, §10.
 
-- API: `POST /playback/{session}/message`, `POST /playback/messages`, `POST /playback/{session}/stop` (with `message`); the progress answer carries `messages`, `stopReason` and `stopMessage`; the viewer's feed gets `playback_message`, which plugins can subscribe to.
-
-**Open:**
 - On HLS, `transcoding.idle_timeout_seconds` (5 minutes by default) still ends a paused playback when it's shorter than the paused timeout. That end is silent: the player carries on at the next play, without the "paused for a long time" notice.
 - Messages live in memory with the playback: a restart drops the ones not delivered yet.
 - The player opens a live feed of its own (the app shell's isn't mounted under it). A message sent while that feed reconnects comes with the next timed report, up to 10 seconds later.
 - No end-to-end test messages everyone watching or saves the two settings: the specs share one server. The API tests cover them; the e2e spec fakes the paused-timeout answer and the server's last event.
 - Not tried in the Android shell or on a TV with a remote.
 
-### 9. Playlists
+### Playlists
 
-**Built** ([decision](decisions.md#playlists), `DESIGN.md` §5.1, §6.4, §6.6, §8): each account makes its own playlists of movies and episodes, at most 500 of them with up to 5000 titles each, both caps enforced in one statement or one transaction. Titles go in from a card's menu, the details page's menu or a selection's bar, through one add-to picker that also makes a new playlist; a series goes in as its episodes in order, and a title is in a playlist once. Playlists sit in the sidebar after the libraries and, on phones, under the Libraries tab. A playlist's page plays it from the start or from any entry, moves entries by dragging, from their menu or with `Alt+↑/↓`, removes them with Undo, and renames or deletes the playlist. The player holds the playlist as its queue: the next entry comes next, through the next-episode prompt, never the series' next episode. A role's Playlists switch (on for every role, existing ones included) hides all of it, the routes answer 403, and nothing is deleted; `GET /auth/me` carries it, and a change reaches open clients without a reload. A title that leaves the library leaves its playlists; one in a library the account can't see is hidden, not removed.
+[Decision](decisions.md#playlists), `DESIGN.md` §5.1, §6.4, §6.6, §8.
 
-- API: `/api/v1/playlists` (list, make), `/playlists/{id}` (read with its entries, rename, delete), `/playlists/{id}/items` (add, before an entry or at the end), `/playlists/{id}/items/{item}` (remove), `/playlists/{id}/items/{item}/move`; 409 `playlist_limit` and `playlist_full` at the caps.
-- The add-to picker (`AddToDialog`) and the reordering (`VirtualList`) are shared components, for collections to use when they are built ([Library and metadata](#library-and-metadata)).
-
-**Open:**
 - A playlist's page loads every entry at once (up to 5000); the list is virtualized, but the answer isn't paged.
 - The add-to picker lists every playlist (up to 500) without virtualizing them.
 - A single season can only be added through the API: seasons have no card or details page of their own, and the series page has no Add to playlist for one season.
@@ -263,11 +239,10 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 - The autoplay setting's wording ("Play the next episode automatically") covers a playlist's next entry too, without saying so.
 - Dragging is tested with a mouse only; touch dragging and the remote's Move up/Move down are untested on real devices.
 
-### 10. System metrics
+### System metrics
 
-**Built** ([decision](decisions.md#system-metrics), [settings](settings.md#system-metrics), `DESIGN.md` §6 and §11): the server samples its processor, memory, graphics card and HTTP traffic every `metrics.sample_seconds` (default 10) and keeps them `metrics.retention_days` (default 30); `metrics.enabled` turns recording off. All three apply at a restart. Processor and memory are what the server's environment shows it (its cgroup in a container, the container's memory limit when one is set); the graphics card is the one transcoding found, AMD through its sysfs files and NVIDIA through NVML, which is loaded when the server starts and never linked; bandwidth is the request and response bodies the server itself sends and receives, counted as they flow. Samples are held in memory and written about once a minute and at shutdown; samples older than a day become 5-minute averages. `GET /system/metrics?range=hour|day|week|month` (`manage_settings`) returns at most about 360 points with what the server measures, and Server → Metrics draws one graph per measurement with the UI's own SVG, refetched at the sample interval.
+[Decision](decisions.md#system-metrics), [settings](settings.md#system-metrics), `DESIGN.md` §6 and §11.
 
-**Open:**
 - Intel graphics cards aren't measured *(planned)*: the page says so instead of drawing a graph.
 - NVML is untested on an NVIDIA card: unit tests cover only how its figures become a sample. The AMD reader ran against a real card's sysfs files in the dev container.
 - Processor and memory are only measured on Linux; Windows and macOS report them as not measured. Under cgroup v1 the machine's figures are shown, not the container's.
@@ -276,11 +251,10 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 - A point's peak is the highest 5-minute average once samples are older than a day; shorter spikes are averaged away.
 - A page that refetches right as a batch is written can miss that batch's samples for one refetch.
 
-### 11. Notifications
+### Notifications
 
-**Built** ([decision](decisions.md#notifications-are-built-in), [webhook body and delivery](settings.md#notification-webhooks), `DESIGN.md` §11): Server → Notifications (`manage_settings`) keeps any number of named destinations, each with a kind, its own events and an on/off switch, with Send test, Edit and Delete. Kinds: Discord (webhook), ntfy (server, topic, optional access token), Telegram (bot token and chat), email (the server's SMTP setup; offered disabled until email is set up) and a generic webhook (JSON `POST`). Destinations are rows in the database (`crates/db/src/notifications.rs`); a destination's secret is write-only in the API and kept when an edit leaves it out. Events: playback started and stopped, titles added (one notification per scan), a sign-up, an invite used, a sign-in lockout, a failed scan, a failed conversion and a plugin stopped after crashing. The ones that weren't server events before (`user_signed_up`, `sign_in_locked_out`, `library_scan_failed`, `transcode_failed`, `plugin_stopped`) are published on the bus, so plugins and the live feed get them too. `crates/notifications` turns each event into one server-English message, with names looked up when it's made, and a worker delivers a bounded queue (256, oldest dropped) one delivery per destination at a time, retrying network errors, 429 and 5xx after 2, 10 and 30 s; the same text goes to a destination at most once in 5 minutes. A destination whose last notification wasn't delivered is a `notification_failing` problem until one is, or it is changed, turned off or deleted. The webhook example plugin stays as a plugin example.
+[Decision](decisions.md#notifications-are-built-in), [webhook body and delivery](settings.md#notification-webhooks), `DESIGN.md` §11.
 
-**Open:**
 - No destination kind has been tried against the real service; the tests use local fakes (wiremock, the in-memory mailer) and check the exact requests.
 - A destination's delivery problem lives in memory: a restart forgets it until the next notification fails again.
 - Notifications still queued when the server stops are dropped; deliveries in flight get 3 seconds.
@@ -289,28 +263,20 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 - The burst guard and the retry delays are fixed in code, not settings.
 - The sign-in lockout notification names the typed name and the address, not which of them (name, address or account) hit the limit.
 
-### 12. Library browsing and Continue watching
+### Library browsing and Continue watching
 
-**Built** ([decision](decisions.md#library-sorting-grouping-and-continue-watching), `DESIGN.md` §6.4, §10): a library sorts by resolution, a file detail like size: the best file's picture, a series by its best episode, titles without a file last. Sort by release date replaces sort by year, a bare year counting as its 1 January; stored smart views and remembered views are converted, and old `?sort=year` links open sorted by release date. A library groups by genre in the grid and the list: a heading with a count per genre, alphabetical, "No genre" last, each group's titles loaded as it scrolls into view; the grouping is in the URL, remembered per library and kept by smart views. `playback.continue_watching_count` (default 20) and `playback.continue_watching_weeks` (default 0, however long ago) bound Continue watching, applied without a restart.
+[Decision](decisions.md#library-sorting-grouping-and-continue-watching), `DESIGN.md` §6.4, §10.
 
-- API: `sort=release_date` and `sort=resolution` (`sort=year` is a 400); `GET /libraries/{id}/items/genres` (the sections and counts of a view); `genre` and `noGenre` on the items list and its ids; `group` in remembered views and smart views.
-
-**Open:**
 - The Continue watching settings are covered by API tests only: saving them in the end-to-end suite would change Home for every spec sharing its server.
 - Genres group without regard to the case of ASCII letters only, and sort by their bytes after that, so an accented first letter ("Épouvante") sorts after Z.
 - Sort by resolution, like sort by size, works out every title's files on each page request: about 45 ms per page for 3,000 titles. A very large library may want the value stored per title.
 - Group headings scroll with the page; they don't stick under the top bar.
 - Cards show the year under the title whatever the sort, also when sorted by release date or resolution.
 
-### 13. User administration
+### Branding
 
-**Built** ([decision](decisions.md#inactive-accounts-and-reset-emails), `DESIGN.md` §11): accounts record when they were last active; Server → Users shows it and filters to accounts inactive for 3, 6 or 12 months (`GET /users?inactiveMonths=`); Send reset email in the user dialog (`POST /users/{id}/password-reset`) mails the reset link to the account's confirmed address.
+[Decision](decisions.md#branding), `DESIGN.md` §5.1 and §11.
 
-### 14. Branding
-
-**Built** ([decision](decisions.md#branding), `DESIGN.md` §5.1 and §11): the shell, the signed-out pages and the browser tab show `server.name`; Server → Appearance uploads a logo (`PUT`, `DELETE` and a public `GET /system/logo`; `logoUrl` in `GET /system/info`) that replaces TruckBed's mark in the same places. The About page and first-run setup keep TruckBed's name.
-
-**Open:**
 - The page's built-in title shows "TruckBed" until the app has loaded.
 - No end-to-end test uploads a real logo; the upload is covered by the API tests and the UI by faked answers.
 - The Android shell is untested with a logo.
@@ -318,11 +284,10 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 - First-run setup hasn't been looked at with the whole mark, and no pixel baseline covers it or the signed-out pages; the branding spec checks the mark's size and shape on one signed-out page.
 - The README's logo is one file for light and dark pages: its name is white letters with a black outline, where the drawing has plain black letters. The letters are outlines made from Adwaita Sans, compared with the drawing by eye.
 
-### 15. Seerr requests in search
+### Seerr requests in search
 
-**Built** as a plugin, `plugin-api/examples/seerr` (decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their title](decisions.md#slot-results-name-the-title-they-are); [reference](plugins.md#example-plugins)): search shows Seerr's movies and shows in a section of its own, each with its Seerr status and a Request button; a request is filed as the Seerr user with the TruckBed account's username, all seasons for a series; a Requests page lists the viewer's own requests and their status. A result may say which title it is (`match`), and the app leaves out the ones the viewer's libraries have (`POST /items/match`), so a title in the library isn't listed twice. `dev/seerr-test` runs a throwaway Seerr, without download services, to try it against.
+Decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their title](decisions.md#slot-results-name-the-title-they-are). [Reference](plugins.md#example-plugins).
 
-**Open:**
 - Tried in a desktop browser with the dark theme only: the Requests page hasn't been looked at in a light theme, on a phone, in 10-foot mode or in the Android shell.
 - The plugin's texts are English; it gets the viewer's language and uses it only for Seerr's titles.
 - A request can't be cancelled from the Requests page, and the page has no posters (a plugin approved for any host gets no picture hosts in a page).
@@ -337,79 +302,9 @@ In each group, **New** is something TruckBed doesn't have, and **Changes** alter
 - **Android application ID.** A placeholder is in use ([decision](decisions.md#android-shell)). It can't change once a build is published, so pick it before the first release: a domain the project owns, or the GitHub-based form.
 - **Account JS budget class.** The budget script already reports it (40 KB: first-run setup, the signed-out pages besides sign-in, Security, the passkey helper). Decide with the other budgets before a release; budgets are [report-only](decisions.md#size-budgets-are-report-only) until then.
 
-## Before going public
+## Maintainer tasks
 
-The pre-public checklist, from a review of the whole repository in December 2026. An ID such as RUST-001 is a handle for one finding of that review; the decided items are recorded in [Decisions for going public](decisions.md#decisions-for-going-public). What the review found beyond this checklist is under [Known issues](#known-issues).
-
-**API contract.** Breaking changes cost little now and a lot once plugin authors and clients rely on the API.
-- [x] **RUST-005 (decided: switch).** Server events (`crates/core/src/events.rs`) use camelCase keys, in the server, `docs/plugins.md`, `apps/ui/src/api/events.ts` and the example plugins.
-- [x] **RUST-006.** Give `/setup` and `/auth/login` (`crates/api/src/routes/auth.rs`) an empty `security()`, so the OpenAPI contract doesn't say they need sign-in.
-- [x] **RUST-004.** Check plugins' `minServerVersion` (`crates/plugin-host/src/manifest.rs`): an older server refuses the plugin.
-
-**Server security and resource limits**
-- [x] **RUST-001.** Stop compressing video, audio and HLS segment responses (`CompressionLayer` in `crates/server/src/lib.rs`).
-- [x] **RUST-002.** Make the transcode cap atomic, and count every encoder, including the lower ABR qualities of a remuxed stream. Add a per-user cap ([Transcode slots](decisions.md#transcode-slots), `crates/transcode/src/slots.rs`).
-- [x] **RUST-015.** Put subtitle-conversion ffmpeg runs (`crates/api/src/routes/playback.rs`) under the shared limit, and merge duplicate runs.
-- [x] **RUST-010.** Give thumbnail temp files (`crates/api/src/routes/items.rs`) unique names.
-- [x] **RUST-013.** Write `truckbed.toml` with mode 0600 (`crates/settings/src/lib.rs`), and keep the existing mode when replacing it.
-- [x] **RUST-007.** Send security headers (`crates/server/src/lib.rs`): `X-Content-Type-Options`, `frame-ancestors`/`X-Frame-Options`, `Referrer-Policy` ([decision](decisions.md#response-headers-and-compression)).
-- [x] **RUST-014.** Re-check the user on open SSE streams (`crates/api/src/routes/system.rs`) after sign-out, demotion or disabling.
-- [x] **RUST-008 (decided).** Make the trusted-proxy default (`crates/server/src/config.rs`) loopback only (`127.0.0.0/8`, `::1`), and document how to add a reverse proxy.
-- [x] **RUST-009.** Normalize the login-throttle key (`crates/api/src/routes/auth.rs`): trim it, and use the resolved account.
-- [x] **RUST-003.** Make the plugin memory cap (`crates/plugin-host/src/runtime.rs`) cover all of a plugin's memories.
-
-**UI bugs a first tester would hit**
-- [x] **UI-001 and UI-002.** Visible focus on text fields, including invalid ones (`apps/ui/src/components/Field.module.css`), and on Select options (`Select.module.css`).
-- [x] **UI-005.** The player's Back (`apps/ui/src/routes/Player.tsx`) must not leave TruckBed when a `/play` link was opened from outside.
-- [x] **UI-006.** Fix "Unknown×" for the encoder speed in Playback info (`apps/ui/src/routes/Player.tsx`).
-- [x] **UI-008 and UI-009.** Fix the silent Watched column in list view (`apps/ui/src/routes/Library.tsx`) and the log's live region that announces every line (`apps/ui/src/routes/settings/Logs.tsx`).
-
-**Tests and CI**
-- [x] **Test time: one audited screen per test.** The crowded-plugins test (`apps/ui/tests/plugins.spec.ts`) ran three audits in one test and came within 2 s of the 30 s limit on a CI runner; each screen is its own test.
-- [x] **TB-019.** The UI tests wait for the page (`apps/ui/tests/wait.ts`: nothing loading, or drawn and idle) instead of for a fixed time; the two waits left are how long a key or a finger is held.
-- [x] **TB-034.** The CI cache is saved when the check fails too, so the next run doesn't compile from nothing. It stays limited to the registry, the pnpm store and the build output: the browsers and the plugin build are quicker to fetch or build than to cache.
-- [x] **TB-001 and TB-002.** Turn env-gated early-return tests (e.g. `crates/transcode/tests/ffmpeg.rs`) into `#[ignore]` tests run with `--include-ignored` in CI, and fix the instructions that don't work (e.g. `crates/library/src/probe.rs`).
-- [x] **TB-017.** Remove `updateSnapshots: "missing"` from `apps/ui/playwright.config.ts`, so a missing baseline fails CI.
-- [x] **TB-022.** Make the wait loops in `dev/scripts/ui-e2e.sh` fail on timeout.
-- [x] **TB-030.** Windows (clippy, build, tests) runs on every push to `main` and every PR, and weekly (`.github/workflows/ci.yml`).
-- [x] **TB-031 (actions pinned).** Actions in `.github/workflows/ci.yml` are pinned by commit SHA, and checkouts don't keep the token.
-- [x] **TB-032 (licenses).** cargo-deny with a license allow-list (`deny.toml`) runs in `dev/truckbed check`; every dependency is GPL-3-compatible. CI looks up advisories weekly.
-- [x] **TB-032 (Dependabot).** `.github/dependabot.yml` covers cargo (the workspace and `plugin-api`), npm, the pinned actions and the base images, weekly and grouped. Each of its PRs runs CI.
-- [x] **Advisories.** The first lookup's findings are fixed: `quick-xml` 0.42, `sqlx` 0.9 with SQLite 3.54, and the yanked `pin-project-lite` and `sha2` versions replaced.
-- [x] **TB-033.** Every push to `main` and every PR builds the release image (`docker/Dockerfile`, amd64, not published) and waits for its health check.
-- [x] **TB-039.** Add `.env*` to `.dockerignore`.
-
-**Repo contents and history**
-- [x] **DOC-028.** Remove the private infrastructure details from the current files and from the git history ([decision](decisions.md#decisions-for-going-public)).
-- [x] **TB-042 and DOC-051 (decided).** `spikes/c2-desktop` stays. The mobile and UI-stack spikes are in the git tag `archive/spikes` and off `main`.
-- [x] **TMDB key (decided: stays committed).** TMDB's API terms have no confidentiality clause, and staff call it the publisher's choice.
-- [x] **TMDB attribution.** Server → About shows the TMDB logo and the current required notice ("This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."), and the README uses the same wording.
-- [x] Phase and track codes are out of the code comments and test names, per the rule in `AGENTS.md`. The applied database migrations keep theirs (file names and header comments): the server checks each applied file against a stored checksum, so they can't be edited.
-
-**Community and legal files**
-- [x] **DOC-001.** CONTRIBUTING.md, CODE_OF_CONDUCT.md, SUPPORT.md, and the issue forms and PR template in `.github/`.
-- [x] **DOC-002.** SECURITY.md. Turning on private vulnerability reporting is in the GitHub settings list below.
-- [x] **DOC-003.** The build collects the license notices of the npm packages and crates that ship ([decision](decisions.md#dependency-licenses-and-advisories)); the binary embeds them and Server → About links to them. *(The copyright line is in the README.)*
-- [x] **DOC-005.** The AI disclosure in `README.md` says which tools are used and how output is checked, and points to the contribution policy.
-
-**README**
-- [x] **DOC-006.** `docker/compose.yaml` uses the `:dev` image the README builds, and the README's `docker run` mounts a tmpfs on `/cache`.
-- [x] **DOC-008.** The README's layout table lists `crates/plugin-host` and `plugin-api/`.
-- [x] **DOC-009.** Add the plugin docs (`docs/plugins.md`, `plugin-api/README.md`) to the README's docs table.
-- [x] **DOC-010.** `README.md` says the example plugins are built from source, not bundled.
-- [x] **DOC-012.** The README's roadmap table lists features, without internal phase and track codes.
-- [x] **DOC-014.** The screenshots in `docs/screenshots/` are retaken: they show the plugins page, and no machine's driver or kernel versions.
-- [x] **DOC-016.** `plugin-api/README.md` says the plugin SDK isn't on crates.io yet and shows the git dependency.
-
-**Planning docs and DESIGN.md**
-- [x] **DOC-029 (decided).** Split the planning log into `docs/architecture.md`, `docs/decisions.md` and `docs/roadmap.md`, with the full log in the archive tag `archive/plan-worklog`; update the README and `AGENTS.md`.
-- [x] **DOC-022 to DOC-035.** Fix the planning log's stale or contradictory statements: the name question, the status line, "exists today", CI claims, the React Compiler opt-outs, the admin sidebar, the "Later" list.
-- [x] **DOC-040 to DOC-043.** Fix the `DESIGN.md` errors: the fonts path, `polyfills.ts`, budget wording. The accessibility sweep runs axe's WCAG 2.2 rules, which found one undersized target (a table's resize handle), since fixed.
-- [x] **DOC-019.** The `AGENTS.md` UI paragraph is one bullet per rule.
-
-**GitHub settings at publish time (not in the repo)**
-- [x] Branch protection on `main` with required CI, private vulnerability reporting (SECURITY.md and the code of conduct send reports there), Discussions (SUPPORT.md and the issue forms link to it), and a description and topics.
-- [ ] **Maintainer:** the logo as the repository's social preview image (a GitHub setting), and better screenshots and media for the README.
+- [ ] The logo as the repository's social preview image (a GitHub setting), and better screenshots and media for the README.
 
 ## Known issues
 
