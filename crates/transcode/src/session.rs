@@ -207,11 +207,16 @@ pub struct RenditionInfo {
     pub segments_ready: usize,
 }
 
-/// Whether a running job is too slow for realtime playback. Speed is ffmpeg's average since
-/// the job started, so it needs a few seconds to mean anything, and a job that was ever
-/// throttled (paused for being far ahead) is fast enough by definition.
+/// Whether a job's speed says how fast this server makes that output. Speed is ffmpeg's
+/// average since the job started, so it needs a few seconds to mean anything, and a job that
+/// was ever throttled (paused for being far ahead) is fast enough by definition.
+fn speed_counts(running_for: Duration, ever_throttled: bool) -> bool {
+    !ever_throttled && running_for >= Duration::from_secs(10)
+}
+
+/// Whether a running job is too slow for realtime playback.
 pub fn is_slow(speed: Option<f64>, running_for: Duration, ever_throttled: bool) -> bool {
-    !ever_throttled && running_for >= Duration::from_secs(10) && speed.is_some_and(|s| s < 1.0)
+    speed_counts(running_for, ever_throttled) && speed.is_some_and(|s| s < 1.0)
 }
 
 struct Job {
@@ -289,6 +294,7 @@ struct State {
     tracks: Option<Vec<Track>>,
     requested: usize,
     error: Option<String>,
+    /// The latest job's speed, as ffmpeg last reported it.
     speed: Option<f64>,
 }
 
@@ -435,13 +441,13 @@ impl Rendition {
         let (width, height) = self.size();
         let job = st.job.as_ref().filter(|j| !j.exited);
         // A running job knows best; otherwise the last measurement for this output stands.
-        let speed = st.speed.or_else(|| {
-            self.speeds
-                .lock()
-                .expect("not poisoned")
-                .get(&self.id)
-                .copied()
-        });
+        let measured = self
+            .speeds
+            .lock()
+            .expect("not poisoned")
+            .get(&self.id)
+            .copied();
+        let speed = st.speed.or(measured);
         RenditionInfo {
             id: self.id.clone(),
             mode: self.decision.mode,
@@ -455,11 +461,10 @@ impl Rendition {
             active: job.is_some(),
             speed,
             slow: matches!(self.decision.video, VideoPlan::Encode { .. })
-                && is_slow(
-                    speed,
-                    job.map_or(Duration::MAX, |j| j.started.elapsed()),
-                    job.is_some_and(|j| j.ever_paused),
-                ),
+                && match job {
+                    Some(job) => is_slow(speed, job.started.elapsed(), job.ever_paused),
+                    None => is_slow(measured, Duration::MAX, false),
+                },
             segments_ready: st.ready.len(),
         }
     }
@@ -583,6 +588,11 @@ impl Rendition {
             signal(job.pid, true);
             job.paused = true;
             job.ever_paused = true;
+            // It keeps up after all, whatever an earlier job measured.
+            self.speeds
+                .lock()
+                .expect("not poisoned")
+                .retain(|id, speed| *id != self.id || *speed >= 1.0);
             tracing::debug!(session = %self.session_id, rendition = %self.id, ahead_ms, "throttling encoder");
         } else if job.paused && ahead_ms < limit / 2 {
             signal(job.pid, false);
@@ -607,6 +617,7 @@ impl Rendition {
             old.stop();
         }
         st.error = None;
+        st.speed = None;
         let id = st.next_job;
         st.next_job += 1;
         let encoder = self.encoder();
@@ -669,8 +680,16 @@ impl Rendition {
                         continue;
                     };
                     let Some(s) = session.upgrade() else { break };
-                    s.state.lock().await.speed = Some(speed);
-                    if matches!(s.decision.video, VideoPlan::Encode { .. }) {
+                    let counts = {
+                        let mut st = s.state.lock().await;
+                        let Some(job) = st.job.as_ref().filter(|j| j.id == id) else {
+                            break;
+                        };
+                        let counts = speed_counts(job.started.elapsed(), job.ever_paused);
+                        st.speed = Some(speed);
+                        counts
+                    };
+                    if counts && matches!(s.decision.video, VideoPlan::Encode { .. }) {
                         s.speeds
                             .lock()
                             .expect("not poisoned")
@@ -1701,16 +1720,14 @@ mod tests {
         assert!(!exited.will_reach(&plan, 40));
     }
 
-    /// `prune` on a session whose ffmpeg writes nothing; the test puts the files there.
+    /// The one rendition of a ten-minute session whose ffmpeg writes nothing.
     #[cfg(unix)]
-    #[tokio::test]
-    async fn pruning_deletes_files_and_retries_the_ones_it_cannot() {
-        let work = tempfile::tempdir().unwrap();
+    async fn idle_rendition(work: &Path) -> (TranscodeManager, Arc<Rendition>) {
         let m = TranscodeManager::start(
             TranscodeConfig {
                 ffmpeg_path: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/idle-ffmpeg.sh")
                     .into(),
-                work_dir: work.path().to_path_buf(),
+                work_dir: work.to_path_buf(),
                 keep_behind: Duration::from_secs(12),
                 throttle_ahead: Duration::from_secs(12),
                 abr_renditions: 1,
@@ -1759,6 +1776,51 @@ mod tests {
             .await
             .unwrap();
         let r = session.top().clone();
+        (m, r)
+    }
+
+    /// A job held far ahead of the player proves an older slow measurement wrong.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_throttled_job_clears_a_slow_measurement() {
+        let work = tempfile::tempdir().unwrap();
+        let (m, r) = idle_rendition(work.path()).await;
+        r.state.lock().await.job = None;
+        r.speeds.lock().unwrap().insert(r.id.clone(), 0.6);
+        assert!(r.info().await.slow, "flagged by the measurement alone");
+        {
+            let mut st = r.state.lock().await;
+            st.job = Some(job(0, Some(40)));
+            r.throttle(&mut st);
+            assert!(st.job.as_ref().unwrap().paused);
+            st.job = None;
+        }
+        assert!(!r.info().await.slow);
+        m.stop_all().await;
+    }
+
+    /// The last figure of a job that has ended doesn't count as a measurement.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_ended_jobs_last_speed_flags_nothing() {
+        let work = tempfile::tempdir().unwrap();
+        let (m, r) = idle_rendition(work.path()).await;
+        {
+            let mut st = r.state.lock().await;
+            st.job = None;
+            st.speed = Some(0.1);
+        }
+        let info = r.info().await;
+        assert_eq!((info.speed, info.slow), (Some(0.1), false));
+        m.stop_all().await;
+    }
+
+    /// `prune` on a session whose ffmpeg writes nothing; the test puts the files there.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn pruning_deletes_files_and_retries_the_ones_it_cannot() {
+        let work = tempfile::tempdir().unwrap();
+        let (m, r) = idle_rendition(work.path()).await;
         for i in 0..30 {
             std::fs::write(r.segment_path(i), b"x").unwrap();
         }

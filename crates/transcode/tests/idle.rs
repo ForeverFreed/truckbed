@@ -250,6 +250,71 @@ async fn a_graphics_card_transcode_takes_a_graphics_card_slot() {
     m.create(spec()).await.unwrap();
 }
 
+/// A manager whose ffmpeg reports half of realtime.
+async fn slow_manager(work_dir: PathBuf) -> TranscodeManager {
+    TranscodeManager::start(
+        TranscodeConfig {
+            ffmpeg_path: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/slow-ffmpeg.sh")
+                .into(),
+            work_dir,
+            segment_wait: Duration::from_secs(1),
+            rendition_idle: Duration::from_secs(600),
+            ..Default::default()
+        },
+        Arc::new(Software {
+            preset: "ultrafast".into(),
+        }),
+    )
+    .await
+    .unwrap()
+}
+
+/// Asks `what` until it says yes, for at most ten seconds of real time.
+async fn until(what: &str, mut yes: impl AsyncFnMut() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !yes().await {
+        assert!(std::time::Instant::now() < deadline, "never: {what}");
+        // The script's lines arrive in real time, also where the test's clock is paused.
+        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(5)))
+            .await
+            .unwrap();
+    }
+}
+
+/// ffmpeg's first figures cover opening the file, not encoding it.
+#[tokio::test]
+async fn the_first_speeds_of_a_job_are_not_remembered() {
+    let work = tempfile::tempdir().unwrap();
+    let m = slow_manager(work.path().to_path_buf()).await;
+    let first = m.create(spec()).await.unwrap();
+    let top = first.top().clone();
+    assert!(top.init_segment().await.is_err(), "it writes nothing");
+    until("a speed", async || top.info().await.speed == Some(0.5)).await;
+    m.stop(&first.id).await;
+
+    let next = m.create(spec()).await.unwrap();
+    let info = next.top().info().await;
+    assert_eq!((info.active, info.speed, info.slow), (false, None, false));
+    m.stop(&next.id).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_speed_measured_for_long_enough_flags_the_quality_before_it_runs() {
+    let work = tempfile::tempdir().unwrap();
+    let m = slow_manager(work.path().to_path_buf()).await;
+    let first = m.create(spec()).await.unwrap();
+    let top = first.top().clone();
+    assert!(top.init_segment().await.is_err(), "it writes nothing");
+    sleep(Duration::from_secs(12)).await;
+    let next = m.create(spec()).await.unwrap();
+    until("flagged in another session", async || {
+        let info = next.top().info().await;
+        !info.active && info.slow && info.speed == Some(0.5)
+    })
+    .await;
+    m.stop_all().await;
+}
+
 #[tokio::test]
 async fn starting_clears_only_the_session_folders_a_previous_run_left() {
     let work = tempfile::tempdir().unwrap();
