@@ -122,6 +122,7 @@
 
 .findInput {
   padding-inline-start: var(--space-7);
+  padding-inline-end: var(--space-7);
 }
 
 .logs {

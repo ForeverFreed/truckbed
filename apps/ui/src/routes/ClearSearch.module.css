@@ -1,0 +1,9 @@
+.clear {
+  position: absolute;
+  right: var(--space-1);
+
+  [dir="rtl"] & {
+    right: auto;
+    left: var(--space-1);
+  }
+}

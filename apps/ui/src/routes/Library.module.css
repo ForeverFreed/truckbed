@@ -21,6 +21,8 @@
 .filterInput {
   /* Clear of the search icon at any icon size (10-foot mode's is bigger). */
   padding-inline-start: calc(var(--icon-sm) + var(--space-3) * 2);
+  /* And of the clear button. */
+  padding-inline-end: var(--space-7);
 }
 
 /* The toolbar's sort and grouping selects: 180px at 1× type, wider with 10-foot mode's, so

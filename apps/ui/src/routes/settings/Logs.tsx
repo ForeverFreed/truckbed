@@ -17,6 +17,7 @@ import { copyText } from "@/lib/copyText";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/format";
 import { useDraft } from "@/lib/useDraft";
+import { ClearSearch } from "@/routes/ClearSearch";
 import shared from "@/styles/shared.module.css";
 import { SettingsForm } from "./SettingsForm";
 import s from "./Ops.module.css";
@@ -99,6 +100,7 @@ export default function Logs() {
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
           />
+          {typed && <ClearSearch onClear={() => setTyped("")} />}
         </div>
       </div>
       <LogView

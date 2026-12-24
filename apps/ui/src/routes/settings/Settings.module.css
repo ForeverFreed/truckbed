@@ -66,16 +66,6 @@
   padding-inline-end: var(--space-7);
 }
 
-.searchClear {
-  position: absolute;
-  right: var(--space-1);
-
-  [dir="rtl"] & {
-    right: auto;
-    left: var(--space-1);
-  }
-}
-
 .navList {
   display: flex;
   flex-direction: column;

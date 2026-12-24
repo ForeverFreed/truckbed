@@ -62,6 +62,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { isWatched } from "@/lib/useWatchedToggle";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import shared from "@/styles/shared.module.css";
+import { ClearSearch } from "./ClearSearch";
 import grid from "./Grid.module.css";
 import s from "./Library.module.css";
 
@@ -272,6 +273,7 @@ function LibraryPage({ id }: { id: number }) {
               onChange={(e) => setInput(e.target.value)}
               maxLength={200}
             />
+            {input && <ClearSearch onClear={() => setInput("")} />}
           </div>
           <div className={s.select}>
             <Select

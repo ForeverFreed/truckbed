@@ -1,11 +1,9 @@
-import { Search as SearchIcon, X } from "lucide-react";
-import { useRef } from "react";
+import { Search as SearchIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { useUiExtensions } from "@/api/extensions";
 import { asksPlugins, slotLoading, useSlotResults, type SlotSource } from "@/api/pluginSlots";
 import { useSearch } from "@/api/queries";
-import { IconButton } from "@/components/Button";
 import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { MediaCard } from "@/components/MediaCard";
@@ -18,6 +16,7 @@ import { EmptyState, ErrorState } from "@/components/States";
 import { cx } from "@/lib/cx";
 import { useDraft } from "@/lib/useDraft";
 import shared from "@/styles/shared.module.css";
+import { ClearSearch } from "./ClearSearch";
 import grid from "./Grid.module.css";
 import s from "./Search.module.css";
 
@@ -31,7 +30,6 @@ export default function Search() {
   const q = params.get("q") ?? "";
   // Typing reaches the URL once it pauses; replace, so Back leaves search instead of replaying keystrokes.
   const [input, setInput] = useDraft(q, (next) => setParams(next ? { q: next } : {}, { replace: true }), { delay: 250, trim: true });
-  const inputRef = useRef<HTMLInputElement>(null);
   const results = useSearch(q);
   const extensions = useUiExtensions(true);
   const sources: SlotSource[] = (extensions.data?.plugins ?? []).flatMap((plugin) =>
@@ -50,7 +48,6 @@ export default function Search() {
         <div className={s.box} role="search">
           <Icon icon={SearchIcon} size="md" className={s.icon} />
           <TextInput
-            ref={inputRef}
             type="search"
             className={s.input}
             aria-label={t("search.label")}
@@ -60,18 +57,7 @@ export default function Search() {
             autoFocus
             maxLength={200}
           />
-          {input && (
-            <IconButton
-              icon={X}
-              label={t("search.clear")}
-              size="sm"
-              className={s.clear}
-              onClick={() => {
-                setInput("");
-                inputRef.current?.focus();
-              }}
-            />
-          )}
+          {input && <ClearSearch className={s.clear} onClear={() => setInput("")} />}
         </div>
       }
     >
