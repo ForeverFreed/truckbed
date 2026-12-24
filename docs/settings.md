@@ -125,13 +125,24 @@ stops it, or after `idle_timeout_seconds` (default 300) without a request. At st
 server deletes the `session-…` folders a previous run left behind; nothing else in the folder
 is touched.
 
-How much space it needs: a playback keeps every segment it has made until it ends, so its
-folder grows with the time played, at the bitrate of each quality being made. Converted video
-is at most about 20 Mbit/s (4K), 8 Mbit/s for 1080p and 4 Mbit/s for 720p, roughly 9, 3.6
-and 1.8 GB per hour; a repackaged file is written at its own bitrate, so a 40 Mbit/s 4K remux
-takes about 18 GB per hour. The encoder pauses when it is `throttle_seconds` (default 90) ahead
-of the player, so what a playback writes follows what is watched. Multiply by the playbacks
-you expect at once, up to the [conversion limits](#conversions-at-once).
+How much space it needs: a playback keeps the video from 3 minutes behind the player to
+`throttle_seconds` (default 90) ahead of it, where the encoder pauses, and deletes the rest as
+it goes. That is about 4.5 minutes of video however long it plays, at the bitrate of each
+quality being made:
+
+| Quality | Bitrate, at most about | Space per playback |
+|---|---|---|
+| Converted to 720p | 4 Mbit/s | 135 MB |
+| Converted to 1080p | 8 Mbit/s | 270 MB |
+| Converted to 4K | 20 Mbit/s | 675 MB |
+| Repackaged, for example a 40 Mbit/s 4K file | its own | 1.35 GB |
+
+For a few minutes after a change of quality, a playback holds both. Skipping back further than
+what is kept makes that part again, as skipping ahead does. Multiply by the playbacks you
+expect at once, up to the [conversion limits](#conversions-at-once), and leave some room: the
+4 GB in `docker/compose.yaml` hold about 14 conversions to 1080p, five to 4K, or two 40 Mbit/s
+repackaged files. On Windows the encoder can't be paused, so a playback there can hold
+everything from 3 minutes behind the player to the end of the video.
 
 A fast SSD is a good place for it. A RAM disk (tmpfs) is faster still and spares the SSD, but
 it has to be big enough: when the folder is full, the conversions writing to it fail. Changes

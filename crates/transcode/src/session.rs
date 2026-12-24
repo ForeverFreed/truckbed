@@ -2,7 +2,9 @@
 //! one segment timeline, so players can switch between them at any segment. Each rendition
 //! runs at most one ffmpeg job, started when a player first asks for it, restarted when the
 //! player seeks outside what's being encoded, paused when it runs too far ahead, and stopped
-//! when players stop fetching it. Sessions are cleaned up when the player goes away.
+//! when players stop fetching it. Each rendition keeps the segments near the player's
+//! position and deletes the rest; one that is asked for again is made again. Sessions are
+//! cleaned up when the player goes away.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -35,6 +37,8 @@ pub struct TranscodeConfig {
     pub segment_secs: u32,
     /// Pause the encoder when it's this far ahead of what the player last asked for.
     pub throttle_ahead: Duration,
+    /// Keep segments this far behind what the player last asked for; older ones are deleted.
+    pub keep_behind: Duration,
     /// End sessions that saw no requests for this long.
     pub idle_timeout: Duration,
     /// Videos the processor converts (re-encodes) at once, see [`crate::slots`]. A remux
@@ -62,6 +66,7 @@ impl Default for TranscodeConfig {
             work_dir: std::env::temp_dir().join("truckbed-transcodes"),
             segment_secs: 6,
             throttle_ahead: Duration::from_secs(90),
+            keep_behind: Duration::from_secs(180),
             idle_timeout: Duration::from_secs(300),
             max_cpu_transcodes: 4,
             max_gpu_transcodes: 4,
@@ -233,6 +238,16 @@ impl Job {
         self.produced.map_or(self.start_index, |p| p + 1)
     }
 
+    /// Whether waiting for segment `index`, which isn't ready, makes sense: this job will
+    /// write it, within about 30 s of video. What lies behind the frontier was deleted or
+    /// never written, and this job won't go back for it.
+    fn will_reach(&self, plan: &SegmentPlan, index: usize) -> bool {
+        !self.exited
+            && index >= self.start_index
+            && index >= self.frontier()
+            && plan.start_ms(index) - plan.start_ms(self.frontier()) <= 30_000
+    }
+
     fn stop(&mut self) {
         if self.paused {
             signal(self.pid, false);
@@ -243,10 +258,33 @@ impl Job {
     }
 }
 
+/// Which of a rendition's `ready` segments to delete. Kept is what overlaps the time from
+/// `keep_behind` before `position_ms` (the start of the segment last asked for) to `ahead`
+/// after it, or to the running job's `frontier` where that is further. Times are looked up in
+/// the rendition's own `plan`.
+fn outside_kept_range(
+    plan: &SegmentPlan,
+    position_ms: i64,
+    keep_behind: Duration,
+    ahead: Duration,
+    frontier: Option<usize>,
+    ready: &BTreeSet<usize>,
+) -> Vec<usize> {
+    let from = position_ms - keep_behind.as_millis() as i64;
+    let ahead = position_ms + ahead.as_millis() as i64;
+    let to = frontier.map_or(ahead, |f| ahead.max(plan.start_ms(f)));
+    ready
+        .iter()
+        .copied()
+        .filter(|&i| plan.end_ms(i) <= from || plan.start_ms(i) > to)
+        .collect()
+}
+
 #[derive(Default)]
 struct State {
     job: Option<Job>,
     next_job: u32,
+    /// Segments that can be served: each one's file is in the folder ([`Rendition::prune`]).
     ready: BTreeSet<usize>,
     tracks: Option<Vec<Track>>,
     requested: usize,
@@ -262,7 +300,8 @@ pub struct Rendition {
     pub decision: Decision,
     pub plan: SegmentPlan,
     keyframes: Keyframes,
-    /// Latest segment any rendition of the session was asked for (shared by the session).
+    /// Latest segment any rendition of the session was asked for (shared by the session). An
+    /// index means the same time in each of them: they are cut on one [`Session::plan`].
     position: Arc<AtomicUsize>,
     /// The session's last request (shared): idle sessions end.
     session_access: Arc<StdMutex<Instant>>,
@@ -283,6 +322,8 @@ pub struct Rendition {
     frame_rate: Option<f64>,
     bandwidth: u64,
     state: Mutex<State>,
+    /// Held while segment files are filed or deleted, see [`Rendition::prune`].
+    files: Mutex<()>,
     changed: Notify,
     /// Shared with the session's slot, which stops the encoder asked for least recently.
     last_access: Arc<StdMutex<Instant>>,
@@ -478,7 +519,13 @@ impl Rendition {
         }
     }
 
+    fn segment_path(&self, index: usize) -> PathBuf {
+        self.dir.join(format!("{index}.m4s"))
+    }
+
     /// The path of segment `index`, once it exists. Starts or moves the encoder as needed.
+    /// A later request elsewhere can delete the file before the caller opens it: ask again
+    /// then, and it is made again.
     pub async fn segment(self: &Arc<Self>, index: usize) -> Result<PathBuf, SessionError> {
         if index >= self.plan.len() {
             return Err(SessionError::NoSuchSegment);
@@ -497,17 +544,17 @@ impl Rendition {
                 st.requested = index;
                 if st.ready.contains(&index) {
                     self.throttle(&mut st);
-                    return Ok(self.dir.join(format!("{index}.m4s")));
+                    let rendition = self.clone();
+                    tokio::spawn(async move { rendition.prune(Some(index)).await });
+                    return Ok(self.segment_path(index));
                 }
                 if let Some(e) = &st.error {
                     return Err(SessionError::Failed(e.clone()));
                 }
-                let reachable = st.job.as_ref().is_some_and(|j| {
-                    !j.exited
-                        && j.start_index <= index
-                        // Within ~30 s of where the encoder is: wait rather than restart.
-                        && self.plan.start_ms(index) - self.plan.start_ms(j.frontier()) <= 30_000
-                });
+                let reachable = st
+                    .job
+                    .as_ref()
+                    .is_some_and(|j| j.will_reach(&self.plan, index));
                 if reachable || restarted {
                     self.throttle(&mut st);
                 } else {
@@ -761,10 +808,62 @@ impl Rendition {
         }
     }
 
+    /// Deletes the segments outside the kept range ([`outside_kept_range`]). After a request
+    /// was answered, `answered` is its segment: if another one was asked for since, this does
+    /// nothing and leaves it to that request, so a request still waiting never moves the range
+    /// away from a segment that was just handed out.
+    ///
+    /// `ready` never lists a segment whose file is gone: an index leaves `ready` before its
+    /// file is deleted, and joins it after its file is in place. `files` is held across both
+    /// steps, here and in [`Self::collect`], so a segment made again can't be filed under a
+    /// name that is still to be deleted. Lock order: `files`, then `state`; no file is touched
+    /// with `state` held, and segment requests take only `state`.
+    ///
+    /// A file that can't be deleted (Windows can refuse while it is being read) is still
+    /// whole, so its index goes back into `ready` and the next pass tries again.
+    async fn prune(&self, answered: Option<usize>) {
+        let _files = self.files.lock().await;
+        let stale = {
+            let mut st = self.state.lock().await;
+            let position = self.position.load(Ordering::Relaxed);
+            if answered.is_some_and(|index| index != position) {
+                return;
+            }
+            let frontier = st.job.as_ref().filter(|j| !j.exited).map(Job::frontier);
+            let stale = outside_kept_range(
+                &self.plan,
+                self.plan.start_ms(position),
+                self.config.keep_behind,
+                self.config.throttle_ahead,
+                frontier,
+                &st.ready,
+            );
+            for index in &stale {
+                st.ready.remove(index);
+            }
+            stale
+        };
+        let mut undeleted = Vec::new();
+        for index in stale {
+            if let Err(e) = tokio::fs::remove_file(self.segment_path(index)).await
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::debug!(session = %self.session_id, rendition = %self.id, index, "cannot delete a segment yet: {e}");
+                undeleted.push(index);
+            }
+        }
+        if !undeleted.is_empty() {
+            self.state.lock().await.ready.extend(undeleted);
+            self.changed.notify_waiters();
+        }
+    }
+
     /// Files the segments a job has finished under their playlist index.
     ///
     /// The files are read and renamed without the state lock held, so segment requests don't
-    /// wait on that I/O; the lock is taken to check the job and to record what was filed.
+    /// wait on that I/O; the lock is taken to check the job and to record what was filed. The
+    /// job's frontier moves in the same step as `ready`: a segment being filed never looks
+    /// like one the job has passed without making it.
     async fn collect(&self, job_id: u32) {
         let (tracks, seen) = {
             let st = self.state.lock().await;
@@ -818,6 +917,8 @@ impl Rendition {
         // Which ones are new: decided under the lock, filed after it.
         let mut to_file = Vec::new();
         let mut duplicates = Vec::new();
+        let last_found = found.iter().map(|(_, index)| *index).max();
+        let _files = self.files.lock().await;
         if !found.is_empty() {
             let mut st = self.state.lock().await;
             let State { job, ready, .. } = &mut *st;
@@ -828,7 +929,6 @@ impl Rendition {
                 if !job.seen.insert(name.clone()) {
                     continue;
                 }
-                job.produced = Some(job.produced.map_or(index, |p| p.max(index)));
                 if ready.contains(&index) || to_file.iter().any(|(_, i)| *i == index) {
                     duplicates.push(name);
                 } else {
@@ -842,7 +942,7 @@ impl Rendition {
         }
         let mut filed = Vec::new();
         for (name, index) in to_file {
-            if tokio::fs::rename(self.dir.join(&name), self.dir.join(format!("{index}.m4s")))
+            if tokio::fs::rename(self.dir.join(&name), self.segment_path(index))
                 .await
                 .is_ok()
             {
@@ -853,6 +953,9 @@ impl Rendition {
         if changed {
             let mut st = self.state.lock().await;
             st.ready.extend(filed);
+            if let Some(job) = st.job.as_mut().filter(|j| j.id == job_id) {
+                job.produced = job.produced.max(last_found);
+            }
             self.throttle(&mut st);
             drop(st);
             self.changed.notify_waiters();
@@ -881,18 +984,22 @@ impl Rendition {
         }
     }
 
-    /// Stops the encoder if no player asked for this rendition for `after`.
+    /// Stops the encoder if no player asked for this rendition for `after`, and deletes the
+    /// segments the session's position has left behind since.
     async fn stop_if_idle(&self, after: Duration) {
         if self.idle_for() <= after {
             return;
         }
-        let mut st = self.state.lock().await;
-        if st.job.as_ref().is_some_and(|j| !j.exited) {
-            tracing::debug!(session = %self.session_id, rendition = %self.id, "stopping idle rendition");
-            if let Some(mut job) = st.job.take() {
-                job.stop();
+        {
+            let mut st = self.state.lock().await;
+            if st.job.as_ref().is_some_and(|j| !j.exited) {
+                tracing::debug!(session = %self.session_id, rendition = %self.id, "stopping idle rendition");
+                if let Some(mut job) = st.job.take() {
+                    job.stop();
+                }
             }
         }
+        self.prune(None).await;
     }
 }
 
@@ -1039,7 +1146,7 @@ impl Session {
         }
     }
 
-    /// Stops renditions no player is fetching any more.
+    /// Stops renditions no player is fetching any more, and deletes their old segments.
     async fn stop_idle_renditions(&self, after: Duration) {
         for r in &self.renditions {
             r.stop_if_idle(after).await;
@@ -1324,6 +1431,7 @@ impl TranscodeManager {
                     requested: position.load(Ordering::Relaxed),
                     ..State::default()
                 }),
+                files: Mutex::new(()),
                 changed: Notify::new(),
                 // Lower renditions count as idle until a player asks for them.
                 last_access: Arc::new(StdMutex::new(Instant::now())),
@@ -1456,5 +1564,234 @@ mod tests {
         assert!(!is_slow(None, ten, false));
         assert!(!is_slow(Some(1.2), ten, false));
         assert!(!is_slow(Some(0.8), ten, true));
+    }
+
+    /// What is left of `ready` with 180 s kept behind the position and 90 s ahead of it.
+    fn kept(
+        plan: &SegmentPlan,
+        position_ms: i64,
+        frontier: Option<usize>,
+        ready: impl IntoIterator<Item = usize>,
+    ) -> Vec<usize> {
+        let mut ready: BTreeSet<usize> = ready.into_iter().collect();
+        let (behind, ahead) = (Duration::from_secs(180), Duration::from_secs(90));
+        for i in outside_kept_range(plan, position_ms, behind, ahead, frontier, &ready) {
+            assert!(ready.remove(&i), "{i} wasn't ready");
+        }
+        ready.into_iter().collect()
+    }
+
+    fn range(r: std::ops::RangeInclusive<usize>) -> Vec<usize> {
+        r.collect()
+    }
+
+    /// Ten minutes in 6 s segments: 0 to 99.
+    fn ten_minutes() -> SegmentPlan {
+        SegmentPlan::fixed(600_000, 6_000)
+    }
+
+    #[test]
+    fn segments_overlapping_the_range_are_kept() {
+        let plan = ten_minutes();
+        // At 300 s: from 120 s (segment 20) to 390 s (segment 65 starts there).
+        assert_eq!(kept(&plan, 300_000, None, 0..100), range(20..=65));
+        // Mid-segment bounds keep the segments they fall in.
+        assert_eq!(kept(&plan, 303_000, None, 0..100), range(20..=65));
+        // Only what is ready is named.
+        assert_eq!(kept(&plan, 300_000, None, [3, 19, 20, 50, 66]), [20, 50]);
+    }
+
+    #[test]
+    fn the_range_reaches_to_the_running_jobs_frontier() {
+        let plan = ten_minutes();
+        assert_eq!(kept(&plan, 300_000, Some(80), 0..80), range(20..=79));
+        // A frontier short of the throttle distance doesn't shrink it.
+        assert_eq!(kept(&plan, 300_000, Some(52), 0..100), range(20..=65));
+    }
+
+    #[test]
+    fn the_range_at_the_start_and_the_end() {
+        let plan = ten_minutes();
+        assert_eq!(kept(&plan, 0, None, 0..100), range(0..=15));
+        assert_eq!(kept(&plan, 180_000, None, 0..40), range(0..=39));
+        assert_eq!(kept(&plan, 186_000, None, 0..40), range(1..=39));
+        // The last segment, with the job done (its frontier is past the end).
+        assert_eq!(kept(&plan, 594_000, None, 0..100), range(69..=99));
+        assert_eq!(kept(&plan, 594_000, Some(100), 0..100), range(69..=99));
+    }
+
+    #[test]
+    fn a_seek_moves_the_range() {
+        let plan = ten_minutes();
+        // Back within what is kept, the job still running ahead: nothing goes.
+        assert_eq!(kept(&plan, 180_000, Some(65), 20..65), range(20..=64));
+        // Back out of it, with a new job there: the old place goes.
+        assert_eq!(kept(&plan, 30_000, Some(6), [5, 20, 21, 64]), [5, 20]);
+        // Far forward: everything before goes.
+        assert_eq!(kept(&plan, 576_000, Some(97), (20..65).chain([96])), [96]);
+    }
+
+    #[test]
+    fn the_segment_asked_for_is_always_kept() {
+        let plan = ten_minutes();
+        let ready = BTreeSet::from([49, 50, 51]);
+        let zero = Duration::ZERO;
+        assert_eq!(
+            outside_kept_range(&plan, 300_000, zero, zero, None, &ready),
+            [49, 51]
+        );
+    }
+
+    /// One position means different indexes under different plans.
+    #[test]
+    fn each_plan_is_read_by_its_own_times() {
+        let fixed = ten_minutes();
+        // Keyframes 10 s apart, then one 200 s segment, then 10 s apart again.
+        let keyframes: Vec<i64> = (0..=20).chain(40..60).map(|i| i * 10_000).collect();
+        let copied = SegmentPlan::from_keyframes(&keyframes, 600_000).unwrap();
+        assert_eq!(copied.len(), 41);
+        assert_eq!((copied.start_ms(20), copied.end_ms(20)), (200_000, 400_000));
+        // At 500 s: from 320 s to 590 s.
+        assert_eq!(kept(&fixed, 500_000, None, 0..100), range(53..=98));
+        // The long segment began far earlier but reaches into the range.
+        assert_eq!(kept(&copied, 500_000, None, 0..41), range(20..=40));
+        assert_eq!(kept(&copied, 590_000, None, 0..41), range(22..=40));
+    }
+
+    fn job(start_index: usize, produced: Option<usize>) -> Job {
+        Job {
+            id: 0,
+            start_index,
+            pid: None,
+            kill: None,
+            produced,
+            seen: HashSet::new(),
+            paused: false,
+            ever_paused: false,
+            exited: false,
+            started: Instant::now(),
+            encoder: None,
+        }
+    }
+
+    #[test]
+    fn a_job_reaches_only_what_it_will_still_write() {
+        let plan = ten_minutes();
+        let running = job(10, Some(39));
+        assert!(running.will_reach(&plan, 40), "the next one");
+        assert!(running.will_reach(&plan, 45), "30 s on");
+        assert!(!running.will_reach(&plan, 46), "too far on");
+        assert!(!running.will_reach(&plan, 39), "written, and deleted since");
+        assert!(!running.will_reach(&plan, 10), "its own first one, deleted");
+        assert!(!running.will_reach(&plan, 9), "before its start");
+
+        let starting = job(10, None);
+        assert!(starting.will_reach(&plan, 10));
+        assert!(!starting.will_reach(&plan, 9));
+        // Matroska seeks can land early: the frontier is then behind the job's start.
+        assert!(!job(10, Some(7)).will_reach(&plan, 9));
+
+        let exited = Job {
+            exited: true,
+            ..job(10, Some(39))
+        };
+        assert!(!exited.will_reach(&plan, 40));
+    }
+
+    /// `prune` on a session whose ffmpeg writes nothing; the test puts the files there.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn pruning_deletes_files_and_retries_the_ones_it_cannot() {
+        let work = tempfile::tempdir().unwrap();
+        let m = TranscodeManager::start(
+            TranscodeConfig {
+                ffmpeg_path: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/idle-ffmpeg.sh")
+                    .into(),
+                work_dir: work.path().to_path_buf(),
+                keep_behind: Duration::from_secs(12),
+                throttle_ahead: Duration::from_secs(12),
+                abr_renditions: 1,
+                ..Default::default()
+            },
+            Arc::new(crate::command::Software {
+                preset: "ultrafast".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let session = m
+            .create(SessionSpec {
+                user_id: 1,
+                item_id: 1,
+                file_id: 1,
+                input: "/nonexistent/input.mkv".into(),
+                decision: Decision {
+                    mode: PlayMode::Transcode,
+                    reasons: vec![],
+                    video_index: 0,
+                    video: VideoPlan::Encode {
+                        codec: "h264".into(),
+                        width: 1280,
+                        height: 720,
+                        bitrate: 4_000_000,
+                        tonemap: false,
+                    },
+                    audio_index: None,
+                    audio: None,
+                    burn: None,
+                    subtitle_offset_ms: 0,
+                },
+                start_ms: 0,
+                duration_ms: 600_000,
+                keyframes_ms: None,
+                source_width: 1280,
+                source_height: 720,
+                source_codec: "h264".into(),
+                source_bit_depth: 8,
+                frame_rate: Some(24.0),
+                source_bitrate: None,
+                source_hdr: false,
+                codec_switch: true,
+            })
+            .await
+            .unwrap();
+        let r = session.top().clone();
+        for i in 0..30 {
+            std::fs::write(r.segment_path(i), b"x").unwrap();
+        }
+        std::fs::write(r.dir().join("init.mp4"), b"x").unwrap();
+        // One that is gone already, and one that can't be deleted: a folder with its name.
+        std::fs::remove_file(r.segment_path(4)).unwrap();
+        std::fs::remove_file(r.segment_path(5)).unwrap();
+        std::fs::create_dir(r.segment_path(5)).unwrap();
+        r.state.lock().await.ready = (0..30).collect();
+        r.position.store(20, Ordering::Relaxed);
+        let ready = async || {
+            r.state
+                .lock()
+                .await
+                .ready
+                .iter()
+                .copied()
+                .collect::<Vec<_>>()
+        };
+
+        // A request that isn't the latest leaves the range alone.
+        r.prune(Some(3)).await;
+        assert_eq!(ready().await.len(), 30);
+
+        r.prune(Some(20)).await;
+        assert_eq!(ready().await, [5, 18, 19, 20, 21, 22]);
+        let on_disk: Vec<usize> = (0..30).filter(|&i| r.segment_path(i).exists()).collect();
+        assert_eq!(on_disk, ready().await, "what is ready is what is on disk");
+        assert!(r.dir().join("init.mp4").exists());
+
+        // The next pass deletes what the last one couldn't.
+        std::fs::remove_dir(r.segment_path(5)).unwrap();
+        std::fs::write(r.segment_path(5), b"x").unwrap();
+        r.prune(None).await;
+        assert_eq!(ready().await, [18, 19, 20, 21, 22]);
+        assert!(!r.segment_path(5).exists());
+        m.stop_all().await;
     }
 }
