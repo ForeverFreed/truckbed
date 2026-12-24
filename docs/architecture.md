@@ -37,7 +37,7 @@ From the original brief ([`IDEA.md`](IDEA.md)):
 ### Server stack
 
 - **Runtime and web:** tokio, axum and tower. The OpenAPI document is generated from the handlers with `utoipa`; it's the contract every client is generated from.
-- **Database:** `sqlx` with SQLite (WAL mode, no setup). All SQL lives in `crates/db`, behind repository functions. Some of it uses SQLite-specific syntax (`INSERT OR IGNORE`, `COLLATE NOCASE`), so a Postgres backend *(planned)* means porting those queries.
+- **Database:** `sqlx` with SQLite (WAL mode, no setup). All SQL lives in `crates/db`, behind repository functions. Some of it uses SQLite-specific syntax (`INSERT OR IGNORE`, `COLLATE NOCASE`), so a Postgres backend *(planned)* means porting those queries. Pending migrations run when the database opens, after `VACUUM INTO` has made a copy of it beside it ([going back to one](settings.md#backing-up-and-upgrading)); without a copy nothing is migrated.
 - **Probing and transcoding:** ffmpeg and ffprobe run as subprocesses behind a `VideoEncoder` backend trait (`crates/transcode`). Subprocesses keep hardware coverage broad and isolate crashes: a bad file kills a child process, not the server.
 - **Background work:** library scans and metadata refreshes go through a de-duplicated queue (`crates/library`), and a second worker, the library index, reads the files beside it; plugins' scheduled tasks run in the plugin host. Progress shows in the dashboard's Activity page.
 - **Single binary:** the web UI is embedded with `rust-embed`, so `truckbed-server` alone gives a working server and UI.

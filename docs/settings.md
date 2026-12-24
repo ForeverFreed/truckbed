@@ -453,3 +453,58 @@ How every kind is delivered:
 - A notification that couldn't be delivered shows on the problems list until one is
   delivered, or the destination is changed, turned off or deleted. The service's answer is
   shown without the destination's secret (its URL or token).
+
+## Backing up and upgrading
+
+**What to back up.** Everything the server can't make again is in the config folder and the
+data folder: `truckbed.toml`, the database (`truckbed.db`: accounts, libraries, watch history,
+playlists), `metadata/`, `branding/` and `plugins/`. In the container both are `/config`, the
+one volume. Without it they are the folders the server names in the first line of its log. The
+cache folder and your media don't belong in it. A backup holds password hashes and saved
+passwords, so keep it as private as the server. "Back up settings" in the dashboard only
+exports changed settings, not accounts or watch history.
+
+**With the server stopped,** copy the whole folder:
+
+```sh
+docker stop truckbed
+cp -a config config-backup
+docker start truckbed
+```
+
+**With the server running,** don't copy `truckbed.db` itself: the latest changes are in
+`truckbed.db-wal`, and a copy of the two can be torn. Let SQLite make the copy (the `sqlite3`
+program on the host, as the user the server runs as), then copy the other files as they are:
+
+```sh
+sqlite3 config/truckbed.db "VACUUM INTO 'truckbed-backup.db'"
+```
+
+**To restore,** stop the server, put the folder back with the same owner (`PUID`/`PGID`), and
+start the same version of TruckBed or a newer one. A `truckbed-backup.db` goes back as
+`truckbed.db`; delete `truckbed.db-wal` and `truckbed.db-shm` when you put it there.
+
+**Upgrading.** A new version may have to change the database. It does that when it starts, and
+it copies the database first, to `truckbed.db.schema-<number>` beside it (the number is the
+version of the database's layout). The server answers once both are done; the log says when the
+copy starts, its size and how long it took.
+
+- **Space:** the copy is about as big as `truckbed.db`, and the change itself can need as much
+  again for a moment. Have twice the size of `truckbed.db` free.
+- **If the copy fails** (a full disk, a folder that can't be written), the server doesn't start,
+  the log says why, and the database is as it was. Fix that and start it again.
+- **The three newest copies are kept.** You can delete them once you're happy with the new
+  version. They are no replacement for a backup: they are on the same disk and hold only the
+  database.
+
+**To go back after a failed upgrade:**
+
+1. Stop the server.
+2. In the data folder (`/config` in the container), move `truckbed.db`, `truckbed.db-wal` and
+   `truckbed.db-shm` somewhere else.
+3. Rename the newest `truckbed.db.schema-<number>` to `truckbed.db`.
+4. Start the version of TruckBed you had before. The newer one would upgrade the copy again,
+   and an older one doesn't start with a database a newer one has changed.
+
+What happened after the upgrade (watched titles, new accounts) isn't in the copy. If the older
+version stops at a setting it doesn't know, remove that line from `truckbed.toml`.
