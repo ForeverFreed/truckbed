@@ -10,9 +10,8 @@
 //! * except for players that draw a format themselves (`ClientCapabilities::subtitle_formats`):
 //!   they get the original ASS/SSA (`.ass`) or PGS (`.sup`) track instead.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -23,6 +22,7 @@ use truckbed_library::probe::INPUT_PROTOCOLS;
 use utoipa::ToSchema;
 
 use crate::decision::is_image_subtitle;
+use crate::in_flight::InFlight;
 
 /// Text subtitle codecs ffmpeg can turn into WebVTT or ASS (ffprobe names and the
 /// extensions used for external files).
@@ -220,47 +220,20 @@ static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 pub const MAX_RUNS: usize = 4;
 static RUNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(MAX_RUNS);
 
-type InFlight = Arc<tokio::sync::OnceCell<Result<(), ConvertError>>>;
-/// Cached conversions being made, by output path.
-static IN_FLIGHT: LazyLock<Mutex<HashMap<PathBuf, InFlight>>> = LazyLock::new(Mutex::default);
+/// Cached conversions being made.
+static IN_FLIGHT: LazyLock<InFlight<Result<(), ConvertError>>> = LazyLock::new(InFlight::default);
 
-/// Forgets an in-flight entry once it has a result (so a failure can be tried again later)
-/// or nobody is left waiting for one.
-struct Waiter<'a> {
-    out: &'a Path,
-    cell: InFlight,
-}
-
-impl Drop for Waiter<'_> {
-    fn drop(&mut self) {
-        let mut in_flight = IN_FLIGHT.lock().expect("not poisoned");
-        let ours = in_flight
-            .get(self.out)
-            .is_some_and(|cell| Arc::ptr_eq(cell, &self.cell));
-        // Two references: the map's and this one.
-        if ours && (self.cell.initialized() || Arc::strong_count(&self.cell) <= 2) {
-            in_flight.remove(self.out);
-        }
-    }
-}
-
-/// Runs `make` to produce `out`, unless a run for the same `out` is already in flight: then
-/// this waits for that one and returns its result.
+/// Runs `make` to produce `out`, or waits for the run that already does, see [`InFlight`].
 async fn merged(
     out: &Path,
     make: impl Future<Output = Result<(), ConvertError>>,
 ) -> Result<(), ConvertError> {
-    let cell = IN_FLIGHT
-        .lock()
-        .expect("not poisoned")
-        .entry(out.to_path_buf())
-        .or_default()
-        .clone();
-    let waiter = Waiter { out, cell };
-    match waiter.cell.get_or_init(|| make).await {
-        Ok(()) => Ok(()),
-        Err(e) => Err(e.again()),
-    }
+    IN_FLIGHT
+        .run(out, make, |result| match result {
+            Ok(()) => Ok(()),
+            Err(e) => Err(e.again()),
+        })
+        .await
 }
 
 /// [`convert`] into a cache: nothing runs when `out` exists, and requests for the same `out`
@@ -487,7 +460,7 @@ mod tests {
         // The finished run is forgotten: the next request tries again.
         follower().await.unwrap();
         assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 2);
-        assert!(!IN_FLIGHT.lock().unwrap().contains_key(out));
+        assert!(!IN_FLIGHT.contains(out));
     }
 
     #[test]

@@ -514,16 +514,13 @@ pub async fn image(
                 image.updated_at,
                 if keep_png { "png" } else { "jpg" }
             ));
-            if !tokio::fs::try_exists(&target).await.unwrap_or(false) {
-                let (src, dst) = (source.clone(), target.clone());
-                tokio::task::spawn_blocking(move || resize(&src, &dst, width, keep_png))
-                    .await
-                    .map_err(ApiError::internal)?
-                    .map_err(|e| {
-                        tracing::warn!(path = %source.display(), "cannot resize image: {e}");
-                        ApiError::not_found("image")
-                    })?;
-            }
+            let (src, dst) = (source.clone(), target.clone());
+            crate::images::scaled(&target, move || resize(&src, &dst, width, keep_png))
+                .await
+                .map_err(|e| {
+                    tracing::warn!(path = %source.display(), "cannot resize image: {e}");
+                    ApiError::not_found("image")
+                })?;
             target
         }
         None => source,

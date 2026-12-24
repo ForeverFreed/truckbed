@@ -10,11 +10,13 @@
 //! * [`vaapi`]: the VAAPI backend (AMD/Intel GPUs) and device probing.
 //! * [`nvenc`]: the NVENC backend (NVIDIA GPUs) and its probing.
 //! * [`subtitles`]: subtitle tracks, WebVTT conversion and burn-in preparation.
+//! * [`in_flight`]: merging identical runs in flight, of subtitle conversions and the like.
 
 pub mod command;
 pub mod decision;
 pub mod hardware;
 pub mod hls;
+pub mod in_flight;
 pub mod ladder;
 pub mod mp4;
 pub mod nvenc;
@@ -26,6 +28,7 @@ pub mod vaapi;
 pub use command::{EncoderKind, Software, VideoEncoder};
 pub use decision::{ClientCapabilities, Decision, PlayMode, Reason};
 pub use hardware::{CodecSwitch, CodecUnavailable, GpuCaps, HardwareInfo, VideoCodec};
+pub use in_flight::InFlight;
 pub use nvenc::Nvenc;
 pub use session::{
     FailureHook, RenditionInfo, SessionError, SessionInfo, SessionSpec, TranscodeConfig,
