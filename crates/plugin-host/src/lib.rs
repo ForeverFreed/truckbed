@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use truckbed_db::{Db, items, libraries, meta, plugins as db, users};
 use truckbed_events::{Event, EventBus};
 use wasmtime::component::Component;
@@ -139,7 +139,8 @@ pub enum RouteError {
     /// No such plugin, or it doesn't provide routes.
     #[error("no plugin `{0}` with routes")]
     NotFound(String),
-    /// Installed, but not running (off, waiting for approval, invalid settings).
+    /// Installed, but not running (off, waiting for approval, invalid settings). With
+    /// [`PluginState::Enabled`]: it was restarted before it answered.
     #[error("the plugin isn't running")]
     Unavailable(PluginState),
     /// Busy with other calls for longer than [`Limits::route_wait`].
@@ -172,7 +173,11 @@ pub struct PluginHost {
 ///    those happen one after another. Held only for short database and file operations: files
 ///    are read and compiled before it's taken, and no plugin is called under it.
 /// 2. [`Loaded::sandbox`] (async): one plugin's instance. Whoever holds it is the plugin's
-///    one call at a time. A call lets go of it before it takes `changes` to record a failure.
+///    one call at a time, so it's the one lock that is held for as long as a call takes. Who
+///    waits for it with `changes` held has ended the plugin's [`Run`] first
+///    ([`Loaded::stop`]), so the wait is over in moments. A call lets go of it before it takes
+///    `changes` to record a failure. An update holds the new version's while it stops the old
+///    one ([`Inner::replace_plugins`]); nothing takes those two the other way round.
 /// 3. `plugins`, then [`Loaded::status`], and `broken` (sync): the values themselves. Held for
 ///    a read or a write, never across an await.
 struct Inner {
@@ -234,7 +239,8 @@ struct Loaded {
     /// The file's stamp when it was read: the plugin is loaded again only when it differs.
     stamp: Stamp,
     status: Mutex<Status>,
-    sandbox: tokio::sync::Mutex<Option<Sandbox>>,
+    /// Its instance between calls. Empty before the first call, during one and after a crash.
+    sandbox: tokio::sync::Mutex<Option<Instance>>,
     /// Its event queue, when it provides `events`. An update takes the queue over.
     events: Option<mpsc::Sender<Queued>>,
     bus: EventBus,
@@ -242,8 +248,33 @@ struct Loaded {
     changes: Arc<tokio::sync::Mutex<()>>,
 }
 
+/// One stretch of a plugin running with the same settings and approval. Everything that ends
+/// it (turning the plugin off, a restart, an update, removal) stops the call that is under
+/// way; the next call gets a new sandbox.
+#[derive(Debug)]
+struct Run(watch::Sender<bool>);
+
+impl Run {
+    fn new() -> Arc<Self> {
+        Arc::new(Self(watch::Sender::new(false)))
+    }
+
+    /// Waits until the run has ended.
+    async fn stopped(&self) {
+        // The sender lives as long as `self`, so this can't fail.
+        let _ = self.0.subscribe().wait_for(|ended| *ended).await;
+    }
+}
+
+/// A sandbox, and the run it was started in.
+struct Instance {
+    run: Arc<Run>,
+    sandbox: Sandbox,
+}
+
 #[derive(Debug, Clone)]
 struct Status {
+    run: Arc<Run>,
     enabled: bool,
     granted: Capabilities,
     settings: Result<Value, String>,
@@ -261,6 +292,7 @@ fn granted(row: &db::PluginRow) -> Capabilities {
 impl Status {
     fn new(row: &db::PluginRow, settings: Result<Value, String>) -> Self {
         Self {
+            run: Run::new(),
             enabled: row.enabled,
             granted: granted(row),
             settings,
@@ -268,6 +300,12 @@ impl Status {
             traps: 0,
             lookups_failing_since: None,
         }
+    }
+
+    /// Ends the current run: its call stops, and the next one starts a new sandbox.
+    fn end_run(&mut self) {
+        let ended = std::mem::replace(&mut self.run, Run::new());
+        ended.0.send_replace(true);
     }
 }
 
@@ -287,6 +325,34 @@ impl Loaded {
 
     fn running(&self) -> bool {
         self.state() == PluginState::Enabled
+    }
+
+    /// The run a call belongs to that starts now; `None` when the plugin isn't running.
+    fn current_run(&self) -> Option<Arc<Run>> {
+        let run = self.status.lock().expect("status lock").run.clone();
+        // A change after this ends `run`.
+        self.running().then_some(run)
+    }
+
+    /// Frees the sandbox of a run that has ended, unless a call has it (which then does).
+    fn free_sandbox(&self) {
+        if let Ok(mut sandbox) = self.sandbox.try_lock() {
+            let status = self.status.lock().expect("status lock");
+            sandbox.take_if(|i| !Arc::ptr_eq(&i.run, &status.run));
+        }
+    }
+
+    /// Turns it off in memory and stops its call. Returns once that is over, which is at the
+    /// call's next await or epoch tick. Callers hold `changes`, so nobody turns it on again
+    /// meanwhile and the calls that wait for the sandbox end at once.
+    async fn stop(&self) {
+        {
+            let mut status = self.status.lock().expect("status lock");
+            status.enabled = false;
+            status.error = None;
+            status.end_run();
+        }
+        *self.sandbox.lock().await = None;
     }
 
     /// Whether it runs and subscribed to events of this kind.
@@ -390,10 +456,11 @@ impl PluginHost {
             let file = file_name(&target);
             (self.inner.broken.lock().expect("broken lock"))
                 .retain(|b| b.id.as_ref() != Some(&id) && b.file != file);
-            let mut plugins = self.inner.plugins.write().expect("plugins lock");
+            let mut plugins = self.inner.plugins.read().expect("plugins lock").clone();
             // The file may have held another plugin, which is gone with it.
             plugins.retain(|_, p| p.file != target);
             plugins.insert(id.clone(), plugin);
+            self.inner.replace_plugins(plugins).await;
         }
         tracing::info!(plugin = id, version, "plugin installed");
         self.info(&id).await
@@ -420,25 +487,22 @@ impl PluginHost {
             status.error = None;
             status.traps = 0;
             status.lookups_failing_since = None;
+            // Restart it, so it runs with what was just approved.
+            status.end_run();
         }
+        plugin.free_sandbox();
         drop(changes);
-        // Restart it, so it runs with what was just approved.
-        *plugin.sandbox.lock().await = None;
         tracing::info!(plugin = id, "plugin enabled");
         self.info(id).await
     }
 
+    /// Turns a plugin off. A call that is under way is stopped, not waited for.
     pub async fn disable(&self, id: &str) -> Result<PluginInfo, PluginError> {
         let changes = self.inner.changes.lock().await;
         let plugin = self.require(id)?;
         db::set_enabled(&self.inner.db, id, false, None).await?;
-        {
-            let mut status = plugin.status.lock().expect("status lock");
-            status.enabled = false;
-            status.error = None;
-        }
+        plugin.stop().await;
         drop(changes);
-        *plugin.sandbox.lock().await = None;
         tracing::info!(plugin = id, "plugin disabled");
         self.info(id).await
     }
@@ -453,6 +517,8 @@ impl PluginHost {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
+        // Before its storage goes, so it can't write there anymore.
+        plugin.stop().await;
         db::delete(&self.inner.db, id).await?;
         for task in &plugin.manifest.tasks {
             meta::delete(&self.inner.db, &task_key(id, &task.name)).await?;
@@ -468,7 +534,8 @@ impl PluginHost {
         Ok(())
     }
 
-    /// The plugin's settings changed: they're checked again and it restarts with them.
+    /// The plugin's settings changed: they're checked again and it restarts with them. A call
+    /// that is under way is stopped, not waited for.
     pub async fn reload_settings(&self, id: &str) {
         let changes = self.inner.changes.lock().await;
         let Some(plugin) = self.loaded(id) else {
@@ -479,9 +546,10 @@ impl PluginHost {
             let mut status = plugin.status.lock().expect("status lock");
             status.settings = resolved;
             status.lookups_failing_since = None;
+            status.end_run();
         }
+        plugin.free_sandbox();
         drop(changes);
-        *plugin.sandbox.lock().await = None;
     }
 
     pub async fn list(&self) -> Vec<PluginInfo> {
@@ -591,6 +659,7 @@ impl PluginHost {
                 let mut status = plugin.status.lock().expect("status lock");
                 match &result {
                     Ok(_) => status.lookups_failing_since = None,
+                    Err(CallError::Stopped) => {}
                     Err(_) => {
                         status
                             .lookups_failing_since
@@ -670,16 +739,11 @@ impl PluginHost {
             return Err(RouteError::Unavailable(state));
         }
         let (runtime, db) = (self.inner.runtime.clone(), self.inner.db.clone());
-        tokio::spawn(async move {
+        let answer = tokio::spawn(async move {
             let wait = runtime.limits().route_wait;
             let guard = tokio::time::timeout(wait, plugin.sandbox.lock())
                 .await
                 .map_err(|_| RouteError::Busy)?;
-            // It may have been turned off while this call waited.
-            let state = plugin.state();
-            if state != PluginState::Enabled {
-                return Err(RouteError::Unavailable(state));
-            }
             // An error the plugin returns is its answer, not a failure of the plugin: it
             // isn't recorded as the plugin's last error, and the sandbox stays.
             let answer = call_locked(&runtime, &db, &plugin, guard, async |s| {
@@ -693,7 +757,14 @@ impl PluginHost {
             answer.map_err(|message| RouteError::Failed(CallError::Plugin(message)))
         })
         .await
-        .map_err(|e| RouteError::Failed(CallError::Trap(e.to_string())))?
+        .map_err(|e| RouteError::Failed(CallError::Trap(e.to_string())))?;
+        match answer {
+            Err(RouteError::Failed(CallError::Stopped)) => Err(match self.loaded(id) {
+                Some(plugin) => RouteError::Unavailable(plugin.state()),
+                None => RouteError::NotFound(id.to_owned()),
+            }),
+            answer => answer,
+        }
     }
 
     /// Downloads a URL a plugin suggested (artwork), within its network capability.
@@ -765,12 +836,7 @@ impl Inner {
                 .cloned()
                 .collect();
             if unread.is_empty() || passes == SCAN_PASSES {
-                let restart = self.put_in_place(files, checked).await?;
-                drop(changes);
-                for plugin in restart {
-                    *plugin.sandbox.lock().await = None;
-                }
-                return Ok(());
+                return self.put_in_place(files, checked).await;
             }
             drop(changes);
             passes += 1;
@@ -812,19 +878,18 @@ impl Inner {
 
     /// Makes the plugins in `files` the loaded ones, each with what the database says about
     /// it. One whose file didn't change stays as it is, with its state in memory and its
-    /// events; the ones among them that have to restart are returned. Callers hold `changes`.
+    /// events. Callers hold `changes`.
     async fn put_in_place(
         self: &Arc<Self>,
         files: Vec<(PathBuf, Stamp)>,
         mut checked: HashMap<PathBuf, Checked>,
-    ) -> Result<Vec<Arc<Loaded>>, PluginError> {
+    ) -> Result<(), PluginError> {
         enum Found {
             Loaded(Arc<Loaded>),
             Read(Box<Manifest>, Component),
         }
         let mut loaded: BTreeMap<String, Arc<Loaded>> = BTreeMap::new();
         let mut broken = Vec::new();
-        let mut restart = Vec::new();
         for (path, stamp) in files {
             let file = file_name(&path);
             let found = match (self.unchanged(&path, &stamp), checked.remove(&path)) {
@@ -856,9 +921,7 @@ impl Inner {
             }
             let plugin = match found {
                 Ok(Found::Loaded(plugin)) => {
-                    if self.refresh(&plugin).await? {
-                        restart.push(plugin.clone());
-                    }
+                    self.refresh(&plugin).await?;
                     Ok(plugin)
                 }
                 Ok(Found::Read(manifest, component)) => {
@@ -880,24 +943,53 @@ impl Inner {
                 }
             }
         }
-        *self.plugins.write().expect("plugins lock") = loaded;
         *self.broken.lock().expect("broken lock") = broken;
-        Ok(restart)
+        self.replace_plugins(loaded).await;
+        Ok(())
     }
 
-    /// Brings a loaded plugin up to what the database and its settings say. Returns whether
-    /// that changed anything, so it has to restart. Callers hold `changes`.
-    async fn refresh(&self, plugin: &Loaded) -> Result<bool, PluginError> {
+    /// Makes `plugins` the loaded ones and stops those that aren't among them. A plugin's new
+    /// version takes no call before the old one's last call is over. Callers hold `changes`.
+    async fn replace_plugins(&self, plugins: BTreeMap<String, Arc<Loaded>>) {
+        let gone: Vec<Arc<Loaded>> = (self.plugins.read().expect("plugins lock"))
+            .values()
+            .filter(|old| {
+                plugins
+                    .get(&old.manifest.id)
+                    .is_none_or(|new| !Arc::ptr_eq(old, new))
+            })
+            .cloned()
+            .collect();
+        let successors: Vec<Arc<Loaded>> = gone
+            .iter()
+            .filter_map(|old| plugins.get(&old.manifest.id).cloned())
+            .collect();
+        let mut held = Vec::new();
+        for new in &successors {
+            held.push(new.sandbox.lock().await);
+        }
+        *self.plugins.write().expect("plugins lock") = plugins;
+        for old in gone {
+            old.stop().await;
+        }
+    }
+
+    /// Brings a loaded plugin up to what the database and its settings say, and restarts it
+    /// if that changed anything. Callers hold `changes`.
+    async fn refresh(&self, plugin: &Loaded) -> Result<(), PluginError> {
         let row = self.row(&plugin.manifest).await?;
         let settings = self.resolve_settings(&plugin.manifest).await;
         let granted = granted(&row);
         let mut status = plugin.status.lock().expect("status lock");
         if (status.enabled, &status.granted, &status.settings) == (row.enabled, &granted, &settings)
         {
-            return Ok(false);
+            return Ok(());
         }
+        status.end_run();
         *status = Status::new(&row, settings);
-        Ok(true)
+        drop(status);
+        plugin.free_sandbox();
+        Ok(())
     }
 
     async fn row(&self, manifest: &Manifest) -> Result<db::PluginRow, PluginError> {
@@ -1020,6 +1112,8 @@ impl Inner {
 
 /// Runs `f` in the plugin's sandbox, starting one if needed. A trap throws the sandbox away
 /// and counts towards turning the plugin off; any failure is remembered for the dashboard.
+/// The call ends with [`CallError::Stopped`] as soon as the plugin is turned off, restarted,
+/// updated or removed.
 async fn call<R>(
     runtime: &Arc<Runtime>,
     db: &Db,
@@ -1035,47 +1129,80 @@ async fn call_locked<R>(
     runtime: &Arc<Runtime>,
     db: &Db,
     plugin: &Loaded,
-    mut guard: tokio::sync::MutexGuard<'_, Option<Sandbox>>,
+    mut guard: tokio::sync::MutexGuard<'_, Option<Instance>>,
     f: impl AsyncFnOnce(&mut Sandbox) -> Result<R, CallError>,
 ) -> Result<R, CallError> {
-    if guard.is_none() {
-        let ctx = plugin.context(db).map_err(CallError::Plugin)?;
-        match runtime.instantiate(&plugin.component, ctx).await {
-            Ok(sandbox) => *guard = Some(sandbox),
-            Err(e) => {
-                drop(guard);
-                record_failure(db, plugin, &e).await;
-                return Err(e);
+    // It may have been turned off while this call waited.
+    let Some(run) = plugin.current_run() else {
+        return Err(CallError::Stopped);
+    };
+    // The instance is out of its place during the call, and only put back once that is over:
+    // a call that is stopped, or whose caller goes away, leaves an instance that can't be
+    // entered again.
+    let instance = guard.take().filter(|i| Arc::ptr_eq(&i.run, &run));
+    let work = async {
+        let mut sandbox = match instance {
+            Some(instance) => instance.sandbox,
+            None => {
+                let ctx = plugin.context(db).map_err(CallError::Plugin)?;
+                runtime.instantiate(&plugin.component, ctx).await?
+            }
+        };
+        let result = f(&mut sandbox).await;
+        Ok((sandbox, result))
+    };
+    let done = tokio::select! {
+        biased;
+        () = run.stopped() => Err(CallError::Stopped),
+        done = work => done,
+    };
+    let result = match done {
+        Ok((_, Err(e @ CallError::Trap(_)))) | Err(e) => Err(e),
+        Ok((sandbox, result)) => {
+            let run = run.clone();
+            *guard = Some(Instance { run, sandbox });
+            result
+        }
+    };
+    drop(guard);
+    match &result {
+        Ok(_) => {
+            let mut status = plugin.status.lock().expect("status lock");
+            if Arc::ptr_eq(&status.run, &run) {
+                status.traps = 0;
             }
         }
-    }
-    let result = f(guard.as_mut().expect("sandbox started")).await;
-    match &result {
-        Ok(_) => plugin.status.lock().expect("status lock").traps = 0,
+        // Not the plugin's failure: whoever stopped it knows.
+        Err(CallError::Stopped) => {}
         Err(e) => {
             if matches!(e, CallError::Trap(_)) {
-                *guard = None;
                 tracing::warn!(plugin = plugin.manifest.id, "plugin crashed: {e}");
             }
-            drop(guard);
-            record_failure(db, plugin, e).await;
+            record_failure(db, plugin, &run, e).await;
         }
     }
     result
 }
 
+/// Records why a call in `run` failed, and turns the plugin off after too many crashes.
 /// Callers have let go of the plugin's sandbox (see [`Inner`] for the order of the locks).
-async fn record_failure(db: &Db, plugin: &Loaded, error: &CallError) {
+async fn record_failure(db: &Db, plugin: &Loaded, run: &Arc<Run>, error: &CallError) {
     let id = plugin.manifest.id.as_str();
     let _changes = plugin.changes.lock().await;
     let (message, stop) = {
         let mut status = plugin.status.lock().expect("status lock");
+        if !Arc::ptr_eq(&status.run, run) {
+            // Turned off, restarted or replaced since: the failure is about what was.
+            return;
+        }
         if matches!(error, CallError::Trap(_)) {
             status.traps += 1;
         }
-        let stop = status.traps >= MAX_CONSECUTIVE_TRAPS && status.enabled;
+        let stop = status.traps >= MAX_CONSECUTIVE_TRAPS;
         let message = if stop {
             status.enabled = false;
+            // Another call may have started since the crash.
+            status.end_run();
             format!(
                 "Turned off after crashing {MAX_CONSECUTIVE_TRAPS} times in a row. Last time: {error}"
             )
@@ -1102,25 +1229,34 @@ async fn record_failure(db: &Db, plugin: &Loaded, error: &CallError) {
 /// an event's turn comes. Ends when the plugin is removed.
 async fn event_worker(host: Weak<Inner>, id: String, mut rx: mpsc::Receiver<Queued>) {
     while let Some((kind, payload)) = rx.recv().await {
-        let Some((runtime, db, plugin)) =
-            (host.upgrade()).map(|h| (h.runtime.clone(), h.db.clone(), h.loaded(&id)))
-        else {
-            return;
-        };
-        let Some(plugin) = plugin.filter(|p| p.gets(&kind)) else {
-            tracing::warn!(
-                plugin = id,
-                event = kind,
-                "the plugin isn't running; event dropped"
-            );
-            continue;
-        };
-        let result = call(&runtime, &db, &plugin, async |s| {
-            s.on_event(&kind, &payload).await
-        })
-        .await;
-        if let Err(e) = result {
-            tracing::warn!(plugin = id, event = kind, "plugin event failed: {e}");
+        loop {
+            let Some((runtime, db, plugin)) =
+                (host.upgrade()).map(|h| (h.runtime.clone(), h.db.clone(), h.loaded(&id)))
+            else {
+                return;
+            };
+            let Some(plugin) = plugin.filter(|p| p.gets(&kind)) else {
+                tracing::warn!(
+                    plugin = id,
+                    event = kind,
+                    "the plugin isn't running; event dropped"
+                );
+                break;
+            };
+            let mut delivered = false;
+            let result = call(&runtime, &db, &plugin, async |s| {
+                delivered = true;
+                s.on_event(&kind, &payload).await
+            })
+            .await;
+            match result {
+                Ok(()) => {}
+                // Restarted or updated before the event reached it: the next run gets it. One
+                // that was in the middle of it may have acted on it already.
+                Err(CallError::Stopped) if !delivered => continue,
+                Err(e) => tracing::warn!(plugin = id, event = kind, "plugin event failed: {e}"),
+            }
+            break;
         }
     }
 }

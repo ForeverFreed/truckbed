@@ -483,6 +483,12 @@ impl Asked {
         let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok";
         self.0.write_all(answer).await.unwrap();
     }
+
+    /// Waits until the plugin's side has closed the connection.
+    async fn hung_up(mut self) {
+        let read = within("the request to be dropped", self.0.read(&mut [0; 64])).await;
+        assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    }
 }
 
 /// `future`'s output; fails the test when it takes longer than 10 seconds.
@@ -492,15 +498,15 @@ async fn within<T>(what: &str, future: impl Future<Output = T>) -> T {
         .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
 }
 
-/// `legacy` as another version of itself.
-fn legacy_update() -> Vec<u8> {
-    let (old, new) = (br#""version": "1.0.0""#, br#""version": "1.0.1""#);
-    let mut bytes = plugin("legacy");
+/// The test plugin `name`, whose version is `from`, as version `to` (of the same length).
+fn updated(name: &str, from: &str, to: &str) -> Vec<u8> {
+    let [old, new] = [from, to].map(|v| format!("\"version\": \"{v}\"").into_bytes());
+    let mut bytes = plugin(name);
     let at = bytes
         .windows(old.len())
         .position(|w| w == old)
         .expect("the manifest is in the file as it is");
-    bytes[at..at + new.len()].copy_from_slice(new);
+    bytes[at..at + new.len()].copy_from_slice(&new);
     bytes
 }
 
@@ -541,7 +547,11 @@ async fn changing_one_plugin_leaves_the_others_running() {
 
     let info = f.host.install(plugin("legacy")).await.unwrap();
     assert_eq!(info.manifest.version, "1.0.0");
-    let info = f.host.install(legacy_update()).await.unwrap();
+    let info = f
+        .host
+        .install(updated("legacy", "1.0.0", "1.0.1"))
+        .await
+        .unwrap();
     assert_eq!(info.manifest.version, "1.0.1");
     f.host.rescan().await.unwrap();
     f.host.remove("legacy").await.unwrap();
@@ -555,6 +565,138 @@ async fn changing_one_plugin_leaves_the_others_running() {
     .await;
     f.host.run_task("probe", "counter").await.unwrap();
     assert_eq!(stored(&f, "counter").await.as_deref(), Some("2"));
+    assert_eq!(f.host.info("probe").await.unwrap().error, None);
+}
+
+/// A host with the probe running, whose requests (task `fetch`, event `item_added`) go to
+/// `server`.
+async fn held_probe(server: &HeldServer) -> Fixture {
+    let f = fixture(Limits::default()).await;
+    (f.settings.lock().unwrap()).insert("url".into(), Value::String(server.url.clone()));
+    f.host.install(plugin("probe")).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    f
+}
+
+/// Makes `change` while the probe waits for an answer in its `fetch` task. The change must
+/// not wait for the task, and the task must be over.
+async fn change_during_a_call<T>(
+    f: &Fixture,
+    server: &HeldServer,
+    change: impl Future<Output = T>,
+) -> T {
+    let (task, changed) = tokio::join!(f.host.run_task("probe", "fetch"), async {
+        let call = server.asked().await;
+        let changed = within("the change to be made", change).await;
+        call.hung_up().await;
+        changed
+    });
+    let stopped = matches!(task, Err(PluginError::Call(CallError::Stopped)));
+    assert!(stopped, "{task:?}");
+    changed
+}
+
+/// Turning a plugin off, new settings, an update and removal stop the call that is under way.
+/// That isn't the plugin's failure: nothing is recorded or announced as one.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_change_stops_the_running_call() {
+    let server = HeldServer::start().await;
+    let f = held_probe(&server).await;
+    let mut events = f.bus.subscribe();
+    // How often `counter` ran in this sandbox.
+    let count = async || {
+        f.host.run_task("probe", "counter").await.unwrap();
+        stored(&f, "counter").await.unwrap()
+    };
+    assert_eq!(count().await, "1");
+
+    let info = change_during_a_call(&f, &server, f.host.disable("probe")).await;
+    let info = info.unwrap();
+    assert_eq!((info.state, info.error), (PluginState::Disabled, None));
+    let row = db::get(&f.db, "probe").await.unwrap().unwrap();
+    assert_eq!((row.enabled, row.last_error), (false, None));
+    f.host.enable("probe", asked()).await.unwrap();
+    assert_eq!(count().await, "1", "a new sandbox");
+
+    (f.settings.lock().unwrap()).insert("count".into(), json!(7));
+    change_during_a_call(&f, &server, f.host.reload_settings("probe")).await;
+    f.host.run_task("probe", "echo").await.unwrap();
+    let echoed: Value = serde_json::from_str(&stored(&f, "settings").await.unwrap()).unwrap();
+    assert_eq!(echoed["count"], 7);
+
+    let update = f.host.install(updated("probe", "1.2.3", "1.2.4"));
+    let info = change_during_a_call(&f, &server, update).await.unwrap();
+    assert_eq!(info.manifest.version, "1.2.4");
+    assert_eq!((info.state, info.error), (PluginState::Enabled, None));
+    assert_eq!(count().await, "1", "the new version's sandbox");
+
+    let removed = change_during_a_call(&f, &server, f.host.remove("probe")).await;
+    removed.unwrap();
+    assert!(f.host.list().await.is_empty());
+    assert_eq!(stored(&f, "counter").await, None);
+    assert!(events.try_recv().is_err(), "nothing was announced");
+}
+
+/// Every event reaches the plugin once: one that waits is kept through a restart and an
+/// update, and one the plugin was in the middle of isn't sent again.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn events_outlast_a_restart_and_an_update() {
+    let server = HeldServer::start().await;
+    let f = held_probe(&server).await;
+    let kinds = async |expected: &str| {
+        eventually(async || {
+            let kinds = stored(&f, "event_kinds").await?;
+            (kinds.split(' ').count() >= expected.split(' ').count()).then_some(kinds)
+        })
+        .await
+    };
+
+    // In the middle of the first event, with the second one queued.
+    f.bus.publish(item_added(1));
+    let call = server.asked().await;
+    f.bus.publish(scan_finished());
+    within("the restart", f.host.reload_settings("probe")).await;
+    call.hung_up().await;
+    let expected = "item_added library_scan_finished";
+    assert_eq!(kinds(expected).await, expected);
+
+    f.bus.publish(item_added(2));
+    let call = server.asked().await;
+    f.bus.publish(scan_finished());
+    let update = f.host.install(updated("probe", "1.2.3", "1.2.4"));
+    within("the update", update).await.unwrap();
+    call.hung_up().await;
+    let expected = "item_added library_scan_finished item_added library_scan_finished";
+    assert_eq!(kinds(expected).await, expected);
+
+    // The event waits for a task: the update comes before the plugin saw any of it.
+    let update = async {
+        f.bus.publish(scan_finished());
+        f.host
+            .install(updated("probe", "1.2.3", "1.2.5"))
+            .await
+            .unwrap()
+    };
+    change_during_a_call(&f, &server, update).await;
+    let expected = format!("{expected} library_scan_finished");
+    assert_eq!(kinds(&expected).await, expected);
+}
+
+/// A caller that goes away in the middle of a call doesn't leave a sandbox behind that fails
+/// the next one.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_dropped_call_leaves_the_plugin_usable() {
+    let server = HeldServer::start().await;
+    let f = held_probe(&server).await;
+    let call = tokio::select! {
+        done = f.host.run_task("probe", "fetch") => panic!("not answered yet: {done:?}"),
+        call = server.asked() => call,
+    };
+    call.hung_up().await;
+    f.host.run_task("probe", "counter").await.unwrap();
     assert_eq!(f.host.info("probe").await.unwrap().error, None);
 }
 
@@ -921,6 +1063,40 @@ async fn routes_answer_requests() {
     let err = f.host.handle_http("probe", request("GET", "/echo")).await;
     assert_eq!(
         err.err(),
+        Some(RouteError::Unavailable(PluginState::Disabled))
+    );
+}
+
+/// A route call that computes is stopped too, and its caller is told why.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_TEST_PLUGINS (dev/truckbed check sets it)"]
+async fn a_stopped_route_call_is_unavailable() {
+    let f = fixture(Limits::default()).await;
+    f.host.install(plugin("probe")).await.unwrap();
+    f.host.enable("probe", asked()).await.unwrap();
+    let (answer, ()) = tokio::join!(
+        f.host.handle_http("probe", request("GET", "/slow")),
+        async {
+            // It counted itself, then started to spin.
+            eventually(async || stored(&f, "http_calls").await).await;
+            within("the restart", f.host.reload_settings("probe")).await;
+        }
+    );
+    assert_eq!(
+        answer.err(),
+        Some(RouteError::Unavailable(PluginState::Enabled))
+    );
+    let (answer, ()) = tokio::join!(
+        f.host.handle_http("probe", request("GET", "/slow")),
+        async {
+            eventually(async || stored(&f, "http_calls").await.filter(|n| n == "2")).await;
+            within("the plugin to be off", f.host.disable("probe"))
+                .await
+                .unwrap();
+        }
+    );
+    assert_eq!(
+        answer.err(),
         Some(RouteError::Unavailable(PluginState::Disabled))
     );
 }

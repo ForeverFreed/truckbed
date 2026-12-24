@@ -30,6 +30,8 @@ Removing a plugin deletes its file, its stored data and its approval. Its settin
 
 A plugin that crashes (a panic, running out of time or memory) is restarted on its next call. After three crashes in a row it's turned off, and the dashboard shows the last error.
 
+Turning a plugin off, changing its settings, updating it and removing it stop the call it's in the middle of; nothing waits for a task to finish. That isn't counted as a crash. An event it was in the middle of isn't sent again.
+
 ### States
 
 | State | Meaning |
@@ -184,7 +186,7 @@ At most 64 routes.
 | 401 `unauthorized` | Not signed in. |
 | 404 `not_found` | No such plugin, or a method and path its manifest doesn't list. The plugin isn't asked. |
 | 403 `forbidden` | The route's permission isn't one the caller's role holds. |
-| 503 `plugin_unavailable` | The plugin is off, waits for approval of an update, or needs settings. |
+| 503 `plugin_unavailable` | The plugin is off, waits for approval of an update, or needs settings, or it was turned off or restarted before it answered. |
 | 413 `payload_too_large` | The body is over 1 MiB. |
 | 503 `plugin_busy` | The plugin was busy with other calls for 10 s. |
 | 502 `plugin_failed` | The plugin returned an error, crashed or ran out of time (a crash counts towards turning it off; an error doesn't), or answered what it may not: a redirect, a status outside 200-599, more than 16 MiB. |

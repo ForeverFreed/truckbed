@@ -9288,7 +9288,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            /** @description `plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9372,7 +9372,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            /** @description `plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9456,7 +9456,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            /** @description `plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9535,7 +9535,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            /** @description `plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled` */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9619,7 +9619,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `plugin_unavailable`: it's off, waits for approval or needs settings; `plugin_busy`: it was busy for too long; `plugins_disabled` */
+            /** @description `plugin_unavailable`: it's off, waits for approval, needs settings, or was turned off or restarted before it answered; `plugin_busy`: it was busy for too long; `plugins_disabled` */
             503: {
                 headers: {
                     [name: string]: unknown;

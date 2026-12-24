@@ -111,6 +111,10 @@ pub enum CallError {
     /// It has been thrown away.
     #[error("the plugin crashed: {0}")]
     Trap(String),
+    /// The plugin was turned off, restarted (new settings), updated or removed before the call
+    /// was over. Not a failure of the plugin.
+    #[error("the plugin was turned off or restarted before it finished")]
+    Stopped,
 }
 
 /// The compiler and the host functions, shared by every plugin.
