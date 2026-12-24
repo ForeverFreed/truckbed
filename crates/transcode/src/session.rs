@@ -156,6 +156,8 @@ pub struct SessionSpec {
     /// Video codec (ffprobe name) and bit depth of the source.
     pub source_codec: String,
     pub source_bit_depth: u32,
+    /// Codec (ffprobe name) of the audio track the decision names.
+    pub source_audio_codec: Option<String>,
     pub frame_rate: Option<f64>,
     /// Source bits per second, for the playlist's BANDWIDTH when copying.
     pub source_bitrate: Option<u64>,
@@ -347,6 +349,7 @@ pub struct Rendition {
     source_height: u32,
     source_codec: String,
     source_bit_depth: u32,
+    source_audio_codec: Option<String>,
     frame_rate: Option<f64>,
     bandwidth: u64,
     state: Mutex<State>,
@@ -655,6 +658,7 @@ impl Rendition {
             source_height: self.source_height,
             source_codec: &self.source_codec,
             source_bit_depth: self.source_bit_depth,
+            source_audio_codec: self.source_audio_codec.as_deref(),
             frame_rate: self.frame_rate,
             keyframes: self.keyframes,
             out_dir: &self.dir,
@@ -1524,6 +1528,7 @@ impl TranscodeManager {
                 source_height: spec.source_height,
                 source_codec: spec.source_codec.clone(),
                 source_bit_depth: spec.source_bit_depth,
+                source_audio_codec: spec.source_audio_codec.clone(),
                 frame_rate: spec.frame_rate,
                 state: Mutex::new(State {
                     requested: position.load(Ordering::Relaxed),
@@ -1858,6 +1863,7 @@ mod tests {
                 source_height: 720,
                 source_codec: "h264".into(),
                 source_bit_depth: 8,
+                source_audio_codec: None,
                 frame_rate: Some(24.0),
                 source_bitrate: None,
                 source_hdr: false,

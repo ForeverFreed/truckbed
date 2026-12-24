@@ -354,6 +354,10 @@ pub async fn start_playback(
     let video = streams
         .iter()
         .find(|s| s.index == d.video_index && s.kind == Some(StreamKind::Video));
+    let source_audio_codec = streams
+        .iter()
+        .find(|s| Some(s.index) == d.audio_index)
+        .and_then(|s| s.codec.clone());
     if matches!(d.video, VideoPlan::Encode { .. }) {
         info.encoder = Some(state.transcoder.encoder_name().to_owned());
     }
@@ -379,6 +383,7 @@ pub async fn start_playback(
             source_height: video.and_then(|v| v.height).unwrap_or(0).max(0) as u32,
             source_codec: video.and_then(|v| v.codec.clone()).unwrap_or_default(),
             source_bit_depth: video.and_then(|v| v.bit_depth).unwrap_or(8).max(8) as u32,
+            source_audio_codec,
             frame_rate: video.and_then(|v| v.frame_rate),
             source_bitrate: file.bitrate.map(|b| b.max(0) as u64),
             source_hdr: video.is_some_and(|v| v.hdr.is_some()),

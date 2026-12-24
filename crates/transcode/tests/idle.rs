@@ -77,6 +77,7 @@ fn spec() -> SessionSpec {
         source_height: 1080,
         source_codec: "hevc".into(),
         source_bit_depth: 8,
+        source_audio_codec: Some("aac".into()),
         frame_rate: Some(24.0),
         source_bitrate: Some(12_000_000),
         source_hdr: false,

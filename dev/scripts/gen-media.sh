@@ -15,6 +15,8 @@
 #            utf16le.srt and utf16be.srt, subtitles as Windows editors write them
 #            image-subs.mkv, a 960x400 film (its bars cropped) with PGS tracks: a 960x540
 #            canvas with captions at the bottom, the same at the top, and a 720x576 canvas
+#            from-zero.mkv, late-start.ts and far-start.ts, the same clip with its first
+#            timestamp at 0, 1.4 s and 100 s, as in files from discs and broadcasts
 #
 # A stamp file (.version) in the output folder records which sample set the folder holds, and is
 # written last. `gen-media.sh --ensure [dir]` generates only when the stamp is missing or differs
@@ -224,6 +226,14 @@ ff -copyts -f lavfi -i "color=c=0x203040:size=960x400:rate=25:duration=6" \
    -i "$clips/bottom.sup" -i "$clips/top.sup" -i "$clips/sd.sup" \
    -map 0:v -map 1:s -map 2:s -map 3:s "${X264[@]}" -crf 23 -g 50 -c:s copy "$clips/image-subs.mkv"
 rm "$clips/bottom.sup" "$clips/top.sup" "$clips/sd.sup"
+# 480p, so there is a lower quality to switch to, and brighter from second to second, so a
+# picture tells its time. The sound ends first: its padding would make the file longer than 12 s.
+ff -f lavfi -i "testsrc2=size=854x480:rate=25:duration=12,eq=brightness=t/15-0.4:eval=frame" \
+   -f lavfi -i "sine=sample_rate=48000:duration=11.9" \
+   "${X264[@]}" -crf 28 -g 50 -c:a aac -b:a 96k "$clips/from-zero.mkv"
+# MPEG-TS starts at 1.4 s where the muxer isn't told otherwise.
+ff -i "$clips/from-zero.mkv" -c copy "$clips/late-start.ts"
+ff -i "$clips/from-zero.mkv" -c copy -output_ts_offset 100 "$clips/far-start.ts"
 
 echo "sample media in $OUT:"
 find "$OUT" -type f -not -path "$OUT/many/*" | sort | sed "s|^$OUT/|  |"

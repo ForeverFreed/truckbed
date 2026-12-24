@@ -347,6 +347,7 @@ pub struct JobSpec<'a> {
     pub source_height: u32,
     pub source_codec: &'a str,
     pub source_bit_depth: u32,
+    pub source_audio_codec: Option<&'a str>,
     pub frame_rate: Option<f64>,
     /// Re-encoded video: keyframes on the source's (to align with a copied rendition).
     pub keyframes: Keyframes,
@@ -465,7 +466,14 @@ impl JobSpec<'_> {
         if let (Some(index), Some(plan)) = (d.audio_index, &d.audio) {
             a.extend(["-map".into(), format!("0:{index}")]);
             match plan {
-                AudioPlan::Copy => a.extend(strings(&["-c:a", "copy"])),
+                AudioPlan::Copy => {
+                    a.extend(strings(&["-c:a", "copy"]));
+                    // MPEG-TS has AAC with a header in every packet, which MP4 doesn't take.
+                    // The filter leaves other AAC as it is.
+                    if self.source_audio_codec == Some("aac") {
+                        a.extend(strings(&["-bsf:a", "aac_adtstoasc"]));
+                    }
+                }
                 AudioPlan::Encode {
                     codec,
                     channels,
@@ -671,6 +679,7 @@ mod tests {
             source_height: 1080,
             source_codec: "h264",
             source_bit_depth: 8,
+            source_audio_codec: Some("ac3"),
             frame_rate: Some(23.976),
             out_dir: Path::new("/t/s/r"),
         };
@@ -716,6 +725,7 @@ mod tests {
             source_height: 1080,
             source_codec: "h264",
             source_bit_depth: 8,
+            source_audio_codec: Some("ac3"),
             frame_rate: Some(23.976),
             out_dir: Path::new("/t"),
         };
@@ -726,15 +736,17 @@ mod tests {
         );
         assert!(!s.contains("-ss 0 "), "{s}");
         assert!(s.contains("-map 0:0 -c:v copy -map"), "{s}");
-        assert!(s.contains("-c:a copy"));
+        assert!(s.contains("-c:a copy -fflags"), "{s}");
         assert!(s.contains("-hls_time 0.1 "));
 
         let hevc = JobSpec {
             source_codec: "hevc",
+            source_audio_codec: Some("aac"),
             ..spec.clone()
         };
         let s = joined(&hevc);
         assert!(s.contains("-map 0:0 -c:v copy -tag:v hvc1 -map"), "{s}");
+        assert!(s.contains("-c:a copy -bsf:a aac_adtstoasc -fflags"), "{s}");
 
         let mut d2 = d.clone();
         d2.video = VideoPlan::Encode {

@@ -99,6 +99,10 @@ fn spec(
         .iter()
         .find(|s| s.kind == Some(StreamKind::Video))
         .unwrap();
+    let audio = streams
+        .iter()
+        .find(|s| Some(s.index) == d.audio_index)
+        .and_then(|s| s.codec.clone());
     SessionSpec {
         user_id: 1,
         item_id: 1,
@@ -112,6 +116,7 @@ fn spec(
         source_height: video.height.unwrap() as u32,
         source_codec: video.codec.clone().unwrap(),
         source_bit_depth: video.bit_depth.unwrap_or(8) as u32,
+        source_audio_codec: audio,
         frame_rate: video.frame_rate,
         source_bitrate: file.bitrate.map(|b| b as u64),
         source_hdr: video.hdr.is_some(),
@@ -340,6 +345,42 @@ async fn copied_video_is_announced_in_full() {
         let seg = s.segment(1).await.unwrap();
         assert_tracks_aligned(&init, &seg, s.plan.start_ms(1));
         assert!((40.0..220.0).contains(&mean_luma(&init, &seg)), "{clip}");
+        m.stop(&s.id).await;
+    }
+}
+
+/// AAC in MPEG-TS carries its headers in every packet, which MP4 segments don't take: it goes
+/// into them all the same, under copied and under converted video.
+#[tokio::test]
+#[ignore = "needs TRUCKBED_SAMPLE_MEDIA (dev/truckbed check sets it)"]
+async fn aac_is_copied_out_of_mpeg_ts() {
+    let path = sample("conversion/late-start.ts");
+    let work = tempfile::tempdir().unwrap();
+    let m = manager(work.path()).await;
+    for force_transcode in [false, true] {
+        let req = Request {
+            force_transcode,
+            ..Default::default()
+        };
+        let s = start(&m, &path, &ClientCapabilities::default(), req).await;
+        assert_eq!(s.decision().audio, Some(decision::AudioPlan::Copy));
+        let init = s.init_segment().await.unwrap();
+        for i in 0..2 {
+            let segment = s
+                .segment(i)
+                .await
+                .unwrap_or_else(|e| panic!("converted: {force_transcode}, segment {i}: {e}"));
+            let tracks = mp4::parse_init(&std::fs::read(&init).unwrap());
+            let sound = tracks
+                .iter()
+                .find(|t| !t.is_video())
+                .expect("an audio track");
+            let parts = mp4::decode_times(&std::fs::read(&segment).unwrap());
+            assert!(
+                parts.iter().any(|(id, _)| *id == sound.id),
+                "converted: {force_transcode}: segment {i} is silent"
+            );
+        }
         m.stop(&s.id).await;
     }
 }
