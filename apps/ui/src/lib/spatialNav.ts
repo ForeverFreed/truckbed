@@ -252,8 +252,34 @@ function onBack(e: KeyboardEvent) {
   goBack();
 }
 
-/** Last focused element and where it was (page coordinates), for recovery. */
-let last: { el: HTMLElement; x: number; y: number } | null = null;
+/** A place on the page, which stays the same when the page scrolls. */
+export type PagePoint = { x: number; y: number };
+
+/** The middle of `el`. */
+export function pagePoint(el: HTMLElement): PagePoint {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2 + window.scrollX, y: r.top + r.height / 2 + window.scrollY };
+}
+
+/** Focuses the control nearest to `at` in the topmost dialog or the page, or <main>. */
+export function focusNear(at: PagePoint) {
+  const scope = scopeOf(null);
+  let best: HTMLElement | null = null;
+  let bestDist = Infinity;
+  for (const el of candidates(scope)) {
+    const p = pagePoint(el);
+    const d = Math.hypot(p.x - at.x, p.y - at.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = el;
+    }
+  }
+  const target = best ?? (scope === document.body ? document.getElementById("main") : scope);
+  target?.focus({ preventScroll: true });
+}
+
+/** Last focused element and where it was, for recovery. */
+let last: { el: HTMLElement; at: PagePoint } | null = null;
 
 function recover() {
   if (!last || last.el.isConnected) return;
@@ -266,22 +292,9 @@ function recover() {
     manual.focus({ preventScroll: true });
     return;
   }
-  const x = last.x - window.scrollX;
-  const y = last.y - window.scrollY;
+  const { at } = last;
   last = null;
-  const scope = scopeOf(null);
-  let best: HTMLElement | null = null;
-  let bestDist = Infinity;
-  for (const el of candidates(scope)) {
-    const r = el.getBoundingClientRect();
-    const d = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y);
-    if (d < bestDist) {
-      bestDist = d;
-      best = el;
-    }
-  }
-  const target = best ?? (scope === document.body ? document.getElementById("main") : scope);
-  target?.focus({ preventScroll: true });
+  focusNear(at);
 }
 
 let installed = false;
@@ -296,8 +309,7 @@ export function initSpatialNav() {
   document.addEventListener("focusin", (e) => {
     const el = e.target as HTMLElement;
     if (el === document.body) return;
-    const r = el.getBoundingClientRect();
-    last = { el, x: r.left + r.width / 2 + window.scrollX, y: r.top + r.height / 2 + window.scrollY };
+    last = { el, at: pagePoint(el) };
   });
   // Removing the focused element moves focus to <body> without a focus event on old engines.
   // Recovery waits a task, so libraries that put focus back themselves (Radix returning it

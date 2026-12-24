@@ -1,6 +1,6 @@
 # DESIGN.md — TruckBed UI Source of Truth
 
-> **Status:** Living document. Version 0.58.
+> **Status:** Living document. Version 0.59.
 > **Audience:** Human contributors *and* AI agents.
 > **Rule zero:** If code and this document disagree, this document wins. Fix the code, or open a PR to change this document. Never silently diverge.
 
@@ -410,7 +410,8 @@ Header (title + primary action + view controls) → optional toolbar (filters/so
 ### 6.7 Dialogs & sheets
 - Use dialogs only for: confirming destructive actions, short focused forms, and blocking decisions. Everything else is a page or a side panel.
 - Phone: dialogs become bottom sheets, and so do menus (§12.2): one sheet component, the Dialog's.
-- **MUST:** Trap focus, close on `Esc`, return focus to the trigger on close, title + description announced to screen readers.
+- **MUST:** Trap focus, close on `Esc`, return focus on close, title + description announced to screen readers.
+- **Focus on close** goes to what opened the dialog, however it was closed (`Esc`, a button, Back, a click outside) and whichever field took focus as it opened. For one opened from a menu item that is the menu's trigger (a card's menu: the card); when the opener is gone, its nearest neighbor; when nothing on the page had focus, the page (`lib/returnFocus.ts`).
 - **Destructive confirmations** name the thing and the consequence: "Delete library "Movies"? Files on disk won't be touched; watch history for this library will be lost." Typed confirmation only for irreversible server-wide actions.
 - Prefer **undo** over confirm for per-item, reversible actions (remove from list, mark watched).
 
@@ -877,3 +878,4 @@ Record every change to this document: date, what changed, why. Read it to unders
 | 2026-12-24 | v0.56: §6.5 a form says why the server refused its input, at the field; §9 a failed refetch never replaces content, and a page that stopped or whose code is gone shows Reload; §8 the player offers Reload when its own code is gone, and always asks the server where to start; faded-out player controls take no taps, and a tap on the picture only shows or hides them; §18 the error boundary is the one class component | Audit findings: one failed background request took the whole app away, and after a server update an open client went blank on the first page it hadn't loaded yet, with no way back on a TV; a title opened twice within ten minutes started at the first visit's position and saved it over the right one; a tap to bring the player's controls up paused the film, or seeked on the invisible bar (owner decision: play and pause stay on the button); the first forms a new owner meets answered every refusal with "That didn't work. Try again." |
 | 2026-12-24 | v0.57: §8 a picture that stands still at a lost connection counts as an empty buffer; §9 a missing piece of the shell leaves the page usable, and only a request without an answer shows the offline banner; §18 the boundary also wraps the shell's deferred pieces | Audit findings: a missing tooltip or toast file replaced the whole app with the reload message, a plugin page's own bad request showed the server as unreachable, and a directly played file could freeze after a network error with nothing on screen |
 | 2026-12-24 | v0.58: §11 changing or removing your email address asks for the current password; editing an ntfy destination's server asks for its access token again; §11.1 a sign-up whose confirmation link couldn't be sent says the account was created | Audit findings: a stolen session could move an account's email address, a saved token could be sent to another server, and a failed email looked like a failed sign-up |
+| 2026-12-24 | v0.59: §6.7 where focus goes when a dialog closes | Audit findings: focus was lost after every dialog whose field takes focus as it opens |
