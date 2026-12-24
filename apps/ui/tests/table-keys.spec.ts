@@ -174,3 +174,36 @@ test("a header control scrolled into view takes the columns under it along", asy
   await rows.first().evaluate((el) => (el.parentElement!.parentElement!.scrollLeft = 0));
   await expect.poll(columns).toEqual(start);
 });
+
+test("a column's width is set by clicks alone, from the columns menu", async ({ page }, info) => {
+  const { table } = await openList(page, info, "table-widths");
+  // Behind the open dialog the table is hidden from assistive tech, but still drawn.
+  const heading = page.locator("[role=columnheader]").filter({ hasText: "Year" });
+  const width = async () => Math.round((await heading.boundingBox())!.width);
+  const before = await width();
+  await table.getByRole("button", { name: "Columns" }).click();
+  // On a phone the menu is a sheet of buttons.
+  await page.getByRole("menuitem", { name: "Column widths…" }).or(page.getByRole("dialog").getByRole("button", { name: "Column widths…" })).click();
+  const dialog = page.getByRole("dialog", { name: "Column widths" });
+  const wider = dialog.getByRole("button", { name: "Make Year wider" });
+  const narrower = dialog.getByRole("button", { name: "Make Year narrower" });
+  await expect(wider).toHaveAccessibleDescription(`${before} px`);
+  await wider.click();
+  await wider.click();
+  await expect(wider).toHaveAccessibleDescription(`${before + 80} px`);
+  await audit(page, "column widths dialog");
+  expect(await width()).toBe(before + 80);
+  // By a remote's keys, down to the narrowest; the button stays there to go back from.
+  await narrower.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
+  await expect(narrower).toHaveAttribute("aria-disabled", "true");
+  await expect(narrower).toBeFocused();
+  const least = await width();
+  expect(least).toBeLessThan(before);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(table.getByRole("button", { name: "Columns" })).toBeFocused();
+  // Remembered on this device.
+  await page.reload();
+  await expect.poll(width).toBe(least);
+});

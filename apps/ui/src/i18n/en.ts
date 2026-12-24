@@ -113,6 +113,12 @@ export const en = {
   table: {
     columns: "Columns",
     resize: "Resize {{column}} column",
+    widths: "Column widths",
+    openWidths: "Column widths…",
+    wider: "Make {{column}} wider",
+    narrower: "Make {{column}} narrower",
+    width: "{{width}} px",
+    widthAtLeast: "At least {{width}} px",
   },
   pull: {
     pull: "Pull to refresh",

@@ -278,8 +278,8 @@
   }
 }
 
-/* Touch: header buttons are fingertip-sized; column widths are dragged with a mouse or set
-   with the keyboard, so the handles stay out of a finger's way. */
+/* Touch: header buttons are fingertip-sized; column widths are set in the columns menu's dialog,
+   so the handles stay out of a finger's way. */
 @media (pointer: coarse) {
   .sortButton {
     min-block-size: var(--hit-min);

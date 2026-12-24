@@ -6,8 +6,9 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { cx } from "@/lib/cx";
 import { IconButton } from "./Button";
+import { ColumnWidths } from "./ColumnWidths";
 import { Icon } from "./Icon";
-import { Menu, MenuCheckboxItem, MenuLabel } from "./Menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuLabel, MenuSeparator } from "./Menu";
 import { Skeleton } from "./Skeleton";
 import s from "./DataTable.module.css";
 import { arrowDir } from "@/lib/spatialNav";
@@ -59,8 +60,8 @@ function loadWidths(key: string): Record<string, number> {
 
 /**
  * The shared list/table (DESIGN.md §6.4): sticky header, sortable columns (click a header;
- * an arrow shows the direction), resizable columns (drag or arrow keys on the edge handle),
- * toggleable columns (menu, remembered by the caller), right-aligned tabular numbers, mono
+ * an arrow shows the direction), resizable columns (drag or arrow keys on the edge handle, or
+ * the columns menu's dialog), toggleable columns (menu, remembered by the caller), right-aligned tabular numbers, mono
  * technical values. Rows are virtualized against the window, so it scales to any count;
  * `rowAt` may return `undefined` for rows still loading (drawn as skeletons).
  *
@@ -118,12 +119,14 @@ export function DataTable<T>({
   const bodyRef = useRef<HTMLDivElement>(null);
   const [offsetTop, setOffsetTop] = useState(0);
   const [widths, setWidths] = useState(() => loadWidths(storageKey));
+  const [settingWidths, setSettingWidths] = useState(false);
   // Default widths are for 1× type; 10-foot mode's text is 1.5× (DESIGN.md §12.4). Widths a
   // user dragged are remembered per device, so they're already the TV's.
   const scale = isTv() ? 1.5 : 1;
   // A row is as tall as a large control (`--control-lg`), which 10-foot mode makes taller.
   const rowHeight = tokenPx("--control-lg", 48);
-  const widthOf = (c: Column<T>) => Math.max((c.minWidth ?? 60) * scale, widths[c.id] ?? c.width * scale);
+  const minOf = (c: Column<T>) => (c.minWidth ?? 60) * scale;
+  const widthOf = (c: Column<T>) => Math.max(minOf(c), widths[c.id] ?? c.width * scale);
   const shown = visible.map((id) => columns.find((c) => c.id === id)).filter((c): c is Column<T> => Boolean(c));
   // The title column (first) takes spare room; the last track holds the columns menu.
   const template =
@@ -210,6 +213,7 @@ export function DataTable<T>({
                 column={c}
                 last={i === shown.length - 1}
                 width={widthOf(c)}
+                min={minOf(c)}
                 sort={sort}
                 onSort={onSort}
                 onResize={(w) => setWidth(c.id, w)}
@@ -224,7 +228,16 @@ export function DataTable<T>({
                     {c.label}
                   </MenuCheckboxItem>
                 ))}
+                <MenuSeparator />
+                <MenuItem onSelect={() => setSettingWidths(true)}>{t("table.openWidths")}</MenuItem>
               </Menu>
+              <ColumnWidths
+                open={settingWidths}
+                onOpenChange={setSettingWidths}
+                columns={shown.map((c) => ({ id: c.id, label: c.label, width: widthOf(c), min: minOf(c) }))}
+                max={MAX_WIDTH}
+                onResize={setWidth}
+              />
             </div>
           </div>
         </div>
@@ -363,6 +376,7 @@ function HeaderCell<T>({
   column,
   last,
   width,
+  min,
   sort,
   onSort,
   onResize,
@@ -371,6 +385,7 @@ function HeaderCell<T>({
   /** The last column's handle stays inside it, clear of the columns menu beyond. */
   last: boolean;
   width: number;
+  min: number;
   sort?: { field: string; order: SortOrder };
   onSort?: (field: string) => void;
   onResize: (width: number) => void;
@@ -380,7 +395,6 @@ function HeaderCell<T>({
   const ariaSort = active ? (sort.order === "asc" ? "ascending" : "descending") : column.sortField ? "none" : undefined;
   const start = useRef<{ x: number; w: number } | null>(null);
   const rtl = () => document.documentElement.dir === "rtl";
-  const min = column.minWidth ?? 60;
   const resize = (w: number) => onResize(Math.min(MAX_WIDTH, Math.max(min, w)));
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
