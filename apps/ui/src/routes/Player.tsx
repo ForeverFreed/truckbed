@@ -552,7 +552,10 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
       case "error": {
         const e = player?.error;
         if (!e) return;
-        if (e.kind === "network") connection.connectionLost(e.detail);
+        if (e.code === "engine-missing") {
+          connection.clear();
+          setFailure({ kind: "outdated", detail: e.detail });
+        } else if (e.kind === "network") connection.connectionLost(e.detail);
         else unsupported(e.code === "no-picture" ? t("player.noPicture") : e.detail);
       }
     }

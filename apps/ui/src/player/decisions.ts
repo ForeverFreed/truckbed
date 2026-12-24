@@ -68,7 +68,7 @@ export function reportIsNews(last: SentReport, positionMs: number, state: Playba
 
 /** Why playback stopped, as the player screen tells it (`PlayerFailure`). */
 export type PlaybackFailure = {
-  kind: "unsupported" | "network" | "server" | "remoteLimit" | "stopped" | "pausedTimeout";
+  kind: "unsupported" | "network" | "server" | "remoteLimit" | "stopped" | "pausedTimeout" | "outdated";
   detail?: string;
   /** The message someone stopped the session with. */
   message?: PlayerMessage | null;

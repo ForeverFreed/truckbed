@@ -6,8 +6,8 @@ import s from "./PlayerFailure.module.css";
 
 /**
  * The message in the middle of the player when playback stops (DESIGN.md §8): what happened in
- * words, one action (Retry, or "Try a lower quality" for a video this device can't play) and
- * Back, and the technical reason under Details.
+ * words, one action (Retry, "Try a lower quality" for a video this device can't play, or Reload
+ * when the engine's code is gone from the server) and Back, and the technical reason under Details.
  */
 export function PlayerFailure(props: {
   failure: PlaybackFailure;
@@ -34,7 +34,9 @@ export function PlayerFailure(props: {
                 ? t("player.stoppedByAdmin")
                 : failure.kind === "pausedTimeout"
                   ? t("player.pausedTooLong")
-                  : t("player.interrupted")}
+                  : failure.kind === "outdated"
+                    ? t("states.outdatedTitle")
+                    : t("player.interrupted")}
       </h2>
       {failure.message && (
         <div className={s.failureMessage}>
@@ -43,8 +45,13 @@ export function PlayerFailure(props: {
         </div>
       )}
       {failure.kind === "remoteLimit" && <p className={s.failureHelp}>{t("player.remoteLimitHelp")}</p>}
+      {failure.kind === "outdated" && <p className={s.failureHelp}>{t("states.outdatedBody")}</p>}
       <div className={s.failureActions}>
-        {failure.kind !== "unsupported" ? (
+        {failure.kind === "outdated" ? (
+          <Button variant="primary" onClick={() => window.location.reload()} autoFocus>
+            {t("common.reload")}
+          </Button>
+        ) : failure.kind !== "unsupported" ? (
           <Button variant="primary" onClick={props.onRetry} autoFocus>
             {t("common.retry")}
           </Button>

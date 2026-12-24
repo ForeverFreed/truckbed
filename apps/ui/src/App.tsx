@@ -7,6 +7,7 @@ import { useUiExtensions } from "@/api/extensions";
 import { keys } from "@/api/keys";
 import { signedOut, useAppearance, useMe, useSetupStatus } from "@/api/queries";
 import { AppShell } from "@/components/AppShell";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Delayed } from "@/components/Skeleton";
 import { ErrorState, NotFound, PermissionDenied, TopProgress } from "@/components/States";
 import { useBrandSync } from "@/lib/branding";
@@ -59,11 +60,14 @@ export function App() {
       <BrowserRouter>
         <TopProgress />
         <HistoryTrail />
-        <Boot />
+        {/* Whatever fails outside a page in the shell (below): sign-in, the player, the shell. */}
+        <ErrorBoundary frame={(message) => <Centered>{message}</Centered>}>
+          <Boot />
+          <Suspense fallback={null}>
+            <Toaster />
+          </Suspense>
+        </ErrorBoundary>
       </BrowserRouter>
-      <Suspense fallback={null}>
-        <Toaster />
-      </Suspense>
     </QueryClientProvider>
   );
 }
@@ -228,9 +232,12 @@ function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]
         <Route
           element={
             <AppShell>
-              <Suspense fallback={null}>
-                <Outlet />
-              </Suspense>
+              {/* Inside the shell, so the way to other pages stays (DESIGN.md §9). */}
+              <ErrorBoundary>
+                <Suspense fallback={null}>
+                  <Outlet />
+                </Suspense>
+              </ErrorBoundary>
             </AppShell>
           }
         >

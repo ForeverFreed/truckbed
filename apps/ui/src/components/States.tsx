@@ -39,20 +39,24 @@ function SetTitle({ title }: { title: string }) {
 }
 
 /**
- * A recoverable error where the content would be: plain words, Retry, and the technical
- * reason behind "Details" (§9). `page` fills the content area and names the page; the shell
- * stays usable.
+ * A recoverable error where the content would be: plain words, Retry (or another `action`), and
+ * the technical reason behind "Details" (§9). `page` fills the content area and names the page;
+ * the shell stays usable. Under a `title`, `body` replaces the words for the error itself.
  */
 export function ErrorState({
   error,
   title,
+  body,
   onRetry,
+  action,
   page,
   children,
 }: {
   error: unknown;
   title?: string;
+  body?: string;
   onRetry?: () => void;
+  action?: ReactNode;
   page?: boolean;
   children?: ReactNode;
 }) {
@@ -62,7 +66,7 @@ export function ErrorState({
     <div className={cx(s.state, page && s.page)} role="alert">
       {page && <PageTitle title={title ?? t("states.errorTitle")} />}
       <h2 className={s.title}>{title ?? errorText(error)}</h2>
-      {title && <p className={s.body}>{errorText(error)}</p>}
+      {title && <p className={s.body}>{body ?? errorText(error)}</p>}
       {children}
       <div className={s.actions}>
         {onRetry && (
@@ -70,6 +74,7 @@ export function ErrorState({
             {t("common.retry")}
           </Button>
         )}
+        {action}
       </div>
       {detail && (
         <Disclosure summary={t("common.details")} size="sm">

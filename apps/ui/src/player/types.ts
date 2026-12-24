@@ -150,8 +150,11 @@ export type PlayerStats = { dropped: number; decoded: number; videoDecoder?: { n
 
 export type PlayerError = {
   kind: "network" | "unsupported";
-  /** `no-picture`: the engine plays the sound but can't decode the video. */
-  code?: "no-picture";
+  /**
+   * `no-picture`: the engine plays the sound but can't decode the video. `engine-missing`: the
+   * engine's own code couldn't be loaded, so only a reload of the page helps.
+   */
+  code?: "no-picture" | "engine-missing";
   /** Technical detail, shown behind "Details". */
   detail?: string;
 };
