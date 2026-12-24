@@ -266,6 +266,22 @@ async fn upsert_scanned_on(
     if let Some(id) = inserted {
         return Ok((id, true));
     }
+    if item.kind == ItemKind::Episode {
+        // Under another number it is another episode: what was fetched for the old one goes.
+        let renumbered: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM items WHERE library_id = ? AND identity = ?
+               AND (index_number IS NOT ? OR parent_id IS NOT ?)",
+        )
+        .bind(item.library_id)
+        .bind(item.identity)
+        .bind(item.index_number)
+        .bind(item.parent_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some(id) = renumbered {
+            forget_metadata_on(conn, id).await?;
+        }
+    }
     let id: i64 = sqlx::query_scalar(
         "UPDATE items SET
             parent_id = ?, path = ?, index_number = ?, index_number_end = ?, missing_since = NULL,
@@ -289,6 +305,27 @@ async fn upsert_scanned_on(
     .fetch_one(&mut *conn)
     .await?;
     Ok((id, false))
+}
+
+/// Drops what was fetched for an item, so that the scan's title counts and the next refresh
+/// looks the item up afresh. Its files, local artwork and watch state stay.
+async fn forget_metadata_on(conn: &mut SqliteConnection, id: i64) -> Result<()> {
+    sqlx::query(
+        "UPDATE items SET original_title = NULL, overview = NULL, tagline = NULL,
+            premiere_date = NULL, runtime_ms = NULL, community_rating = NULL,
+            official_rating = NULL, genres = '[]', studios = '[]', metadata_refreshed_at = NULL
+         WHERE id = ?",
+    )
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    for sql in [
+        "DELETE FROM item_external_ids WHERE item_id = ?",
+        "DELETE FROM item_images WHERE item_id = ? AND source != 'local'",
+    ] {
+        sqlx::query(sql).bind(id).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// An item by id, a missing one too: what shows titles to a user checks `missing_since`.

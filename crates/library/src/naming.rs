@@ -152,7 +152,11 @@ pub fn parse_title(name: &str) -> ParsedTitle {
     // The last plausible year wins: "2001 A Space Odyssey (1968)" → 1968.
     let mut year = None;
     let mut cut = s.len();
-    if let Some(m) = years(&s).filter(|m| m.start() > 0).last() {
+    if let Some(m) = matches(&YEAR, &s)
+        .map(|(year, _)| year)
+        .filter(|m| m.start() > 0)
+        .last()
+    {
         year = m.as_str().parse().ok();
         cut = m.start();
     }
@@ -174,14 +178,19 @@ pub fn parse_title(name: &str) -> ParsedTitle {
     ParsedTitle { title, year, ids }
 }
 
-/// The years in a name, in order. Two years share the separator between them, so each search
-/// starts right behind the year before it.
-fn years(s: &str) -> impl Iterator<Item = regex::Match<'_>> {
+/// What a pattern's first group finds in a name, in order, with its second group if it has
+/// one. Neighbors share the separator between them, so each search starts right behind the
+/// match before it.
+fn matches<'a>(
+    pattern: &'a Regex,
+    s: &'a str,
+) -> impl Iterator<Item = (regex::Match<'a>, Option<regex::Match<'a>>)> {
     let mut at = 0;
     std::iter::from_fn(move || {
-        let year = YEAR.captures_at(s, at)?.get(1)?;
-        at = year.end();
-        Some(year)
+        let found = pattern.captures_at(s, at)?;
+        let first = found.get(1)?;
+        at = first.end();
+        Some((first, found.get(2)))
     })
 }
 
@@ -212,53 +221,219 @@ pub struct ParsedEpisode {
     pub title: Option<String>,
 }
 
-static SXXEXX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bs(\d{1,4})[\s._-]*e(\d{1,4})(?:(?:[\s._-]*-?[\s._-]*e|-)(\d{1,4}))?")
+/// `S01E02`, `s1 e2`, `_s01e02`. What precedes the `s` is no letter or digit.
+static SXXEXX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:^|[^\p{L}\p{N}])s(\d{1,4})[\s._-]*e(\d{1,4})").unwrap());
+/// A further episode right behind an [`SXXEXX`]: `E03`, `-E03` (marked by its `e`) or `-03`.
+static MORE_SXXEXX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(?:([\s._-]*e)|-)(\d{1,4})").unwrap());
+/// `3x07`, with the digits of a second episode when they follow directly (`3x0708`).
+static NXNN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:^|[^\p{L}\p{N}])(\d{1,2})x(?:(\d{2,3})|(\d{2})(\d{2})|(\d{3})(\d{3}))(?:v\d)?(?:$|[^\p{L}\p{N}])")
         .unwrap()
 });
-static NXNN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(\d{1,2})x(\d{2,3})(?:-?(?:\d{1,2}x)?(\d{2,3}))?\b").unwrap()
+/// A further episode right behind an [`NXNN`]: `-3x08` or `-08`.
+static MORE_NXNN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^-(\d{1,2}x)?(\d{2,3})").unwrap());
+static EPISODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:^|[^\p{L}\p{N}])(?:episode|ep|e)[\s._-]*(\d{1,4})(v\d)?(?:$|[^\p{L}\p{N}])")
+        .unwrap()
 });
-static EPISODE_WORD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(?:episode|ep|e)[\s._-]*(\d{1,4})\b").unwrap());
 static BARE_NUMBER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|[\s._-])(\d{1,4})(?:$|[\s._\-\[(])").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)(?:^|[\s._-])(\d{1,4})(v\d)?(?:$|[\s._\-\[(])").unwrap());
+/// `v2` behind an episode's number: a corrected version of the file.
+static VERSION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^v\d(?:$|[^\p{L}\p{N}])").unwrap());
+/// `2023.05.01`: the air date in the name of a daily show's episode.
+static DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?:^|\P{N})((?:19|20)\d{2})[\s._-](0[1-9]|1[0-2])[\s._-](0[1-9]|[12]\d|3[01])(?:$|\P{N})",
+    )
+    .unwrap()
+});
+/// Sound channels: `5.1`, `2.0`.
+static CHANNELS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|\P{N})([257]\.[01])(?:$|\P{N})").unwrap());
+
+/// How many episodes one file holds at most when its last one isn't marked with an `e` or
+/// `x`: `S01E01-480` is no range.
+const MAX_BARE_RANGE: i32 = 50;
+
+/// Where a name's numbering is, and what it says.
+struct Numbering {
+    start: usize,
+    end: usize,
+    season: Option<i32>,
+    episode: Option<i32>,
+    last: Option<i32>,
+}
+
+/// A season and an episode together: `S01E02`, `3x07`, and the episodes that follow them in
+/// the same file.
+fn season_and_episode(stem: &str) -> Option<Numbering> {
+    let (cap, more) = match SXXEXX.captures(stem) {
+        Some(cap) => (cap, &MORE_SXXEXX),
+        None => (NXNN.captures(stem)?, &MORE_NXNN),
+    };
+    let season = cap.get(1)?;
+    let mut numbers = cap.iter().skip(2).flatten();
+    let first = numbers.next()?;
+    let episode: i32 = first.as_str().parse().ok()?;
+    let mut last = episode;
+    let mut end = first.end();
+    if let Some(second) = numbers.next() {
+        last = second.as_str().parse().ok()?;
+        end = second.end();
+    }
+    while let Some(next) = more.captures(&stem[end..]) {
+        let Some(n) = next[2].parse::<i32>().ok() else {
+            break;
+        };
+        let rest = &stem[end + next[0].len()..];
+        let marked = next.get(1).is_some();
+        // `-1080p`, `-10bit` and `-5.1` are the release's tags.
+        let possible = marked
+            || (next[2].len() >= first.len()
+                && n - last <= MAX_BARE_RANGE
+                && (!rest.starts_with(char::is_alphanumeric) || VERSION.is_match(rest)));
+        if !possible || n < last {
+            break;
+        }
+        last = n;
+        end += next[0].len();
+    }
+    if VERSION.is_match(&stem[end..]) {
+        end += 2;
+    }
+    Some(Numbering {
+        // The `s` belongs to the numbering; the digits of `3x07` begin it.
+        start: if stem[..season.start()].ends_with(['s', 'S']) {
+            season.start() - 1
+        } else {
+            season.start()
+        },
+        end,
+        season: season.as_str().parse().ok(),
+        episode: Some(episode),
+        last: Some(last).filter(|last| *last > episode),
+    })
+}
+
+/// An episode's number without its season: `Episode 12`, `E12`, or a number on its own.
+fn episode_only(stem: &str) -> Option<Numbering> {
+    let (number, end) = match EPISODE_WORD.captures(stem) {
+        Some(cap) => {
+            let number = cap.get(1)?;
+            (number, cap.get(2).unwrap_or(number).end())
+        }
+        None => bare_number(stem)?,
+    };
+    Some(Numbering {
+        start: number.start(),
+        end,
+        season: None,
+        episode: number.as_str().parse().ok(),
+        last: None,
+    })
+}
+
+/// The number that is most likely the episode's among those standing on their own, and where
+/// it ends. The names of shows and episodes have numbers too (`Mob Psycho 100 - 05`,
+/// `01 - Room 101`), so in this order: one between dashes, one that starts with a zero, one
+/// the name begins with, the last one.
+fn bare_number(stem: &str) -> Option<(regex::Match<'_>, usize)> {
+    struct Candidate<'a> {
+        number: regex::Match<'a>,
+        end: usize,
+        padded: bool,
+        /// Between dashes, brackets and the ends of the name.
+        apart: bool,
+        /// A number that pictures are measured in.
+        picture: bool,
+    }
+    let blank = |c: char| c.is_whitespace() || c == '_';
+    let channels: Vec<_> = matches(&CHANNELS, stem).map(|(m, _)| m.range()).collect();
+    let mut found: Vec<Candidate> = matches(&BARE_NUMBER, stem)
+        .filter(|(m, _)| !matches!(m.as_str().parse::<i32>(), Ok(1900..=2100)))
+        .filter(|(m, _)| !channels.iter().any(|c| c.contains(&m.start())))
+        .map(|(number, version)| {
+            let end = version.unwrap_or(number).end();
+            let before = &stem[..number.start()];
+            let dash = before.trim_end_matches(blank);
+            let after = stem[end..].trim_start_matches(blank);
+            let spaced = after.len() < stem.len() - end;
+            Candidate {
+                number,
+                end,
+                padded: number.len() > 1 && number.as_str().starts_with('0'),
+                apart: (dash.is_empty() || (dash.ends_with('-') && dash.len() < before.len()))
+                    && (after.is_empty()
+                        || after.starts_with(['[', '('])
+                        || (spaced && after.starts_with('-'))),
+                picture: matches!(number.as_str(), "480" | "576" | "720" | "1080" | "2160"),
+            }
+        })
+        .collect();
+    // Release tags follow the number: what comes after the first one is no episode.
+    if let Some(tag) = QUALITY.find(stem)
+        && found.iter().any(|c| c.number.start() < tag.start())
+    {
+        found.retain(|c| c.number.start() < tag.start());
+    }
+    if found.iter().any(|c| !c.picture) {
+        found.retain(|c| !c.picture);
+    } else {
+        found.retain(|c| c.apart || c.number.len() < 4);
+    }
+    let best = found
+        .iter()
+        .find(|c| c.apart && c.padded)
+        .or_else(|| found.iter().rfind(|c| c.apart))
+        .or_else(|| found.iter().find(|c| c.padded))
+        .or_else(|| found.iter().find(|c| c.number.start() == 0))
+        .or_else(|| found.last())?;
+    Some((best.number, best.end))
+}
 
 /// Reads season/episode numbering from an episode's file stem.
 pub fn parse_episode(stem: &str) -> ParsedEpisode {
-    let caps = SXXEXX.captures(stem).or_else(|| NXNN.captures(stem));
-    if let Some(cap) = caps {
-        let whole = cap.get(0).unwrap();
-        let series = parse_title(&stem[..whole.start()]).title;
-        let title = parse_title(&stem[whole.end()..]).title;
-        let episode = cap[2].parse().ok();
-        let episode_end = cap
-            .get(3)
-            .and_then(|m| m.as_str().parse().ok())
-            .filter(|end| Some(*end) > episode);
+    let title_of = |name: &str| Some(parse_title(name).title).filter(|t| !t.is_empty());
+    if let Some(n) = season_and_episode(stem) {
         return ParsedEpisode {
-            series: Some(series).filter(|s| !s.is_empty()),
-            season: cap[1].parse().ok(),
-            episode,
-            episode_end,
-            title: Some(title).filter(|t| !t.is_empty()),
+            series: title_of(&stem[..n.start]),
+            season: n.season,
+            episode: n.episode,
+            episode_end: n.last,
+            title: title_of(&stem[n.end..]),
         };
     }
     // "Episode 12", "E12" or a bare number ("Show - 012 - Title"): season from the folder.
-    let numbered = EPISODE_WORD.captures(stem).or_else(|| {
-        BARE_NUMBER
-            .captures_iter(stem)
-            .find(|c| !matches!(c[1].parse::<i32>(), Ok(1900..=2100)) && c[1].len() <= 3)
-    });
-    if let Some(cap) = numbered {
-        let m = cap.get(1).unwrap();
-        let after = parse_title(&stem[m.end()..]).title;
+    // The numbers of a date are none of these.
+    let date = DATE.captures(stem);
+    if date.is_none() || EPISODE_WORD.is_match(stem) {
+        if let Some(n) = episode_only(stem) {
+            return ParsedEpisode {
+                series: None,
+                season: None,
+                episode: n.episode,
+                episode_end: None,
+                title: title_of(&stem[n.end..]),
+            };
+        }
+    } else if let Some(cap) = date
+        && let (Some(year), Some(day)) = (cap.get(1), cap.get(3))
+    {
+        // The date is the title, or starts it: episodes without a number sort by title.
+        let date = format!("{}-{}-{}", &cap[1], &cap[2], &cap[3]);
         return ParsedEpisode {
-            series: None,
+            series: title_of(&stem[..year.start()]),
             season: None,
-            episode: m.as_str().parse().ok(),
+            episode: None,
             episode_end: None,
-            title: Some(after).filter(|t| !t.is_empty()),
+            title: Some(match title_of(&stem[day.end()..]) {
+                Some(title) => format!("{date} {title}"),
+                None => date,
+            }),
         };
     }
     ParsedEpisode {
@@ -266,7 +441,7 @@ pub fn parse_episode(stem: &str) -> ParsedEpisode {
         season: None,
         episode: None,
         episode_end: None,
-        title: Some(parse_title(stem).title).filter(|t| !t.is_empty()),
+        title: title_of(stem),
     }
 }
 
@@ -444,6 +619,165 @@ mod tests {
 
         let e = parse_episode("Behind the music");
         assert_eq!(e.episode, None);
+    }
+
+    /// Real-world shaped names: `(name, season, episode, last episode, title)`.
+    #[test]
+    fn episode_numbering() {
+        type Case = (
+            &'static str,
+            Option<i32>,
+            Option<i32>,
+            Option<i32>,
+            Option<&'static str>,
+        );
+        let cases: &[Case] = &[
+            // What follows a dash is a last episode only when it can be one.
+            ("Show - S01E01 - 1080p", Some(1), Some(1), None, None),
+            ("Show - S01E01-1080p", Some(1), Some(1), None, None),
+            ("Show.S01E01-720p.WEB", Some(1), Some(1), None, None),
+            ("Show S01E01-10bit", Some(1), Some(1), None, None),
+            ("Show S01E02-5.1", Some(1), Some(2), None, Some("5 1")),
+            ("Show S01E01-1080", Some(1), Some(1), None, Some("1080")),
+            ("Show 1x01-480 WEB", Some(1), Some(1), None, Some("480 WEB")),
+            ("Show S01E01-02", Some(1), Some(1), Some(2), None),
+            ("Show.S01E09-10.1080p", Some(1), Some(9), Some(10), None),
+            ("Show S01E01-E12", Some(1), Some(1), Some(12), None),
+            (
+                "Show S01E01 - E02 - Pilot",
+                Some(1),
+                Some(1),
+                Some(2),
+                Some("Pilot"),
+            ),
+            (
+                "Show 1x01-1x02 Pilot",
+                Some(1),
+                Some(1),
+                Some(2),
+                Some("Pilot"),
+            ),
+            (
+                "Show 1x01-02 Pilot",
+                Some(1),
+                Some(1),
+                Some(2),
+                Some("Pilot"),
+            ),
+            // Every further episode counts.
+            ("Show.S01E01E02E03.720p", Some(1), Some(1), Some(3), None),
+            ("Show S01E01-E02-E03", Some(1), Some(1), Some(3), None),
+            (
+                "Show S01E01-02-03 Trilogy",
+                Some(1),
+                Some(1),
+                Some(3),
+                Some("Trilogy"),
+            ),
+            // An underscore separates words.
+            ("the_show_s01e02", Some(1), Some(2), None, None),
+            (
+                "the_show_s01e02_the_title",
+                Some(1),
+                Some(2),
+                None,
+                Some("the title"),
+            ),
+            (
+                "the_show_1x02_the_title",
+                Some(1),
+                Some(2),
+                None,
+                Some("the title"),
+            ),
+            (
+                "the_show_ep02_the_title",
+                None,
+                Some(2),
+                None,
+                Some("the title"),
+            ),
+            // A new version of a file.
+            ("Show S01E05v2", Some(1), Some(5), None, None),
+            ("[Group] Show - 05v2 [1080p]", None, Some(5), None, None),
+            ("Show Episode 5v2", None, Some(5), None, None),
+            // Numbers without a season: the episode is not a number of the show's name...
+            ("Mob Psycho 100 - 05", None, Some(5), None, None),
+            ("Mob.Psycho.100.05.1080p", None, Some(5), None, None),
+            ("Mob Psycho 100 12", None, Some(12), None, None),
+            ("24 - 12", None, Some(12), None, None),
+            ("12 Monkeys - 05", None, Some(5), None, None),
+            // ...nor of the episode's.
+            (
+                "Show - 012 - Title 2",
+                None,
+                Some(12),
+                None,
+                Some("Title 2"),
+            ),
+            ("01 - Room 101", None, Some(1), None, Some("Room 101")),
+            ("01 - 1408", None, Some(1), None, Some("1408")),
+            ("05 Room 101", None, Some(5), None, Some("Room 101")),
+            ("12 Room 101", None, Some(12), None, Some("Room 101")),
+            // Absolute numbers, which can look like a year or a picture size.
+            ("One Piece - 1085", None, Some(1085), None, None),
+            ("One Piece - 1085 [1080p]", None, Some(1085), None, None),
+            ("One.Piece.1085.1080p", None, Some(1085), None, None),
+            ("One Piece - 720 [1080p]", None, Some(720), None, None),
+            ("One Piece - 1080", None, Some(1080), None, None),
+            ("Space 1999 - 07", None, Some(7), None, None),
+            ("Show 1999", None, None, None, Some("Show")),
+            ("Show 1080", None, None, None, Some("Show 1080")),
+            ("Show - 05 - 720", None, Some(5), None, Some("720")),
+            // Not from the release's tags.
+            (
+                "Show.15.AAC.2.0.H.264",
+                None,
+                Some(15),
+                None,
+                Some("AAC 2 0 H 264"),
+            ),
+            ("Show 15 DTS 5.1", None, Some(15), None, Some("DTS 5.1")),
+            // A date is no episode number.
+            (
+                "The Daily Show - 2023.05.01",
+                None,
+                None,
+                None,
+                Some("2023-05-01"),
+            ),
+            (
+                "The.Daily.Show.2023.05.01.Some.Guest.1080p",
+                None,
+                None,
+                None,
+                Some("2023-05-01 Some Guest"),
+            ),
+            (
+                "the_daily_show_2023_05_01",
+                None,
+                None,
+                None,
+                Some("2023-05-01"),
+            ),
+            ("The Daily Show 2023-05-01 E12", None, Some(12), None, None),
+        ];
+        let mut wrong = Vec::new();
+        for (name, season, episode, end, title) in cases {
+            let e = parse_episode(name);
+            let read = (e.season, e.episode, e.episode_end, e.title.as_deref());
+            if read != (*season, *episode, *end, *title) {
+                wrong.push(format!("{name}: {read:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "misread:\n{}", wrong.join("\n"));
+        for (name, series) in [
+            ("the_show_s01e02", "the show"),
+            ("the_show_1x02", "the show"),
+            ("The Daily Show - 2023.05.01", "The Daily Show"),
+        ] {
+            assert_eq!(parse_episode(name).series.as_deref(), Some(series));
+        }
     }
 
     #[test]

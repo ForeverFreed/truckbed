@@ -959,3 +959,82 @@ async fn a_folder_taken_out_of_a_library_hides_its_titles_until_it_is_back() {
     assert_eq!(f.listed().await, [first, third]);
     assert_eq!(f.missing().await, Vec::<i64>::new());
 }
+
+/// Episodes whose numbers were misread and are read right now: each keeps its item and its
+/// watch state, takes its number, and is looked up again, because what was fetched for it
+/// is another episode's.
+#[tokio::test]
+async fn an_episode_with_another_number_is_looked_up_again() {
+    let f = Fixture::new(LibraryKind::Shows).await;
+    let (five, six, fine, loose) = (
+        "Mob Psycho 100/Season 1/Mob Psycho 100 - 05.mkv",
+        "Mob Psycho 100/Season 1/Mob Psycho 100 - 06.mkv",
+        "Mob Psycho 100/Season 2/Mob Psycho 100 - S02E01.mkv",
+        "the_show_s01e02.mkv",
+    );
+    for file in [five, six, fine, loose] {
+        f.add(file);
+    }
+    f.manager.scan(f.library, false).await.unwrap();
+    let mut items_before = Vec::new();
+    for file in [five, six, fine, loose] {
+        let item = f.item_of(file).await;
+        items_before.push((file, item, f.watch(item).await));
+        // As fetched for the number it was read as.
+        let metadata = items::ItemMetadata {
+            title: Some("The Hundredth".into()),
+            overview: Some("Another story.".into()),
+            premiere_date: Some("2016-07-11".into()),
+            ..Default::default()
+        };
+        items::set_metadata(&f.db, item, &metadata).await.unwrap();
+    }
+    let show = items::ancestors(&f.db, f.item_of(loose).await)
+        .await
+        .unwrap()[1]
+        .id;
+    assert_eq!(
+        items::get(&f.db, show).await.unwrap().unwrap().title,
+        "the show"
+    );
+    for (file, number) in [(five, Some(100)), (six, Some(100)), (loose, None)] {
+        sqlx::query("UPDATE items SET identity = ?, index_number = ? WHERE id = ?")
+            .bind(format!("episode:{}", f.path(file).to_string_lossy()))
+            .bind(number)
+            .bind(f.item_of(file).await)
+            .execute(f.db.pool())
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE items SET identity = identity || ' s01e02' WHERE id = ?")
+        .bind(show)
+        .execute(f.db.pool())
+        .await
+        .unwrap();
+
+    f.manager.scan(f.library, false).await.unwrap();
+    for (file, item, state) in &items_before {
+        assert_eq!(f.item_of(file).await, *item, "{file}");
+        assert_eq!(f.watched(*item).await, *state, "{file}");
+        let read = items::get(&f.db, *item).await.unwrap().unwrap();
+        let (number, title) = match *file {
+            f if f == five => (5, "Episode 5"),
+            f if f == six => (6, "Episode 6"),
+            f if f == loose => (2, "Episode 2"),
+            _ => (1, "The Hundredth"),
+        };
+        assert_eq!(
+            (read.index_number, read.title.as_str()),
+            (Some(number), title)
+        );
+        let fetched = *file == fine;
+        assert_eq!(read.metadata_refreshed_at.is_some(), fetched, "{file}");
+        assert_eq!(read.overview.is_some(), fetched, "{file}");
+        assert_eq!(read.premiere_date.is_some(), fetched, "{file}");
+    }
+    let shows = items::list_by_kind(&f.db, f.library, ItemKind::Series)
+        .await
+        .unwrap();
+    assert_eq!(shows.len(), 2, "the misnamed series is gone: {shows:?}");
+    assert_eq!(f.missing().await, Vec::<i64>::new());
+}
