@@ -1,6 +1,7 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "@/api/client";
 import { keys } from "@/api/keys";
+import { scopes } from "@/api/scopes";
 import type { SeriesTrackPreferences } from "@/lib/seriesPlayback";
 
 /** Next episode for a series (first unwatched) or after a given episode, across seasons. */
@@ -32,6 +33,7 @@ export function useSeriesTrackPreferences(id: number | undefined, enabled = true
 export function useSaveSeriesTrackPreferences(id: number | undefined) {
   const qc = useQueryClient();
   return useMutation({
+    scope: scopes.seriesTracks(id),
     mutationFn: (body: SeriesTrackPreferences) => saveSeriesTrackPreferences(id, body),
     onSuccess: (res) => {
       if (id !== undefined) qc.setQueryData(keys.items.trackPreferences(id), res);

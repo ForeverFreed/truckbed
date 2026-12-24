@@ -13,6 +13,7 @@ import {
 } from "@/lib/pluginSlot";
 import { api, ApiError, call } from "./client";
 import { keys } from "./keys";
+import { scopes } from "./scopes";
 
 /**
  * Plugin slots (`docs/plugins.md`, Slots): a plugin's route answers JSON that the app's own
@@ -42,9 +43,6 @@ export class SlotError extends Error {
     super(malformed ? "the plugin's answer isn't slot results" : `the plugin answered ${status}`);
   }
 }
-
-/** Actions of one slot run one after another. */
-const slotScope = (pluginId: string, route: string) => `plugin-slot:${pluginId}:${route}`;
 
 /** The contract's path with the plugin's id and its route, the route's `/` kept as they are. */
 const routePath = (pluginId: string, route: string) => (pathname: string) =>
@@ -175,7 +173,7 @@ export type SlotActionVars = { item: string; action: string; q: string };
 export function useSlotAction({ plugin, slot }: SlotSource) {
   const qc = useQueryClient();
   return useMutation({
-    scope: { id: slotScope(plugin.id, slot.route) },
+    scope: scopes.pluginSlot(plugin.id, slot.route),
     mutationFn: async ({ item, action, q }: SlotActionVars) => {
       const body = await answerOf(
         api.POST("/api/v1/plugins/{id}/http/{path}", {

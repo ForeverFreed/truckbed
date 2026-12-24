@@ -2,6 +2,7 @@ import type { components } from "@truckbed/api-client";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
 import { keys } from "./keys";
+import { scopes } from "./scopes";
 
 /**
  * Watch history and statistics (docs/decisions.md, "Watch history and statistics"): your own
@@ -68,9 +69,6 @@ export function useUserTotals(period: Period) {
   });
 }
 
-/** Writes to a history run one after the other. */
-const scope = { id: "history" };
-
 /**
  * Removing an entry or clearing a history also resets watched marks and resume positions:
  * the history, the statistics and every title's watch state are refetched.
@@ -84,7 +82,7 @@ function useChanged() {
 export function useRemoveEntry(whose: Whose) {
   const changed = useChanged();
   return useMutation({
-    scope,
+    scope: scopes.watched,
     mutationFn: (entry: number) =>
       whose === "me"
         ? call(api.DELETE("/api/v1/me/history/{entry}", { params: { path: { entry } } }))
@@ -97,7 +95,7 @@ export function useRemoveEntry(whose: Whose) {
 export function useClearHistory(whose: Whose) {
   const changed = useChanged();
   return useMutation({
-    scope,
+    scope: scopes.watched,
     mutationFn: () => (whose === "me" ? call(api.DELETE("/api/v1/me/history")) : call(api.DELETE("/api/v1/users/{id}/history", { params: { path: { id: whose } } }))),
     onSuccess: changed,
   });

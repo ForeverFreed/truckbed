@@ -2,6 +2,7 @@ import type { AddToPlaylistResult, PlaylistDetail } from "@truckbed/api-client";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
 import { keys } from "./keys";
+import { scopes } from "./scopes";
 
 /**
  * Playlists (docs/decisions.md#playlists): the signed-in account's own ordered lists of movies
@@ -30,11 +31,6 @@ export function usePlaylist(id: number | undefined, enabled = true) {
   });
 }
 
-/** Writes to one playlist run one after the other, in the order they were made. */
-const scopeOf = (id: number) => ({ id: `playlist-${id}` });
-/** Writes to the list (new, renamed, deleted playlists). */
-const LIST_SCOPE = { id: "playlists" };
-
 function useChanged() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: keys.playlists.all });
@@ -43,7 +39,7 @@ function useChanged() {
 export function useCreatePlaylist() {
   const changed = useChanged();
   return useMutation({
-    scope: LIST_SCOPE,
+    scope: scopes.playlists,
     mutationFn: (name: string) => call(api.POST("/api/v1/playlists", { body: { name } })),
     onSuccess: changed,
   });
@@ -52,7 +48,7 @@ export function useCreatePlaylist() {
 export function useRenamePlaylist() {
   const changed = useChanged();
   return useMutation({
-    scope: LIST_SCOPE,
+    scope: scopes.playlists,
     mutationFn: ({ id, name }: { id: number; name: string }) => call(api.PATCH("/api/v1/playlists/{id}", { params: { path: { id } }, body: { name } })),
     onSuccess: changed,
   });
@@ -61,7 +57,7 @@ export function useRenamePlaylist() {
 export function useDeletePlaylist() {
   const qc = useQueryClient();
   return useMutation({
-    scope: LIST_SCOPE,
+    scope: scopes.playlists,
     mutationFn: (id: number) => call(api.DELETE("/api/v1/playlists/{id}", { params: { path: { id } } })),
     onSuccess: (_, id) => {
       qc.removeQueries({ queryKey: keys.playlists.detail(id) });
@@ -77,6 +73,7 @@ export function useDeletePlaylist() {
 export function useAddToPlaylist() {
   const changed = useChanged();
   return useMutation({
+    scope: scopes.playlists,
     mutationFn: ({ id, itemIds, before }: { id: number; itemIds: number[]; before?: number | null }): Promise<AddToPlaylistResult> =>
       call(api.POST("/api/v1/playlists/{id}/items", { params: { path: { id } }, body: { itemIds, before: before ?? null } })),
     onSuccess: changed,
@@ -104,8 +101,8 @@ export function usePlaylistEntries(id: number) {
   };
   return {
     remove: useMutation({
+      scope: scopes.playlists,
       mutationKey,
-      scope: scopeOf(id),
       mutationFn: (itemId: number) => call(api.DELETE("/api/v1/playlists/{id}/items/{item}", { params: { path: { id, item: itemId } } })),
       onMutate: (itemId) => optimistic((d) => ({ ...d, entries: d.entries.filter((e) => e.item.id !== itemId) })),
       onError: rollback,
@@ -113,16 +110,16 @@ export function usePlaylistEntries(id: number) {
     }),
     /** Puts a removed title back where it was: before `before`, or at the end. */
     restore: useMutation({
+      scope: scopes.playlists,
       mutationKey,
-      scope: scopeOf(id),
       mutationFn: ({ itemId, before }: { itemId: number; before: number | null }) =>
         call(api.POST("/api/v1/playlists/{id}/items", { params: { path: { id } }, body: { itemIds: [itemId], before } })),
       onSettled: settled,
     }),
     /** Moves an entry from one place in the list to another (`entries` is the list as it will be). */
     move: useMutation({
+      scope: scopes.playlists,
       mutationKey,
-      scope: scopeOf(id),
       mutationFn: ({ itemId, before }: { itemId: number; before: number | null; entries: PlaylistDetail["entries"] }) =>
         call(api.POST("/api/v1/playlists/{id}/items/{item}/move", { params: { path: { id, item: itemId } }, body: { before } })),
       onMutate: ({ entries }) => optimistic((d) => ({ ...d, entries })),

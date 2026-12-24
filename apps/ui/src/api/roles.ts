@@ -2,6 +2,7 @@ import type { components } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
 import { keys } from "./keys";
+import { scopes } from "./scopes";
 
 /**
  * Role hooks (docs/decisions.md, "Roles and permissions"), for users who manage users. Kept
@@ -31,13 +32,10 @@ function changed(qc: QueryClient) {
   ]);
 }
 
-/** Writes to the roles run one after the other. */
-const scope = { id: "roles" };
-
 export function useCreateRole() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.roles,
     mutationFn: (body: RoleInput) => call(api.POST("/api/v1/roles", { body })),
     onSuccess: () => changed(qc),
   });
@@ -47,7 +45,7 @@ export function useCreateRole() {
 export function useUpdateRole() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.roles,
     mutationFn: ({ id, ...body }: { id: number } & (RoleInput | Pick<RoleInput, "name">)) =>
       call(api.PATCH("/api/v1/roles/{id}", { params: { path: { id } }, body })),
     onSuccess: () => changed(qc),
@@ -57,7 +55,7 @@ export function useUpdateRole() {
 export function useDeleteRole() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.roles,
     mutationFn: (id: number) => call(api.DELETE("/api/v1/roles/{id}", { params: { path: { id } } })),
     onSuccess: () => changed(qc),
   });

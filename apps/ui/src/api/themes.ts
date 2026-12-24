@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { binaryBody } from "./binaryBody";
 import { api, call } from "./client";
 import { keys } from "./keys";
+import { scopes } from "./scopes";
 
 /**
  * Theme hooks (docs/decisions.md, "Themes") for the pages that pick or make themes. Kept out
@@ -42,14 +43,11 @@ function changed(qc: QueryClient) {
   ]);
 }
 
-/** Writes to the themes run one after the other. */
-const scope = { id: "themes" };
-
 /** Sets the server's theme. The catalog shows it at once; a failed save puts the old one back. */
 export function useSetServerTheme() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.themes,
     mutationFn: (body: ThemeChoice) => call(api.PUT("/api/v1/appearance", { body })),
     onMutate: (body) => {
       qc.setQueryData<ThemeCatalog>(keys.themes, (catalog) => catalog && { ...catalog, server: body });
@@ -61,7 +59,7 @@ export function useSetServerTheme() {
 export function useCreateTheme() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.themes,
     mutationFn: (body: { name: string; colors: ThemeColors }) => call(api.POST("/api/v1/themes", { body })),
     onSuccess: () => changed(qc),
   });
@@ -70,7 +68,7 @@ export function useCreateTheme() {
 export function useUpdateTheme() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.themes,
     mutationFn: ({ id, ...body }: { id: string; name: string; colors: ThemeColors }) => call(api.PATCH("/api/v1/themes/{id}", { params: { path: { id } }, body })),
     onSuccess: () => changed(qc),
   });
@@ -79,14 +77,11 @@ export function useUpdateTheme() {
 export function useDeleteTheme() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.themes,
     mutationFn: (id: string) => call(api.DELETE("/api/v1/themes/{id}", { params: { path: { id } } })),
     onSuccess: () => changed(qc),
   });
 }
-
-/** Writes to the logo run one after the other. */
-const logoScope = { id: "logo" };
 
 /**
  * Sets (a PNG, JPEG or WebP file, at most 1 MiB) or removes (`null`) the server's logo. The
@@ -95,7 +90,7 @@ const logoScope = { id: "logo" };
 export function useSetLogo() {
   const qc = useQueryClient();
   return useMutation({
-    scope: logoScope,
+    scope: scopes.logo,
     mutationFn: (file: Blob | null) =>
       file
         ? call(api.PUT("/api/v1/system/logo", binaryBody(file)))

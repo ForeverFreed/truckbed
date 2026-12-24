@@ -302,6 +302,44 @@ test("a viewer's default languages pick the audio and subtitles a title starts w
   await leavePlayer(page);
 });
 
+test("track choices made in quick succession are saved in order, the last one last", async ({ page }) => {
+  await setUp(page, "player-track-choices");
+  const found = (await (await page.request.get("/api/v1/search?q=Test%20Pattern%20Show&limit=5")).json()) as { id: number; kind: string }[];
+  const series = found.find((i) => i.kind === "series");
+  expect(series, "the sample show (dev/scripts/gen-media.sh)").toBeTruthy();
+  const next = await page.request.get(`/api/v1/items/${series!.id}/next-episode`);
+  expect(next.status()).toBe(200);
+  const episode = ((await next.json()) as { episode: { id: number } }).episode.id;
+  await installDirectShell(page);
+  // The sample episodes have no subtitles: the server's answer gets two.
+  await page.route(`**/api/v1/items/${episode}/playback`, async (route) => {
+    const response = await route.fetch();
+    const subtitle = (key: string, language: string) => ({ key, language, title: null, codec: "subrip", format: "text", url: null, external: false, styled: false, isCommentary: false, isDefault: false, isForced: false, isHearingImpaired: false });
+    await route.fulfill({ response, json: { ...((await response.json()) as object), subtitles: [subtitle("s8", "eng"), subtitle("s9", "spa")] } });
+  });
+  /** The subtitle language of every save, as it was sent; the first one is held. */
+  const saves: (string | null)[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/v1/items/${series!.id}/track-preferences`, async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    saves.push((route.request().postDataJSON() as { subtitle: { language: string } | null }).subtitle?.language ?? null);
+    if (saves.length === 1) await held;
+    await route.continue();
+  });
+  await openPlayer(page, episode, { orResume: true });
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  await page.keyboard.press("c");
+  await page.keyboard.press("c");
+  await expect.poll(async () => (await fakeLog(page)).subtitles.slice(-1)).toEqual(["s9"]);
+  await expect.poll(() => saves.length).toBeGreaterThan(0);
+  await idle(page);
+  expect(saves, "the second save waits for the first").toEqual(["eng"]);
+  release();
+  await expect.poll(() => saves).toEqual(["eng", "spa"]);
+  await leavePlayer(page);
+});
+
 test("Back in a player opened from outside goes to the title's page, not out of TruckBed", async ({ page }) => {
   const movie = await setUp(page, "player-outside");
   await page.addInitScript(installFakeShell, 1);

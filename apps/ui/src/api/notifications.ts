@@ -2,6 +2,7 @@ import type { components } from "@truckbed/api-client";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call } from "./client";
 import { keys } from "./keys";
+import { scopes } from "./scopes";
 
 /**
  * Notification destinations (docs/decisions.md, "Notifications are built in"), for Server →
@@ -36,13 +37,10 @@ function changed(qc: QueryClient) {
   return Promise.all([qc.invalidateQueries({ queryKey: keys.notifications }), qc.invalidateQueries({ queryKey: keys.problems })]);
 }
 
-/** Writes to the destinations run one after the other. */
-const scope = { id: "notifications" };
-
 export function useCreateDestination() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.notifications,
     mutationFn: (body: CreateDestination) => call(api.POST("/api/v1/notifications/destinations", { body })),
     onSuccess: () => changed(qc),
   });
@@ -52,7 +50,7 @@ export function useCreateDestination() {
 export function useUpdateDestination() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.notifications,
     mutationFn: ({ id, ...body }: { id: number } & UpdateDestination) =>
       call(api.PATCH("/api/v1/notifications/destinations/{id}", { params: { path: { id } }, body })),
     onSuccess: () => changed(qc),
@@ -62,7 +60,7 @@ export function useUpdateDestination() {
 export function useDeleteDestination() {
   const qc = useQueryClient();
   return useMutation({
-    scope,
+    scope: scopes.notifications,
     mutationFn: (id: number) => call(api.DELETE("/api/v1/notifications/destinations/{id}", { params: { path: { id } } })),
     onSuccess: () => changed(qc),
   });
@@ -75,6 +73,7 @@ export function useDeleteDestination() {
 export function useTestDestination() {
   const qc = useQueryClient();
   return useMutation({
+    scope: scopes.notifications,
     mutationFn: (id: number) => call(api.POST("/api/v1/notifications/destinations/{id}/test", { params: { path: { id } } })),
     onSuccess: (result) => {
       if (result.ok) void changed(qc);

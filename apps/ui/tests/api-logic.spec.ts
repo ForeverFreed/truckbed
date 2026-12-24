@@ -1,3 +1,5 @@
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { onlineManager } from "@tanstack/react-query";
 import type { Source } from "../src/api/eventStream";
@@ -291,6 +293,31 @@ test.describe("event streams", () => {
     await clock.advance(60_000);
     expect(sources).toHaveLength(2);
   });
+});
+
+test("every mutation says what it writes, so writes to one thing run in order", async ({}, info) => {
+  const src = path.join(info.project.testDir, "../src");
+  const files = (await readdir(src, { recursive: true })).filter((f) => /\.tsx?$/.test(f));
+  const unscoped: string[] = [];
+  let mutations = 0;
+  for (const file of files) {
+    const source = await readFile(path.join(src, file), "utf8");
+    for (const { index } of source.matchAll(/\buseMutation\(\{/g)) {
+      mutations++;
+      // The options' own keys: the text at the first level of braces.
+      let depth = 0;
+      let own = "";
+      for (let i = index + "useMutation(".length; i < source.length; i++) {
+        const c = source[i]!;
+        if ("({[".includes(c)) depth++;
+        else if (")}]".includes(c) && --depth === 0) break;
+        else if (depth === 1) own += c;
+      }
+      if (!/\bscope: scopes\b/.test(own)) unscoped.push(`${file}:${source.slice(0, index).split("\n").length}`);
+    }
+  }
+  expect(mutations, "mutations found in src").toBeGreaterThan(50);
+  expect(unscoped, "useMutation without `scope: scopes.…` (src/api/scopes.ts)").toEqual([]);
 });
 
 test("a query key's prefix reaches only what is part of it", () => {
