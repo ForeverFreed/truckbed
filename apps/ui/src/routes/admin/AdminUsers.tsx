@@ -20,7 +20,8 @@ import { Select } from "@/components/Select";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { Checkbox } from "@/components/Toggle";
-import { errorText } from "@/lib/errors";
+import { refusedField, usernameError } from "@/lib/accountFields";
+import { errorText, refusalText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { usePermissions, useUser } from "@/lib/session";
 import { settle } from "@/lib/settle";
@@ -290,7 +291,9 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const errs: typeof errors = {};
-    if (!user && !username.trim()) errs.username = t("auth.usernameRequired");
+    // An account keeps the username it was made with.
+    const badUsername = user ? undefined : usernameError(username.trim());
+    if (badUsername) errs.username = badUsername;
     if ((!user || password) && password.length < 8) errs.password = t("auth.passwordTooShort");
     if (email.trim() && !/^[^\s@]+@[^\s@]+$/.test(email.trim())) errs.email = t("me.emailInvalid");
     setErrors(errs);
@@ -304,7 +307,8 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
       onOpenChange(false);
       toast({ title: user ? t("admin.users.saved", { name: shown }) : t("admin.users.createdToast", { name: shown }) });
     };
-    const failed = (err: unknown) =>
+    const failed = (err: unknown) => {
+      const field = refusedField(err);
       setErrors(
         isApiError(err, 409)
           ? emailChanged && /email/i.test(err.message)
@@ -312,12 +316,13 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
             : user
               ? { form: t("admin.users.lastAdmin") }
               : { username: t("admin.users.usernameTaken") }
-          : isApiError(err, 400) && emailChanged
-            ? { email: t("me.emailInvalid") }
-            : isApiError(err, 403)
-              ? { form: t("admin.users.beyondYouSave") }
-              : { form: errorText(err) },
+          : isApiError(err, 403)
+            ? { form: t("admin.users.beyondYouSave") }
+            : field === "email"
+              ? { email: t("me.emailInvalid") }
+              : { [field ?? "form"]: refusalText(err) },
       );
+    };
     if (user)
       settle(
         m.update.mutateAsync({
@@ -345,7 +350,7 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
     <Dialog open={open} onOpenChange={onOpenChange} title={user ? t("admin.users.editTitle", { name: user.displayName || user.username }) : t("admin.users.add")} wide>
       <Form onSubmit={submit}>
         <FieldRow>
-          <Field label={t("auth.username")} error={errors.username}>
+          <Field label={t("auth.username")} helper={user ? undefined : t("auth.usernameRule")} error={errors.username}>
             {(p) => (
               <TextInput
                 {...p}

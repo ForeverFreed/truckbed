@@ -17,7 +17,7 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { RadioGroup } from "@/components/Toggle";
-import { errorText } from "@/lib/errors";
+import { errorText, refusalText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { settle } from "@/lib/settle";
 import shared from "@/styles/shared.module.css";
@@ -166,6 +166,9 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
   );
 }
 
+/** Whether an error is about this folder: the server quotes the path in backticks. */
+const namesFolder = (error: string, path: string) => error.includes(`\`${path}\``);
+
 /** Add (no `library`) or edit a library. */
 function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenChange: (open: boolean) => void; library?: Library }) {
   const { t } = useTranslation();
@@ -194,7 +197,11 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
           setPaths([""]);
         }
       },
-      onError: (err: unknown) => setErrors({ form: errorText(err) }),
+      // The server names the folder it refuses.
+      onError: (err: unknown) => {
+        const reason = refusalText(err);
+        setErrors({ [clean.some((p) => namesFolder(reason, p)) ? "paths" : "form"]: reason });
+      },
     };
     if (library) m.update.mutate({ id: library.id, name: name.trim(), paths: clean }, done);
     else m.create.mutate({ name: name.trim(), kind, paths: clean }, done);
@@ -229,6 +236,7 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
                 value={p}
                 placeholder={EXAMPLE_PATH}
                 aria-label={t("admin.libraries.folderN", { n: i + 1 })}
+                aria-invalid={errors.paths && namesFolder(errors.paths, p.trim()) ? true : undefined}
                 spellCheck={false}
                 autoCapitalize="none"
                 onChange={(e) => setPaths(paths.map((x, j) => (j === i ? e.target.value : x)))}

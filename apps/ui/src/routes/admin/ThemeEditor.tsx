@@ -16,7 +16,7 @@ import { SubpageBack, SubpageSkeleton } from "@/components/Subpage";
 import { themeName } from "@/components/ThemePicker";
 import { toast } from "@/components/Toast";
 import { cx } from "@/lib/cx";
-import { errorText } from "@/lib/errors";
+import { refusalText } from "@/lib/errors";
 import { settle } from "@/lib/settle";
 import { COLOR_NAMES, themeProps } from "@/lib/theme";
 import { colorsOf, contrastIssues, isHex, schemeOf, unreadable, type ColorName } from "@/lib/themeColors";
@@ -164,9 +164,7 @@ function EditorForm({ theme, themes }: { theme: Theme | null; themes: Theme[] })
             ? { form: t("admin.appearance.tooMany") }
             : isApiError(err, 409)
               ? { name: t("admin.appearance.nameTaken") }
-              : isApiError(err, 400)
-                ? { form: t("admin.appearance.rejected", { reason: err.message }) }
-                : { form: errorText(err) },
+              : { form: refusalText(err) },
         ),
     );
   };

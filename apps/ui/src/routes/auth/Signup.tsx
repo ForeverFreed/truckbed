@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { Field, FieldRow, Form, FormError, TextInput } from "@/components/Field";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { ErrorState } from "@/components/States";
+import { usernameError } from "@/lib/accountFields";
 import { browserName } from "@/lib/browserName";
 import { cx } from "@/lib/cx";
 import { errorText, tooManyText } from "@/lib/errors";
@@ -121,7 +122,8 @@ function SignupForm({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const errs: Errors = {};
-    if (!username.trim()) errs.username = t("auth.usernameRequired");
+    const badUsername = usernameError(username.trim());
+    if (badUsername) errs.username = badUsername;
     if (emailRequired && !email.trim()) errs.email = t("signup.emailRequired");
     else if (email.trim() && !/^[^\s@]+@[^\s@]+$/.test(email.trim())) errs.email = t("signup.emailInvalid");
     if (password.length < 8) errs.password = t("auth.passwordTooShort");
@@ -155,7 +157,7 @@ function SignupForm({
   return (
     <Form onSubmit={submit}>
       <FieldRow>
-        <Field label={t("auth.username")} error={errors.username}>
+        <Field label={t("auth.username")} helper={t("auth.usernameRule")} error={errors.username}>
           {(p) => (
             <TextInput
               {...p}

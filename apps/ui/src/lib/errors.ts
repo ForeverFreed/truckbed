@@ -39,6 +39,14 @@ export function errorText(e: unknown): string {
   }
 }
 
+/** Whether the server refused what was entered (400) and says why: its message names the problem. */
+const isRefusal = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 400 && e.code !== "http";
+
+/** For a form: the server's own reason when it refused the input, else `errorText`. */
+export function refusalText(e: unknown): string {
+  return isRefusal(e) ? i18n.t("errors.refused", { reason: e.message }) : errorText(e);
+}
+
 /** The technical reason, for the "Details" disclosure. */
 export function errorDetail(e: unknown): string | undefined {
   if (e instanceof ApiError) return e.status ? `${e.status} ${e.code}: ${e.message}` : e.message;

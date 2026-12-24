@@ -49,6 +49,8 @@ export const en = {
   },
   errors: {
     generic: "That didn't work. Try again.",
+    /** `reason` is the server's own message. */
+    refused: "The server didn't accept this: {{reason}}",
     network: "Can't reach the server. Check your connection and try again.",
     signedOut: "You've been signed out. Sign in again to continue.",
     forbidden: "You don't have access to this.",
@@ -192,6 +194,8 @@ export const en = {
     tooManyAttemptsWait_one: "Too many failed attempts. Try again in {{count}} minute.",
     tooManyAttemptsWait_other: "Too many failed attempts. Try again in {{count}} minutes.",
     usernameRequired: "Enter a username.",
+    /** Helper text under a new account's username, and the error when it's broken. */
+    usernameRule: "Use up to 64 letters, digits or . _ - @, and no spaces.",
     passwordTooShort: "Use at least 8 characters.",
     passwordsDiffer: "The passwords don't match.",
     usernameOrEmail: "Username or email",
