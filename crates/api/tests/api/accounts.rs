@@ -254,13 +254,15 @@ async fn invites_open_signup_and_email_confirmation() {
             Method::PATCH,
             "/api/v1/me",
             Some(&riley_token),
-            Some(json!({"email": "riley@new.example.com"})),
+            Some(json!({"email": "riley@new.example.com", "currentPassword": "riley-password"})),
             &[],
         )
         .await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.text());
     assert_eq!(changed.json()["emailVerified"], false);
-    assert_eq!(h.take_mail()[0].to, "riley@new.example.com");
+    let mut told: Vec<_> = next_mails(&h, 2).await.into_iter().map(|m| m.to).collect();
+    told.sort();
+    assert_eq!(told, ["riley@example.com", "riley@new.example.com"]);
 
     // Revoking an invite kills its link.
     let second = h
@@ -295,14 +297,20 @@ async fn invites_open_signup_and_email_confirmation() {
     assert_eq!(not_admin.status, StatusCode::FORBIDDEN);
 }
 
-/// The emails sent since the last look, once there is one.
-async fn next_mail(h: &Harness) -> Vec<OutgoingEmail> {
-    wait_for("an email", Duration::from_secs(10), async || {
-        match h.take_mail() {
-            mail if mail.is_empty() => Err("none".to_owned()),
-            mail => Ok(mail),
-        }
-    })
+/// The emails sent since the last look, once there are `n`.
+pub async fn next_mails(h: &Harness, n: usize) -> Vec<OutgoingEmail> {
+    wait_for(
+        &format!("{n} emails"),
+        Duration::from_secs(10),
+        async || {
+            let sent = h.outbox.lock().unwrap().len();
+            if sent >= n {
+                Ok(h.take_mail())
+            } else {
+                Err(format!("{sent}"))
+            }
+        },
+    )
     .await
 }
 
@@ -342,7 +350,7 @@ async fn password_reset_by_email() {
         .await;
     assert_eq!(r.status, StatusCode::ACCEPTED);
     // Sent after the answer; the ones asked for before it sent nothing.
-    let mail = next_mail(&h).await;
+    let mail = next_mails(&h, 1).await;
     assert_eq!(mail.len(), 1);
     assert_eq!(mail[0].to, "sam@example.com");
     assert!(
@@ -357,7 +365,7 @@ async fn password_reset_by_email() {
         h.post("/api/v1/auth/password-reset", None, json!({"login": login}))
             .await;
     }
-    let mail = next_mail(&h).await;
+    let mail = next_mails(&h, 1).await;
     assert_eq!(mail.len(), 1);
     assert_eq!(mail[0].to, "kim@example.com");
 

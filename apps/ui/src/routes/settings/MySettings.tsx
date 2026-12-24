@@ -343,7 +343,8 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
   const update = useUpdateMe();
   const [value, setValue] = useState(current);
   const [saved, setSaved] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+  const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   // Changed elsewhere (another device, an admin): follow it unless you're editing.
   const [seen, setSeen] = useState(current);
   if (seen !== current) {
@@ -351,9 +352,16 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
     if (value === seen) setValue(current);
   }
   const trimmed = value.trim();
-  const pending = Boolean(current) && !verified && trimmed === current;
+  const changed = trimmed !== current;
+  const pending = Boolean(current) && !verified && !changed;
   // Only say a link was sent when the server can send one; otherwise an admin confirms it.
   const emailLinks = useAuthOptions().data?.emailLinks ?? false;
+  // At the end of the form: beside the password once the address changes, which asks for it.
+  const save = (
+    <Button type="submit" disabled={!changed} loading={update.isPending}>
+      {t("me.saveEmail")}
+    </Button>
+  );
   return (
     <form
       className={s.profileForm}
@@ -361,51 +369,70 @@ function EmailEditor({ current, verified }: { current: string; verified: boolean
       onSubmit={(e) => {
         e.preventDefault();
         setSaved(null);
-        if (trimmed && !/^[^\s@]+@[^\s@]+$/.test(trimmed)) return setError(t("me.emailInvalid"));
-        setError(null);
+        if (!changed) return;
+        const errs: typeof errors = {};
+        if (trimmed && !/^[^\s@]+@[^\s@]+$/.test(trimmed)) errs.email = t("me.emailInvalid");
+        if (!password) errs.password = t("profile.currentRequired");
+        setErrors(errs);
+        if (Object.keys(errs).length) return;
         update.mutate(
-          { email: trimmed },
+          { email: trimmed, currentPassword: password },
           {
             onSuccess: (user) => {
               setValue(user.email ?? "");
+              setPassword("");
               setSaved(user.email ? t("profile.saved") : t("me.emailRemoved"));
             },
             onError: (err) =>
-              setError(isApiError(err, 409) ? t("me.emailTaken") : isApiError(err, 400) ? t("me.emailInvalid") : errorText(err)),
+              setErrors(
+                hasCode(err, "wrong_password")
+                  ? { password: t("profile.currentWrong") }
+                  : { email: isApiError(err, 409) ? t("me.emailTaken") : isApiError(err, 400) ? t("me.emailInvalid") : (tooManyText(err) ?? errorText(err)) },
+              ),
           },
         );
       }}
     >
-      <Field
-        label={
-          <>
-            {t("me.email")} {pending && <Badge tone="warning">{t("me.notConfirmed")}</Badge>}
-          </>
-        }
-        helper={pending ? t(emailLinks ? "me.notConfirmedHelp" : "me.notConfirmedNoEmail") : t("me.emailHelp")}
-        error={error}
-      >
-        {(props) => (
-          <div className={s.inlineControl}>
-            <TextInput
-              {...props}
-              type="email"
-              value={value}
-              maxLength={254}
-              autoComplete="email"
-              autoCapitalize="none"
-              spellCheck={false}
-              onChange={(e) => {
-                setValue(e.target.value);
-                setSaved(null);
-              }}
-            />
-            <Button type="submit" disabled={trimmed === current} loading={update.isPending}>
-              {t("me.saveEmail")}
-            </Button>
-          </div>
+      <div className={s.profileFields}>
+        <Field
+          label={
+            <>
+              {t("me.email")} {pending && <Badge tone="warning">{t("me.notConfirmed")}</Badge>}
+            </>
+          }
+          helper={pending ? t(emailLinks ? "me.notConfirmedHelp" : "me.notConfirmedNoEmail") : t("me.emailHelp")}
+          error={errors.email}
+        >
+          {(props) => (
+            <div className={s.inlineControl}>
+              <TextInput
+                {...props}
+                type="email"
+                value={value}
+                maxLength={254}
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  setSaved(null);
+                }}
+              />
+              {!changed && save}
+            </div>
+          )}
+        </Field>
+        {changed && (
+          <Field label={t("profile.currentPassword")} error={errors.password}>
+            {(props) => (
+              <div className={s.inlineControl}>
+                <TextInput {...props} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                {save}
+              </div>
+            )}
+          </Field>
         )}
-      </Field>
+      </div>
       <p className={s.saved} role="status">
         {saved ?? ""}
       </p>

@@ -2784,7 +2784,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Changes your own profile: the name other people see, and your email address. A new\naddress gets a confirmation link (when email is set up); until it's confirmed, reset\nlinks don't go there.",
+        "summary": "Changes your own profile: the name other people see, and your email address. A new\naddress gets a confirmation link (when email is set up); until it's confirmed, reset\nlinks don't go there. Changing or removing the address needs your current password, and an\nearlier confirmed address is told.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -2807,6 +2807,17 @@
             }
           },
           "400": {
+            "description": "Invalid input, or `password_required`: the address changes and `currentPassword` is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2826,7 +2837,7 @@
             }
           },
           "429": {
-            "description": "Too many new addresses in a short time",
+            "description": "Too many new addresses or wrong passwords in a short time",
             "content": {
               "application/json": {
                 "schema": {
@@ -14624,6 +14635,13 @@
         "type": "object",
         "description": "Changes to your own profile; fields left out stay as they are.",
         "properties": {
+          "currentPassword": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your current password. Needed when `email` changes the address."
+          },
           "displayName": {
             "type": [
               "string",

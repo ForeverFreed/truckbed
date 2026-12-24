@@ -25,7 +25,13 @@ pub struct PasswordConfirm {
     pub password: String,
 }
 
-async fn confirm_password(state: &AppState, user_id: i64, password: String) -> ApiResult<()> {
+/// 403 `wrong_password` unless `password` is the signed-in user's own
+/// ([`check_own_password`]).
+pub(crate) async fn confirm_password(
+    state: &AppState,
+    user_id: i64,
+    password: String,
+) -> ApiResult<()> {
     if !check_own_password(state, user_id, password).await? {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,

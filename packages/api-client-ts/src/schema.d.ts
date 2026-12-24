@@ -920,7 +920,8 @@ export interface paths {
         /**
          * Changes your own profile: the name other people see, and your email address. A new
          *     address gets a confirmation link (when email is set up); until it's confirmed, reset
-         *     links don't go there.
+         *     links don't go there. Changing or removing the address needs your current password, and an
+         *     earlier confirmed address is told.
          */
         patch: operations["update_me"];
         trace?: never;
@@ -5073,6 +5074,8 @@ export interface components {
         };
         /** @description Changes to your own profile; fields left out stay as they are. */
         UpdateMeRequest: {
+            /** @description Your current password. Needed when `email` changes the address. */
+            currentPassword?: string | null;
             /** @description The name other people see: 1-64 characters. */
             displayName?: string | null;
             /**
@@ -7301,7 +7304,17 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
+            /** @description Invalid input, or `password_required`: the address changes and `currentPassword` is missing */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `wrong_password` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7318,7 +7331,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Too many new addresses in a short time */
+            /** @description Too many new addresses or wrong passwords in a short time */
             429: {
                 headers: {
                     [name: string]: unknown;

@@ -524,13 +524,15 @@ pub async fn sign_out_user(
 
 /// Changes your own profile: the name other people see, and your email address. A new
 /// address gets a confirmation link (when email is set up); until it's confirmed, reset
-/// links don't go there.
+/// links don't go there. Changing or removing the address needs your current password, and an
+/// earlier confirmed address is told.
 #[utoipa::path(patch, path = "/me", tag = "users", request_body = UpdateMeRequest,
     responses(
         (status = 200, body = UserDto),
-        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "Invalid input, or `password_required`: the address changes and `currentPassword` is missing", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "`wrong_password`", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The email address is taken", body = truckbed_core::ApiErrorBody),
-        (status = 429, description = "Too many new addresses in a short time", body = truckbed_core::ApiErrorBody),
+        (status = 429, description = "Too many new addresses or wrong passwords in a short time", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn update_me(
     State(state): State<AppState>,
@@ -546,6 +548,17 @@ pub async fn update_me(
         !matches!((new, &current.user.email), (Some(n), Some(o)) if n.eq_ignore_ascii_case(o))
             && !(new.is_none() && current.user.email.is_none())
     });
+    if email.is_some() {
+        // Whoever holds the confirmed address can reset the password.
+        let password = req.current_password.ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "password_required",
+                "changing your email address needs your current password",
+            )
+        })?;
+        super::security::confirm_password(&state, current.user.id, password).await?;
+    }
     if matches!(email, Some(Some(_))) {
         // Each new address gets an email, and it may be anyone's.
         super::account::throttle(&state, &format!("address:{}", current.user.id)).await?;
@@ -561,6 +574,12 @@ pub async fn update_me(
         },
     )
     .await?;
+    if email.is_some()
+        && current.user.email_verified
+        && let Some(old) = &current.user.email
+    {
+        crate::emails::notify_address_changed(&state, &current.user.display_name, old);
+    }
     if let Some(Some(address)) = &email
         && state.accounts.policy().can_send_links()
         && let Err(e) = crate::emails::send_verify_link(

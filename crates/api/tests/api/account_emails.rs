@@ -1,7 +1,7 @@
 //! The links the server emails (address confirmation, password reset): how often one goes
 //! out, what a failed one leaves behind, and what the answers give away.
 
-use crate::accounts::{harness, link_token, mail_policy, smtp, user};
+use crate::accounts::{harness, link_token, mail_policy, next_mails, smtp, user};
 use crate::common::{Harness, wait_for};
 use axum::http::StatusCode;
 use serde_json::json;
@@ -45,7 +45,11 @@ async fn a_corrected_address_gets_its_link_at_once() {
     let sam = sign_in(&h, "sam").await;
     let save = async |email: &str| {
         let r = h
-            .patch("/api/v1/me", Some(&sam), json!({"email": email}))
+            .patch(
+                "/api/v1/me",
+                Some(&sam),
+                json!({"email": email, "currentPassword": PASSWORD}),
+            )
             .await;
         assert_eq!(r.json_ok()["emailVerified"], false, "{email}");
     };
@@ -83,10 +87,11 @@ async fn new_addresses_are_limited_per_account() {
     let sam = sign_in(&h, "sam").await;
     let save = async |body: serde_json::Value| h.patch("/api/v1/me", Some(&sam), body).await;
     for n in 0..10 {
-        let r = save(json!({"email": format!("a{n}@example.com")})).await;
+        let r =
+            save(json!({"email": format!("a{n}@example.com"), "currentPassword": PASSWORD})).await;
         assert_eq!(r.status, StatusCode::OK, "{n}: {}", r.text());
     }
-    let r = save(json!({"email": "a10@example.com"})).await;
+    let r = save(json!({"email": "a10@example.com", "currentPassword": PASSWORD})).await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text());
     assert_eq!(h.take_mail().len(), 10);
     let r = save(json!({"displayName": "Sam"})).await;
@@ -232,6 +237,75 @@ async fn a_sign_up_whose_email_fails_says_so_and_keeps_the_account() {
         )
         .await;
     assert_eq!(r.json_ok()["user"]["username"], "sam");
+}
+
+/// A new email address can reset the password once it's confirmed, so changing it asks for
+/// the password: holding someone's signed-in browser isn't enough. The old address is told.
+#[tokio::test]
+async fn changing_the_address_needs_the_password() {
+    let h = harness().await;
+    let admin = h.admin().await;
+    user(&h, &admin, "sam", Some("sam@example.com")).await;
+    let sam = sign_in(&h, "sam").await;
+    let save = async |body: serde_json::Value| h.patch("/api/v1/me", Some(&sam), body).await;
+    for (body, status, code) in [
+        (
+            json!({"email": "eve@example.com", "displayName": "Eve"}),
+            StatusCode::BAD_REQUEST,
+            "password_required",
+        ),
+        // Without an address the account can't reset its password at all.
+        (
+            json!({"email": ""}),
+            StatusCode::BAD_REQUEST,
+            "password_required",
+        ),
+        (
+            json!({"email": "eve@example.com", "currentPassword": "not my password"}),
+            StatusCode::FORBIDDEN,
+            "wrong_password",
+        ),
+    ] {
+        let r = save(body.clone()).await;
+        assert_eq!(r.json_at(status)["code"], code, "{body}: {}", r.text());
+    }
+    let me = h.get("/api/v1/auth/me", Some(&sam)).await.json_ok();
+    assert_eq!(
+        (&me["email"], &me["emailVerified"], &me["displayName"]),
+        (&json!("sam@example.com"), &json!(true), &json!("sam")),
+        "nothing changed"
+    );
+    // The rest of the profile, and the address as it is, need none.
+    let r = save(json!({"email": "Sam@example.com", "displayName": "Sam Q."})).await;
+    assert_eq!(r.json_ok()["emailVerified"], true);
+    assert_eq!(mailed(&h), [""; 0]);
+
+    let r = save(json!({"email": "sam@new.example.com", "currentPassword": PASSWORD})).await;
+    assert_eq!(r.json_ok()["email"], "sam@new.example.com");
+    let mut mail = next_mails(&h, 2).await;
+    mail.sort_by(|a, b| a.to.cmp(&b.to));
+    assert_eq!(mail[0].to, "sam@example.com");
+    assert!(mail[0].subject.contains("was changed"), "{:?}", mail[0]);
+    assert!(
+        !mail[0].body.contains("sam@new.example.com") && !mail[0].body.contains("token="),
+        "{:?}",
+        mail[0]
+    );
+    assert_eq!(mail[1].to, "sam@new.example.com");
+
+    // An address nobody confirmed isn't told anything.
+    let r = save(json!({"email": "", "currentPassword": PASSWORD})).await;
+    assert_eq!(r.json_ok()["email"], serde_json::Value::Null);
+    let r = save(json!({"email": "sam@third.example.com", "currentPassword": PASSWORD})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(mailed(&h), ["sam@third.example.com"]);
+
+    // Guessing is throttled with the other routes that ask for the password.
+    for _ in 0..5 {
+        save(json!({"email": "x@example.com", "currentPassword": "guess"})).await;
+    }
+    let r = save(json!({"email": "x@example.com", "currentPassword": PASSWORD})).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text());
 }
 
 /// A mail server that greets nobody until `open`, and then takes every message.

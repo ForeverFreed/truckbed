@@ -162,6 +162,29 @@ pub async fn send_verify_link(
     send_link(state, user_id, display_name, to, EmailPurpose::VerifyEmail).await
 }
 
+/// Tells an account's earlier address that it was changed, so that someone whose session was
+/// taken over learns of it. Sent in the background: the change doesn't wait for it, and a
+/// failure is only logged.
+pub fn notify_address_changed(state: &AppState, display_name: &str, old: &str) {
+    if state.accounts.policy().smtp.is_none() {
+        return;
+    }
+    let server = &state.server_name;
+    let email = OutgoingEmail {
+        to: old.to_owned(),
+        subject: format!("Your email address on {server} was changed"),
+        body: format!(
+            "Hi {display_name},\n\n\
+             The email address of your account on {server} was changed or removed. Password \
+             reset links don't come to this address any more.\n\n\
+             If it wasn't you, change your password and tell the server's owner.\n"
+        ),
+    };
+    let state = state.clone();
+    // `send` logs why it failed.
+    tokio::spawn(async move { send(&state, email).await });
+}
+
 pub fn invite_email(
     server: &str,
     from: &str,
