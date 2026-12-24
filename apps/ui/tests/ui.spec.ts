@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { audit, signIn, trackErrors } from "./fixtures";
+import { audit, signIn, signInAs, trackErrors } from "./fixtures";
 
 /**
  * Every main screen at every layout tier (DESIGN.md §3, §19): no accessibility violations
@@ -54,7 +54,12 @@ for (const screen of PUBLIC_SCREENS) {
   });
 }
 
-const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; account?: boolean }[] = [
+/**
+ * `own`: the screen is opened by an account of its own, one per tier. The shared admin gains a
+ * signed-in device with every test of the run, and a page that lists them all takes longer to
+ * audit and photograph the later its test happens to run.
+ */
+const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void>; account?: boolean; own?: boolean }[] = [
   { name: "home", path: "/", ready: (p) => expect(p.getByRole("heading", { name: /Recently added/ }).first()).toBeVisible() },
   { name: "library", path: "/library/1", ready: (p) => expect(p.locator("main a[href^='/item/']").first()).toBeVisible() },
   { name: "item", path: "/item/1", ready: (p) => expect(p.getByRole("heading", { level: 1 })).toBeVisible() },
@@ -65,7 +70,7 @@ const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void
   { name: "settings-playback", path: "/settings/playback", ready: (p) => expect(p.getByText("Play the next episode automatically")).toBeVisible() },
   { name: "settings-subtitles", path: "/settings/subtitles", ready: (p) => expect(p.getByText("Subtitle size")).toBeVisible() },
   { name: "settings-display", path: "/settings/display", ready: (p) => expect(p.getByText("Show 4K and HDR badges")).toBeVisible() },
-  { name: "settings-devices", path: "/settings/devices", ready: (p) => expect(p.getByText("This device")).toBeVisible(), account: true },
+  { name: "settings-devices", path: "/settings/devices", ready: (p) => expect(p.getByText("This device")).toBeVisible(), account: true, own: true },
   { name: "settings-history", path: "/settings/history", ready: (p) => expect(p.getByRole("heading", { name: "Watch history", exact: true })).toBeVisible() },
   { name: "settings-security", path: "/settings/security", ready: (p) => expect(p.getByRole("button", { name: "Set up authenticator app" })).toBeVisible(), account: true },
   { name: "settings-search", path: "/settings?q=subtitle", ready: (p) => expect(p.getByRole("link", { name: /Subtitle size/ })).toBeVisible() },
@@ -90,7 +95,8 @@ const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void
 for (const screen of SCREENS) {
   test(`screen: ${screen.name}`, async ({ page }, info) => {
     const errors = trackErrors(page);
-    await signIn(page);
+    if (screen.own) await signInAs(page, `screen-${screen.name}-${info.project.name}`);
+    else await signIn(page);
     await page.goto(screen.path);
     await screen.ready(page);
     await auditScreen(page, screen.name, info.project.name, screen.account);
