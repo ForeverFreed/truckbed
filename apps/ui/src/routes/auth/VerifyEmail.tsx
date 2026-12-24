@@ -57,7 +57,13 @@ export default function VerifyEmail({ signedInAlready = false }: { signedInAlrea
   if (error)
     return (
       <AuthPage title={t("verify.title")}>
-        <ErrorState error={error} onRetry={() => setAttempt((a) => a + 1)} />
+        <ErrorState
+          error={error}
+          onRetry={() => {
+            setError(null);
+            setAttempt((a) => a + 1);
+          }}
+        />
       </AuthPage>
     );
   if (result === "confirmed")

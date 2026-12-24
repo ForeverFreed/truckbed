@@ -1,6 +1,6 @@
 import type { Library, LibraryKind } from "@truckbed/api-client";
 import { Ellipsis, Film, Plus, Tv, X } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { hasCode } from "@/api/client";
@@ -21,6 +21,7 @@ import { RadioGroup } from "@/components/Toggle";
 import { errorText, refusalText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import { FolderPicker } from "./FolderPicker";
@@ -34,27 +35,38 @@ const EXAMPLE_PATH = "/media/movies";
 export default function AdminLibraries({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
-  const welcome = params.get("welcome") === "1";
   const libs = useLibraries();
   const activity = useActivity();
   const m = useLibraryMutations();
-  const adding = params.get("add") === "1" || (welcome && libs.data?.length === 0);
-  const [editing, setEditing] = useState<Library | null>(null);
-  const [deleting, setDeleting] = useState<Library | null>(null);
-  const setAdding = (open: boolean) =>
-    setParams((p) => {
-      const n = new URLSearchParams(p);
-      if (open) n.set("add", "1");
-      else {
+  // A link here can open the Add library dialog: `?add=1`, or first-run setup's `?welcome=1`. Each
+  // does it once: the page takes note and drops the parameter before the dialog opens, so its Back
+  // entry (`useBackToClose`) is the only one, and going back or reloading doesn't open it again.
+  const asked = params.get("add") === "1" ? "add" : params.get("welcome") === "1" ? "welcome" : null;
+  const [opened, setOpened] = useState(asked);
+  if (asked && asked !== opened) setOpened(asked);
+  const dropAsked = useEffectEvent(() =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
         n.delete("add");
         n.delete("welcome");
-      }
-      return n;
-    });
+        return n;
+      },
+      { replace: true },
+    ),
+  );
+  useEffect(() => {
+    if (asked) dropAsked();
+  }, [asked]);
+  const welcome = opened === "welcome" && libs.data?.length === 0;
+  const adding = !asked && (opened === "add" || welcome);
+  const [editing, setEditing] = useState<Library | null>(null);
+  const [deleting, setDeleting] = useState<Library | null>(null);
 
   const list = libs.data ?? [];
   const nameOf = (id: number) => list.find((l) => l.id === id)?.name ?? "";
-  const failed = (e: unknown) => toast({ title: errorText(e), tone: "error" });
+  // Said wherever the admin is by then: these outlive the page.
+  const start = (run: Promise<unknown>) => settle(run, () => {}, (e) => toast({ title: errorText(e), tone: "error" }));
 
   return (
     <Page
@@ -62,20 +74,20 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
       actions={
         <>
           {list.length > 0 && (
-            <Button variant="secondary" onClick={() => m.scanAll.mutate(undefined, { onError: failed })} loading={m.scanAll.isPending}>
+            <Button variant="secondary" onClick={() => start(m.scanAll.mutateAsync())} loading={m.scanAll.isPending}>
               {t("admin.libraries.scanAll")}
             </Button>
           )}
           {/* Primary only on an empty server; otherwise the settings' Save is the page's one primary action. */}
           <span id="setting-add-library">
-            <Button variant={libs.data?.length === 0 ? "primary" : "secondary"} icon={Plus} onClick={() => setAdding(true)}>
+            <Button variant={libs.data?.length === 0 ? "primary" : "secondary"} icon={Plus} onClick={() => setOpened("add")}>
               {t("admin.libraries.add")}
             </Button>
           </span>
         </>
       }
     >
-      {welcome && list.length === 0 && <Notice className={s.welcome}>{t("admin.libraries.welcome")}</Notice>}
+      {welcome && <Notice className={s.welcome}>{t("admin.libraries.welcome")}</Notice>}
       <ScanProgress activity={activity.data} nameOf={nameOf} />
 
       {libs.error && !libs.data ? (
@@ -115,7 +127,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
                   <Button
                     size="sm"
                     disabled={running || queued}
-                    onClick={() => m.scan.mutate({ id: lib.id, refreshMetadata: false }, { onError: failed })}
+                    onClick={() => start(m.scan.mutateAsync({ id: lib.id, refreshMetadata: false }))}
                   >
                     {t("admin.libraries.scan")}
                   </Button>
@@ -123,7 +135,7 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
                     <MenuItem onSelect={() => setEditing(lib)}>{t("admin.libraries.edit")}</MenuItem>
                     <MenuItem
                       disabled={running || queued}
-                      onSelect={() => m.scan.mutate({ id: lib.id, refreshMetadata: true }, { onError: failed })}
+                      onSelect={() => start(m.scan.mutateAsync({ id: lib.id, refreshMetadata: true }))}
                     >
                       {t("admin.libraries.refreshMetadata")}
                     </MenuItem>
@@ -140,8 +152,9 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
       )}
 
       {children}
-      <LibraryDialog open={adding} onOpenChange={setAdding} />
-      <LibraryDialog key={editing?.id ?? "none"} open={editing !== null} onOpenChange={(o) => !o && setEditing(null)} library={editing ?? undefined} />
+      {/* Mounted only while open: each one starts from its own library, or from nothing. */}
+      {adding && <LibraryDialog onClose={() => setOpened(null)} />}
+      {editing && <LibraryDialog key={editing.id} onClose={() => setEditing(null)} library={editing} />}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => {
@@ -171,9 +184,10 @@ export default function AdminLibraries({ children }: { children?: ReactNode }) {
 const namesFolder = (error: string, path: string) => error.includes(`\`${path}\``);
 
 /** Add (no `library`) or edit a library. */
-function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenChange: (open: boolean) => void; library?: Library }) {
+function LibraryDialog({ onClose, library }: { onClose: () => void; library?: Library }) {
   const { t } = useTranslation();
   const m = useLibraryMutations();
+  const stillOpen = useStillMounted();
   const [name, setName] = useState(library?.name ?? "");
   const [kind, setKind] = useState<LibraryKind>(library?.kind ?? "movies");
   const [paths, setPaths] = useState<string[]>(library?.paths?.length ? library.paths : [""]);
@@ -189,23 +203,20 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
     if (clean.length === 0) errs.paths = t("admin.libraries.folderRequired");
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    const done = {
-      onSuccess: () => {
-        onOpenChange(false);
-        toast({ title: library ? t("admin.libraries.saved", { name: name.trim() }) : t("admin.libraries.added", { name: name.trim() }) });
-        if (!library) {
-          setName("");
-          setPaths([""]);
-        }
-      },
-      onError: (err: unknown) => setErrors({ [hasCode(err, "invalid_folder") ? "paths" : "form"]: refusalText(err) }),
+    const done = () => {
+      if (stillOpen()) onClose();
+      toast({ title: library ? t("admin.libraries.saved", { name: name.trim() }) : t("admin.libraries.added", { name: name.trim() }) });
     };
-    if (library) m.update.mutate({ id: library.id, name: name.trim(), paths: clean }, done);
-    else m.create.mutate({ name: name.trim(), kind, paths: clean }, done);
+    const failed = (err: unknown) => {
+      if (stillOpen()) setErrors({ [hasCode(err, "invalid_folder") ? "paths" : "form"]: refusalText(err) });
+      else toast({ title: refusalText(err), tone: "error" });
+    };
+    if (library) settle(m.update.mutateAsync({ id: library.id, name: name.trim(), paths: clean }), done, failed);
+    else settle(m.create.mutateAsync({ name: name.trim(), kind, paths: clean }), done, failed);
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={library ? t("admin.libraries.editTitle", { name: library.name }) : t("admin.libraries.add")} wide>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={library ? t("admin.libraries.editTitle", { name: library.name }) : t("admin.libraries.add")} wide>
       <Form onSubmit={submit}>
         <Field label={t("admin.libraries.name")} error={errors.name}>
           {(p) => <TextInput {...p} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}
@@ -253,7 +264,7 @@ function LibraryDialog({ open, onOpenChange, library }: { open: boolean; onOpenC
         </fieldset>
         <FormError>{errors.form}</FormError>
         <div className={s.formActions}>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button type="submit" variant="primary" loading={mutation.isPending}>

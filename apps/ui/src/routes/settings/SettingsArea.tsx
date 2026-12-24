@@ -1,8 +1,7 @@
-import { ChevronRight, Search as SearchIcon, X, type LucideIcon } from "lucide-react";
+import { ChevronRight, Search as SearchIcon, type LucideIcon } from "lucide-react";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useParams, useSearchParams } from "react-router";
-import { IconButton } from "@/components/Button";
 import { TextInput } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Page } from "@/components/Page";
@@ -14,6 +13,7 @@ import { matches } from "@/lib/settingsSchema";
 import { usePageBack, usePageTitle, type Crumb } from "@/lib/pageTitle";
 import { useDraft } from "@/lib/useDraft";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { ClearSearch } from "@/routes/ClearSearch";
 import s from "./Settings.module.css";
 
 /** `subpages`: the page also answers `base/id/:sub` (a plugin's page). */
@@ -157,7 +157,7 @@ function SearchBox({ label }: { label: string }) {
           }
         }}
       />
-      {text && <IconButton icon={X} size="sm" label={t("search.clear")} className={s.searchClear} onClick={() => setText("")} />}
+      {text && <ClearSearch onClear={() => setText("")} />}
     </div>
   );
 }

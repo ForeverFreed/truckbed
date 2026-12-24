@@ -14,10 +14,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Message and Stop, side by side in a playback's row. */
-.rowActions {
-  display: inline-flex;
-  gap: var(--space-2);
+/* A playback's title, then the menu with what can be done with it. */
+.playback {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.playbackMenu {
+  flex: none;
 }
 
 /* ---- about ---- */
@@ -117,6 +122,7 @@
 
 .findInput {
   padding-inline-start: var(--space-7);
+  padding-inline-end: var(--space-7);
 }
 
 .logs {

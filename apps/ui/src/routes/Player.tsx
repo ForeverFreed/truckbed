@@ -3,6 +3,7 @@ import { ArrowLeft, Cast, Info } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { isApiError } from "@/api/client";
 import { flushReports, reportProgress, sessionInfo, startPlayback, stopPlayback, useRefreshAfterPlayback, type PlayerMessage, type SessionFate } from "@/api/playback";
 import { usePlayerEvents } from "@/api/playerEvents";
 import { usePlaylist } from "@/api/playlists";
@@ -17,7 +18,7 @@ import { AudioMenu, QualityMenu, SubtitlesMenu } from "@/components/PlayerMenus"
 import { PlayerNotices } from "@/components/PlayerNotices";
 import { handlePlayerKey, PlayerControls, togglePlay, type PlayerKeyActions } from "@/components/PlayerControls";
 import { PortalContainer } from "@/components/portal";
-import { ErrorState } from "@/components/States";
+import { ErrorState, NotFound } from "@/components/States";
 import { cx } from "@/lib/cx";
 import { codecName, containerName, episodeLabel, joinMeta } from "@/lib/format";
 import { usePageTitle } from "@/lib/pageTitle";
@@ -35,6 +36,7 @@ import { burnsIn, engineSubtitles, mediaMetadata, withToken } from "@/player/sou
 import { StallWatch } from "@/player/stalls";
 import { RECONNECT_ATTEMPTS, useReconnect } from "@/player/useReconnect";
 import { useCastAvailable, usePlayerEngine } from "@/player/useEngine";
+import { PlayerScreen, PlayerWaiting } from "./PlayerWaiting";
 import s from "./Player.module.css";
 
 /**
@@ -75,11 +77,11 @@ export default function Player({ id }: { id: number }) {
   };
   if (item.error && !item.data)
     return (
-      <div className={s.message}>
-        <ErrorState error={item.error} onRetry={() => void item.refetch()} page />
-      </div>
+      <PlayerScreen onBack={back}>
+        {isApiError(item.error, 404) ? <NotFound /> : <ErrorState error={item.error} onRetry={() => void item.refetch()} page />}
+      </PlayerScreen>
     );
-  if (!item.data) return <div className={s.player} />;
+  if (!item.data) return <PlayerWaiting onBack={back} />;
   return <PlayerSetup key={id} item={item.data} onBack={back} />;
 }
 
@@ -106,7 +108,7 @@ function dpad(e: KeyboardEvent, root: HTMLElement | null): boolean {
 function PlayerSetup({ item, onBack }: { item: ItemDetail; onBack: () => void }) {
   const series = item.parents.find((p) => p.kind === "series");
   const prefs = useSeriesTrackPreferences(series?.id);
-  if (series && prefs.isPending) return <div className={s.player} />;
+  if (series && prefs.isPending) return <PlayerWaiting heading={item.kind === "episode" ? series.title : item.title} onBack={onBack} />;
   return <PlayerView item={item} onBack={onBack} initialPreferences={prefs.data?.preferences ?? null} />;
 }
 

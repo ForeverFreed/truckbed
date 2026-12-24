@@ -65,6 +65,13 @@
   border-color: var(--border);
 }
 
+/* A search field's clear button is the app's own (routes/ClearSearch.tsx): the browser's can't be
+   reached with a remote or the keyboard. */
+.input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  display: none;
+}
+
 .input::placeholder {
   color: var(--text-3);
 }

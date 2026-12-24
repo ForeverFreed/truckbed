@@ -1,0 +1,34 @@
+import { expect, test } from "@playwright/test";
+import { hold, refuse } from "./hold";
+
+/** The page an email confirmation link opens (DESIGN.md §11.1), when the server is slow or failing. */
+
+test("Try again on the confirmation page shows that it is trying, and that it worked", async ({ page }) => {
+  await page.route("**/api/v1/auth/verify-email", refuse(500, "internal", "disk on fire"));
+  await page.goto("/verify-email?token=once");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+
+  await page.unroute("**/api/v1/auth/verify-email");
+  const second = await hold(page, "**/api/v1/auth/verify-email", "POST");
+  await retry.click();
+  await expect.poll(() => second.asked.length).toBe(1);
+  await expect(page.getByText("Confirming your email address…")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+
+  second.release((route) => route.fulfill({ status: 204, body: "" }));
+  await expect(page.getByRole("heading", { name: "Email address confirmed" })).toBeVisible();
+  expect(second.asked, "the token is sent once more, and no more").toHaveLength(1);
+});
+
+test("a second failure is said again", async ({ page }) => {
+  await page.route("**/api/v1/auth/verify-email", refuse(500, "internal", "disk on fire"));
+  await page.goto("/verify-email?token=twice");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  const again = page.waitForResponse((r) => r.url().endsWith("/auth/verify-email"));
+  await retry.click();
+  await again;
+  await expect(page.getByRole("alert")).toBeVisible();
+});

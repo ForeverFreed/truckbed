@@ -1,17 +1,17 @@
 import type { ActiveSession } from "@truckbed/api-client";
-import { MessageSquare, Square } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { Ellipsis, MessageSquare } from "lucide-react";
+import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "@/api/client";
 import { useActivity, useLibraries, useLibraryMutations, useMessageEveryone, usePlaybackSessions, useSendMessage, useStopSession } from "@/api/queries";
 import { Badge } from "@/components/Badge";
-import { Button } from "@/components/Button";
+import { Button, IconButton } from "@/components/Button";
 import { DataTable, type Column } from "@/components/DataTable";
 import { Dialog } from "@/components/Dialog";
 import { Field, Form, FormError, TextArea } from "@/components/Field";
+import { Menu, MenuItem } from "@/components/Menu";
 import { Page, Section } from "@/components/Page";
 import { Delayed, SkeletonText } from "@/components/Skeleton";
-import { SpokenLabel } from "@/components/SpokenLabel";
 import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import "@/i18n/admin";
@@ -19,6 +19,7 @@ import { errorText } from "@/lib/errors";
 import { episodeLabel, formatClock, formatDate, joinMeta } from "@/lib/format";
 import { useCan } from "@/lib/session";
 import { settle } from "@/lib/settle";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { IndexProgress } from "@/routes/admin/IndexProgress";
 import { ScanProgress } from "@/routes/admin/ScanProgress";
 import shared from "@/styles/shared.module.css";
@@ -46,6 +47,10 @@ const STATES = {
   buffering: { label: "admin.activity.buffering", tone: "info" },
 } as const satisfies Record<ActiveSession["state"], unknown>;
 
+/** The columns shown until the viewer picks others; a phone has room for two. */
+const DEFAULT_COLUMNS = ["what", "who", "state", "how"];
+const PHONE_COLUMNS = ["what", "who"];
+
 function titleOf(x: ActiveSession): string {
   return x.seriesTitle ? joinMeta([x.seriesTitle, episodeLabel(x.seasonNumber, x.episodeNumber), x.itemTitle]) : (x.itemTitle ?? "");
 }
@@ -63,7 +68,9 @@ export default function Activity() {
   /** Who the message dialog writes to: one playback's viewer, or everyone watching. */
   const [messaging, setMessaging] = useState<ActiveSession | "everyone" | null>(null);
   const hintId = useId();
-  const [visible, setVisible] = useState(["what", "who", "state", "network", "device", "how", "quality", "speed", "progress", "stop"]);
+  const phone = !useMediaQuery("(min-width: 600px)");
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const visible = picked ?? (phone ? PHONE_COLUMNS : DEFAULT_COLUMNS);
   const list = libraries.data ?? [];
   const nameOf = (id: number) => list.find((l) => l.id === id)?.name ?? "";
   const busy = Boolean(activity.data?.running || activity.data?.queued.length);
@@ -71,7 +78,21 @@ export default function Activity() {
   const nobodyWatching = sessions.data?.length === 0;
 
   const columns: Column<ActiveSession>[] = [
-    { id: "what", label: t("activity.colWhat"), width: 260, required: true, render: (x) => <span className={s.truncate} title={titleOf(x)}>{titleOf(x)}</span> },
+    {
+      id: "what",
+      label: t("activity.colWhat"),
+      width: phone ? 180 : 200,
+      required: true,
+      // Next to the title, so what can be done is on screen whatever columns follow.
+      render: (x) => (
+        <span className={s.playback}>
+          <span className={s.truncate} title={titleOf(x)}>
+            {titleOf(x)}
+          </span>
+          <PlaybackMenu session={x} onMessage={() => setMessaging(x)} onStop={() => setStopping(x)} />
+        </span>
+      ),
+    },
     { id: "who", label: t("activity.colWho"), width: 130, render: (x) => x.username ?? "" },
     { id: "state", label: t("admin.activity.colState"), width: 120, render: (x) => <Badge tone={STATES[x.state].tone}>{t(STATES[x.state].label)}</Badge> },
     {
@@ -160,46 +181,6 @@ export default function Activity() {
             : formatClock(x.positionMs)
           : "",
     },
-    {
-      // The id predates Message; column choices saved under it stay valid.
-      id: "stop",
-      label: t("admin.activity.colActions"),
-      width: 220,
-      required: true,
-      render: (x) => (
-        <span className={s.rowActions}>
-          <Button
-            size="sm"
-            icon={MessageSquare}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMessaging(x);
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <SpokenLabel
-              spoken={x.username ? t("admin.activity.messageFor", { title: titleOf(x), user: x.username }) : t("admin.activity.messageForTitle", { title: titleOf(x) })}
-            >
-              {t("activity.message")}
-            </SpokenLabel>
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            icon={Square}
-            onClick={(e) => {
-              e.stopPropagation();
-              setStopping(x);
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <SpokenLabel spoken={x.username ? t("activity.stopFor", { title: titleOf(x), user: x.username }) : t("activity.stopForTitle", { title: titleOf(x) })}>
-              {t("activity.stop")}
-            </SpokenLabel>
-          </Button>
-        </span>
-      ),
-    },
   ];
 
   return (
@@ -258,17 +239,19 @@ export default function Activity() {
           ) : sessions.data.length === 0 ? (
             <EmptyState title={t("activity.nothingPlaying")}>{t("activity.nothingPlayingHelp")}</EmptyState>
           ) : (
-            <DataTable
-              label={t("activity.playbackTitle")}
-              columns={columns}
-              visible={visible}
-              onVisibleChange={setVisible}
-              count={sessions.data.length}
-              rowAt={(i) => sessions.data[i]}
-              rowKey={(x) => x.id}
-              rowTo={(x) => `/item/${x.itemId}`}
-              storageKey="activity-sessions"
-            />
+            <div role="presentation" onKeyDown={onRowKey}>
+              <DataTable
+                label={t("activity.playbackTitle")}
+                columns={columns}
+                visible={visible}
+                onVisibleChange={setPicked}
+                count={sessions.data.length}
+                rowAt={(i) => sessions.data[i]}
+                rowKey={(x) => x.id}
+                rowTo={(x) => `/item/${x.itemId}`}
+                storageKey="activity-sessions"
+              />
+            </div>
           )}
         </Section>
       )}
@@ -276,6 +259,49 @@ export default function Activity() {
       {messaging && <MessageDialog to={messaging} watching={sessions.data?.length ?? 0} onClose={() => setMessaging(null)} />}
     </Page>
   );
+}
+
+/**
+ * What can be done with a playback. It sits inside a row that opens the title on a click or
+ * Enter and moves on with Up and Down: those keys and clicks stay with the button and its menu.
+ */
+function PlaybackMenu({ session: x, onMessage, onStop }: { session: ActiveSession; onMessage: () => void; onStop: () => void }) {
+  const { t } = useTranslation();
+  const label = x.username ? t("admin.activity.moreFor", { title: titleOf(x), user: x.username }) : t("admin.activity.moreForTitle", { title: titleOf(x) });
+  return (
+    <span
+      role="presentation"
+      className={s.playbackMenu}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") e.stopPropagation();
+      }}
+    >
+      <Menu label={label} trigger={<IconButton icon={Ellipsis} label={label} variant="ghost" size="sm" />}>
+        <MenuItem onSelect={onMessage}>{t("activity.message")}</MenuItem>
+        <MenuItem danger onSelect={onStop}>
+          {t("activity.stop")}
+        </MenuItem>
+      </Menu>
+    </span>
+  );
+}
+
+/** Towards the row's end goes from a row to its actions, and back again: a remote has no Tab. */
+function onRowKey(e: KeyboardEvent<HTMLElement>) {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const rtl = document.documentElement.dir === "rtl";
+  const from = e.target as HTMLElement;
+  const row = from.closest<HTMLElement>("[role='row'][tabindex]");
+  const to =
+    e.key === (rtl ? "ArrowLeft" : "ArrowRight") && from === row
+      ? row.querySelector<HTMLElement>("button")
+      : e.key === (rtl ? "ArrowRight" : "ArrowLeft") && from !== row
+        ? row
+        : null;
+  if (!to) return;
+  e.preventDefault();
+  to.focus();
 }
 
 /** A message's text, or why it can't be sent: empty after trimming, or too long. */

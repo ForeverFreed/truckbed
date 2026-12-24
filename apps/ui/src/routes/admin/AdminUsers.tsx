@@ -25,6 +25,7 @@ import { errorText, refusalText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { usePermissions, useUser } from "@/lib/session";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import { InvitesSection } from "./Invites";
 import { hasFullAccess, LibraryAccessFields, RoleField, withinReach } from "./RoleFields";
@@ -233,8 +234,9 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
           })
         }
       />
-      <UserDialog open={creating} onOpenChange={setCreating} />
-      <UserDialog key={editing?.id ?? "none"} open={editing !== null} onOpenChange={(o) => !o && setEditing(null)} user={editing ?? undefined} isSelf={editing?.id === me.id} />
+      {/* Mounted only while open: each one starts from its own account, or from nothing. */}
+      {creating && <UserDialog onClose={() => setCreating(false)} />}
+      {editing && <UserDialog key={editing.id} onClose={() => setEditing(null)} user={editing} isSelf={editing.id === me.id} />}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => {
@@ -264,13 +266,15 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
   );
 }
 
-function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpenChange: (open: boolean) => void; user?: User; isSelf?: boolean }) {
+/** Add (no `user`) or edit an account. */
+function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: User; isSelf?: boolean }) {
   const { t } = useTranslation();
   const me = useUser();
   const can = usePermissions();
   const libraries = useLibraries().data ?? [];
   const roles = useRoles().data;
   const m = useUserMutations();
+  const stillOpen = useStillMounted();
   const [username, setUsername] = useState(user?.username ?? "");
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
   // A new account starts in the default role until another is picked.
@@ -304,12 +308,12 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
     const emailChanged = email.trim() !== (user?.email ?? "");
     const shown = displayName || username;
     const saved = () => {
-      onOpenChange(false);
+      if (stillOpen()) onClose();
       toast({ title: user ? t("admin.users.saved", { name: shown }) : t("admin.users.createdToast", { name: shown }) });
     };
     const failed = (err: unknown) => {
       const field = refusedField(err);
-      setErrors(
+      const problem: typeof errors =
         isApiError(err, 409)
           ? emailChanged && /email/i.test(err.message)
             ? { email: t("me.emailTaken") }
@@ -320,8 +324,9 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
             ? { form: t("admin.users.beyondYouSave") }
             : field === "email"
               ? { email: t("me.emailInvalid") }
-              : { [field ?? "form"]: refusalText(err) },
-      );
+              : { [field ?? "form"]: refusalText(err) };
+      if (stillOpen()) setErrors(problem);
+      else toast({ title: Object.values(problem)[0] ?? errorText(err), tone: "error" });
     };
     if (user)
       settle(
@@ -347,7 +352,7 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={user ? t("admin.users.editTitle", { name: user.displayName || user.username }) : t("admin.users.add")} wide>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={user ? t("admin.users.editTitle", { name: user.displayName || user.username }) : t("admin.users.add")} wide>
       <Form onSubmit={submit}>
         <FieldRow>
           <Field label={t("auth.username")} helper={user ? undefined : t("auth.usernameRule")} error={errors.username}>
@@ -403,7 +408,7 @@ function UserDialog({ open, onOpenChange, user, isSelf }: { open: boolean; onOpe
         )}
         <FormError>{errors.form}</FormError>
         <div className={s.formActions}>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button type="submit" variant="primary" loading={mutation.isPending}>

@@ -1,3 +1,4 @@
+import type { ServerEvent } from "@truckbed/api-client";
 import { AppWindow, Bell, CircleAlert, CircleCheck, CircleOff, Database, Ellipsis, FileCode, Globe, Route, ShieldAlert, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useState } from "react";
@@ -17,6 +18,7 @@ import { toast } from "@/components/Toast";
 import { errorText } from "@/lib/errors";
 import { useCan } from "@/lib/session";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import s from "./Plugins.module.css";
 import "@/i18n/admin";
@@ -292,64 +294,67 @@ export function ScriptsWarning({ plugin: p, onOpenSetting }: { plugin: Plugin; o
   );
 }
 
-/** Every event kind a plugin can ask for (`EVENT_KINDS` in `crates/plugin-host/src/manifest.rs`). */
-const EVENTS = [
-  "user_created",
-  "user_updated",
-  "user_deleted",
-  "role_created",
-  "role_updated",
-  "role_deleted",
-  "appearance_changed",
-  "library_created",
-  "library_updated",
-  "library_deleted",
-  "library_scan_started",
-  "library_scan_finished",
-  "item_added",
-  "item_updated",
-  "item_removed",
-  "metadata_refreshed",
-  "playback_progress",
-  "item_played",
-  "playback_started",
-  "playback_paused",
-  "playback_resumed",
-  "playback_stopped",
-] as const;
+/** The server's events, without the one plugins can't ask for. */
+type PluginEvent = Exclude<ServerEvent["type"], "server_stopping">;
 
-function eventName(kind: string, t: TFunction): string {
-  const known = EVENTS.find((e) => e === kind);
-  return known ? t(`admin.plugins.event.${known}`) : t("admin.plugins.eventUnknown", { kind });
-}
+/** What each event is in words (`EVENT_KINDS` in `crates/plugin-host/src/manifest.rs`). */
+const EVENT = {
+  user_created: "admin.plugins.event.user_created",
+  user_updated: "admin.plugins.event.user_updated",
+  user_deleted: "admin.plugins.event.user_deleted",
+  role_created: "admin.plugins.event.role_created",
+  role_updated: "admin.plugins.event.role_updated",
+  role_deleted: "admin.plugins.event.role_deleted",
+  appearance_changed: "admin.plugins.event.appearance_changed",
+  library_created: "admin.plugins.event.library_created",
+  library_updated: "admin.plugins.event.library_updated",
+  library_deleted: "admin.plugins.event.library_deleted",
+  library_scan_started: "admin.plugins.event.library_scan_started",
+  library_scan_finished: "admin.plugins.event.library_scan_finished",
+  item_added: "admin.plugins.event.item_added",
+  item_updated: "admin.plugins.event.item_updated",
+  item_removed: "admin.plugins.event.item_removed",
+  metadata_refreshed: "admin.plugins.event.metadata_refreshed",
+  playback_progress: "admin.plugins.event.playback_progress",
+  item_played: "admin.plugins.event.item_played",
+  playback_started: "admin.plugins.event.playback_started",
+  playback_paused: "admin.plugins.event.playback_paused",
+  playback_resumed: "admin.plugins.event.playback_resumed",
+  playback_stopped: "admin.plugins.event.playback_stopped",
+  watch_history_cleared: "admin.plugins.event.watch_history_cleared",
+  playback_message: "admin.plugins.event.playback_message",
+  user_signed_up: "admin.plugins.event.user_signed_up",
+  sign_in_locked_out: "admin.plugins.event.sign_in_locked_out",
+  library_scan_failed: "admin.plugins.event.library_scan_failed",
+  transcode_failed: "admin.plugins.event.transcode_failed",
+  plugin_stopped: "admin.plugins.event.plugin_stopped",
+} as const satisfies Record<PluginEvent, string>;
+
+const isPluginEvent = (kind: string): kind is PluginEvent => Object.prototype.hasOwnProperty.call(EVENT, kind);
+
+const eventName = (kind: string, t: TFunction): string => (isPluginEvent(kind) ? t(EVENT[kind]) : t("admin.plugins.eventUnknown", { kind }));
 
 /**
  * Turning a plugin on approves exactly what it asks for (`docs/plugins.md`). The dialog lists
  * that and sends the same list; if the plugin asks for more by then (updated meanwhile), the
  * server says so (409): the dialog shows the new list and asks again.
  */
-function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open: boolean; onOpenChange: (open: boolean) => void }) {
+function ApproveDialog({ plugin: p, onClose }: { plugin: Plugin; onClose: () => void }) {
   const { t } = useTranslation();
   const { enable } = usePluginMutations();
   const [changedMeanwhile, setChangedMeanwhile] = useState(false);
+  const stillOpen = useStillMounted();
   const update = p.state === "needs_approval";
-  const close = (o: boolean) => {
-    if (!o) {
-      enable.reset();
-      setChangedMeanwhile(false);
-    }
-    onOpenChange(o);
-  };
   const failure = enable.error && !hasCode(enable.error, "capabilities_changed") ? errorText(enable.error) : null;
   return (
     <Dialog
-      open={open}
-      onOpenChange={close}
+      open
+      onOpenChange={(o) => !o && onClose()}
       title={update ? t("admin.plugins.approveUpdateTitle", { name: p.name, version: p.version }) : t("admin.plugins.approveTitle", { name: p.name })}
       description={update ? t("admin.plugins.approveUpdateBody", { name: p.name }) : t("admin.plugins.approveBody", { name: p.name })}
       footer={
         <>
-          <Button variant="ghost" onClick={() => close(false)}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button
@@ -357,13 +362,14 @@ function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open
             loading={enable.isPending}
             onClick={() => {
               setChangedMeanwhile(false);
-              enable.mutate(
-                { id: p.id, capabilities: p.capabilities },
-                {
-                  onSuccess: () => close(false),
-                  onError: (e) => {
-                    if (hasCode(e, "capabilities_changed")) setChangedMeanwhile(true);
-                  },
+              settle(
+                enable.mutateAsync({ id: p.id, capabilities: p.capabilities }),
+                () => {
+                  if (stillOpen()) onClose();
+                },
+                (e) => {
+                  if (!stillOpen()) toast({ title: errorText(e), tone: "error" });
+                  else if (hasCode(e, "capabilities_changed")) setChangedMeanwhile(true);
                 },
               );
             }}
@@ -381,7 +387,7 @@ function ApproveDialog({ plugin: p, open, onOpenChange }: { plugin: Plugin; open
           </p>
         )}
         <CapabilityList caps={p.capabilities} granted={update ? p.granted : undefined} routes={p.routes} ui={p.ui} />
-        <ScriptsWarning plugin={p} onOpenSetting={() => close(false)} />
+        <ScriptsWarning plugin={p} onOpenSetting={onClose} />
         {failure && <FormError>{failure}</FormError>}
       </div>
     </Dialog>
@@ -422,7 +428,7 @@ export function PluginControls({ plugin: p, size, showOpen, onRemoved }: { plugi
           {t("admin.plugins.remove")}
         </MenuItem>
       </Menu>
-      <ApproveDialog plugin={p} open={approving} onOpenChange={setApproving} />
+      {approving && <ApproveDialog plugin={p} onClose={() => setApproving(false)} />}
       <ConfirmDialog
         open={removing}
         onOpenChange={(o) => {

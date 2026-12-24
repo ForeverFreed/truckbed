@@ -138,4 +138,5 @@ html[data-tv] .top {
   align-items: center;
   justify-content: center;
   background: var(--bg);
+  color: var(--text-1);
 }

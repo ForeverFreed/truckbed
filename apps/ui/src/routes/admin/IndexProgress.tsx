@@ -23,6 +23,12 @@ export function IndexProgress({ index }: { index: LibraryActivity["index"] }) {
     paused: t("admin.index.statePaused"),
     done: t("admin.index.stateDone"),
   };
+  // It still counts as running, but reads nothing until the next scan.
+  const stops = {
+    ffprobeMissing: t("admin.index.stoppedFfprobe"),
+    filesUnreadable: t("admin.index.stoppedFiles"),
+  } satisfies Record<NonNullable<typeof index.stopped>, string>;
+  const state = index.state === "running" && index.stopped ? stops[index.stopped] : states[index.state];
   const rows = [
     { id: "analyzed", label: t("admin.index.analyzed"), done: index.analyzed },
     ...(index.keyframes == null ? [] : [{ id: "keyframes", label: t("admin.index.keyframes"), done: index.keyframes }]),
@@ -31,7 +37,7 @@ export function IndexProgress({ index }: { index: LibraryActivity["index"] }) {
     <div className={s.activity}>
       <div className={s.indexHead}>
         {/* Only the state is announced: the counts change every second while it runs. */}
-        <p role="status">{index.files === 0 && !paused ? t("admin.index.empty") : states[index.state]}</p>
+        <p role="status">{index.files === 0 && !paused ? t("admin.index.empty") : state}</p>
         {/* Always there: an owner may pause before adding a big library. */}
         <Button size="sm" icon={paused ? Play : Pause} onClick={() => control.mutate(!paused)} loading={control.isPending}>
           {paused ? t("admin.index.resume") : t("admin.index.pause")}

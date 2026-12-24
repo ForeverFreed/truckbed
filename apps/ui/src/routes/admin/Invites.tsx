@@ -15,10 +15,12 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { SpokenLabel } from "@/components/SpokenLabel";
 import { ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
+import { copyText } from "@/lib/copyText";
 import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
 import { usePermissions } from "@/lib/session";
 import { settle } from "@/lib/settle";
+import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import s from "./Admin.module.css";
 import { hasFullAccess, LibraryAccessFields, RoleField } from "./RoleFields";
@@ -130,15 +132,6 @@ function StatusBadge({ invite }: { invite: Invite }) {
   return <Badge tone="warning">{t("admin.invites.expiredBadge")}</Badge>;
 }
 
-async function copyText(text: string, done: string, failed: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast({ title: done });
-  } catch {
-    toast({ title: failed, tone: "error" });
-  }
-}
-
 const clampInt = (v: string, min: number, max: number) => {
   const n = Number(v);
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
@@ -152,6 +145,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
   const libraries = useLibraries().data ?? [];
   const roles = useRoles().data;
   const { create } = useInviteMutations();
+  const stillOpen = useStillMounted();
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
   // The default role (what open sign-up gives too) until another is picked.
@@ -177,8 +171,8 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
     if (Object.keys(errs).length || uses === null || expires === null) return;
     // A role with full library access takes no list of the accounts' own.
     const libraryAccess: LibraryAccess = role && hasFullAccess(role) ? "role" : access;
-    create.mutate(
-      {
+    settle(
+      create.mutateAsync({
         email: email.trim() || null,
         note: note.trim(),
         roleId,
@@ -186,10 +180,12 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
         libraryIds: libraryAccess === "role" ? [] : libraryIds,
         maxUses: uses,
         expiresInDays: expires,
-      },
-      {
-        onSuccess: setCreated,
-        onError: (err) => setErrors({ form: isApiError(err, 400) ? t("admin.invites.rejected", { reason: err.message }) : errorText(err) }),
+      }),
+      setCreated,
+      (err) => {
+        const form = isApiError(err, 400) ? t("admin.invites.rejected", { reason: err.message }) : errorText(err);
+        if (stillOpen()) setErrors({ form });
+        else toast({ title: form, tone: "error" });
       },
     );
   };
@@ -213,7 +209,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
             {(p) => (
               <div className={s.linkRow}>
                 <TextInput {...p} mono readOnly value={link} onFocus={(e) => e.target.select()} />
-                <Button icon={Copy} onClick={() => void copyText(link, t("common.copied"), t("common.copyFailed"))}>
+                <Button icon={Copy} onClick={() => void copyText(link)}>
                   {t("admin.invites.copyLink")}
                 </Button>
               </div>

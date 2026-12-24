@@ -14,7 +14,7 @@ import type {
   User,
   UserPreferences,
 } from "@truckbed/api-client";
-import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
 import { applyChange } from "@/lib/preferences";
 import { binaryBody } from "./binaryBody";
@@ -211,13 +211,13 @@ export function useResume() {
   });
 }
 
-export function useLatest(libraryId: number) {
-  return useQuery({
+/** Fetch options for a library's newest titles (Home asks for every library's with `useQueries`). */
+export const latestQuery = (libraryId: number) =>
+  queryOptions({
     queryKey: keys.items.latest(libraryId),
     queryFn: ({ signal }) =>
       call(api.GET("/api/v1/items/latest", { params: { query: { libraryId, limit: 24 } }, signal })),
   });
-}
 
 export const LIBRARY_PAGE_SIZE = 100;
 
