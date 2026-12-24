@@ -4,9 +4,10 @@ import { CircleAlert, TriangleAlert } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { useProblems } from "@/api/queries";
+import { useProblems, useSettings } from "@/api/queries";
 import { cx } from "@/lib/cx";
-import { useCan } from "@/lib/session";
+import { useAccess, type Need } from "@/lib/session";
+import { managedFields } from "@/lib/settingsSchema";
 import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import { Popover } from "./Popover";
@@ -36,38 +37,45 @@ const KNOWN = [
 ] as const;
 type Known = (typeof KNOWN)[number];
 
-const FIX: Record<Known, string> = {
-  gpu_unavailable: "/admin/transcoding",
-  ffmpeg_missing: "/admin/transcoding",
-  ffprobe_missing: "/admin/libraries",
-  library_folder_missing: "/admin/libraries",
-  library_folders_overlap: "/admin/libraries",
-  scan_failures: "/admin/logs?level=warn",
-  library_titles_missing: "/admin/libraries",
-  errors_logged: "/admin/logs?level=error",
-  restart_required: "/admin/about",
-  email_links_unavailable: "/admin/users?field=email.smtp_host",
-  plugins_unavailable: "/admin/plugins",
-  setting_fallback: "/admin/transcoding",
-  plugin_needs_approval: "/admin/plugins",
-  plugin_misconfigured: "/admin/plugins",
-  plugin_stopped: "/admin/plugins",
-  plugin_file_invalid: "/admin/plugins",
-  notification_failing: "/admin/notifications",
-};
+/** Where a problem is fixed, and what that takes: a permission or an area, or the setting (`section.key`) it's about. */
+type Fix = { to: string; needs: Need } | { to: string; setting: string };
 
-/** Where a problem is fixed; some depend on what's missing. */
-function fixOf(p: Problem, known: Known): string {
-  if (known === "email_links_unavailable" && missingOf(p).join() === "publicUrl") return "/admin/networking?field=server.public_url";
+const FIX: Record<Known, Fix> = {
+  gpu_unavailable: { to: "/admin/transcoding", setting: "transcoding.hardware_acceleration" },
+  ffmpeg_missing: { to: "/admin/transcoding", setting: "transcoding.ffmpeg_path" },
+  ffprobe_missing: { to: "/admin/libraries", setting: "library.ffprobe_path" },
+  library_folder_missing: { to: "/admin/libraries", needs: "manage_libraries" },
+  library_folders_overlap: { to: "/admin/libraries", needs: "manage_libraries" },
+  scan_failures: { to: "/admin/logs?level=warn", needs: "logs" },
+  library_titles_missing: { to: "/admin/libraries", needs: "manage_libraries" },
+  errors_logged: { to: "/admin/logs?level=error", needs: "logs" },
+  restart_required: { to: "/admin/about", needs: "server" },
+  email_links_unavailable: { to: "/admin/users?field=email.smtp_host", setting: "email.smtp_host" },
+  plugins_unavailable: { to: "/admin/plugins", setting: "plugins.directory" },
+  setting_fallback: { to: "/admin/transcoding", setting: "transcoding.transcode_dir" },
+  plugin_needs_approval: { to: "/admin/plugins", needs: "manage_plugins" },
+  plugin_misconfigured: { to: "/admin/plugins", needs: "manage_plugins" },
+  plugin_stopped: { to: "/admin/plugins", needs: "manage_plugins" },
+  plugin_file_invalid: { to: "/admin/plugins", needs: "manage_plugins" },
+  notification_failing: { to: "/admin/notifications", needs: "notifications" },
+};
+const PUBLIC_URL: Fix = { to: "/admin/networking?field=server.public_url", setting: "server.public_url" };
+
+/** Where a problem is fixed; some depend on what's missing, and then there can be two places. */
+function fixesOf(p: Problem, known: Known): Fix[] {
+  if (known === "email_links_unavailable") {
+    const missing = missingOf(p);
+    return [...(missing.join() === "publicUrl" ? [] : [FIX[known]]), ...(missing.includes("publicUrl") ? [PUBLIC_URL] : [])];
+  }
   // The page a setting is on follows from its section.
   if (known === "setting_fallback") {
     const setting = p.params.setting ?? "";
-    return `${setting.startsWith("logging.") ? "/admin/logs" : FIX[known]}?field=${encodeURIComponent(setting)}`;
+    return [{ to: `${setting.startsWith("logging.") ? "/admin/logs" : FIX[known].to}?field=${encodeURIComponent(setting)}`, setting }];
   }
   // A plugin's own problems: its page (the plugins page when the server didn't say which).
   if (known.startsWith("plugin_") && known !== "plugin_file_invalid" && p.params.pluginId)
-    return `/admin/plugins/${encodeURIComponent(p.params.pluginId)}`;
-  return FIX[known];
+    return [{ to: `/admin/plugins/${encodeURIComponent(p.params.pluginId)}`, needs: "manage_plugins" }];
+  return [FIX[known]];
 }
 
 /** `email_links_unavailable`: what's missing, `smtp` and/or `publicUrl`. */
@@ -130,10 +138,10 @@ function problemText(p: Problem, t: TFunction): string {
 }
 
 /**
- * Server-wide problems, for users who manage settings (DESIGN.md §2.4): one unobtrusive top-bar control,
+ * Server-wide problems, for users with any settings area (DESIGN.md §2.4): one unobtrusive top-bar control,
  * shown only while there are problems, with the count and a severity icon (not color alone).
  * It opens a list in plain words, each with the technical reason under "Details" and a link to
- * where it's fixed.
+ * where it's fixed, when their role opens that place.
  */
 export function ProblemsIndicator() {
   const { t } = useTranslation();
@@ -177,10 +185,12 @@ function Trigger({ label, ...props }: ComponentProps<"button"> & { label: string
 
 function ProblemItem({ problem: p, onNavigate }: { problem: Problem; onNavigate: () => void }) {
   const { t } = useTranslation();
-  const managesPlugins = useCan("manage_plugins");
-  const code = isKnown(p.code) ? p.code : null;
-  // A plugin's own problem is fixed on the plugin pages, which need their own permission.
-  const known = code && (managesPlugins || !code.startsWith("plugin_")) ? code : null;
+  const can = useAccess();
+  const settings = useSettings().data;
+  const known = isKnown(p.code) ? p.code : null;
+  const managed = managedFields(settings, can);
+  // The first place this account can fix it at; none when that's someone else's to do.
+  const fix = known && fixesOf(p, known).find((f) => ("needs" in f ? can(f.needs) : managed.some((m) => m.id === f.setting)));
   const text = problemText(p, t);
   return (
     <li className={s.item}>
@@ -192,9 +202,9 @@ function ProblemItem({ problem: p, onNavigate }: { problem: Problem; onNavigate:
       <span className="visually-hidden">{p.severity === "error" ? t("problems.error") : t("problems.warning")}</span>
       <div className={s.body}>
         <p>{text}</p>
-        {known && (
-          <Link to={fixOf(p, known)} className={s.fix} onClick={onNavigate}>
-            {known === "email_links_unavailable" && fixOf(p, known) !== FIX[known] ? t("problems.fix.public_url") : t(`problems.fix.${known}`)}
+        {known && fix && (
+          <Link to={fix.to} className={s.fix} onClick={onNavigate}>
+            {fix === PUBLIC_URL ? t("problems.fix.public_url") : t(`problems.fix.${known}`)}
           </Link>
         )}
         {p.detail && (

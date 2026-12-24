@@ -25,7 +25,7 @@ import { openOverlay, useGlobalOverlay, useGlobalShortcuts } from "@/lib/globalS
 import { useBrand } from "@/lib/branding";
 import { hasPreviousEntry, isPreviousEntry } from "@/lib/historyTrail";
 import { useCurrentPage, usePageParent, type PageParent } from "@/lib/pageTitle";
-import { useCan, usePlaylistsOn } from "@/lib/session";
+import { useCan, useHolds, usePlaylistsOn } from "@/lib/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { platform } from "@/platform";
 import type { ShellTab, ShellTabBar } from "@/platform/bridge";
@@ -40,7 +40,7 @@ import { Tooltip } from "./Tooltip";
 // Menus (Radix + floating-ui) load after first paint; the account menu is the shell's
 // only one. Its trigger appears as soon as this small chunk arrives.
 const ProfileMenu = lazy(() => import("./ProfileMenu").then((m) => ({ default: m.ProfileMenu })));
-// Secondary to first paint: the problems indicator (Radix popover, for `manage_settings`) and the
+// Secondary to first paint: the problems indicator (Radix popover, for any settings area) and the
 // live event stream load after the shell.
 const ProblemsIndicator = lazy(() => import("./ProblemsIndicator").then((m) => ({ default: m.ProblemsIndicator })));
 const LiveEvents = lazy(() => import("./LiveEvents"));
@@ -61,7 +61,7 @@ const SIDEBAR_KEY = "truckbed.sidebar";
  * (remembered). `md`: sidebar collapsed to icons by default. Below `md`: a bottom tab bar,
  * the UI's own or the one a shell draws (`ShellBridge.tabBar`).
  * Top bar: breadcrumb (on phones a back link to the page above), server problems
- * (`manage_settings`), active sessions (`manage_users`), search, profile. Nothing else.
+ * (any settings area), active sessions (`manage_users`), search, profile. Nothing else.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   // Loaded once for the session: library views, cards and the details page all read them.
@@ -284,8 +284,8 @@ function TopBar({ phone }: { phone: boolean }) {
   const { t } = useTranslation();
   const { crumbs } = useCurrentPage();
   const parent = usePageParent();
-  // The permissions the server asks for the problems list and the playback list.
-  const seesProblems = useCan("manage_settings");
+  // What the server asks for the problems list and the playback list.
+  const seesProblems = useHolds("any_area");
   const seesSessions = useCan("manage_users");
   const navigate = useNavigate();
   const back = phone && parent;

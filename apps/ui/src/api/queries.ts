@@ -17,6 +17,7 @@ import type {
 import { keepPreviousData, queryOptions, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { libraryQueryParams, viewKey, type GenreKey, type LibraryViewState } from "@/lib/libraryView";
 import { applyChange } from "@/lib/preferences";
+import { useHolds } from "@/lib/session";
 import { binaryBody } from "./binaryBody";
 import { api, ApiError, call, callStatus } from "./client";
 import { keys } from "./keys";
@@ -643,7 +644,12 @@ export function useUserMutations() {
   };
 }
 
-export function useSettings(enabled = true) {
+/**
+ * The settings of the areas the signed-in user holds. Someone who holds none isn't asked for
+ * here: the server would refuse them.
+ */
+export function useSettings() {
+  const enabled = useHolds("any_area");
   return useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => call(api.GET("/api/v1/settings", { signal })), enabled });
 }
 
@@ -719,7 +725,7 @@ export function useSystemInfo() {
   return useQuery({ queryKey: keys.info, queryFn: ({ signal }) => call(api.GET("/api/v1/system/info", { signal })) });
 }
 
-/** Server-wide problems (`manage_settings`): refreshed every minute and when live events reconnect. */
+/** Server-wide problems (any settings area): refreshed every minute and when live events reconnect. */
 export function useProblems() {
   return useQuery({
     queryKey: keys.problems,

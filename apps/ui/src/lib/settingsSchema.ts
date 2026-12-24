@@ -1,4 +1,5 @@
 import type { SettingsView } from "@truckbed/api-client";
+import type { Access, SettingsArea } from "./session";
 
 /**
  * Reading the server's settings schema (`GET /settings`, DESIGN.md §11): every registered
@@ -20,18 +21,22 @@ export type FieldSchema = {
   "x-restart"?: boolean;
   "x-rescan"?: boolean;
   "x-secret"?: boolean;
+  /** On a secret: the settings of its section that say where it is sent. */
+  "x-secret-for"?: string[];
   "x-docs"?: string;
   "x-env"?: string;
   /** A control that picks from what the server finds: `graphics-card` lists its graphics cards. */
   "x-picker"?: string;
 };
-type SectionSchema = { title?: string; "x-category"?: string; properties?: Record<string, FieldSchema> };
+type SectionSchema = { title?: string; "x-category"?: string; "x-area"?: SettingsArea; properties?: Record<string, FieldSchema> };
 
 export type SettingField = {
   /** `section.key`, unique. */
   id: string;
   section: string;
   sectionTitle: string;
+  /** The settings area a role needs for the section. A plugin's own settings are in none. */
+  area?: SettingsArea;
   key: string;
   schema: FieldSchema;
   title: string;
@@ -77,6 +82,7 @@ export function settingFields(view: SettingsView): SettingField[] {
         id,
         section,
         sectionTitle: s.title ?? humanize(section),
+        area: s["x-area"],
         key,
         schema: f,
         title: f.title ?? humanize(key),
@@ -93,14 +99,22 @@ export function settingFields(view: SettingsView): SettingField[] {
 }
 
 /**
- * Categories that aren't one of the Server area's own pages (`isKnown`), e.g. from plugins,
- * with a title: the section that names the category, else the field's own section.
+ * The fields the signed-in user manages. The server answers with their sections only; the area
+ * each section names is checked here too, so an answer from before their role changed shows
+ * nothing it doesn't give any more.
  */
-export function extraCategories(view: SettingsView | undefined, isKnown: (category: string) => boolean): { id: string; title: string }[] {
+export const managedFields = (view: SettingsView | undefined, can: Access): SettingField[] =>
+  view ? settingFields(view).filter((f) => can(f.area ?? "any_area")) : [];
+
+/**
+ * Categories that aren't one of the Server area's own pages (`isKnown`), with a title: the
+ * section that names the category, else the field's own section.
+ */
+export function extraCategories(view: SettingsView | undefined, can: Access, isKnown: (category: string) => boolean): { id: string; title: string }[] {
   if (!view) return [];
   const schema = view.schema as { properties?: Record<string, SectionSchema> };
   const seen = new Map<string, string>();
-  for (const f of settingFields(view)) {
+  for (const f of managedFields(view, can)) {
     if (isKnown(f.category) || seen.has(f.category)) continue;
     const section = Object.values(schema.properties ?? {}).find((s) => s["x-category"] === f.category);
     seen.set(f.category, section?.title ?? f.sectionTitle);

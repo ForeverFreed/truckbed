@@ -23,12 +23,12 @@ import { Checkbox } from "@/components/Toggle";
 import { refusedField, usernameError } from "@/lib/accountFields";
 import { errorText, refusalText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
-import { usePermissions, useUser } from "@/lib/session";
+import { useReach, useUser } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
 import { InvitesSection } from "./Invites";
-import { hasFullAccess, LibraryAccessFields, RoleField, withinReach } from "./RoleFields";
+import { hasFullAccess, LibraryAccessFields, RoleField } from "./RoleFields";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
 
@@ -56,13 +56,13 @@ function useInactiveFilter(): [Inactive, (months: Inactive) => void] {
 
 /**
  * Server → Users: accounts with their role, invites, and (as `children`) the account settings.
- * An account whose role holds a permission the signed-in user lacks is listed, but can't be
+ * An account whose role holds something the signed-in user lacks is listed, but can't be
  * changed from here (the server refuses it).
  */
 export default function AdminUsers({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const me = useUser();
-  const can = usePermissions();
+  const inReach = useReach();
   const hintId = useId();
   const [inactive, setInactive] = useInactiveFilter();
   const users = useUsers(inactive ?? undefined);
@@ -121,7 +121,7 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
             const name = u.displayName || u.username;
             const twoStep = u.totpEnabled || u.passkeys > 0;
             const unconfirmed = Boolean(u.email) && !u.emailVerified;
-            const reachable = withinReach(u.permissions, can);
+            const reachable = inReach(u);
             return (
               <li key={u.id} className={s.listItem}>
                 <Avatar name={name} src={u.avatarUrl} />
@@ -270,7 +270,6 @@ export default function AdminUsers({ children }: { children?: ReactNode }) {
 function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: User; isSelf?: boolean }) {
   const { t } = useTranslation();
   const me = useUser();
-  const can = usePermissions();
   const libraries = useLibraries().data ?? [];
   const roles = useRoles().data;
   const m = useUserMutations();
@@ -399,7 +398,6 @@ function UserDialog({ onClose, user, isSelf }: { onClose: () => void; user?: Use
           roles={roles}
           value={roleId}
           onChange={setPickedRole}
-          can={can}
           locked={ownRoleLocked ? t("admin.users.ownRole") : undefined}
         />
         <LibraryAccessFields role={role} libraries={libraries} mode={access} onModeChange={setAccess} ids={libraryIds} onIdsChange={setLibraryIds} />

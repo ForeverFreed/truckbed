@@ -32,6 +32,7 @@ import { Checkbox, RadioGroup, Switch } from "@/components/Toggle";
 import { cx } from "@/lib/cx";
 import { errorText, refusalText } from "@/lib/errors";
 import { joinMeta } from "@/lib/format";
+import { useHolds } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
@@ -40,7 +41,7 @@ import n from "./Notifications.module.css";
 import "@/i18n/admin";
 
 /**
- * Server → Notifications (DESIGN.md §11), for `manage_settings`: where the server tells its
+ * Server → Notifications (DESIGN.md §11), for the `notifications` area: where the server tells its
  * owner what happens. Each destination has a kind, its own events and an on/off switch, with
  * Send test, Edit and Delete. A destination's secret (webhook URL, bot token, access token) is
  * never shown again: leaving it empty in an edit keeps it.
@@ -241,6 +242,7 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
   const create = useCreateDestination();
   const update = useUpdateDestination();
   const stillOpen = useStillMounted();
+  const managesEmail = useHolds("email");
   const [name, setName] = useState(destination?.name ?? "");
   const [kind, setKind] = useState<DestinationKind>(destination?.kind ?? "discord");
   const [enabled, setEnabled] = useState(destination?.enabled ?? true);
@@ -347,7 +349,7 @@ function DestinationDialog({ destination, options, onClose }: { destination?: De
                 disabled: unavailable,
                 description: unavailable ? (
                   <>
-                    {t("admin.notifications.emailUnavailable")} <Link to={EMAIL_SETTINGS}>{t("admin.notifications.setUpEmail")}</Link>
+                    {t("admin.notifications.emailUnavailable")} {managesEmail && <Link to={EMAIL_SETTINGS}>{t("admin.notifications.setUpEmail")}</Link>}
                   </>
                 ) : (
                   t(KIND_HELP[k])

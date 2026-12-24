@@ -30,8 +30,8 @@ import { errorText } from "@/lib/errors";
 import { episodeLabel, joinMeta } from "@/lib/format";
 import { GO_KEYS, openOverlay } from "@/lib/globalShortcuts";
 import { returnsFocus } from "@/lib/returnFocus";
-import { useFileDetails, usePermissions, usePlaylistsOn } from "@/lib/session";
-import { myEntries, myPages, serverEntries, serverPages } from "@/lib/settingsEntries";
+import { useAccess, useFileDetails, usePlaylistsOn } from "@/lib/session";
+import { canRestart, myEntries, myPages, serverEntries, serverPages } from "@/lib/settingsEntries";
 import { matches } from "@/lib/settingsSchema";
 import { useShortcutsEnabled } from "@/lib/shortcuts";
 import { useBackToClose } from "@/lib/useBackToClose";
@@ -97,13 +97,13 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const container = usePortalContainer();
-  const can = usePermissions();
+  const can = useAccess();
   const fileDetails = useFileDetails();
   const playlists = usePlaylistsOn();
   const pluginPages = usePluginPages();
   const singleKeys = useShortcutsEnabled();
   const libraries = useLibraries().data ?? [];
-  const settings = useSettings(can("manage_settings"));
+  const settings = useSettings();
   const plugins = usePlugins(can("manage_plugins"));
   const { scan, scanAll, refreshAll } = useLibraryMutations();
   const logout = useLogout();
@@ -138,7 +138,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     ...pluginPages.map((p) => ({ id: `go:plugin-page:${p.pluginId}:${p.pageId}`, label: p.title, hint: p.pluginName, icon: Puzzle, to: p.to })),
     { id: "go:settings", label: t("nav.mySettings"), icon: Settings, to: "/settings", keys: goKey("/settings") },
     ...myPages(t).map((p) => ({ id: `go:settings:${p.id}`, label: p.label, hint: t("nav.mySettings"), icon: Settings, to: `/settings/${p.id}` })),
-    // The Server pages this user's role opens (none without a permission).
+    // The Server pages this user's role opens (none for a role that manages nothing).
     ...server.map((p) => ({
       id: `go:admin:${p.id}`,
       label: p.label,
@@ -174,7 +174,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         ]
       : []),
     // Restarting interrupts playback: it goes through About's confirmation.
-    ...(can("manage_settings") ? [{ id: "do:restart", label: t("palette.restart"), icon: RotateCw, to: "/admin/about?field=restart" }] : []),
+    ...(canRestart(settings.data, can) ? [{ id: "do:restart", label: t("palette.restart"), icon: RotateCw, to: "/admin/about?field=restart" }] : []),
     { id: "do:signout", label: t("profile.signOut"), icon: LogOut, action: () => logout.mutate() },
   ];
 
@@ -212,11 +212,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   }));
   const kinds = new Map((titles.data ?? []).map((i) => [`item:${i.id}`, i.kind]));
 
-  // Recent choices: the live command when it still exists (labels follow renames), else what
-  // was remembered (titles), as long as it can still be run.
+  // Recent choices: the live command when it still exists (labels follow renames), else the
+  // title that was remembered. Anything else that isn't on offer any more (a Server page the
+  // role lost, or another account's in the same browser) is left out.
   const everything = [...goTo, ...actions, ...settingCommands];
   const recentCommands: Command[] = recent
-    .map((r) => everything.find((c) => c.id === r.id) ?? (r.to ? { id: r.id, label: r.label, hint: r.hint, to: r.to, icon: r.id.startsWith("item:") ? titleIcon(r.kind) : SlidersHorizontal } : null))
+    .map((r) => everything.find((c) => c.id === r.id) ?? (r.to && r.id.startsWith("item:") ? { id: r.id, label: r.label, hint: r.hint, to: r.to, icon: titleIcon(r.kind) } : null))
     .filter((c): c is Command => c !== null);
 
   const q = query.trim();

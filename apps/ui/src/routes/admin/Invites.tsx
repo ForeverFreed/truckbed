@@ -18,7 +18,6 @@ import { toast } from "@/components/Toast";
 import { copyText } from "@/lib/copyText";
 import { errorText } from "@/lib/errors";
 import { formatDate, joinMeta } from "@/lib/format";
-import { usePermissions } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { useStillMounted } from "@/lib/useStillMounted";
 import shared from "@/styles/shared.module.css";
@@ -141,7 +140,6 @@ const clampInt = (v: string, min: number, max: number) => {
 function InviteDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const formId = useId();
-  const can = usePermissions();
   const libraries = useLibraries().data ?? [];
   const roles = useRoles().data;
   const { create } = useInviteMutations();
@@ -266,7 +264,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
             {(p) => <TextInput {...p} autoComplete="off" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />}
           </Field>
         </FieldRow>
-        <RoleField roles={roles} value={roleId} onChange={setPickedRole} can={can} />
+        <RoleField roles={roles} value={roleId} onChange={setPickedRole} />
         <LibraryAccessFields role={role} libraries={libraries} mode={access} onModeChange={setAccess} ids={libraryIds} onIdsChange={setLibraryIds} />
         <FieldRow>
           <Field label={t("admin.invites.maxUses")} helper={t("admin.invites.maxUsesHelp")} error={errors.maxUses}>

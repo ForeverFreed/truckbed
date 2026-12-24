@@ -14,7 +14,7 @@ import { EmptyState, ErrorState } from "@/components/States";
 import { toast } from "@/components/Toast";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
-import { useCan } from "@/lib/session";
+import { useHolds } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import { SettingsForm } from "@/routes/settings/SettingsForm";
 import shared from "@/styles/shared.module.css";
@@ -41,9 +41,9 @@ function PluginList() {
   const { t } = useTranslation();
   const plugins = usePlugins();
   const m = usePluginMutations();
-  // The server's own plugin settings sit below the plugins, for a role that manages settings too.
-  const managesSettings = useCan("manage_settings");
-  const settings = useSettings(managesSettings);
+  // The server's own plugin settings sit below the plugins, for a role with the `plugins` area too.
+  const managesSettings = useHolds("plugins");
+  const settings = useSettings();
   const input = useRef<HTMLInputElement>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
@@ -130,7 +130,7 @@ function PluginList() {
         </Delayed>
       ) : off ? (
         <EmptyState title={t("admin.plugins.offTitle")} action={<DocsLink href={docs} />}>
-          {t("admin.plugins.offBody")}
+          {managesSettings ? t("admin.plugins.offBody") : t("admin.plugins.offBodyAsk")}
         </EmptyState>
       ) : (
         <>
@@ -154,7 +154,7 @@ function PluginList() {
           {view.broken.length > 0 && <Broken files={view.broken} />}
         </>
       )}
-      {managesSettings && <SettingsForm category="plugins" page="plugins" title={t("admin.plugins.settingsTitle")} />}
+      <SettingsForm category="plugins" page="plugins" title={t("admin.plugins.settingsTitle")} />
     </Page>
   );
 }

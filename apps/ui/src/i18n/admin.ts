@@ -10,6 +10,9 @@ import { i18n } from "./index";
  */
 export const enAdmin = {
   admin: {
+    restart: {
+      pendingAsk: "Some saved settings apply after the server restarts. Someone whose role has the Server settings can restart it.",
+    },
     notifications: {
       intro: "Where the server tells you what happens: who's watching, what's new, and what went wrong. Each destination gets the events ticked for it.",
       emptyTitle: "No destinations yet",
@@ -400,10 +403,12 @@ export const enAdmin = {
       remoteStreamsCount_other: "{{count}} remote streams per user",
       manages: "Manages {{list}}",
       managesNothing: "Manages nothing",
+      someSettings_one: "Settings: {{count}} of {{total}} areas",
+      someSettings_other: "Settings: {{count}} of {{total}} areas",
       short: {
         manage_users: "users",
         manage_libraries: "libraries",
-        manage_settings: "settings",
+        settings: "settings",
         manage_plugins: "plugins",
       },
       userCount_one: "{{count}} user",
@@ -450,13 +455,11 @@ export const enAdmin = {
       perm: {
         manage_users: "Manage users",
         manage_libraries: "Manage libraries",
-        manage_settings: "Manage server settings",
         manage_plugins: "Manage plugins",
       },
       permHelp: {
         manage_users: "Accounts, roles and invites, and what everyone is playing (with the power to stop it).",
         manage_libraries: "Adding, scanning and removing libraries, refreshing metadata, and where files are stored. This means every library, so the role sees all of them.",
-        manage_settings: "The server's settings, its logs and problems, and restarting it.",
         manage_plugins: "Installing, approving, setting up and removing plugins.",
       },
       cantGrant: "Your own role doesn't have this, so you can't give it.",
@@ -556,6 +559,7 @@ export const enAdmin = {
       folder: "Plugins folder",
       offTitle: "Plugins are turned off",
       offBody: "No plugin runs and none can be installed. Turn on \u201cRun plugins\u201d below, save, then restart the server.",
+      offBodyAsk: "No plugin runs and none can be installed until someone whose role has the Plugins settings turns on \u201cRun plugins\u201d.",
       emptyTitle: "No plugins yet",
       emptyBody: "Plugins add to what this server does: notify other apps, find metadata elsewhere, run scheduled tasks. Install a plugin's .wasm file, or copy it into the plugins folder and choose Rescan folder.",
       learnMore: "Learn more about plugins",
@@ -607,6 +611,7 @@ export const enAdmin = {
       capRoutes: "Answer requests from people signed in to this server, at these addresses:",
       routeAnyone: "Anyone signed in",
       routeNeeds: "Only roles that can \u201c{{permission}}\u201d",
+      routeNeedsEveryArea: "Only roles that have every part of the server's settings",
       capUi: "Add to the app, for people signed in to this server:",
       uiSlot: {
         search_results: "Results in search, under \u201c{{title}}\u201d",
@@ -616,7 +621,7 @@ export const enAdmin = {
       scriptsWarningTitle: "Its scripts run with full access",
       scriptsWarningBody: "{{name}}'s scripts run inside the app for everyone who signs in, with that person's full access: they can see and do anything that person can. Nothing sandboxes them. Approve only if you trust the plugin's author completely.",
       scriptsOff: "Scripts are turned off on this server, so these won't be loaded until you turn on \u201cAllow plugin scripts\u201d in Plugin settings.",
-      scriptsOffAsk: "Scripts are turned off on this server, so these won't be loaded until someone who manages server settings turns on \u201cAllow plugin scripts\u201d.",
+      scriptsOffAsk: "Scripts are turned off on this server, so these won't be loaded until someone whose role has the Plugins settings turns on \u201cAllow plugin scripts\u201d.",
       scriptsSetting: "Open Plugin settings",
       canDo: "What it can do",
       canDoHelp: "What this version asks for. You approve it when you turn the plugin on.",

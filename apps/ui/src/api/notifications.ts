@@ -6,7 +6,7 @@ import { scopes } from "./scopes";
 
 /**
  * Notification destinations (docs/decisions.md, "Notifications are built in"), for Server →
- * Notifications (`manage_settings`). Kept out of `queries.ts` so only that page downloads them.
+ * Notifications (the `notifications` area). Kept out of `queries.ts` so only that page downloads them.
  */
 
 type Schemas = components["schemas"];

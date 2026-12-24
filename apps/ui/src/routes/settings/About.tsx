@@ -16,6 +16,7 @@ import { toast } from "@/components/Toast";
 import { isApiError } from "@/api/client";
 import { errorText } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
+import { useAccess } from "@/lib/session";
 import { MASK, settingFields } from "@/lib/settingsSchema";
 import { settle } from "@/lib/settle";
 import "@/i18n/admin";
@@ -26,8 +27,9 @@ import { RestartButton } from "./Restart";
 import s from "./Ops.module.css";
 
 /**
- * Server → About: what's running, Restart, settings Export/Import, credits and licenses, and
- * who changed which setting when (the settings audit log).
+ * Server → About, for any settings area: what's running, Restart (the `server` area), settings
+ * Export/Import, credits and licenses, and who changed which setting when (the settings audit
+ * log).
  */
 
 const EXPORT_URL = "/api/v1/settings/export";
@@ -45,6 +47,7 @@ type Row = { key: string; entry: SettingsAuditEntry; section: string; field: str
 
 export default function About() {
   const { t } = useTranslation();
+  const can = useAccess();
   const info = useSystemInfo();
   const settings = useSettings();
   return (
@@ -67,9 +70,11 @@ export default function About() {
             </Facts>
           )
         )}
-        <div className={s.panelActions} id="setting-restart">
-          {settings.data?.canRestart ? <RestartButton /> : settings.data && <p className={shared.mutedSmall}>{t("restart.manual")}</p>}
-        </div>
+        {can("server") && settings.data && (
+          <div className={s.panelActions} id="setting-restart">
+            {settings.data.canRestart ? <RestartButton /> : <p className={shared.mutedSmall}>{t("restart.manual")}</p>}
+          </div>
+        )}
       </section>
       <Section title={t("about.backupTitle")} id="about-backup">
         <p className={shared.mutedSmall}>{t("about.backupHelp")}</p>

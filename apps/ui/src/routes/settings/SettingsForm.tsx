@@ -19,14 +19,15 @@ import { Switch } from "@/components/Toggle";
 import { i18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { errorDetail, errorText } from "@/lib/errors";
+import { useAccess } from "@/lib/session";
 import { useLeaveGuard } from "@/lib/useBackToClose";
 import {
   choicesOf,
   isNullable,
   isNumeric,
+  managedFields,
   MASK,
   sameValue,
-  settingFields,
   typesOf,
   type FieldSchema,
   type SettingField,
@@ -49,9 +50,9 @@ export type SaveSection = (section: string, values: Record<string, unknown>, ver
 
 /**
  * Server settings for one page, generated from the schema (DESIGN.md §11, §6.5): every field
- * of every section in the page's category. Common options first, the rest in a collapsed
- * Advanced section (remembered per page). Explicit save from a sticky bar; leaving with
- * unsaved changes asks first.
+ * the signed-in user manages in the page's category, and nothing when there is none. Common
+ * options first, the rest in a collapsed Advanced section (remembered per page). Explicit save
+ * from a sticky bar; leaving with unsaved changes asks first.
  */
 export function SettingsForm({
   category,
@@ -73,8 +74,10 @@ export function SettingsForm({
   /** Extra controls under a section's heading, by section key (e.g. "Send test email" for `email`). */
   sectionActions?: Record<string, ReactNode>;
 }) {
+  const can = useAccess();
   const settings = useSettings();
   const save = useSaveSettings();
+  if (!can("any_area")) return null;
   if (settings.error && !settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   if (!settings.data)
     return (
@@ -82,7 +85,7 @@ export function SettingsForm({
         <SkeletonText lines={6} />
       </Delayed>
     );
-  const fields = settingFields(settings.data).filter((f) => f.category === category);
+  const fields = managedFields(settings.data, can).filter((f) => f.category === category);
   if (fields.length === 0) return null;
   const form = (
     <SchemaForm
@@ -315,7 +318,9 @@ export function SchemaForm({
   const sectionTitleOf = (section: string) => fields.find((f) => f.section === section)?.sectionTitle ?? section;
   const grouped = (list: SettingField[]) => {
     const sections = [...new Set(list.map((f) => f.section))];
-    if (new Set(fields.map((f) => f.section)).size <= 1) return <div className={s.fields}>{list.map(row)}</div>;
+    // A page that shares its category between sections names each one, also when the user
+    // manages only one of them.
+    if (!sectionActions && new Set(fields.map((f) => f.section)).size <= 1) return <div className={s.fields}>{list.map(row)}</div>;
     return sections.map((sec) => (
       <div key={sec} className={s.fields}>
         <div className={s.sectionHead}>

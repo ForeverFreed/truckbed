@@ -15,7 +15,7 @@ import { useBrandSync } from "@/lib/branding";
 import { setReadsServerLog } from "@/lib/errors";
 import { recordEntry } from "@/lib/historyTrail";
 import { shouldRetry } from "@/lib/retry";
-import { useCanAny, usePlaylistsOn, UserContext } from "@/lib/session";
+import { gives, useCanAny, usePlaylistsOn, UserContext } from "@/lib/session";
 import { setAppearance } from "@/lib/theme";
 import { Login } from "@/routes/Login";
 import s from "./App.module.css";
@@ -196,7 +196,7 @@ function Centered({ children }: { children?: ReactNode }) {
 }
 
 function SignedIn({ user }: { user: NonNullable<ReturnType<typeof useMe>["data"]> }) {
-  const readsLog = user.permissions.includes("manage_settings");
+  const readsLog = gives(user, "logs");
   useEffect(() => {
     setReadsServerLog(readsLog);
     return () => setReadsServerLog(false);

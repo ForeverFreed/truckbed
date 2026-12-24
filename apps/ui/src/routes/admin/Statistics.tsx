@@ -9,7 +9,7 @@ import { Delayed, SkeletonText } from "@/components/Skeleton";
 import { EmptyState, ErrorState, NotFound } from "@/components/States";
 import { SubpageBack, SubpageSkeleton } from "@/components/Subpage";
 import { formatDate, formatNumber } from "@/lib/format";
-import { usePermissions } from "@/lib/session";
+import { useReach } from "@/lib/session";
 import { HistorySection, PeriodPicker, playedText, StatisticsPanel, usePeriod } from "@/routes/settings/HistoryParts";
 import h from "@/routes/settings/History.module.css";
 import shared from "@/styles/shared.module.css";
@@ -149,9 +149,9 @@ function UserPage({ id }: { id: number | null }) {
   const user = totals.data?.users.find((u) => u.userId === id);
   // An account whose role can do more than the viewer's own: its history is theirs to read,
   // not to clear (the server refuses).
-  const can = usePermissions();
+  const inReach = useReach();
   const account = useUsers().data?.find((u) => u.id === id);
-  const locked = account && !account.permissions.every(can) ? t("admin.users.beyondYou") : undefined;
+  const locked = account && !inReach(account) ? t("admin.users.beyondYou") : undefined;
   const back = <SubpageBack to={`/admin/statistics${period ? `?days=${period}` : ""}`} label={t("statistics.backToList")} />;
   if (id === null || (totals.data && !user))
     return (
