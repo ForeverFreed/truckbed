@@ -102,6 +102,32 @@
   padding-inline-start: var(--space-7);
 }
 
+/* Under a settings area that gives more than its own settings: a line of its own. */
+.reaches {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+  color: var(--text-1);
+}
+
+.reachesIcon {
+  flex: none;
+  color: var(--warning);
+}
+
+/* The settings areas inside "What this role manages": a group of their own. */
+.areas {
+  margin-block-start: var(--space-3);
+}
+
+/* The Admin role's areas: names only, in columns where there's room. */
+.everyArea {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+
 .activity {
   display: flex;
   flex-direction: column;

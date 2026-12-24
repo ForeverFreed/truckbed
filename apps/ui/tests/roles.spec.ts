@@ -230,8 +230,8 @@ test("someone who manages users but isn't an admin can't reach past their own ro
     await page.getByRole("button", { name: "Add role" }).click();
     const dialog = page.getByRole("dialog", { name: "Add role" });
     await expect(dialog.getByRole("checkbox", { name: "Manage users" })).toBeEnabled();
-    for (const name of ["Manage libraries", "Manage plugins"]) await expect(dialog.getByRole("checkbox", { name }), name).toBeDisabled();
-    await expect(dialog.getByText("Your own role doesn't have this, so you can't give it.")).toHaveCount(2);
+    for (const name of ["Manage libraries", "Manage plugins", "Server", "Email", "Transcoding"]) await expect(dialog.getByRole("checkbox", { name }), name).toBeDisabled();
+    await expect(dialog.getByText("Your own role doesn't have this, so you can't give it.")).toHaveCount(2 + 12);
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
     await page.goto("/admin/activity");
@@ -264,7 +264,7 @@ test("Roles page: make a role, give it to a new user, and delete only what's unu
     const editAdmin = page.getByRole("dialog", { name: "Edit Admin" });
     await expect(editAdmin.getByLabel("Name")).toHaveValue("Admin");
     await expect(editAdmin).toContainText("This role always has full access");
-    await expect(editAdmin.getByRole("checkbox")).toHaveCount(0);
+    await expect(editAdmin.getByRole("checkbox", { disabled: false })).toHaveCount(0);
     await expect(editAdmin.getByRole("switch")).toHaveCount(0);
     await expect(editAdmin.getByRole("radio")).toHaveCount(0);
     await expect(editAdmin.getByRole("spinbutton")).toHaveCount(0);

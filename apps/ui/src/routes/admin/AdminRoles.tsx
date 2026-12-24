@@ -27,6 +27,7 @@ import { joinMeta } from "@/lib/format";
 import { PERMISSIONS, SETTINGS_AREAS, useAccess, useReach, type Permission, type SettingsArea } from "@/lib/session";
 import { settle } from "@/lib/settle";
 import shared from "@/styles/shared.module.css";
+import { AreaChecklist, EveryArea } from "./AreaChecklist";
 import { LibraryChecklist } from "./RoleFields";
 import s from "./Admin.module.css";
 import "@/i18n/admin";
@@ -37,10 +38,10 @@ import "@/i18n/languages";
  * Server → Roles (DESIGN.md §11): what each kind of account sees and manages. A role holds its
  * accounts' libraries, whether they see file details, whether they have playlists, how many
  * streams from outside the local network each may run, which themes they may pick, their
- * default audio and subtitle languages, and up to four permissions. The built-in
- * Admin role only takes a new name; the default role (what new sign-ups get) can't be deleted,
- * and neither can a role that still has users. Nobody changes a role that holds a permission
- * their own role lacks, or gives such a permission out.
+ * default audio and subtitle languages, up to three permissions, and the settings areas its
+ * accounts may see and change. The built-in Admin role only takes a new name; the default role
+ * (what new sign-ups get) can't be deleted, and neither can a role that still has users. Nobody
+ * changes a role that holds a permission or an area their own role lacks, or gives one out.
  */
 
 const MAX_NAME = 64;
@@ -213,7 +214,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
   const [playlists, setPlaylists] = useState(role?.playlists ?? true);
   const [remoteStreams, setRemoteStreams] = useState(String(role?.remoteStreams ?? 0));
   const [permissions, setPermissions] = useState<Permission[]>(PERMISSIONS.filter((p) => role?.permissions.includes(p)));
-  const [areas] = useState<SettingsArea[]>(role?.settingsAreas ?? []);
+  const [areas, setAreas] = useState<SettingsArea[]>(role?.settingsAreas ?? []);
   const [chooseTheme, setChooseTheme] = useState(role?.chooseTheme ?? true);
   const [themeAccess, setThemeAccess] = useState<"all" | "some">(role?.allThemes === false ? "some" : "all");
   const [themeIds, setThemeIds] = useState<string[]>(role?.themeIds ?? []);
@@ -242,7 +243,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
       libraryIds: allLibraries ? [] : libraryIds,
       fileDetails,
       permissions,
-      settingsAreas: SETTINGS_AREAS.filter((a) => areas.includes(a)),
+      settingsAreas: areas,
       chooseTheme,
       allThemes: themeAccess === "all",
       themeIds,
@@ -305,6 +306,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
               <dt>{t("languages.title")}</dt>
               <dd>{t("languages.none")}</dd>
             </Facts>
+            <EveryArea />
           </>
         ) : (
           <>
@@ -380,6 +382,7 @@ function RoleDialog({ role, libraries, onClose }: { role?: Role; libraries: Libr
                   />
                 );
               })}
+              <AreaChecklist value={areas} onChange={(area, on) => setAreas((held) => SETTINGS_AREAS.filter((a) => (a === area ? on : held.includes(a))))} />
             </fieldset>
           </>
         )}
