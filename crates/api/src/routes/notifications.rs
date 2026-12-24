@@ -148,8 +148,7 @@ fn checked(mut d: DestinationFields) -> ApiResult<DestinationFields> {
                 .email
                 .as_deref()
                 .ok_or_else(|| ApiError::bad_request("enter an email address"))?;
-            let address =
-                truckbed_auth::mail::check_email(address).map_err(ApiError::bad_request)?;
+            let address = super::users::valid_email(address)?;
             d.secret = None;
             (None, None, None, Some(address))
         }

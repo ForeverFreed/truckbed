@@ -432,6 +432,16 @@
           "204": {
             "description": "Password changed"
           },
+          "400": {
+            "description": "`invalid_password`: the new one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "403": {
             "content": {
               "application/json": {
@@ -520,6 +530,7 @@
             "description": "Password changed"
           },
           "400": {
+            "description": "`invalid_password`",
             "content": {
               "application/json": {
                 "schema": {
@@ -681,6 +692,7 @@
             }
           },
           "400": {
+            "description": "`invalid_username`, `invalid_password`, `invalid_email` (also when one is needed and missing) or `bad_request`",
             "content": {
               "application/json": {
                 "schema": {
@@ -872,6 +884,7 @@
             }
           },
           "400": {
+            "description": "`invalid_email` or `bad_request`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2807,7 +2820,7 @@
             }
           },
           "400": {
-            "description": "Invalid input, or `password_required`: the address changes and `currentPassword` is missing",
+            "description": "`invalid_email`, `bad_request` (the name), or `password_required`: the address changes and `currentPassword` is missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -6489,6 +6502,16 @@
               }
             }
           },
+          "400": {
+            "description": "`invalid_username`, `invalid_password` or `bad_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Wrong setup token",
             "content": {
@@ -6677,7 +6700,7 @@
             "description": "Sent"
           },
           "400": {
-            "description": "No address to send to",
+            "description": "No address to send to, or `invalid_email`",
             "content": {
               "application/json": {
                 "schema": {
@@ -7386,7 +7409,7 @@
             }
           },
           "400": {
-            "description": "A role or library that doesn't exist, or a library list for a role with full library access",
+            "description": "`invalid_username`, `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access",
             "content": {
               "application/json": {
                 "schema": {
@@ -7502,7 +7525,7 @@
             }
           },
           "400": {
-            "description": "A role or library that doesn't exist, or a library list for a role with full library access",
+            "description": "`invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access",
             "content": {
               "application/json": {
                 "schema": {

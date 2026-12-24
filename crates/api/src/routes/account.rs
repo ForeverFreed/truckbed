@@ -13,9 +13,9 @@ use axum::response::{IntoResponse, Response};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use truckbed_auth::mail::{OutgoingEmail, check_email};
+use truckbed_auth::mail::OutgoingEmail;
+use truckbed_auth::mfa;
 use truckbed_auth::passkeys::prelude::{Passkey, PublicKeyCredential};
-use truckbed_auth::{check_password_policy, check_username, mfa};
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, LibraryAccess};
 use truckbed_db::accounts::{self, EmailPurpose};
@@ -25,6 +25,7 @@ use truckbed_db::users::{self, NewUser, UserUpdate};
 use utoipa::ToSchema;
 
 use super::auth::{client_ip, client_name, device_name, sign_in};
+use super::users::{invalid, valid_email, valid_password, valid_username};
 use crate::accounts::Pending;
 use crate::dto::LoginResponse;
 use crate::emails::LinkEmail;
@@ -169,7 +170,7 @@ fn invite_invalid() -> ApiError {
     responses(
         (status = 201, body = LoginResponse),
         (status = 202, description = "The account waits for its email address to be confirmed", body = SignupPending),
-        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "`invalid_username`, `invalid_password`, `invalid_email` (also when one is needed and missing) or `bad_request`", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "`signup_closed`", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`invite_invalid`", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Username or email address taken", body = truckbed_core::ApiErrorBody),
@@ -200,8 +201,8 @@ pub async fn signup(
         }
     };
     throttle_action(&state, "signup", ip).await?;
-    check_username(&req.username).map_err(ApiError::bad_request)?;
-    check_password_policy(&req.password).map_err(ApiError::bad_request)?;
+    valid_username(&req.username)?;
+    valid_password(&req.password)?;
     let display_name =
         super::users::display_name(req.display_name)?.unwrap_or_else(|| req.username.clone());
     let email = match req
@@ -210,12 +211,13 @@ pub async fn signup(
         .map(str::trim)
         .filter(|e| !e.is_empty())
     {
-        Some(e) => Some(check_email(e).map_err(ApiError::bad_request)?),
+        Some(e) => Some(valid_email(e)?),
         None => None,
     };
     let verify = policy.verification_required();
     if verify && email.is_none() {
-        return Err(ApiError::bad_request(
+        return Err(invalid(
+            "invalid_email",
             "an email address is needed to create an account here",
         ));
     }
@@ -457,14 +459,14 @@ pub struct ResetConfirmRequest {
 #[utoipa::path(post, path = "/auth/password-reset/confirm", tag = "auth", security(), request_body = ResetConfirmRequest,
     responses(
         (status = 204, description = "Password changed"),
-        (status = 400, body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "`invalid_password`", body = truckbed_core::ApiErrorBody),
         (status = 404, description = "`link_invalid`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn confirm_reset(
     State(state): State<AppState>,
     Json(req): Json<ResetConfirmRequest>,
 ) -> ApiResult<StatusCode> {
-    check_password_policy(&req.new_password).map_err(ApiError::bad_request)?;
+    valid_password(&req.new_password)?;
     let token = accounts::take_email_token(
         &state.db,
         EmailPurpose::ResetPassword,
@@ -1088,7 +1090,7 @@ pub struct TestEmailRequest {
 #[utoipa::path(post, path = "/system/email/test", tag = "settings", request_body = TestEmailRequest,
     responses(
         (status = 204, description = "Sent"),
-        (status = 400, description = "No address to send to", body = truckbed_core::ApiErrorBody),
+        (status = 400, description = "No address to send to, or `invalid_email`", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "`email_not_configured`", body = truckbed_core::ApiErrorBody),
         (status = 502, description = "`email_failed`: the mail server refused or couldn't be reached", body = truckbed_core::ApiErrorBody),
     ))]
@@ -1098,7 +1100,7 @@ pub async fn test_email(
     Json(req): Json<TestEmailRequest>,
 ) -> ApiResult<StatusCode> {
     let to = match req.to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        Some(to) => check_email(to).map_err(ApiError::bad_request)?,
+        Some(to) => valid_email(to)?,
         None => admin.user.email.clone().ok_or_else(|| {
             ApiError::bad_request("add your email address to your profile, or enter one")
         })?,

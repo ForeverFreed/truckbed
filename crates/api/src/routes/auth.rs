@@ -8,13 +8,14 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
-use truckbed_auth::{LimitKey, check_password_policy, check_username};
+use truckbed_auth::LimitKey;
 use truckbed_core::events::Event;
 use truckbed_core::model::{BuiltinRole, LibraryAccess};
 use truckbed_db::sessions;
 use truckbed_db::users::{self, NewUser, User, UserUpdate};
 use utoipa::ToSchema;
 
+use super::users::{valid_password, valid_username};
 use crate::accounts::Pending;
 use crate::dto::{
     ChangePasswordRequest, LoginRequest, LoginResponse, SetupRequest, SetupStatus, UserDto,
@@ -179,6 +180,7 @@ pub async fn setup_status(State(state): State<AppState>) -> ApiResult<Json<Setup
 #[utoipa::path(post, path = "/setup", tag = "auth", security(), request_body = SetupRequest,
     responses(
         (status = 201, body = LoginResponse),
+        (status = 400, description = "`invalid_username`, `invalid_password` or `bad_request`", body = truckbed_core::ApiErrorBody),
         (status = 403, description = "Wrong setup token", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "Already set up", body = truckbed_core::ApiErrorBody),
     ))]
@@ -193,8 +195,8 @@ pub async fn setup(
     if !truckbed_auth::constant_time_eq(req.setup_token.trim(), &expected) {
         return Err(ApiError::forbidden("wrong setup token"));
     }
-    check_username(&req.username).map_err(ApiError::bad_request)?;
-    check_password_policy(&req.password).map_err(ApiError::bad_request)?;
+    valid_username(&req.username)?;
+    valid_password(&req.password)?;
 
     let hash = truckbed_auth::hash_password(req.password).await?;
     // The check for existing accounts and the insert are one transaction, so two setups at
@@ -389,6 +391,7 @@ pub async fn me(State(state): State<AppState>, current: CurrentUser) -> ApiResul
 #[utoipa::path(put, path = "/auth/password", tag = "auth", request_body = ChangePasswordRequest,
     responses(
         (status = 204, description = "Password changed"),
+        (status = 400, description = "`invalid_password`: the new one", body = truckbed_core::ApiErrorBody),
         (status = 403, body = truckbed_core::ApiErrorBody),
         (status = 429, description = "Too many wrong current passwords", body = truckbed_core::ApiErrorBody),
     ))]
@@ -400,7 +403,7 @@ pub async fn change_password(
     if !super::security::check_own_password(&state, current.user.id, req.current_password).await? {
         return Err(ApiError::forbidden("current password is wrong"));
     }
-    check_password_policy(&req.new_password).map_err(ApiError::bad_request)?;
+    valid_password(&req.new_password)?;
     let hash = truckbed_auth::hash_password(req.new_password).await?;
     users::update(
         &state.db,

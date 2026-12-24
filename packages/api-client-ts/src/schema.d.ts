@@ -5712,6 +5712,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `invalid_password`: the new one */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5790,6 +5799,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `invalid_password` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5920,6 +5930,7 @@ export interface operations {
                     "application/json": components["schemas"]["SignupPending"];
                 };
             };
+            /** @description `invalid_username`, `invalid_password`, `invalid_email` (also when one is needed and missing) or `bad_request` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6086,6 +6097,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteCreated"];
                 };
             };
+            /** @description `invalid_email` or `bad_request` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7304,7 +7316,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
-            /** @description Invalid input, or `password_required`: the address changes and `currentPassword` is missing */
+            /** @description `invalid_email`, `bad_request` (the name), or `password_required`: the address changes and `currentPassword` is missing */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10242,6 +10254,15 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
+            /** @description `invalid_username`, `invalid_password` or `bad_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
             /** @description Wrong setup token */
             403: {
                 headers: {
@@ -10388,7 +10409,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No address to send to */
+            /** @description No address to send to, or `invalid_email` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10980,7 +11001,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
-            /** @description A role or library that doesn't exist, or a library list for a role with full library access */
+            /** @description `invalid_username`, `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11072,7 +11093,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
-            /** @description A role or library that doesn't exist, or a library list for a role with full library access */
+            /** @description `invalid_password`, `invalid_email`, or `bad_request`: a role or library that doesn't exist, or a library list for a role with full library access */
             400: {
                 headers: {
                     [name: string]: unknown;

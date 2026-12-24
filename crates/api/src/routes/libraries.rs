@@ -60,19 +60,18 @@ pub async fn get_library(
 /// without trailing separators (a root such as `/` or `C:\` stays whole). Reads the disk, so
 /// handlers call it through [`checked_paths`].
 fn validate_paths(paths: &[String]) -> ApiResult<Vec<String>> {
+    let refused = |why: String| ApiError::new(StatusCode::BAD_REQUEST, "invalid_folder", why);
     if paths.is_empty() {
-        return Err(ApiError::bad_request("a library needs at least one folder"));
+        return Err(refused("a library needs at least one folder".into()));
     }
     let mut clean = Vec::new();
     for p in paths {
         let path = PathBuf::from(p.trim());
         if !path.is_absolute() {
-            return Err(ApiError::bad_request(format!(
-                "`{p}` is not an absolute path"
-            )));
+            return Err(refused(format!("`{p}` is not an absolute path")));
         }
         if !path.is_dir() {
-            return Err(ApiError::bad_request(format!(
+            return Err(refused(format!(
                 "`{p}` is not a folder the server can read (inside a container, use the container path)"
             )));
         }

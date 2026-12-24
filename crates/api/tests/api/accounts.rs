@@ -1474,3 +1474,127 @@ async fn an_invite_outlives_changes_to_its_libraries_and_role() {
         assert_eq!(user["libraryAccess"], "role", "{name}");
     }
 }
+
+/// A refused username, password, email address or library folder has a code of its own, so a
+/// form can show it at its field without reading the message.
+#[tokio::test]
+async fn each_refused_field_has_its_code() {
+    let h = harness().await;
+    let refused = async |method: Method, path: &str, token: Option<&str>, body: Value| {
+        let r = h.send(method, path, token, Some(body.clone()), &[]).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{path} {body}");
+        r.json()["code"].as_str().unwrap().to_owned()
+    };
+    let good = "a good password";
+    let setup = async |username: &str, password: &str| {
+        refused(
+            Method::POST,
+            "/api/v1/setup",
+            None,
+            json!({"setupToken": crate::common::SETUP_TOKEN, "username": username, "password": password}),
+        )
+        .await
+    };
+    assert_eq!(setup("Jane Smith", good).await, "invalid_username");
+    assert_eq!(setup("jane", "short").await, "invalid_password");
+
+    let admin = h.admin().await;
+    let admin = Some(admin.as_str());
+    h.set_policy(|p| {
+        p.open_signup = true;
+        p.verify_email = true;
+    });
+    let long = "x".repeat(1025);
+    for (path, token) in [("/api/v1/users", admin), ("/api/v1/auth/signup", None)] {
+        for (username, password, email, code) in [
+            ("Jane Smith", good, "jane@example.com", "invalid_username"),
+            ("jane", "short", "jane@example.com", "invalid_password"),
+            (
+                "jane",
+                long.as_str(),
+                "jane@example.com",
+                "invalid_password",
+            ),
+            ("jane", good, "jane@", "invalid_email"),
+        ] {
+            let body = json!({"username": username, "password": password, "email": email});
+            assert_eq!(
+                refused(Method::POST, path, token, body).await,
+                code,
+                "{path}"
+            );
+        }
+    }
+    let sam = user(&h, admin.unwrap(), "sam", None).await;
+    let sam = format!("/api/v1/users/{sam}");
+    for (method, path, token, body, code) in [
+        (
+            Method::POST,
+            "/api/v1/auth/signup",
+            None,
+            json!({"username": "jane", "password": good}),
+            "invalid_email",
+        ),
+        (
+            Method::PATCH,
+            sam.as_str(),
+            admin,
+            json!({"password": "short"}),
+            "invalid_password",
+        ),
+        (
+            Method::PATCH,
+            &sam,
+            admin,
+            json!({"email": "sam@"}),
+            "invalid_email",
+        ),
+        (
+            Method::PATCH,
+            "/api/v1/me",
+            admin,
+            json!({"email": "me@"}),
+            "invalid_email",
+        ),
+        (
+            Method::PUT,
+            "/api/v1/auth/password",
+            admin,
+            json!({"currentPassword": crate::common::ADMIN_PASSWORD, "newPassword": "short"}),
+            "invalid_password",
+        ),
+        (
+            Method::POST,
+            "/api/v1/auth/password-reset/confirm",
+            None,
+            json!({"token": "any", "newPassword": "short"}),
+            "invalid_password",
+        ),
+        (
+            Method::POST,
+            "/api/v1/invites",
+            admin,
+            json!({"email": "friend@"}),
+            "invalid_email",
+        ),
+        // Something else about the same requests keeps the general code.
+        (
+            Method::POST,
+            "/api/v1/users",
+            admin,
+            json!({"username": "jane", "password": good, "roleId": 9999}),
+            "bad_request",
+        ),
+    ] {
+        assert_eq!(
+            refused(method, path, token, body.clone()).await,
+            code,
+            "{path} {body}"
+        );
+    }
+    for folder in ["/no/such/folder", "relative"] {
+        let body = json!({"name": "Films", "kind": "movies", "paths": [folder]});
+        let code = refused(Method::POST, "/api/v1/libraries", admin, body).await;
+        assert_eq!(code, "invalid_folder", "{folder}");
+    }
+}
