@@ -141,7 +141,8 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
   const carryOnAtPlay = useRef<string | null>(null);
   const pendingSeek = useRef(0);
   const triedTranscode = useRef(false);
-  const lastInput = useRef<"pointer" | "key">("pointer");
+  /** `pointer`: a mouse or a pen. */
+  const lastInput = useRef<"pointer" | "touch" | "key">("pointer");
   const [params] = useSearchParams();
   const user = useUser();
   // Playing from a playlist (`?playlist=`): the player holds it as its queue, and the queue's
@@ -681,21 +682,30 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
 
   // Hide the controls after 3 s without input while playing (DESIGN.md §8). Keyboard and
   // remote focus keeps them up; focus left behind by a mouse click doesn't.
-  const hideControls = useEffectEvent(() => {
+  const hideControls = () => {
     if (!player || player.paused) return;
     const active = document.activeElement as HTMLElement | null;
     if (active && root && active !== root && root.contains(active)) {
       // On a TV the controls hide with focus on the player, so Left/Right seek again.
       if (isTv()) root.focus({ preventScroll: true });
-      else if (lastInput.current === "pointer") active.blur();
+      else if (lastInput.current !== "key") active.blur();
     }
     setIdle(true);
-  });
+  };
+  const hideWhenIdle = useEffectEvent(hideControls);
   useEffect(() => {
     if (idle || menuOpen) return;
-    const timer = window.setTimeout(hideControls, 3000);
+    const timer = window.setTimeout(hideWhenIdle, 3000);
     return () => window.clearTimeout(timer);
   }, [idle, menuOpen]);
+
+  // A finger on the picture shows the controls, or hides them; playing and pausing is the
+  // button's. A mouse or pen moves over the picture, so its click has a use of its own.
+  const onPictureClick = () => {
+    if (lastInput.current !== "touch") togglePlay(player);
+    else if (idle) setIdle(false);
+    else hideControls();
+  };
 
   const topBar = (
     <div className={s.top}>
@@ -760,10 +770,14 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
         // Its keys are its own (see `dpad`); the app's remote navigation stays out.
         data-nav-manual=""
         tabIndex={-1}
-        onMouseMove={() => setIdle(false)}
-        onPointerDown={() => {
-          lastInput.current = "pointer";
-          setIdle(false);
+        // Not for a finger: its tap shows the controls as it ends (`onPictureClick`). Shown as it
+        // begins, they'd be under the finger in time to take the click that follows.
+        onPointerMove={(e) => {
+          if (e.pointerType !== "touch") setIdle(false);
+        }}
+        onPointerDown={(e) => {
+          lastInput.current = e.pointerType === "touch" ? "touch" : "pointer";
+          if (e.pointerType !== "touch") setIdle(false);
         }}
       >
         {/* The engine adds caption <track>s per session (`@/player/web.ts`); the rule can't see them. */}
@@ -778,8 +792,10 @@ function PlayerView({ item, onBack, initialPreferences }: { item: ItemDetail; on
           autoPlay
           playsInline
           preload="auto"
-          onClick={() => togglePlay(player)}
-          onDoubleClick={() => platform.fullscreen.toggle(root)}
+          onClick={onPictureClick}
+          onDoubleClick={() => {
+            if (lastInput.current !== "touch") platform.fullscreen.toggle(root);
+          }}
         />
         {topBar}
         <PlayerNotices stopping={stopping} messages={messages} onDismiss={dismissMessage} />

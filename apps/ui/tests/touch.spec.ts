@@ -1,10 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./fixtures";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { fakeLog, installDirectShell, leavePlayer } from "./fakePlayer";
+import { openPlayer, setUp, signIn } from "./fixtures";
 import { idle, settled } from "./wait";
 
 /**
  * Touch (DESIGN.md §12.2) on a phone (the xs tier: touch, coarse pointer): pull-to-refresh,
- * press feedback, long-press menus as bottom sheets, and 44×44 touch targets on the main screens.
+ * press feedback, long-press menus as bottom sheets, taps on the player's picture, and 44×44
+ * touch targets on the main screens.
  */
 
 type Point = { x: number; y: number };
@@ -184,6 +186,118 @@ test("every player control is on screen at a phone's width", async ({ page }) =>
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL(/\/item\/\d+$/, { timeout: 500 });
   }).toPass();
+});
+
+type Fake = { currentTime: number; paused: boolean };
+const engine = (page: Page) =>
+  page.evaluate(() => {
+    const { currentTime, paused } = (window as unknown as { __fakePlayer: Fake }).__fakePlayer;
+    return { currentTime, paused };
+  });
+
+/** The player on direct play in the fake engine, signed in as a viewer of the test's own. */
+async function openTouchPlayer(page: Page, username: string) {
+  const movie = await setUp(page, username);
+  await installDirectShell(page);
+  await openPlayer(page, movie, { orResume: true });
+  await expect.poll(async () => (await fakeLog(page)).loads.length).toBe(1);
+  const seek = page.getByRole("slider", { name: "Seek" });
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  const view = page.viewportSize()!;
+  const center = async (what: Locator) => {
+    const box = (await what.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  // What the viewer sees: the controls and the top bar fade as a whole (their opacity, not their own buttons').
+  const opacities = () =>
+    Promise.all(
+      [seek, back].map((what) =>
+        what.evaluate((el) => {
+          let opacity = 1;
+          for (let e: Element | null = el; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+          return opacity;
+        }),
+      ),
+    );
+  return {
+    seek,
+    back,
+    center,
+    middle: { x: view.width / 2, y: view.height / 2 },
+    shown: () => expect.poll(opacities).toEqual([1, 1]),
+    hidden: () => expect.poll(opacities).toEqual([0, 0]),
+  };
+}
+
+test("a tap where a hidden control is only shows the controls, and the next tap on the picture hides them", async ({ page }, info) => {
+  const { seek, back, center, middle, shown, hidden } = await openTouchPlayer(page, `touch-hidden-${info.repeatEachIndex}`);
+  const bar = await center(seek.locator("xpath=ancestor::*[@data-orientation][last()]"));
+  const arrow = await center(back);
+  const before = await engine(page);
+  expect(before.paused, "playing").toBe(false);
+
+  // Left alone, they hide by themselves.
+  await hidden();
+  await touch(page, bar);
+  await shown();
+  expect(await engine(page), "nothing seeked, nothing paused").toEqual(before);
+  await touch(page, middle);
+  await hidden();
+  expect(await engine(page)).toEqual(before);
+  // The top bar's Back is as far out of reach.
+  await touch(page, arrow);
+  await shown();
+  await expect(page).toHaveURL(/\/play\/\d+/);
+  // Shown, a control takes the tap: the middle of the bar is half of the fake engine's minute.
+  await touch(page, bar);
+  await expect.poll(async () => Math.round((await engine(page)).currentTime)).toBe(30);
+  // Two quick taps on the picture are two taps, not full screen.
+  await touch(page, middle);
+  await hidden();
+  await touch(page, middle);
+  await touch(page, middle);
+  await hidden();
+  expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+  expect((await engine(page)).paused).toBe(false);
+  await leavePlayer(page);
+});
+
+test("a tap on the picture plays and pauses nothing; a mouse click on it does", async ({ page }, info) => {
+  const { center, middle, shown } = await openTouchPlayer(page, `touch-picture-${info.repeatEachIndex}`);
+  const playing = async () => !(await engine(page)).paused;
+
+  // A panel over the picture takes its own taps.
+  await page.getByRole("button", { name: "Playback information" }).tap();
+  const panel = page.getByRole("complementary", { name: "Playback information" });
+  await touch(page, await center(panel));
+  await idle(page);
+  await shown();
+  expect(await playing()).toBe(true);
+  await page.keyboard.press("i");
+  await expect(panel).toHaveCount(0);
+
+  // A tap beside an open menu closes the menu and nothing else.
+  await page.getByRole("button", { name: "Quality" }).tap();
+  const sheet = page.getByRole("dialog", { name: "Quality" });
+  await expect(sheet).toBeVisible();
+  await touch(page, { x: middle.x, y: 150 });
+  await expect(sheet).toHaveCount(0);
+  await shown();
+  expect(await playing()).toBe(true);
+
+  // Paused with the button, the controls stay whatever is tapped, and Play is the way on.
+  await page.getByRole("button", { name: "Pause", exact: true }).tap();
+  await expect.poll(playing).toBe(false);
+  await touch(page, middle);
+  await idle(page);
+  await shown();
+  expect(await playing()).toBe(false);
+
+  await page.mouse.click(middle.x, middle.y);
+  await expect.poll(playing).toBe(true);
+  await page.mouse.click(middle.x, middle.y);
+  await expect.poll(playing).toBe(false);
+  await leavePlayer(page);
 });
 
 const SCREENS: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
