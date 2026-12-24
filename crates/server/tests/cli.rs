@@ -60,6 +60,30 @@ fn the_transcode_folder_comes_from_the_file_or_the_environment() {
     assert_eq!(from_env["transcoding"]["transcode_dir"], "/from/env");
 }
 
+#[test]
+fn a_password_of_digits_works_from_the_environment_and_is_never_printed() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = [
+        ("TRUCKBED__EMAIL__SMTP_PASSWORD", "12345678"),
+        ("TRUCKBED__SERVER__NAME", "1984"),
+        ("TRUCKBED__SERVER__SHUTDOWN_GRACE_SECS", "7"),
+    ];
+    let settings = effective_settings(dir.path(), &env);
+    assert_eq!(settings["email"]["smtp_password"], "********");
+    assert_eq!(settings["server"]["name"], "1984");
+    assert_eq!(settings["server"]["shutdown_grace_secs"], 7);
+
+    // In the file it has to be a string; the error says so without printing it.
+    let file = dir.path().join("truckbed.toml");
+    std::fs::write(&file, "email.smtp_password = 12345678\n").unwrap();
+    let out = server(dir.path(), &[]).output().unwrap();
+    assert!(!out.status.success());
+    let printed = [out.stdout, out.stderr].concat();
+    let printed = String::from_utf8_lossy(&printed);
+    assert!(printed.contains("email.smtp_password"), "{printed}");
+    assert!(!printed.contains("12345678"), "{printed}");
+}
+
 /// A running server, stopped when dropped.
 struct Running {
     child: Child,

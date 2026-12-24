@@ -8,6 +8,8 @@ to these headings by name, so a heading can't be renamed without changing the se
 Every setting can also be set in `truckbed.toml` (in the config folder) or with an environment
 variable, `TRUCKBED__<SECTION>__<KEY>`, e.g. `TRUCKBED__TRANSCODING__MAX_HEIGHT=1080`.
 Environment variables win over the file, and the dashboard shows those settings read-only.
+A text setting takes the value as it is, also when it's only digits (`12345678`); a list goes
+in brackets (`[10.0.0.0/8, 192.168.0.0/16]`).
 `settings.schema.json` in the repository lists every setting with its default.
 
 ## Graphics card
