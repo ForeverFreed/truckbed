@@ -15,13 +15,14 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use futures::StreamExt;
+use tokio::io::AsyncReadExt;
 use tokio::sync::{Notify, watch};
 use truckbed_core::events::Event;
 use truckbed_db::items::MediaFile;
-use truckbed_db::{Db, DbError, items, libraries, meta};
+use truckbed_db::{Db, DbError, items, libraries, meta, now_ms};
 use truckbed_events::EventBus;
 
-use crate::probe::Prober;
+use crate::probe::{ProbeError, Prober};
 use crate::scan::{self, ScanReport};
 
 /// Looks up metadata for items. Implemented by the metadata crate; a trait here so the
@@ -126,6 +127,51 @@ struct Inner {
     index_wake: Notify,
     /// Counts those wake-ups, so the slow keyframe pass notices new files to analyze first.
     index_generation: AtomicU64,
+    /// Counts the scans: each lets the index worker try again what it gave up on.
+    scans: AtomicU64,
+}
+
+/// What the index worker leaves alone until the next scan: reads that failed for a reason
+/// that isn't the file's fault, so nothing is stored about it.
+#[derive(Debug, Default)]
+struct GivenUp {
+    /// The scan ([`Inner::scans`]) these are from.
+    scan: u64,
+    files: HashSet<i64>,
+    /// ffprobe couldn't be started, so no file can be read.
+    no_ffprobe: bool,
+}
+
+impl GivenUp {
+    /// Notes a failed read. Logged once per scan: a disk that is away fails every file on it.
+    fn add(&mut self, file: &MediaFile, error: &ProbeError) {
+        if let ProbeError::Spawn { .. } = error {
+            tracing::warn!("the library index stops until the next scan: {error}");
+            self.no_ffprobe = true;
+            return;
+        }
+        if self.files.is_empty() {
+            tracing::warn!(
+                path = %file.path,
+                "couldn't be read; this file, and others that fail like it (debug log), are tried again after the next scan: {error}"
+            );
+        } else {
+            tracing::debug!(path = %file.path, "couldn't be read: {error}");
+        }
+        self.files.insert(file.id);
+    }
+}
+
+/// How long opening a file may take before it counts as one that can't be.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Whether a file is there and its first byte can be read.
+async fn can_be_opened(path: &str) -> bool {
+    let read = async {
+        let mut file = tokio::fs::File::open(path).await?;
+        file.read(&mut [0; 1]).await
+    };
+    matches!(tokio::time::timeout(OPEN_TIMEOUT, read).await, Ok(Ok(_)))
 }
 
 #[derive(Clone)]
@@ -188,6 +234,7 @@ impl LibraryManager {
                 index_phase: RwLock::new(None),
                 index_wake: Notify::new(),
                 index_generation: AtomicU64::new(0),
+                scans: AtomicU64::new(0),
             }),
         }
     }
@@ -319,6 +366,7 @@ impl LibraryManager {
             return Ok(ScanReport::default());
         };
         tracing::info!(library_id, name = %library.name, "scanning library");
+        self.inner.scans.fetch_add(1, Ordering::SeqCst);
         bus.publish(Event::LibraryScanStarted { library_id });
         self.set_status(Some(TaskStatus {
             library_id,
@@ -328,23 +376,13 @@ impl LibraryManager {
         }));
 
         let mut report = ScanReport::default();
-        // Folders that are gone are a problem of their own; they're left out of the count
+        // Unavailable folders are a problem of their own; they're left out of the count
         // stored for the library.
         let mut missing_roots = 0;
-        let mut seen = HashSet::new();
-        let mut available = Vec::new();
-        for (n, root) in library.paths.iter().enumerate() {
-            let root = PathBuf::from(root);
-            let probe_root = root.clone();
-            let exists = tokio::task::spawn_blocking(move || probe_root.is_dir())
-                .await
-                .unwrap_or(false);
-            if !exists {
-                tracing::warn!(library_id, root = %root.display(), "library folder unavailable; keeping its items");
-                report.failed += 1;
-                missing_roots += 1;
-                continue;
-            }
+        let mut found = scan::Found::default();
+        for (n, path) in library.paths.iter().enumerate() {
+            let root = PathBuf::from(path);
+            let has_files = items::has_files_under(db, library_id, path).await?;
             let walk_root = root.clone();
             let walk = tokio::task::spawn_blocking(move || scan::walk(&walk_root))
                 .await
@@ -352,11 +390,18 @@ impl LibraryManager {
             for error in &walk.errors {
                 tracing::warn!(library_id, "scan: {error}");
             }
+            if !walk.available(has_files) {
+                tracing::warn!(library_id, root = %root.display(), "library folder unavailable; keeping its items");
+                report.failed += 1;
+                missing_roots += 1;
+                found.unavailable.push(root);
+                continue;
+            }
             report.failed += walk.errors.len() as u64;
             let plan = scan::plan(library.kind, &root, walk.files);
-            scan::apply(db, bus, library_id, &plan, &mut seen, &mut report).await?;
+            scan::apply(db, bus, library_id, &plan, &mut found.seen, &mut report).await?;
             self.wake_index();
-            available.push(root);
+            found.available.push(root);
             self.set_status(Some(TaskStatus {
                 library_id,
                 phase: Phase::Scanning,
@@ -364,10 +409,12 @@ impl LibraryManager {
                 total: library.paths.len() as u64,
             }));
         }
-        scan::remove_missing(db, bus, library_id, &available, &seen, &mut report).await?;
+        scan::mark_missing(db, bus, library_id, &found, now_ms(), &mut report).await?;
 
         if refresh_all {
             items::clear_library_metadata_refreshed(db, library_id).await?;
+            items::clear_probe_errors(db, library_id).await?;
+            self.wake_index();
         }
         let pending: Vec<i64> = items::needing_metadata(db, library_id)
             .await?
@@ -467,11 +514,12 @@ impl LibraryManager {
             Err(e) => tracing::error!("cannot read the library index state: {e}"),
         }
         let mut paused = self.inner.index_paused.subscribe();
+        let mut given_up = GivenUp::default();
         loop {
             if paused.wait_for(|p| !*p).await.is_err() {
                 return;
             }
-            match self.index_pass().await {
+            match self.index_pass(&mut given_up).await {
                 Ok(true) => {}
                 Ok(false) => {
                     self.set_index_phase(None);
@@ -506,9 +554,21 @@ impl LibraryManager {
     }
 
     /// Does the next piece of index work: every file waiting to be analyzed, or else the
-    /// keyframes of the videos. `false`: nothing is left. A pause ends it early.
-    async fn index_pass(&self) -> Result<bool, DbError> {
+    /// keyframes of the videos. `false`: nothing is left to do before the next scan. A pause
+    /// ends it early. What it can't read for now goes into `given_up`, and what is in there
+    /// from the same scan isn't tried again.
+    async fn index_pass(&self, given_up: &mut GivenUp) -> Result<bool, DbError> {
         let db = &self.inner.db;
+        let scan = self.inner.scans.load(Ordering::SeqCst);
+        if given_up.scan != scan {
+            *given_up = GivenUp {
+                scan,
+                ..Default::default()
+            };
+        }
+        if given_up.no_ffprobe {
+            return Ok(false);
+        }
         let generation = self.inner.index_generation.load(Ordering::SeqCst);
         let libs = libraries::list(db).await?;
         let mut analyzed = false;
@@ -516,10 +576,14 @@ impl LibraryManager {
             if self.index_is_paused() {
                 return Ok(true);
             }
-            let files = items::files_needing_probe(db, lib.id).await?;
+            let mut files = items::files_needing_probe(db, lib.id).await?;
+            files.retain(|f| !given_up.files.contains(&f.id));
             if !files.is_empty() {
                 self.set_index_phase(Some(IndexPhase::Analyzing));
-                self.probe_files(files, true).await?;
+                self.probe_files(files, true, given_up).await?;
+                if given_up.no_ffprobe {
+                    return Ok(false);
+                }
                 analyzed = true;
             }
         }
@@ -528,6 +592,9 @@ impl LibraryManager {
         }
         for lib in &libs {
             for file in items::files_needing_keyframes(db, lib.id).await? {
+                if given_up.files.contains(&file.id) {
+                    continue;
+                }
                 // Files a scan just found are analyzed first: that's quick, and titles
                 // can't show their tracks before it.
                 if self.index_is_paused()
@@ -536,15 +603,25 @@ impl LibraryManager {
                     return Ok(true);
                 }
                 self.set_index_phase(Some(IndexPhase::Keyframes));
-                self.index_keyframes(&file).await;
+                self.index_keyframes(&file, given_up).await;
+                if given_up.no_ffprobe {
+                    return Ok(false);
+                }
             }
         }
         Ok(false)
     }
 
-    /// Analyzes files with ffprobe, a few at a time, and stores what it finds (or why it
-    /// couldn't). `stop_on_pause`: a pause of the index ends it, leaving the rest waiting.
-    async fn probe_files(&self, files: Vec<MediaFile>, stop_on_pause: bool) -> Result<(), DbError> {
+    /// Analyzes files with ffprobe, a few at a time, and stores what it finds, or that
+    /// ffprobe refused one. Files that failed for another reason stay waiting and go into
+    /// `given_up`; when ffprobe can't be started, the rest isn't tried. `stop_on_pause`: a
+    /// pause of the index ends it, leaving the rest waiting.
+    async fn probe_files(
+        &self,
+        files: Vec<MediaFile>,
+        stop_on_pause: bool,
+        given_up: &mut GivenUp,
+    ) -> Result<(), DbError> {
         let mut results = futures::stream::iter(files)
             .map(|file| async move {
                 let probe = self.inner.prober.probe(std::path::Path::new(&file.path));
@@ -560,49 +637,72 @@ impl LibraryManager {
             let Some(result) = result else {
                 return Ok(());
             };
-            self.store_probe(&file, result).await?;
+            if let Some(error) = self.store_probe(&file, result).await? {
+                given_up.add(&file, &error);
+                if given_up.no_ffprobe {
+                    return Ok(());
+                }
+            }
         }
         Ok(())
     }
 
+    /// Stores what ffprobe found in a file, or that it refused the file. A failure that
+    /// isn't the file's fault (ffprobe didn't start or finish, or the file can't be opened)
+    /// is returned instead, with nothing stored: the file stays waiting to be analyzed.
     async fn store_probe(
         &self,
         file: &MediaFile,
-        result: Result<items::ProbeResult, crate::probe::ProbeError>,
-    ) -> Result<(), DbError> {
-        match result {
-            Ok(probe) => items::set_probe(&self.inner.db, file.id, &probe).await,
-            Err(e) => {
-                tracing::warn!(path = %file.path, "probe failed: {e}");
-                items::set_probe_error(&self.inner.db, file.id, &e.to_string()).await
+        result: Result<items::ProbeResult, ProbeError>,
+    ) -> Result<Option<ProbeError>, DbError> {
+        let error = match result {
+            Ok(probe) => {
+                items::set_probe(&self.inner.db, file.id, &probe).await?;
+                return Ok(None);
             }
+            Err(e) => e,
+        };
+        if !error.is_refusal() || !can_be_opened(&file.path).await {
+            return Ok(Some(error));
         }
+        tracing::warn!(path = %file.path, "probe failed: {error}");
+        items::set_probe_error(&self.inner.db, file.id, &error.to_string()).await?;
+        Ok(None)
     }
 
     /// Analyzes one file now, whatever the index worker is doing (or if it's paused): for
-    /// playing a file it hasn't reached. The file's stored state says how it went.
+    /// playing a file it hasn't reached. The file's stored state says how it went: still
+    /// waiting (`probed_at` is `None`) when it couldn't be analyzed for now.
     pub async fn analyse_now(&self, file: &MediaFile) -> Result<(), DbError> {
         let result = self
             .inner
             .prober
             .probe(std::path::Path::new(&file.path))
             .await;
-        self.store_probe(file, result).await
-    }
-
-    /// Analyzes every file that's waiting, in every library, and returns when done. The
-    /// index worker does the same in the background; this is for callers that need the
-    /// result (tests, tools).
-    pub async fn analyse_pending(&self) -> Result<(), DbError> {
-        for lib in libraries::list(&self.inner.db).await? {
-            let files = items::files_needing_probe(&self.inner.db, lib.id).await?;
-            self.probe_files(files, false).await?;
+        if let Some(error) = self.store_probe(file, result).await? {
+            tracing::warn!(path = %file.path, "couldn't be analyzed to play it: {error}");
         }
         Ok(())
     }
 
-    /// Builds and stores one file's keyframe index, unless the index is paused meanwhile.
-    async fn index_keyframes(&self, file: &MediaFile) {
+    /// Analyzes every file that's waiting, in every library, and returns when done; files
+    /// that can't be read for now stay waiting. The index worker does the same in the
+    /// background; this is for callers that need the result (tests, tools).
+    pub async fn analyse_pending(&self) -> Result<(), DbError> {
+        let mut given_up = GivenUp::default();
+        for lib in libraries::list(&self.inner.db).await? {
+            let files = items::files_needing_probe(&self.inner.db, lib.id).await?;
+            self.probe_files(files, false, &mut given_up).await?;
+            if given_up.no_ffprobe {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Builds and stores one file's keyframe index, unless the index is paused meanwhile. A
+    /// file that can't be opened, or an ffprobe that can't be started, goes into `given_up`.
+    async fn index_keyframes(&self, file: &MediaFile, given_up: &mut GivenUp) {
         let db = &self.inner.db;
         let has_video = items::streams(db, file.id)
             .await
@@ -620,6 +720,10 @@ impl LibraryManager {
                 None => return,
                 Some(Ok(k)) => k,
                 Some(Err(e)) => {
+                    if matches!(e, ProbeError::Spawn { .. }) || !can_be_opened(&file.path).await {
+                        given_up.add(file, &e);
+                        return;
+                    }
                     tracing::warn!(path = %file.path, "keyframe extraction failed: {e}");
                     vec![] // stored empty: "unknown", not retried until the file changes
                 }
@@ -636,6 +740,7 @@ impl LibraryManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::refusing_ffprobe;
     use truckbed_core::model::LibraryKind;
 
     /// Counts the items it's given, and notes the scan's status after reporting the first.
@@ -776,7 +881,7 @@ mod tests {
             .unwrap();
         let refresher = Arc::new(CountingRefresher::default());
         let options = ScanOptions {
-            ffprobe_path: "/nonexistent/ffprobe".into(),
+            ffprobe_path: refusing_ffprobe(),
             ..Default::default()
         };
         let manager =
@@ -814,7 +919,7 @@ mod tests {
         let again = manager.scan(lib, false).await.unwrap();
         assert_eq!((again.added, again.removed), (0, 0), "rescan is a no-op");
 
-        // Analyzing is the index's job; without ffprobe here it records why it couldn't.
+        // Analyzing is the index's job; this ffprobe refuses the file, which it records.
         manager.analyse_pending().await.unwrap();
         assert!(
             items::files_needing_probe(&db, lib)
@@ -824,7 +929,19 @@ mod tests {
         );
         assert_eq!(items::probe_error_count(&db, lib).await.unwrap(), 1);
 
+        // Gone from disk: missing first (another movie keeps the folder from looking
+        // unmounted), and removed by a scan more than 30 days later.
+        std::fs::write(dir.path().join("Heat (1995).mkv"), b"not a video").unwrap();
         std::fs::remove_file(&movie_file).unwrap();
+        let hidden = manager.scan(lib, false).await.unwrap();
+        assert_eq!((hidden.added, hidden.removed), (1, 0));
+        truckbed_db::sqlx::query(
+            "UPDATE media_files SET missing_since = missing_since - 31 * 86400000
+             WHERE missing_since IS NOT NULL",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
         let removed = manager.scan(lib, false).await.unwrap();
         assert_eq!(removed.removed, 1);
     }
@@ -846,7 +963,7 @@ mod tests {
             .await
             .unwrap();
         let options = ScanOptions {
-            ffprobe_path: "/nonexistent/ffprobe".into(),
+            ffprobe_path: refusing_ffprobe(),
             ..Default::default()
         };
         let start = || {
@@ -895,5 +1012,58 @@ mod tests {
 
         manager.set_index_paused(false).await.unwrap();
         settled(0).await;
+    }
+
+    /// Without an ffprobe to run, the index worker stops until the next scan and stores
+    /// nothing, about a file's tracks or its keyframes.
+    #[tokio::test]
+    async fn the_index_stops_when_ffprobe_cannot_be_started() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["Alien (1979)", "Brazil (1985)"] {
+            std::fs::write(dir.path().join(format!("{name}.mkv")), b"not a video").unwrap();
+        }
+        let db = Db::in_memory().await.unwrap();
+        let root = dir.path().to_string_lossy().into_owned();
+        let lib = libraries::create(&db, "Movies", LibraryKind::Movies, &[root])
+            .await
+            .unwrap();
+        let options = ScanOptions {
+            ffprobe_path: "/nonexistent/ffprobe".into(),
+            ..Default::default()
+        };
+        let manager = LibraryManager::new(
+            db.clone(),
+            EventBus::default(),
+            options,
+            Arc::new(NoMetadata),
+        );
+        manager.scan(lib, false).await.unwrap();
+        let mut given_up = GivenUp::default();
+        assert!(!manager.index_pass(&mut given_up).await.unwrap());
+        assert!(given_up.no_ffprobe && given_up.files.is_empty());
+        let waiting = items::files_needing_probe(&db, lib).await.unwrap();
+        assert_eq!(waiting.len(), 2);
+
+        // The same with only keyframes left to read.
+        let probe = items::ProbeResult {
+            streams: vec![items::MediaStream {
+                kind: Some(truckbed_core::model::StreamKind::Video),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        for file in waiting {
+            items::set_probe(&db, file.id, &probe).await.unwrap();
+        }
+        manager.scan(lib, false).await.unwrap();
+        assert!(!manager.index_pass(&mut given_up).await.unwrap());
+        assert!(given_up.no_ffprobe);
+        assert_eq!(
+            items::files_needing_keyframes(&db, lib)
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
     }
 }

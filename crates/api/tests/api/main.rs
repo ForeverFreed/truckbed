@@ -14,6 +14,7 @@ mod languages;
 mod limits;
 mod messages;
 mod metrics;
+mod missing;
 mod notifications;
 mod playlists;
 mod plugins;

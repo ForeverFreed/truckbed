@@ -1523,7 +1523,7 @@ export interface paths {
         };
         /**
          * Your playlists, by name. Counts and running times leave out the titles in libraries you
-         *     can't see.
+         *     can't see and the ones missing from disk.
          */
         get: operations["list_playlists"];
         put?: never;
@@ -1543,8 +1543,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One of your playlists with its titles in order. Titles in libraries you can't see are
-         *     left out, not removed.
+         * One of your playlists with its titles in order. Titles in libraries you can't see, or
+         *     missing from disk, are left out, not removed.
          */
         get: operations["get_playlist"];
         put?: never;
@@ -3807,7 +3807,7 @@ export interface components {
              *     file details).
              */
             path?: string | null;
-            /** @description Set when ffprobe couldn't read the file. */
+            /** @description Set when ffprobe refused the file. */
             probeError?: string | null;
             /**
              * Format: int64
@@ -4362,8 +4362,8 @@ export interface components {
         Problem: {
             /**
              * @description `gpu_unavailable`, `ffmpeg_missing`, `ffprobe_missing`, `library_folder_missing`,
-             *     `scan_failures`, `errors_logged`, `restart_required`, `email_links_unavailable`,
-             *     `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
+             *     `scan_failures`, `library_titles_missing`, `errors_logged`, `restart_required`,
+             *     `email_links_unavailable`, `plugins_unavailable`, `plugin_needs_approval`, `plugin_misconfigured`,
              *     `plugin_stopped`, `plugin_file_invalid`, `notification_failing`. New codes may be
              *     added; show a generic text for unknown ones.
              */
@@ -6458,7 +6458,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description This client can't play the file */
+            /** @description This client can't play the file; `not_analysed`: the server can't read it */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6476,7 +6476,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Too many videos are being converted, of this encoder kind on the server or by this user */
+            /** @description Too many videos are being converted, of this encoder kind on the server or by this user; `analysis_unavailable`: the file hasn't been analyzed yet and can't be for now (its disk is away, or ffprobe doesn't run) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6852,7 +6852,10 @@ export interface operations {
     scan_all: {
         parameters: {
             query?: {
-                /** @description Re-fetch metadata for every item, not just new ones. */
+                /**
+                 * @description Re-fetch metadata for every item, not just new ones, and analyze the files again that
+                 *     couldn't be.
+                 */
                 refreshMetadata?: boolean;
             };
             header?: never;
@@ -7227,7 +7230,10 @@ export interface operations {
     scan_library: {
         parameters: {
             query?: {
-                /** @description Re-fetch metadata for every item, not just new ones. */
+                /**
+                 * @description Re-fetch metadata for every item, not just new ones, and analyze the files again that
+                 *     couldn't be.
+                 */
                 refreshMetadata?: boolean;
             };
             header?: never;

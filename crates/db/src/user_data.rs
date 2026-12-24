@@ -78,12 +78,14 @@ pub async fn set_progress(
 }
 
 /// Marks an item (and, for a series/season, every episode below it) played or unplayed.
+/// Episodes missing from disk keep the state they have.
 pub async fn set_played(db: &Db, user_id: i64, item_id: i64, played: bool) -> Result<()> {
     let targets: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM items WHERE id = ? AND kind IN ('movie', 'episode')
-         UNION SELECT id FROM items WHERE kind = 'episode' AND parent_id = ?
+         UNION SELECT id FROM items
+               WHERE kind = 'episode' AND parent_id = ? AND missing_since IS NULL
          UNION SELECT e.id FROM items e JOIN items s ON e.parent_id = s.id
-               WHERE e.kind = 'episode' AND s.parent_id = ?",
+               WHERE e.kind = 'episode' AND s.parent_id = ? AND e.missing_since IS NULL",
     )
     .bind(item_id)
     .bind(item_id)

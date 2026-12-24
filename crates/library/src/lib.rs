@@ -6,6 +6,9 @@ pub mod probe;
 pub mod scan;
 pub mod watch;
 
+#[cfg(test)]
+mod tests;
+
 pub use manager::{
     IndexPhase, IndexStatus, LibraryManager, MetadataRefresher, NoMetadata, Phase, Progress,
     ScanOptions, TaskStatus,

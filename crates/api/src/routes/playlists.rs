@@ -6,8 +6,9 @@ use axum::Json;
 use axum::extract::{FromRef, FromRequestParts, Path, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
-use truckbed_db::{items, playlists};
+use truckbed_db::playlists;
 
+use super::items::visible_item;
 use crate::dto::{
     AddToPlaylistRequest, AddToPlaylistResponse, MoveEntryRequest, PlaylistDetailDto, PlaylistDto,
     PlaylistEntryDto, PlaylistRequest,
@@ -68,7 +69,7 @@ async fn own(state: &AppState, current: &CurrentUser, id: i64) -> ApiResult<Play
 }
 
 /// Your playlists, by name. Counts and running times leave out the titles in libraries you
-/// can't see.
+/// can't see and the ones missing from disk.
 #[utoipa::path(get, path = "/playlists", tag = "playlists",
     responses((status = 200, body = Vec<PlaylistDto>),
         (status = 403, description = "Your role doesn't have playlists", body = truckbed_core::ApiErrorBody)))]
@@ -95,8 +96,8 @@ pub async fn create_playlist(
     Ok((StatusCode::CREATED, Json(own(&state, &current, id).await?)))
 }
 
-/// One of your playlists with its titles in order. Titles in libraries you can't see are
-/// left out, not removed.
+/// One of your playlists with its titles in order. Titles in libraries you can't see, or
+/// missing from disk, are left out, not removed.
 #[utoipa::path(get, path = "/playlists/{id}", tag = "playlists",
     params(("id" = i64, Path, description = "Playlist id")),
     responses((status = 200, body = PlaylistDetailDto),
@@ -180,12 +181,7 @@ pub async fn add_to_playlist(
         )));
     }
     for item_id in &req.item_ids {
-        let visible = items::get(&state.db, *item_id)
-            .await?
-            .is_some_and(|item| current.user.can_access_library(item.library_id));
-        if !visible {
-            return Err(ApiError::not_found("item"));
-        }
+        visible_item(&state, &current, *item_id).await?;
     }
     let added = playlists::add(&state.db, current.user.id, id, &req.item_ids, req.before)
         .await?

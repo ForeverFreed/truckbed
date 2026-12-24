@@ -14,8 +14,9 @@ use tokio::sync::mpsc;
 use truckbed_core::events::Event;
 use truckbed_core::logs::{LogLevel, LogLine};
 use truckbed_core::model::Permission;
-use truckbed_db::sessions;
 use truckbed_db::users::{self, User};
+use truckbed_db::{items, sessions};
+use truckbed_library::scan::{MISSING_GRACE_DAYS, folder_available};
 use utoipa::IntoParams;
 
 use crate::dto::{LogParams, Problem, Severity};
@@ -50,12 +51,16 @@ pub async fn problems(
 ) -> ApiResult<Json<Vec<Problem>>> {
     let mut out = state.startup_problems.clone();
 
-    // A library folder that's gone (unmounted share, unplugged disk). Network file systems
-    // can hang, so each check gets a short deadline.
+    // A library folder that's gone, or empty although the library has files there (unmounted
+    // share, unplugged disk): the rule the scan goes by. Network file systems can hang, so
+    // each check gets a short deadline.
     for lib in truckbed_db::libraries::list(&state.db).await? {
         for path in lib.paths {
+            let has_files = items::has_files_under(&state.db, lib.id, &path).await?;
             let probe = path.clone();
-            let check = tokio::task::spawn_blocking(move || std::path::Path::new(&probe).is_dir());
+            let check = tokio::task::spawn_blocking(move || {
+                folder_available(probe.as_ref(), has_files, Duration::from_secs(1))
+            });
             let ok = matches!(
                 tokio::time::timeout(Duration::from_secs(2), check).await,
                 Ok(Ok(true))
@@ -70,9 +75,9 @@ pub async fn problems(
             }
         }
         // What the last scan couldn't read or look up (the next clean scan clears it), and
-        // files the index couldn't analyze (until they change).
+        // files ffprobe refused (until they change, or a scan refreshes all metadata).
         let failures = lib.last_scan_failures
-            + truckbed_db::items::probe_error_count(&state.db, lib.id)
+            + items::probe_error_count(&state.db, lib.id)
                 .await
                 .unwrap_or(0);
         if failures > 0 {
@@ -81,6 +86,17 @@ pub async fn problems(
                     .param("library", lib.name.clone())
                     .param("libraryId", lib.id.to_string())
                     .param("count", failures.to_string()),
+            );
+        }
+        // Titles hidden because the last scan didn't find their files.
+        let missing = items::missing_count(&state.db, lib.id).await?;
+        if missing > 0 {
+            out.push(
+                Problem::new("library_titles_missing", Severity::Warning)
+                    .param("library", lib.name.clone())
+                    .param("libraryId", lib.id.to_string())
+                    .param("count", missing.to_string())
+                    .param("days", MISSING_GRACE_DAYS.to_string()),
             );
         }
     }

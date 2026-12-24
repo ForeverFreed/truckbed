@@ -969,6 +969,10 @@ export const en = {
     library_folder_missing: "A folder of {{library}} can't be reached: {{path}}.",
     scan_failures_one: "The last scan of {{library}} couldn't read or look up 1 file.",
     scan_failures_other: "The last scan of {{library}} couldn't read or look up {{count}} files.",
+    library_titles_missing_one:
+      "1 title in {{library}} is hidden because its files are missing. It's deleted after {{days}} days if they don't come back.",
+    library_titles_missing_other:
+      "{{count}} titles in {{library}} are hidden because their files are missing. They're deleted after {{days}} days if the files don't come back.",
     errors_logged_one: "{{count}} error was logged in the last day.",
     errors_logged_other: "{{count}} errors were logged in the last day.",
     restart_required: "Saved settings are waiting for a restart.",
@@ -982,6 +986,7 @@ export const en = {
       ffprobe_missing: "Go to library settings",
       library_folder_missing: "Go to libraries",
       scan_failures: "Show warnings in the log",
+      library_titles_missing: "Go to libraries",
       errors_logged: "Show errors in the log",
       restart_required: "Restart the server",
       email_links_unavailable: "Go to email settings",

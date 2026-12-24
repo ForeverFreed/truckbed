@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::common::{Harness, SETUP_TOKEN, wait_for};
+use crate::common::{Harness, SETUP_TOKEN, direct, wait_for};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
@@ -1393,6 +1393,60 @@ impl truckbed_settings::SettingsSection for Demo {
             return Err("count must be at most 10".into());
         }
         Ok(())
+    }
+}
+
+/// Playing a file that isn't analyzed yet analyzes it first: 422 when ffprobe refuses the
+/// file, which is remembered, and 503 when the server can't say anything about it for now.
+#[tokio::test]
+async fn a_file_that_cannot_be_analyzed_now_is_not_the_files_fault() {
+    // An ffprobe that runs and refuses every file: this test binary, which exits with an
+    // error for options it doesn't know.
+    let refusing = std::env::current_exe().unwrap();
+    for (ffprobe, status, code, stored) in [
+        (
+            "/nonexistent/ffprobe",
+            StatusCode::SERVICE_UNAVAILABLE,
+            "analysis_unavailable",
+            0,
+        ),
+        (
+            refusing.to_str().unwrap(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "not_analysed",
+            1,
+        ),
+    ] {
+        let h = Harness::builder().ffprobe(ffprobe).build().await;
+        let admin = h.admin().await;
+        // Paused, so that only the playback analyzes the file.
+        h.state.library.set_index_paused(true).await.unwrap();
+        let (library, folder) = films_library(&h).await;
+        std::fs::write(folder.path().join("Heat (1995).mkv"), b"not a video").unwrap();
+        h.state.library.scan(library, false).await.unwrap();
+        let item = truckbed_db::items::list_by_kind(
+            &h.state.db,
+            library,
+            truckbed_core::model::ItemKind::Movie,
+        )
+        .await
+        .unwrap()[0]
+            .id;
+        for attempt in ["first", "again"] {
+            let answer = h
+                .post(
+                    &format!("/api/v1/items/{item}/playback"),
+                    Some(&admin),
+                    direct(),
+                )
+                .await
+                .json_at(status);
+            assert_eq!(answer["code"], code, "{attempt}: {answer}");
+            let refused = truckbed_db::items::probe_error_count(&h.state.db, library)
+                .await
+                .unwrap();
+            assert_eq!(refused, stored, "{attempt}: {ffprobe}");
+        }
     }
 }
 

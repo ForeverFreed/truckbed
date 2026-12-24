@@ -125,9 +125,9 @@ async fn device_of(state: &AppState, current: &CurrentUser) -> (String, String) 
     responses(
         (status = 200, body = PlaybackInfo),
         (status = 404, body = truckbed_core::ApiErrorBody),
-        (status = 422, description = "This client can't play the file", body = truckbed_core::ApiErrorBody),
+        (status = 422, description = "This client can't play the file; `not_analysed`: the server can't read it", body = truckbed_core::ApiErrorBody),
         (status = 429, description = "`remote_stream_limit`: from outside the local networks, the account already runs as many playbacks as its role allows", body = truckbed_core::ApiErrorBody),
-        (status = 503, description = "Too many videos are being converted, of this encoder kind on the server or by this user", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "Too many videos are being converted, of this encoder kind on the server or by this user; `analysis_unavailable`: the file hasn't been analyzed yet and can't be for now (its disk is away, or ffprobe doesn't run)", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn start_playback(
     State(state): State<AppState>,
@@ -165,7 +165,15 @@ pub async fn start_playback(
     } else {
         file
     };
-    if file.probed_at.is_none() || file.probe_error.is_some() {
+    // Still waiting: ffprobe didn't run or finish, or the file can't be opened for now.
+    if file.probed_at.is_none() {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "analysis_unavailable",
+            "this file can't be analyzed right now, so it can't be played yet; try again later",
+        ));
+    }
+    if file.probe_error.is_some() {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "not_analysed",
