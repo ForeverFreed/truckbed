@@ -426,11 +426,12 @@ pub async fn clear_library_metadata_refreshed(db: &Db, library_id: i64) -> Resul
 ///
 /// `vanished` are the files the scan looked for and didn't find. Each is marked missing at
 /// `now` (Unix ms), unless it is already; one missing for longer than `grace_ms` is deleted.
-/// Then movies and episodes without any file row, seasons without episodes and series
-/// without seasons are deleted, and every other item is marked missing when nothing of it is
-/// on disk, or unmarked when something is: a movie or an episode by its files, a season by
-/// its episodes, a series by its seasons. A missing item keeps its rows, everyone's watch
-/// state included.
+/// Then movies and episodes that have no file row and have been missing for longer than
+/// `grace_ms`, seasons without episodes and series without seasons are deleted, and every
+/// other item is marked missing when nothing of it is on disk, or unmarked when something is:
+/// a movie or an episode by its files, a season by its episodes, a series by its seasons. A
+/// missing item keeps its rows, everyone's watch state included. So does a title whose only
+/// file became another title's: it is missing from then on.
 pub async fn settle_missing(
     db: &Db,
     library_id: i64,
@@ -457,11 +458,17 @@ pub async fn settle_missing(
     .execute(&mut *tx)
     .await?;
 
-    let mut removed: Vec<i64> = Vec::new();
-    for sql in [
+    let mut removed: Vec<i64> = sqlx::query_scalar(
         "DELETE FROM items WHERE library_id = ? AND kind IN ('movie', 'episode')
+           AND missing_since < ?
            AND NOT EXISTS (SELECT 1 FROM media_files f WHERE f.item_id = items.id)
          RETURNING id",
+    )
+    .bind(library_id)
+    .bind(now.saturating_sub(grace_ms))
+    .fetch_all(&mut *tx)
+    .await?;
+    for sql in [
         "DELETE FROM items WHERE library_id = ? AND kind = 'season'
            AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)
          RETURNING id",
@@ -2122,10 +2129,14 @@ impl ScanBatch {
         upsert_scanned_on(&mut self.tx, item).await
     }
 
-    /// Before a movie or an episode is written: when no item of its library has its identity,
-    /// gives that identity to the item of the same library and kind that one of its files
-    /// (at `paths`) belongs to, so the [`Self::upsert_scanned`] that follows updates that item
-    /// instead of making a new one.
+    /// Before a movie or an episode is written: gives its identity to the item of the same
+    /// library and kind that one of its files (at `paths`) belongs to, so the
+    /// [`Self::upsert_scanned`] that follows updates that item instead of making a new one.
+    ///
+    /// An item that has the identity already keeps it when one of the files is its own, or
+    /// when none of them belongs to an item yet (a new copy of a known title). Otherwise the
+    /// files' own item takes the identity over, so it isn't left without a file. The former
+    /// holder keeps everything else, and is found again by its files.
     ///
     /// An item whose identity is among `planned`, the identities the scan is writing, stays
     /// what it is. That includes one that took a new identity earlier in the scan: of two
@@ -2136,16 +2147,13 @@ impl ScanBatch {
         paths: &[String],
         planned: &HashSet<&str>,
     ) -> Result<()> {
-        let known: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM items WHERE library_id = ? AND identity = ?)",
-        )
-        .bind(item.library_id)
-        .bind(item.identity)
-        .fetch_one(&mut *self.tx)
-        .await?;
-        if known {
-            return Ok(());
-        }
+        let holder: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM items WHERE library_id = ? AND identity = ?")
+                .bind(item.library_id)
+                .bind(item.identity)
+                .fetch_optional(&mut *self.tx)
+                .await?;
+        let mut follower = None;
         for path in paths {
             let owner: Option<(i64, String)> = sqlx::query_as(
                 "SELECT i.id, i.identity FROM media_files f JOIN items i ON i.id = f.item_id
@@ -2156,15 +2164,31 @@ impl ScanBatch {
             .bind(item.kind.as_str())
             .fetch_optional(&mut *self.tx)
             .await?;
-            let Some((id, _)) = owner.filter(|(_, held)| !planned.contains(held.as_str())) else {
+            let Some((id, held)) = owner else {
                 continue;
             };
+            if Some(id) == holder {
+                return Ok(());
+            }
+            if follower.is_none() && !planned.contains(held.as_str()) {
+                follower = Some(id);
+            }
+        }
+        let Some(follower) = follower else {
+            return Ok(());
+        };
+        // The holder first: an identity belongs to one item of a library at a time. What it
+        // gets instead is no title's, so a file of its own can take it along again.
+        for (identity, id) in holder
+            .map(|id| (format!("displaced:{id}"), id))
+            .into_iter()
+            .chain([(item.identity.to_owned(), follower)])
+        {
             sqlx::query("UPDATE items SET identity = ? WHERE id = ?")
-                .bind(item.identity)
+                .bind(identity)
                 .bind(id)
                 .execute(&mut *self.tx)
                 .await?;
-            return Ok(());
         }
         Ok(())
     }

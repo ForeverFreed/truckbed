@@ -13,6 +13,7 @@ use truckbed_db::user_data::{self, UserItemData};
 use truckbed_db::{Db, libraries, playlists, sqlx, users};
 use truckbed_events::EventBus;
 
+use crate::scan::{self, Found, FoundFile, Plan, PlannedMovie, ScanReport};
 use crate::{LibraryManager, NoMetadata, ScanOptions};
 
 struct Fixture {
@@ -751,4 +752,146 @@ async fn a_file_that_fails_for_now_is_tried_once_per_scan() {
         assert_eq!(runs(), expected);
     }
     assert_eq!(f.analysis().await, (2, 0));
+}
+
+/// An episode is missing and still holds its number, two copies of it arrive in one scan and
+/// one of them goes again: the copy that is left is its own title under that number, and no
+/// title loses its watch state.
+#[tokio::test]
+async fn a_new_copy_takes_the_number_of_a_missing_episode_and_keeps_its_own_state() {
+    let mut f = Fixture::new(LibraryKind::Shows).await;
+    let [old, a, b] =
+        ["HDTV", "BluRay", "WEBDL"].map(|tag| format!("Show/Season 1/Show - S01E01 {tag}.mkv"));
+    f.add("Show/Season 1/Show - S01E02.mkv");
+    f.add(&old);
+    f.scan().await;
+    let first = f.item_of(&old).await;
+    f.remove(&old);
+    f.scan().await;
+    assert_eq!(f.missing().await, [first]);
+
+    f.add(&a);
+    f.add(&b);
+    f.scan().await;
+    let (second, third) = (f.item_of(&a).await, f.item_of(&b).await);
+    let mut states = Vec::new();
+    for (item, position) in [(first, 300_000), (second, 400_000), (third, 500_000)] {
+        user_data::set_progress(&f.db, f.user, item, position, Some(1_000_000))
+            .await
+            .unwrap();
+        states.push((item, f.watched(item).await));
+    }
+
+    f.remove(&a);
+    let events = f.scan().await;
+    assert_eq!(f.item_of(&b).await, third, "the copy stays its own title");
+    assert_eq!(changes(&events), (vec![], vec![]), "nothing is deleted");
+    assert_eq!(f.missing().await, [first, second]);
+    assert_eq!(changes(&f.scan().await), (vec![], vec![]), "and it settles");
+    for (item, state) in &states {
+        assert_eq!(f.watched(*item).await, *state, "{item}");
+    }
+
+    // Each file that comes back is the title it was.
+    f.add(&old);
+    f.scan().await;
+    assert_eq!(f.item_of(&old).await, first);
+    assert_eq!(f.item_of(&b).await, third);
+    f.add(&a);
+    let events = f.scan().await;
+    assert_eq!(changes(&events), (vec![], vec![]));
+    assert_eq!(f.item_of(&a).await, second);
+    assert_eq!(f.missing().await, Vec::<i64>::new());
+    for (item, state) in &states {
+        assert_eq!(f.watched(*item).await, *state, "{item}");
+    }
+}
+
+/// The same for a movie folder, whose only file is the folder's movie.
+#[tokio::test]
+async fn a_new_file_takes_the_folder_of_a_missing_movie_and_keeps_its_own_state() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    let [old, a, b] = ["old", "a", "b"].map(|name| format!("Alien (1979)/Alien {name}.mkv"));
+    f.add(BRAZIL);
+    f.add(&old);
+    f.scan().await;
+    let first = f.item_of(&old).await;
+    let before = f.watch(first).await;
+    f.remove(&old);
+    f.scan().await;
+    f.add(&a);
+    f.add(&b);
+    f.scan().await;
+    let third = f.item_of(&b).await;
+    let state = f.watch(third).await;
+
+    f.remove(&a);
+    let events = f.scan().await;
+    assert_eq!(f.item_of(&b).await, third);
+    assert_eq!(changes(&events), (vec![], vec![]));
+    assert_eq!(f.watched(third).await, state);
+    assert_eq!(f.watched(first).await, before);
+}
+
+/// Two titles whose files become one title's (here two loose movies that turn out to be the
+/// pieces of one): the title that is left without a file is hidden like one whose file is
+/// gone, and is back with its state when the files are two titles again.
+#[tokio::test]
+async fn a_title_whose_file_joins_another_title_is_hidden_not_deleted() {
+    const DAY: i64 = 86_400_000;
+    let f = Fixture::new(LibraryKind::Movies).await;
+    let root = f.dir.path();
+    let files = [f.path("One.mkv"), f.path("Two.mkv")];
+    let movie = |name: &str, files: &[PathBuf]| PlannedMovie {
+        identity: format!("movie:{name}"),
+        title: name.into(),
+        year: None,
+        ids: Default::default(),
+        path: root.to_string_lossy().into_owned(),
+        files: files
+            .iter()
+            .map(|path| FoundFile {
+                path: path.clone(),
+                size: 1,
+                mtime_ms: 1,
+                subtitles: vec![],
+            })
+            .collect(),
+    };
+    let bus = EventBus::default();
+    let settle = async |movies: Vec<PlannedMovie>, now: i64| {
+        let plan = Plan {
+            movies,
+            series: vec![],
+        };
+        let mut found = Found::default();
+        let mut report = ScanReport::default();
+        scan::apply(&f.db, &bus, f.library, &plan, &mut found.seen, &mut report)
+            .await
+            .unwrap();
+        found.available.push(root.into());
+        scan::mark_missing(&f.db, &bus, f.library, &found, now, &mut report)
+            .await
+            .unwrap();
+        report.removed
+    };
+    let apart = || vec![movie("One", &files[..1]), movie("Two", &files[1..])];
+    let joined = || vec![movie("One", &files)];
+
+    assert_eq!(settle(apart(), 0).await, 0);
+    let (one, two) = (f.item_of("One.mkv").await, f.item_of("Two.mkv").await);
+    let state = f.watch(two).await;
+    assert_eq!(settle(joined(), DAY).await, 0, "not deleted at once");
+    assert_eq!(f.item_of("Two.mkv").await, one);
+    assert_eq!(f.missing().await, [two]);
+
+    assert_eq!(settle(apart(), 2 * DAY).await, 0);
+    assert_eq!(f.item_of("Two.mkv").await, two);
+    assert_eq!(f.watched(two).await, state);
+    assert_eq!(f.missing().await, Vec::<i64>::new());
+
+    assert_eq!(settle(joined(), 3 * DAY).await, 0);
+    assert_eq!(settle(joined(), 33 * DAY).await, 0, "30 days: kept");
+    assert_eq!(settle(joined(), 33 * DAY + 1).await, 1);
+    assert_eq!(f.listed().await, [one]);
 }

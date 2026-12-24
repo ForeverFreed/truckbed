@@ -936,13 +936,17 @@ mod tests {
         std::fs::remove_file(&movie_file).unwrap();
         let hidden = manager.scan(lib, false).await.unwrap();
         assert_eq!((hidden.added, hidden.removed), (1, 0));
-        truckbed_db::sqlx::query(
+        for sql in [
             "UPDATE media_files SET missing_since = missing_since - 31 * 86400000
              WHERE missing_since IS NOT NULL",
-        )
-        .execute(db.pool())
-        .await
-        .unwrap();
+            "UPDATE items SET missing_since = missing_since - 31 * 86400000
+             WHERE missing_since IS NOT NULL",
+        ] {
+            truckbed_db::sqlx::query(sql)
+                .execute(db.pool())
+                .await
+                .unwrap();
+        }
         let removed = manager.scan(lib, false).await.unwrap();
         assert_eq!(removed.removed, 1);
     }
