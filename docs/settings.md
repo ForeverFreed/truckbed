@@ -125,6 +125,10 @@ stops it, or after `idle_timeout_seconds` (default 300) without a request. At st
 server deletes the `session-…` folders a previous run left behind; nothing else in the folder
 is touched.
 
+The folder is checked when you save it: it must be possible to create it and write to it. If
+it can't be used at startup (a disk that is gone, a hand-edited `truckbed.toml`), the server
+starts with the default folder and the dashboard says so.
+
 How much space it needs: a playback keeps the video from 3 minutes behind the player to
 `throttle_seconds` (default 90) ahead of it, where the encoder pauses, and deletes the rest as
 it goes. That is about 4.5 minutes of video however long it plays, at the bitrate of each
@@ -193,7 +197,7 @@ a title up. New titles get the new settings straight away; titles already in you
 keep the details they were given until their metadata is refreshed. After you change one of
 these (and restart), the dashboard offers **Refresh all metadata**, which rescans every library
 and looks every title up again. On a big library that takes a while: it runs in the background
-and Activity shows its progress.
+and Activity shows its progress. It also analyzes the files again that ffprobe refused before.
 
 ## Listen address
 
@@ -367,6 +371,10 @@ One of `error`, `warn`, `info`, `debug` or `trace`, from quietest to noisiest. I
 be set per part of the server, e.g. `info,truckbed_transcode=debug` logs the ffmpeg command
 lines of each conversion. The `RUST_LOG` environment variable, when set, wins. Server → Logs
 shows the recent log live.
+
+A value that can't be read as a filter is refused when you save it. One that got into
+`truckbed.toml` another way doesn't stop the server: it starts with `info`, and the dashboard
+says so.
 
 ## System metrics
 

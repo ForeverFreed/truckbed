@@ -398,6 +398,7 @@ impl LibraryManager {
                 continue;
             }
             report.failed += walk.errors.len() as u64;
+            found.unavailable.extend(walk.unread);
             let plan = scan::plan(library.kind, &root, walk.files);
             scan::apply(db, bus, library_id, &plan, &mut found.seen, &mut report).await?;
             self.wake_index();

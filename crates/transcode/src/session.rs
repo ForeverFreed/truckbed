@@ -260,7 +260,7 @@ impl Job {
 
 /// Which of a rendition's `ready` segments to delete. Kept is what overlaps the time from
 /// `keep_behind` before `position_ms` (the start of the segment last asked for) to `ahead`
-/// after it, or to the running job's `frontier` where that is further. Times are looked up in
+/// after it, or to the job's `frontier` where that is further. Times are looked up in
 /// the rendition's own `plan`.
 fn outside_kept_range(
     plan: &SegmentPlan,
@@ -829,7 +829,10 @@ impl Rendition {
             if answered.is_some_and(|index| index != position) {
                 return;
             }
-            let frontier = st.job.as_ref().filter(|j| !j.exited).map(Job::frontier);
+            // The job's frontier counts after it has finished too: what it wrote up to the end
+            // of the video is kept, not deleted and made again as the player gets near. (An
+            // encoder that can't be paused, as on Windows, always runs to the end.)
+            let frontier = st.job.as_ref().map(Job::frontier);
             let stale = outside_kept_range(
                 &self.plan,
                 self.plan.start_ms(position),
@@ -1792,6 +1795,21 @@ mod tests {
         r.prune(None).await;
         assert_eq!(ready().await, [18, 19, 20, 21, 22]);
         assert!(!r.segment_path(5).exists());
+
+        // What a job wrote up to its frontier stays, also after the job has finished.
+        for i in 23..30 {
+            std::fs::write(r.segment_path(i), b"x").unwrap();
+        }
+        {
+            let mut st = r.state.lock().await;
+            st.ready = (18..30).collect();
+            st.job = Some(Job {
+                exited: true,
+                ..job(18, Some(29))
+            });
+        }
+        r.prune(None).await;
+        assert_eq!(ready().await, (18..30).collect::<Vec<_>>());
         m.stop_all().await;
     }
 }

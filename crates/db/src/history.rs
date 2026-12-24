@@ -354,14 +354,16 @@ pub const MOST_PLAYED: i64 = 10;
 
 /// The movies and the series with the most entries that started at or after `since`, most
 /// first (ties: the most recently watched first). A series counts its episodes' entries.
-/// A title that left the library is counted by its name; one that is missing from disk is
-/// left out until it is back or deleted.
+/// A title that left the library, or is missing from disk, is counted by its name and has no
+/// item.
 pub async fn most_played(db: &Db, since: Option<i64>) -> Result<(Vec<Ranked>, Vec<Ranked>)> {
     let since = since.unwrap_or(i64::MIN);
     let movies: Vec<Ranked> = sqlx::query_as(
-        "SELECT h.item_id, i.library_id, COALESCE(i.title, h.title) AS title, COUNT(*) AS plays
-         FROM watch_history h LEFT JOIN items i ON i.id = h.item_id
-         WHERE h.kind = 'movie' AND i.missing_since IS NULL AND h.started_at >= ?
+        "SELECT i.id AS item_id, i.library_id, COALESCE(i.title, h.title) AS title,
+             COUNT(*) AS plays
+         FROM watch_history h
+         LEFT JOIN items i ON i.id = h.item_id AND i.missing_since IS NULL
+         WHERE h.kind = 'movie' AND h.started_at >= ?
          GROUP BY h.item_id, CASE WHEN h.item_id IS NULL THEN h.title END
          ORDER BY plays DESC, MAX(h.id) DESC LIMIT ?",
     )
@@ -370,11 +372,11 @@ pub async fn most_played(db: &Db, since: Option<i64>) -> Result<(Vec<Ranked>, Ve
     .fetch_all(db.pool())
     .await?;
     let series: Vec<Ranked> = sqlx::query_as(
-        "SELECT h.series_id AS item_id, s.library_id, COALESCE(s.title, h.series_title) AS title,
+        "SELECT s.id AS item_id, s.library_id, COALESCE(s.title, h.series_title) AS title,
              COUNT(*) AS plays
-         FROM watch_history h LEFT JOIN items s ON s.id = h.series_id
-         WHERE h.kind = 'episode' AND h.series_title IS NOT NULL AND s.missing_since IS NULL
-           AND h.started_at >= ?
+         FROM watch_history h
+         LEFT JOIN items s ON s.id = h.series_id AND s.missing_since IS NULL
+         WHERE h.kind = 'episode' AND h.series_title IS NOT NULL AND h.started_at >= ?
          GROUP BY h.series_id, CASE WHEN h.series_id IS NULL THEN h.series_title END
          ORDER BY plays DESC, MAX(h.id) DESC LIMIT ?",
     )
@@ -708,6 +710,29 @@ mod tests {
         assert_eq!(names(&movies), [("Heat".into(), 2), ("Alien".into(), 1)]);
         assert_eq!(names(&series), [("Dark".into(), 2)]);
         assert_eq!(series[0].item_id, Some(f.series));
+
+        // A title that is missing from disk is counted by name, as one that left is.
+        sqlx::query("UPDATE items SET missing_since = 1 WHERE id IN (?, ?)")
+            .bind(f.alien)
+            .bind(f.series)
+            .execute(f.db.pool())
+            .await
+            .unwrap();
+        let (missing_movies, missing_series) = most_played(&f.db, None).await.unwrap();
+        assert_eq!(names(&missing_movies), names(&movies));
+        assert_eq!(names(&missing_series), names(&series));
+        assert_eq!(
+            (missing_movies[0].item_id, missing_movies[1].item_id),
+            (Some(f.heat), None)
+        );
+        assert_eq!(
+            (missing_series[0].item_id, missing_series[0].library_id),
+            (None, None)
+        );
+        sqlx::query("UPDATE items SET missing_since = NULL")
+            .execute(f.db.pool())
+            .await
+            .unwrap();
 
         // The period counts only later entries: Alien ties Heat, which was watched later.
         let (movies, _) = most_played(&f.db, Some(2)).await.unwrap();

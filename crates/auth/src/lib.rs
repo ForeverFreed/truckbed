@@ -24,7 +24,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;
 use sha2::{Digest, Sha256};
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 use truckbed_db::sessions::{self, NewSession, Session};
 use truckbed_db::users::{self, User};
 use truckbed_db::{Db, DbError, now_ms};
@@ -219,12 +219,24 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool {
 /// Throttles password guessing: at most `max_failures` attempts for a username or from an IP
 /// can fail within `window`; further ones are refused until the window passes. An attempt is
 /// counted when it starts ([`attempt`](Self::attempt)), so attempts made at the same moment
-/// can't all get in under the limit. Usernames are compared trimmed and without case.
+/// can't all get in under the limit: one that the attempts still running could push past the
+/// limit waits for them to end. Usernames are compared trimmed and without case.
 #[derive(Debug)]
 pub struct LoginLimiter {
     max_failures: u32,
     window: Duration,
     state: Mutex<HashMap<String, Window>>,
+    /// Wakes the attempts that wait for a running one to end.
+    ended: Notify,
+}
+
+/// Why an attempt isn't let through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// The limit of failures is reached, for this long.
+    Locked(Duration),
+    /// The limit isn't reached, but would be if the attempts still running all failed.
+    Busy,
 }
 
 /// The attempts counted under one key since `since`.
@@ -274,6 +286,7 @@ impl LoginLimiter {
             max_failures,
             window,
             state: Mutex::new(HashMap::new()),
+            ended: Notify::new(),
         }
     }
 
@@ -288,8 +301,19 @@ impl LoginLimiter {
     }
 
     /// Counts an attempt for `username` from `ip` before anything about it is looked at.
-    /// `Err(retry_after)` if it must be refused; a refused attempt isn't counted.
-    pub fn attempt(&self, username: &str, ip: Option<IpAddr>) -> Result<Attempt<'_>, Duration> {
+    /// `Err(retry_after)` if it must be refused; a refused attempt isn't counted. While the
+    /// attempts still running could reach the limit, this one waits for one of them to end:
+    /// people signing in at the same moment with the right password all get in.
+    pub async fn attempt(
+        &self,
+        username: &str,
+        ip: Option<IpAddr>,
+    ) -> Result<Attempt<'_>, Duration> {
+        self.wait(|| self.try_attempt(username, ip)).await
+    }
+
+    /// [`attempt`](Self::attempt) without the wait.
+    fn try_attempt(&self, username: &str, ip: Option<IpAddr>) -> Result<Attempt<'_>, Refusal> {
         let mut keys = vec![(Self::user_key(username), true)];
         if let Some(ip) = ip {
             keys.push((format!("ip:{ip}"), false));
@@ -300,17 +324,42 @@ impl LoginLimiter {
         })
     }
 
+    /// Tries until the answer isn't [`Refusal::Busy`], once after each attempt that ends.
+    async fn wait<T>(
+        &self,
+        mut attempt: impl FnMut() -> Result<T, Refusal>,
+    ) -> Result<T, Duration> {
+        loop {
+            let ended = self.ended.notified();
+            tokio::pin!(ended);
+            // Listening before the try, so an attempt that ends right after it isn't missed.
+            ended.as_mut().enable();
+            match attempt() {
+                Ok(counted) => return Ok(counted),
+                Err(Refusal::Locked(retry_after)) => return Err(retry_after),
+                Err(Refusal::Busy) => ended.await,
+            }
+        }
+    }
+
     /// Checks every key and counts the attempt under all of them, or under none.
-    fn count(&self, keys: Vec<(String, bool)>) -> Result<Vec<Counted>, Duration> {
+    fn count(&self, keys: Vec<(String, bool)>) -> Result<Vec<Counted>, Refusal> {
         let mut state = self.state.lock().expect("limiter lock");
         let now = Instant::now();
         state.retain(|_, w| now.duration_since(w.since) < self.window);
+        let mut busy = false;
         for (key, _) in &keys {
-            if let Some(w) = state.get(key)
-                && w.failures + w.running >= self.max_failures
-            {
-                return Err(self.window.saturating_sub(now.duration_since(w.since)));
+            if let Some(w) = state.get(key) {
+                if w.failures >= self.max_failures {
+                    return Err(Refusal::Locked(
+                        self.window.saturating_sub(now.duration_since(w.since)),
+                    ));
+                }
+                busy |= w.failures + w.running >= self.max_failures;
             }
+        }
+        if busy {
+            return Err(Refusal::Busy);
         }
         Ok(keys
             .into_iter()
@@ -330,9 +379,19 @@ impl LoginLimiter {
             .collect())
     }
 
+    fn count_name(&self, name: &str) -> Result<Vec<Counted>, Refusal> {
+        self.count(vec![(Self::user_key(name), true)])
+    }
+
     /// Records how an attempt ended under all its keys in one step. `true` when it starts a
     /// lock: one of the keys reached the limit with this failure.
     fn settle(&self, counted: Vec<Counted>, outcome: Outcome) -> bool {
+        let lock_started = self.record(counted, outcome);
+        self.ended.notify_waiters();
+        lock_started
+    }
+
+    fn record(&self, counted: Vec<Counted>, outcome: Outcome) -> bool {
         let mut state = self.state.lock().expect("limiter lock");
         let mut lock_started = false;
         for Counted { key, since, clears } in counted {
@@ -359,10 +418,19 @@ impl LoginLimiter {
 impl Attempt<'_> {
     /// Counts this attempt under one more name, known only after a lookup (an
     /// [`account_key`](LoginLimiter::account_key)). `Err(retry_after)` if that name is at its
-    /// limit; the attempt then stays counted under the others.
-    pub fn count_also(&mut self, name: &str) -> Result<(), Duration> {
-        let key = LoginLimiter::user_key(name);
-        self.counted.extend(self.limiter.count(vec![(key, true)])?);
+    /// limit; the attempt then stays counted under the others. It waits as
+    /// [`attempt`](LoginLimiter::attempt) does.
+    pub async fn count_also(&mut self, name: &str) -> Result<(), Duration> {
+        let limiter = self.limiter;
+        let counted = limiter.wait(|| limiter.count_name(name)).await?;
+        self.counted.extend(counted);
+        Ok(())
+    }
+
+    /// [`count_also`](Self::count_also) without the wait.
+    #[cfg(test)]
+    fn try_count_also(&mut self, name: &str) -> Result<(), Refusal> {
+        self.counted.extend(self.limiter.count_name(name)?);
         Ok(())
     }
 
@@ -477,23 +545,26 @@ mod tests {
     fn limiter_locks_out_after_failures() {
         let limiter = LoginLimiter::new(2, Duration::from_secs(60));
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
-        assert!(!limiter.attempt("bob", Some(ip)).unwrap().failed());
+        assert!(!limiter.try_attempt("bob", Some(ip)).unwrap().failed());
         assert!(
-            limiter.attempt(" BOB ", Some(ip)).unwrap().failed(),
+            limiter.try_attempt(" BOB ", Some(ip)).unwrap().failed(),
             "the failure that starts the lock says so"
         );
         assert!(
-            limiter.attempt("bob", None).is_err(),
+            limiter.try_attempt("bob", None).is_err(),
             "username locked, whatever its case or padding"
         );
-        assert!(limiter.attempt("bob ", None).is_err());
-        let wait = limiter.attempt("carol", Some(ip)).unwrap_err();
-        assert!(wait <= Duration::from_secs(60), "IP locked too: {wait:?}");
+        assert!(limiter.try_attempt("bob ", None).is_err());
+        let refusal = limiter.try_attempt("carol", Some(ip)).unwrap_err();
+        assert!(
+            matches!(refusal, Refusal::Locked(wait) if wait <= Duration::from_secs(60)),
+            "IP locked too: {refusal:?}"
+        );
         // Refused for the address, so it wasn't counted for the name either.
         for _ in 0..2 {
-            let _ = limiter.attempt("carol", None).unwrap().failed();
+            let _ = limiter.try_attempt("carol", None).unwrap().failed();
         }
-        assert!(limiter.attempt("carol", None).is_err());
+        assert!(limiter.try_attempt("carol", None).is_err());
     }
 
     /// Many threads at once get exactly the limit, and one of them starts the lock.
@@ -507,8 +578,8 @@ mod tests {
                 .map(|_| {
                     scope.spawn(|| {
                         start.wait();
-                        let mut attempt = limiter.attempt("bob", None).ok()?;
-                        attempt.count_also(&account).unwrap();
+                        let mut attempt = limiter.try_attempt("bob", None).ok()?;
+                        attempt.try_count_also(&account).unwrap();
                         Some(attempt)
                     })
                 })
@@ -527,7 +598,7 @@ mod tests {
             1,
             "{results:?}"
         );
-        assert!(limiter.attempt("bob", None).is_err());
+        assert!(limiter.try_attempt("bob", None).is_err());
     }
 
     #[test]
@@ -536,46 +607,56 @@ mod tests {
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
         let account = LoginLimiter::account_key(7);
         let fail = || {
-            let mut attempt = limiter.attempt("bob", Some(ip)).unwrap();
-            attempt.count_also(&account).unwrap();
+            let mut attempt = limiter.try_attempt("bob", Some(ip)).unwrap();
+            attempt.try_count_also(&account).unwrap();
             attempt.failed()
         };
         assert!(!fail());
         // Still running while the right one succeeds: it counts when it fails.
-        let running = limiter.attempt("bob", Some(ip)).unwrap();
-        let mut right = limiter.attempt("bob", Some(ip)).unwrap();
-        right.count_also(&account).unwrap();
-        assert!(limiter.attempt("bob", None).is_err(), "three are counted");
+        let running = limiter.try_attempt("bob", Some(ip)).unwrap();
+        let mut right = limiter.try_attempt("bob", Some(ip)).unwrap();
+        right.try_count_also(&account).unwrap();
+        assert_eq!(
+            limiter.try_attempt("bob", None).unwrap_err(),
+            Refusal::Busy,
+            "three are counted"
+        );
         right.succeeded();
         assert!(!running.failed());
         // The name is at one failure (the one still running then), the address at two.
         for _ in 0..2 {
-            assert!(limiter.attempt("bob", None).is_ok());
+            assert!(limiter.try_attempt("bob", None).is_ok());
         }
-        assert!(limiter.attempt("bob", None).is_err(), "dropped ones count");
-        assert!(limiter.attempt("eve", Some(ip)).unwrap().failed());
+        assert!(
+            limiter.try_attempt("bob", None).is_err(),
+            "dropped ones count"
+        );
+        assert!(limiter.try_attempt("eve", Some(ip)).unwrap().failed());
         for _ in 0..3 {
-            assert!(limiter.attempt(&account, None).is_ok(), "account cleared");
+            assert!(
+                limiter.try_attempt(&account, None).is_ok(),
+                "account cleared"
+            );
         }
     }
 
     #[test]
     fn a_withdrawn_attempt_keeps_earlier_failures() {
         let limiter = LoginLimiter::new(2, Duration::from_secs(60));
-        assert!(!limiter.attempt("bob", None).unwrap().failed());
-        limiter.attempt("bob", None).unwrap().withdrawn();
-        assert!(limiter.attempt("bob", None).unwrap().failed());
-        assert!(limiter.attempt("bob", None).is_err());
+        assert!(!limiter.try_attempt("bob", None).unwrap().failed());
+        limiter.try_attempt("bob", None).unwrap().withdrawn();
+        assert!(limiter.try_attempt("bob", None).unwrap().failed());
+        assert!(limiter.try_attempt("bob", None).is_err());
     }
 
     /// An attempt that outlives its window doesn't touch the counts of the next one.
     #[test]
     fn attempts_end_in_the_window_they_started_in() {
         let limiter = LoginLimiter::new(1, Duration::from_millis(1));
-        let old = limiter.attempt("bob", None).unwrap();
+        let old = limiter.try_attempt("bob", None).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         let new = loop {
-            match limiter.attempt("bob", None) {
+            match limiter.try_attempt("bob", None) {
                 Ok(new) => break new,
                 Err(_) => assert!(Instant::now() < deadline, "the window never ended"),
             }
@@ -584,16 +665,89 @@ mod tests {
         assert!(new.failed(), "the new window's own failure locks it");
     }
 
+    /// More people than the limit sign in at the same moment with the right password: the
+    /// ones over the limit wait for the first to end, and nobody is refused.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn right_attempts_beyond_the_limit_wait_their_turn() {
+        let limiter = Arc::new(LoginLimiter::new(2, Duration::from_secs(60)));
+        let ip: IpAddr = "10.0.0.1".parse().unwrap();
+        let account = LoginLimiter::account_key(7);
+        let first = limiter.attempt("bob", Some(ip)).await.unwrap();
+        let second = limiter.attempt("bob", Some(ip)).await.unwrap();
+        {
+            use std::future::Future;
+            let mut third = std::pin::pin!(limiter.attempt("bob", Some(ip)));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(
+                third.as_mut().poll(&mut cx).is_pending(),
+                "it waits while two are running"
+            );
+            limiter.try_attempt("carol", None).unwrap().withdrawn();
+            assert!(
+                third.as_mut().poll(&mut cx).is_pending(),
+                "another name's attempt ending doesn't let it in"
+            );
+        }
+        let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+        let waiting: Vec<_> = (0..6)
+            .map(|_| {
+                let (limiter, account, started) =
+                    (limiter.clone(), account.clone(), started.clone());
+                tokio::spawn(async move {
+                    started.send(()).unwrap();
+                    let mut attempt = limiter.attempt("bob", Some(ip)).await?;
+                    attempt.count_also(&account).await?;
+                    attempt.succeeded();
+                    Ok::<(), Duration>(())
+                })
+            })
+            .collect();
+        for _ in 0..6 {
+            starts.recv().await.unwrap();
+        }
+        first.succeeded();
+        second.succeeded();
+        for task in waiting {
+            assert_eq!(task.await.unwrap(), Ok(()));
+        }
+    }
+
+    /// Wrong attempts beyond the limit wait as well, and are refused once the limit failed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn wrong_attempts_beyond_the_limit_are_refused() {
+        let limiter = Arc::new(LoginLimiter::new(5, Duration::from_secs(60)));
+        let tasks: Vec<_> = (0..32)
+            .map(|_| {
+                let limiter = limiter.clone();
+                tokio::spawn(async move {
+                    let attempt = limiter.attempt("bob", None).await.ok()?;
+                    tokio::task::yield_now().await;
+                    Some(attempt.failed())
+                })
+            })
+            .collect();
+        let mut results = Vec::new();
+        for task in tasks {
+            results.push(task.await.unwrap());
+        }
+        assert_eq!(results.iter().flatten().count(), 5, "{results:?}");
+        assert_eq!(
+            results.iter().flatten().filter(|locks| **locks).count(),
+            1,
+            "{results:?}"
+        );
+    }
+
     /// A name at its limit refuses the attempt there; the others keep counting it.
     #[test]
     fn a_locked_account_still_counts_the_typed_name() {
         let limiter = LoginLimiter::new(1, Duration::from_secs(60));
         let account = LoginLimiter::account_key(7);
-        assert!(limiter.attempt(&account, None).unwrap().failed());
-        let mut attempt = limiter.attempt("bob@example.com", None).unwrap();
-        assert!(attempt.count_also(&account).is_err());
+        assert!(limiter.try_attempt(&account, None).unwrap().failed());
+        let mut attempt = limiter.try_attempt("bob@example.com", None).unwrap();
+        assert!(attempt.try_count_also(&account).is_err());
         assert!(attempt.failed());
-        assert!(limiter.attempt("bob@example.com", None).is_err());
+        assert!(limiter.try_attempt("bob@example.com", None).is_err());
     }
 
     #[tokio::test]

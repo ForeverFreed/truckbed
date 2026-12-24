@@ -48,6 +48,7 @@ pub(crate) async fn check_own_password(
         .accounts
         .code_limiter
         .attempt(&key, None)
+        .await
         .map_err(too_many)?;
     let hash = users::password_hash(&state.db, user_id)
         .await?
@@ -161,6 +162,7 @@ pub async fn totp_confirm(
         .accounts
         .code_limiter
         .attempt(&key, None)
+        .await
         .map_err(too_many)?;
     let Some(totp) = accounts::totp(&state.db, user_id)
         .await?

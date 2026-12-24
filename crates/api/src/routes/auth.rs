@@ -242,10 +242,12 @@ pub async fn login(
 ) -> ApiResult<Response> {
     let ip = client_ip(&state, &headers, peer);
     let login = req.username.trim();
-    // Counted before anything is awaited, so attempts sent together can't all pass.
+    // Counted before anything about it is looked up, so attempts sent together can't all
+    // pass.
     let mut attempt = state
         .limiter
         .attempt(login, ip)
+        .await
         .map_err(|wait| ApiError::too_many_requests(wait.as_secs().max(1)))?;
     let mut found = users::get_for_login(&state.db, login).await?;
     if found.is_none()
@@ -260,11 +262,13 @@ pub async fn login(
     // for the same password. While it's locked every attempt is answered like a wrong
     // password (a 429 would tell which names belong to the same account), and the password
     // isn't looked at.
-    let locked = found.as_ref().is_some_and(|(user, _)| {
-        attempt
+    let locked = match &found {
+        Some((user, _)) => attempt
             .count_also(&LoginLimiter::account_key(user.id))
-            .is_err()
-    });
+            .await
+            .is_err(),
+        None => false,
+    };
     // Verify against a dummy hash for unknown users and locked accounts, so timing doesn't
     // reveal which usernames exist or which are locked.
     let hash = match &found {

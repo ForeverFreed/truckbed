@@ -43,7 +43,11 @@ pub(crate) fn too_many(wait: Duration) -> ApiError {
 
 /// Counts an unauthenticated action that costs something (an account, an email, a code)
 /// against the client's address.
-fn throttle_action(state: &AppState, action: &str, ip: Option<std::net::IpAddr>) -> ApiResult<()> {
+async fn throttle_action(
+    state: &AppState,
+    action: &str,
+    ip: Option<std::net::IpAddr>,
+) -> ApiResult<()> {
     let key = format!(
         "{action}@{}",
         ip.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
@@ -52,6 +56,7 @@ fn throttle_action(state: &AppState, action: &str, ip: Option<std::net::IpAddr>)
         .accounts
         .action_limiter
         .attempt(&key, None)
+        .await
         .map_err(too_many)?
         .failed();
     Ok(())
@@ -189,7 +194,7 @@ pub async fn signup(
             ));
         }
     };
-    throttle_action(&state, "signup", ip)?;
+    throttle_action(&state, "signup", ip).await?;
     check_username(&req.username).map_err(ApiError::bad_request)?;
     check_password_policy(&req.password).map_err(ApiError::bad_request)?;
     let display_name =
@@ -396,7 +401,7 @@ pub async fn request_reset(
         ));
     }
     let ip = client_ip(&state, &headers, peer);
-    throttle_action(&state, "reset", ip)?;
+    throttle_action(&state, "reset", ip).await?;
     let login = req.login.trim();
     let user = match users::get_for_login(&state.db, login).await? {
         Some((user, _)) => Some(user),
@@ -518,6 +523,7 @@ pub async fn mfa_login(
         .accounts
         .code_limiter
         .attempt(&format!("mfa:{user_id}"), None)
+        .await
         .map_err(too_many)?;
     let Some((
         Pending::Mfa {
@@ -683,7 +689,7 @@ pub async fn passkey_start(
             )
         }
         None => {
-            throttle_action(&state, "passkey", client_ip(&state, &headers, peer))?;
+            throttle_action(&state, "passkey", client_ip(&state, &headers, peer)).await?;
             let (mut options, state_) = rp.start_discoverable_authentication().map_err(failed)?;
             // A button press, not the autofill-style conditional prompt.
             options.mediation = None;
@@ -875,7 +881,7 @@ pub async fn quick_connect_start(
     if !state.accounts.policy().quick_connect {
         return Err(quick_connect_disabled());
     }
-    throttle_action(&state, "quick-connect", client_ip(&state, &headers, peer))?;
+    throttle_action(&state, "quick-connect", client_ip(&state, &headers, peer)).await?;
     let code = loop {
         let mut rng = rand::rng();
         let code: String = (0..6)
@@ -1020,6 +1026,7 @@ pub async fn quick_connect_approve(
         .accounts
         .code_limiter
         .attempt(&key, None)
+        .await
         .map_err(too_many)?;
     let code = normalize_code(&req.code);
     let user_id = current.user.id;

@@ -35,9 +35,11 @@ pub struct FoundFile {
 pub struct Walk {
     pub files: Vec<FoundFile>,
     pub errors: Vec<String>,
-    /// The folder isn't one, or reading it failed. (A folder below it that can't be read is
-    /// one of `errors`.)
+    /// The folder isn't one, or reading it failed.
     pub unreadable: bool,
+    /// The folders and files below it that couldn't be read. Whether the files stored under
+    /// them are still there isn't known.
+    pub unread: Vec<PathBuf>,
 }
 
 impl Walk {
@@ -129,6 +131,9 @@ pub fn walk(root: &Path) -> Walk {
             Ok(entry) => entry,
             Err(e) => {
                 walk.unreadable |= is_of_root(&e);
+                // An error while listing a folder doesn't say which one: nothing below the
+                // root is known then.
+                walk.unread.push(e.path().unwrap_or(root).to_path_buf());
                 walk.errors.push(e.to_string());
                 continue;
             }
@@ -147,7 +152,10 @@ pub fn walk(root: &Path) -> Walk {
                         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
                     videos.push((path.to_path_buf(), meta.len(), mtime_ms));
                 }
-                Err(e) => walk.errors.push(format!("{}: {e}", path.display())),
+                Err(e) => {
+                    walk.unread.push(path.to_path_buf());
+                    walk.errors.push(format!("{}: {e}", path.display()));
+                }
             }
         } else if naming::has_extension(path, naming::SUBTITLE_EXTENSIONS)
             && let Some(dir) = path.parent()
@@ -471,7 +479,8 @@ pub struct Found {
     pub seen: HashSet<String>,
     /// The library's folders that could be walked.
     pub available: Vec<PathBuf>,
-    /// The ones that couldn't ([`Walk::available`]).
+    /// The ones that couldn't ([`Walk::available`]), and what couldn't be read below the
+    /// others ([`Walk::unread`]).
     pub unavailable: Vec<PathBuf>,
 }
 
@@ -704,8 +713,8 @@ impl Title {
 /// missing for more than [`MISSING_GRACE_DAYS`], then hides the titles without a file on disk
 /// and deletes the ones without a file row.
 ///
-/// Only files under an available folder are considered: under one that is unreachable (NFS
-/// share down, USB disk unplugged) nothing changes.
+/// Only files the scan looked for and didn't find are considered: under a folder that is
+/// unreachable (NFS share down, USB disk unplugged) or couldn't be read, nothing changes.
 pub async fn mark_missing(
     db: &Db,
     bus: &EventBus,

@@ -976,7 +976,7 @@ export const en = {
     gpu_unavailable: "The graphics card can't be used, so video is converted on the processor (slower).",
     ffmpeg_missing: "ffmpeg wasn't found at {{path}}, so videos that need converting can't play.",
     ffprobe_missing: "ffprobe wasn't found at {{path}}, so new files can't be analyzed.",
-    library_folder_missing: "A folder of {{library}} can't be reached: {{path}}.",
+    library_folder_missing: "A folder of {{library}} can't be reached, or is empty: {{path}}.",
     scan_failures_one: "The last scan of {{library}} couldn't read or look up 1 file.",
     scan_failures_other: "The last scan of {{library}} couldn't read or look up {{count}} files.",
     library_titles_missing_one:

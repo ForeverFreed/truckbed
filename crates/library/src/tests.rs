@@ -324,6 +324,36 @@ async fn a_deleted_file_hides_its_title_until_it_returns() {
     assert_eq!(f.watched(alien).await, state);
 }
 
+/// A folder the scan can't read says nothing about the files in it. Here it is a link to
+/// the folder above it, which a walk refuses to follow.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_that_cannot_be_read_hides_nothing() {
+    let mut f = Fixture::new(LibraryKind::Movies).await;
+    f.add(ALIEN);
+    f.add(BRAZIL);
+    f.scan().await;
+    let (alien, brazil) = (f.item_of(ALIEN).await, f.item_of(BRAZIL).await);
+    let state = f.watch(alien).await;
+
+    let folder = f.path("Alien (1979)");
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::os::unix::fs::symlink(f.dir.path(), &folder).unwrap();
+    let events = f.scan().await;
+    assert_eq!(changes(&events), (vec![], vec![]));
+    assert_eq!(f.missing().await, Vec::<i64>::new());
+    assert!(!f.file_missing(ALIEN).await);
+    assert_eq!(f.listed().await, [alien, brazil]);
+    assert_eq!(f.watched(alien).await, state);
+
+    // Readable again and empty: the scan looked, and the file isn't there.
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    f.scan().await;
+    assert_eq!(f.missing().await, [alien]);
+    assert_eq!(f.watched(alien).await, state);
+}
+
 #[tokio::test]
 async fn a_season_and_a_series_are_missing_when_all_of_them_is() {
     let mut f = Fixture::new(LibraryKind::Shows).await;
