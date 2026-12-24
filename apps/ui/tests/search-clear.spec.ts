@@ -33,15 +33,14 @@ async function catalogPath(page: Page) {
 for (const { where, open, name, param } of [
   { where: "Search", open: () => Promise.resolve("/search"), name: "Search titles", param: "q" },
   { where: "a library's filter", open: catalogPath, name: "Filter Catalog", param: "q" },
-  { where: "the log search", open: () => Promise.resolve("/admin/logs"), name: /search/i, param: "text" },
+  { where: "the log search", open: () => Promise.resolve("/admin/logs"), name: "Search the log", param: "text" },
   { where: "the settings search", open: () => Promise.resolve("/admin"), name: "Search Server", param: "q" },
 ])
   test(`one clear button in ${where}`, async ({ page }, info) => {
     await signIn(page);
     await page.goto(await open(page));
     const main = page.getByRole("main");
-    // The log search shares its page with the settings search.
-    const field = where === "the log search" ? main.getByRole("searchbox").last() : main.getByRole("searchbox", { name });
+    const field = main.getByRole("searchbox", { name });
     const clear = field.locator("xpath=..").getByRole("button", { name: "Clear search" });
     await expect(clear).toHaveCount(0);
     await field.fill("pattern");
