@@ -73,7 +73,7 @@ use routes::{
         (name = "playback", description = "Streaming and watch state"),
         (name = "history", description = "Watch history and statistics"),
         (name = "playlists", description = "Your own playlists (when your role has them)"),
-        (name = "settings", description = "Server settings (the `manage_settings` permission)"),
+        (name = "settings", description = "Server settings (each section needs its settings area)"),
         (name = "plugins", description = "Plugins (the `manage_plugins` permission)"),
     ),
     // Types only referenced from parameters must be listed, or their $refs dangle.

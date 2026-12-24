@@ -25,6 +25,8 @@ mod notifications;
 mod playlists;
 mod plugins;
 mod roles;
+mod settings_areas;
+mod settings_files;
 mod stream_tokens;
 mod themes;
 mod transcoding;

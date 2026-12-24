@@ -13,7 +13,8 @@ type Schemas = components["schemas"];
 export type Role = Schemas["RoleDto"];
 export type LibraryAccess = Schemas["LibraryAccess"];
 /** A role's settings as its form holds them. */
-export type RoleInput = Required<Schemas["CreateRoleRequest"]>;
+export type RoleInput = Required<Omit<Schemas["CreateRoleRequest"], "settingsAreas">> &
+  Pick<Schemas["CreateRoleRequest"], "settingsAreas">;
 
 /** Every role: Admin, the default role, then the others by name. */
 export function useRoles(enabled = true) {

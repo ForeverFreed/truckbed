@@ -6,7 +6,7 @@ use truckbed_core::language::LanguageDefaults;
 use truckbed_core::model::SubtitleMode;
 use truckbed_core::model::{
     BuiltinRole, BuiltinTheme, ColorScheme, ImageKind, ItemKind, LibraryAccess, LibraryKind,
-    Permission, Role, StreamKind,
+    Permission, Role, SettingsArea, StreamKind,
 };
 use truckbed_core::theme::{ThemeChoice, ThemeColors, ThemeId};
 use truckbed_db::items::{
@@ -32,8 +32,12 @@ pub struct UserDto {
     /// The account's role (`GET /roles`).
     pub role_id: i64,
     pub role_name: String,
-    /// What the role lets the account manage. Empty for a role that only watches.
+    /// What the role lets the account manage. `manage_settings` is listed exactly when the
+    /// role holds every settings area: read `settingsAreas` instead. Both lists are empty for
+    /// a role that only watches.
     pub permissions: Vec<Permission>,
+    /// The parts of the server's settings the role lets the account see and change.
+    pub settings_areas: Vec<SettingsArea>,
     /// The role shows file details (size, bitrate, codecs). When `false`, the server leaves
     /// them out of what it sends this account and refuses sorting and filtering by them.
     pub file_details: bool,
@@ -92,6 +96,7 @@ impl From<User> for UserDto {
             role_id: u.role_id,
             role_name: u.role_name,
             permissions: u.permissions.list(),
+            settings_areas: u.permissions.settings.list(),
             file_details: u.file_details,
             playlists: u.playlists,
             library_access: u.library_access,
@@ -136,8 +141,12 @@ pub struct RoleDto {
     /// The role's accounts see file details (size, bitrate, codecs) in the library and on
     /// details pages.
     pub file_details: bool,
-    /// What the role's accounts may manage.
+    /// What the role's accounts may manage. `manage_settings` is listed exactly when the role
+    /// holds every settings area: read `settingsAreas` instead.
     pub permissions: Vec<Permission>,
+    /// The parts of the server's settings the role's accounts may see and change. Always every
+    /// one for the `admin` role, ones added later included.
+    pub settings_areas: Vec<SettingsArea>,
     /// The role's accounts choose their own theme. When `false` they see the server's.
     pub choose_theme: bool,
     /// They may pick any theme, including ones added later.
@@ -167,6 +176,7 @@ impl From<truckbed_db::roles::Role> for RoleDto {
             library_ids: r.library_ids,
             file_details: r.file_details,
             permissions: r.permissions.list(),
+            settings_areas: r.permissions.settings.list(),
             choose_theme: r.themes.choose,
             all_themes: r.themes.all,
             theme_ids: r.themes.ids,
@@ -178,7 +188,8 @@ impl From<truckbed_db::roles::Role> for RoleDto {
     }
 }
 
-/// A new role. A role can only be given permissions the person creating it holds.
+/// A new role. A role can only be given permissions and settings areas the person creating it
+/// holds.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateRoleRequest {
@@ -194,9 +205,13 @@ pub struct CreateRoleRequest {
     /// Show file details (size, bitrate, codecs). Default: true.
     #[serde(default = "default_true")]
     pub file_details: bool,
-    /// Default: none.
+    /// Default: none. `manage_settings` stands for every settings area, and means nothing when
+    /// `settingsAreas` is sent.
     #[serde(default)]
     pub permissions: Vec<Permission>,
+    /// The parts of the server's settings it may see and change. Left out: every one with
+    /// `manage_settings` in `permissions`, none without.
+    pub settings_areas: Option<Vec<SettingsArea>>,
     /// The role's accounts choose their own theme. Default: true.
     #[serde(default = "default_true")]
     pub choose_theme: bool,
@@ -231,8 +246,12 @@ pub struct UpdateRoleRequest {
     /// Replaces the role's library list.
     pub library_ids: Option<Vec<i64>>,
     pub file_details: Option<bool>,
-    /// Replaces the role's permissions.
+    /// Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings
+    /// areas too: `manage_settings` in it gives every area, and without it the role has none.
     pub permissions: Option<Vec<Permission>>,
+    /// Replaces the role's settings areas, whatever `permissions` says about
+    /// `manage_settings`.
+    pub settings_areas: Option<Vec<SettingsArea>>,
     pub choose_theme: Option<bool>,
     pub all_themes: Option<bool>,
     /// Replaces the role's theme list.

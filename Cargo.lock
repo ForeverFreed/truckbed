@@ -4767,6 +4767,7 @@ dependencies = [
  "tracing-subscriber",
  "truckbed-api",
  "truckbed-auth",
+ "truckbed-core",
  "truckbed-db",
  "truckbed-events",
  "truckbed-library",
@@ -4789,6 +4790,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml_edit 0.25.22+spec-1.1.0",
+ "truckbed-core",
 ]
 
 [[package]]

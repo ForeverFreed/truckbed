@@ -30,7 +30,7 @@ use crate::dto::LoginResponse;
 use crate::emails::LinkEmail;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path};
-use crate::state::{AppState, CurrentUser, ManageSettings};
+use crate::state::{AppState, CurrentUser, EmailArea};
 
 /// Quick-connect codes work this long.
 const QUICK_CONNECT_TTL: Duration = Duration::from_secs(10 * 60);
@@ -1100,7 +1100,7 @@ pub struct TestEmailRequest {
     pub to: Option<String>,
 }
 
-/// Sends a test email with the saved email settings. Needs the `manage_settings` permission.
+/// Sends a test email with the saved email settings. Needs the `email` settings area.
 #[utoipa::path(post, path = "/system/email/test", tag = "settings", request_body = TestEmailRequest,
     responses(
         (status = 204, description = "Sent"),
@@ -1112,7 +1112,7 @@ pub struct TestEmailRequest {
     ))]
 pub async fn test_email(
     State(state): State<AppState>,
-    ManageSettings(admin): ManageSettings,
+    EmailArea(admin): EmailArea,
     Json(req): Json<TestEmailRequest>,
 ) -> ApiResult<StatusCode> {
     let to = match req.to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {

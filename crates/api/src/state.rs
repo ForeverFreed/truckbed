@@ -8,7 +8,7 @@ use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use axum::http::{Method, header};
 use truckbed_auth::LoginLimiter;
-use truckbed_core::model::Permission;
+use truckbed_core::model::{Permission, SettingsArea};
 use truckbed_db::Db;
 use truckbed_db::users::User;
 use truckbed_events::EventBus;
@@ -230,38 +230,46 @@ fn allowed_before_mfa_setup(path: &str) -> bool {
         || path == "/me/preferences"
 }
 
+/// Declares an extractor that is [`CurrentUser`] plus a check of what their role holds.
+macro_rules! extractor {
+    ($(#[$meta:meta])* $name:ident, $check:expr) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone)]
+        pub struct $name(pub CurrentUser);
+
+        impl<S> FromRequestParts<S> for $name
+        where
+            S: Send + Sync,
+            AppState: FromRef<S>,
+        {
+            type Rejection = ApiError;
+
+            async fn from_request_parts(
+                parts: &mut Parts,
+                state: &S,
+            ) -> Result<Self, Self::Rejection> {
+                let current = CurrentUser::from_request_parts(parts, state).await?;
+                let check: fn(&User) -> Result<(), ApiError> = $check;
+                check(&current.user)?;
+                Ok(Self(current))
+            }
+        }
+    };
+}
+
 /// Declares an extractor that is [`CurrentUser`] plus one [`Permission`]: 403 `forbidden` for
 /// a signed-in user whose role doesn't hold it.
 macro_rules! permission_extractors {
     ($($(#[$meta:meta])* $name:ident => $permission:ident),+ $(,)?) => {
-        $(
-            $(#[$meta])*
-            #[derive(Debug, Clone)]
-            pub struct $name(pub CurrentUser);
-
-            impl<S> FromRequestParts<S> for $name
-            where
-                S: Send + Sync,
-                AppState: FromRef<S>,
-            {
-                type Rejection = ApiError;
-
-                async fn from_request_parts(
-                    parts: &mut Parts,
-                    state: &S,
-                ) -> Result<Self, Self::Rejection> {
-                    let current = CurrentUser::from_request_parts(parts, state).await?;
-                    require(&current.user, Permission::$permission)?;
-                    Ok(Self(current))
-                }
-            }
-        )+
+        $(extractor!($(#[$meta])* $name, |user| require(user, Permission::$permission));)+
 
         /// The extractor for each permission. A [`Permission`] without one doesn't compile.
         #[cfg(test)]
         fn extractor_of(permission: Permission) -> &'static str {
             match permission {
                 $(Permission::$permission => stringify!($name),)+
+                // It stands for every settings area together, and no route asks for that.
+                Permission::ManageSettings => "one for each area",
             }
         }
     };
@@ -272,11 +280,39 @@ permission_extractors! {
     ManageUsers => ManageUsers,
     /// The signed-in user, who must hold `manage_libraries`.
     ManageLibraries => ManageLibraries,
-    /// The signed-in user, who must hold `manage_settings`.
-    ManageSettings => ManageSettings,
     /// The signed-in user, who must hold `manage_plugins`.
     ManagePlugins => ManagePlugins,
 }
+
+/// Declares an extractor that is [`CurrentUser`] plus one [`SettingsArea`]: 403 `forbidden`
+/// for a signed-in user whose role doesn't hold it. A settings section's area is checked by
+/// `SectionManager` in `routes/settings.rs`.
+macro_rules! area_extractors {
+    ($($(#[$meta:meta])* $name:ident => $area:ident),+ $(,)?) => {
+        $(extractor!($(#[$meta])* $name, |user| require_area(user, SettingsArea::$area));)+
+    };
+}
+
+area_extractors! {
+    /// The signed-in user, who must hold the `server` area.
+    ServerArea => Server,
+    /// The signed-in user, who must hold the `email` area.
+    EmailArea => Email,
+    /// The signed-in user, who must hold the `metrics` area.
+    MetricsArea => Metrics,
+    /// The signed-in user, who must hold the `logs` area.
+    LogsArea => Logs,
+    /// The signed-in user, who must hold the `notifications` area.
+    NotificationsArea => Notifications,
+    /// The signed-in user, who must hold the `appearance` area.
+    AppearanceArea => Appearance,
+}
+
+extractor!(
+    /// The signed-in user, who must hold at least one settings area, whichever it is.
+    AnyArea,
+    require_any_area
+);
 
 /// 403 `forbidden` unless the user's role holds the permission.
 pub fn require(user: &User, permission: Permission) -> Result<(), ApiError> {
@@ -286,6 +322,28 @@ pub fn require(user: &User, permission: Permission) -> Result<(), ApiError> {
         Err(ApiError::forbidden(format!(
             "your role doesn't allow this: it needs the `{permission}` permission"
         )))
+    }
+}
+
+/// 403 `forbidden` unless the user's role holds the settings area.
+pub fn require_area(user: &User, area: SettingsArea) -> Result<(), ApiError> {
+    if user.holds(area) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(format!(
+            "your role doesn't allow this: it needs the `{area}` settings area"
+        )))
+    }
+}
+
+/// 403 `forbidden` unless the user's role holds a settings area.
+pub fn require_any_area(user: &User) -> Result<(), ApiError> {
+    if user.permissions.settings.any() {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(
+            "your role doesn't allow this: it needs at least one settings area",
+        ))
     }
 }
 

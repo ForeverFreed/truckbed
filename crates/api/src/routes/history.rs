@@ -381,8 +381,8 @@ pub async fn user_history(
 }
 
 /// Clears a user's watch history, watched marks and resume positions. Needs the
-/// `manage_users` permission, and every permission the user's role holds. Publishes
-/// `watch_history_cleared`.
+/// `manage_users` permission, and every permission and settings area the user's role holds.
+/// Publishes `watch_history_cleared`.
 #[utoipa::path(delete, path = "/users/{id}/history", tag = "history",
     params(("id" = i64, Path, description = "User id")),
     responses(
@@ -401,8 +401,8 @@ pub async fn clear_user_history(
 }
 
 /// Removes one entry of a user's watch history, and resets that title's watched mark and
-/// resume position for them. Needs the `manage_users` permission, and every permission the
-/// user's role holds.
+/// resume position for them. Needs the `manage_users` permission, and every permission and
+/// settings area the user's role holds.
 #[utoipa::path(delete, path = "/users/{id}/history/{entry}", tag = "history",
     params(
         ("id" = i64, Path, description = "User id"),

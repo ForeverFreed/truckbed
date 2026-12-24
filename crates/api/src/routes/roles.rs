@@ -1,11 +1,14 @@
 //! Roles (the `manage_users` permission): what accounts can see and manage. Every account
-//! has one. Nobody can make, change or hand out a role with a permission they don't hold
-//! themselves.
+//! has one. Nobody can make, change or hand out a role with a permission or a settings area
+//! they don't hold themselves.
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use truckbed_core::events::Event;
-use truckbed_core::model::{BuiltinRole, LibraryAccess, Permissions, Role as LegacyRole};
+use truckbed_core::model::{
+    BuiltinRole, LibraryAccess, Permission, Permissions, Role as LegacyRole, SettingsArea,
+    SettingsAreas,
+};
 use truckbed_core::theme::{ThemeId, ThemePolicy};
 use truckbed_db::roles::{self, NewRole, Role, RoleRef, RoleUpdate};
 
@@ -36,6 +39,16 @@ fn check_library_scope(permissions: Permissions, all_libraries: bool) -> ApiResu
         ));
     }
     Ok(())
+}
+
+/// What a request's `permissions` and `settingsAreas` ask for. `manage_settings` stands for
+/// every area, for clients that don't send the list.
+fn requested(permissions: &[Permission], areas: Option<&[SettingsArea]>) -> Permissions {
+    let mut permissions = Permissions::from_list(permissions);
+    if let Some(areas) = areas {
+        permissions.settings = SettingsAreas::from_list(areas);
+    }
+    permissions
 }
 
 /// The most remote playbacks a role can allow per account.
@@ -119,7 +132,7 @@ pub async fn list_roles(
         (status = 201, body = RoleDto),
         (status = 400, description = "A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "It has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "It has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn create_role(
@@ -127,7 +140,7 @@ pub async fn create_role(
     ManageUsers(actor): ManageUsers,
     Json(req): Json<CreateRoleRequest>,
 ) -> ApiResult<(StatusCode, Json<RoleDto>)> {
-    let permissions = Permissions::from_list(&req.permissions);
+    let permissions = requested(&req.permissions, req.settings_areas.as_deref());
     check_library_scope(permissions, req.all_libraries)?;
     let id = roles::create(
         &state.db,
@@ -166,7 +179,7 @@ pub async fn create_role(
         (status = 200, body = RoleDto),
         (status = 400, description = "A bad name, a library or theme that doesn't exist, a language that is no language code, or more than 100 remote streams", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "It has, or would get, a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "It has, or would get, a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "The name is taken, or the built-in Admin role would change in more than its name", body = truckbed_core::ApiErrorBody),
     ))]
@@ -184,10 +197,14 @@ pub async fn update_role(
         Some(name) => Some(role_name(&name)?).filter(|n| *n != existing.name),
         None => None,
     };
+    let areas = req.settings_areas.as_deref();
     let permissions = req
         .permissions
-        .map(|list| Permissions::from_list(&list))
+        .map(|list| requested(&list, areas))
         .filter(|p| *p != existing.permissions);
+    let settings_areas = areas
+        .map(SettingsAreas::from_list)
+        .filter(|a| *a != existing.permissions.settings);
     let all_libraries = req.all_libraries.filter(|a| *a != existing.all_libraries);
     let library_ids = req.library_ids.filter(|ids| {
         let mut ids = ids.clone();
@@ -221,7 +238,7 @@ pub async fn update_role(
         library_ids,
         file_details: req.file_details.filter(|f| *f != existing.file_details),
         permissions,
-        settings_areas: None,
+        settings_areas,
         themes: Some(themes).filter(|t| *t != existing.themes),
         languages,
         playlists: req.playlists.filter(|p| *p != existing.playlists),
@@ -249,7 +266,7 @@ pub async fn update_role(
     responses(
         (status = 204, description = "Deleted"),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "It has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "It has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 409, description = "A built-in role, or accounts or invites still use it", body = truckbed_core::ApiErrorBody),
     ))]

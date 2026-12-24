@@ -30,6 +30,9 @@
 //!   against [`DOCS_BASE`];
 //! * `x-env` (added automatically): the environment variable that overrides it.
 //!
+//! A section carries `x-category` too, and `x-area`: the [`SettingsArea`] a role needs to see
+//! and change it ([`SettingsSection::AREA`]).
+//!
 //! The first doc paragraph is the description shown under the field, so keep it to one
 //! plain-language sentence; line breaks inside a paragraph are joined.
 //!
@@ -48,6 +51,7 @@ use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use truckbed_core::model::SettingsArea;
 
 /// Prefix of environment variables that override settings: `TRUCKBED__SERVER__BIND`.
 pub const ENV_PREFIX: &str = "TRUCKBED__";
@@ -69,6 +73,8 @@ pub trait SettingsSection:
     const KEY: &'static str;
     /// Heading shown in the dashboard.
     const TITLE: &'static str;
+    /// Who may see and change the section: roles that hold this area.
+    const AREA: SettingsArea;
     /// Dashboard page of the section's settings; fields can override it with `x-category`.
     const CATEGORY: &'static str = "general";
 
@@ -131,6 +137,10 @@ pub enum SettingsError {
     Io(#[from] std::io::Error),
 }
 
+/// Checks a reserved table (`[plugin.<id>]`), given its id and the values it would have; the
+/// error says what is wrong.
+pub type TableCheck<'a> = &'a dyn Fn(&str, &Map<String, Value>) -> Result<(), String>;
+
 /// A section's validated values and the warnings loading it gave.
 type Extract = fn(&Figment) -> Result<(Value, Vec<String>), SettingsError>;
 type Upgrade = fn(&mut Map<String, Value>) -> Vec<String>;
@@ -139,6 +149,7 @@ type CheckSave = fn(&Value, &Map<String, Value>) -> Result<(), SettingsError>;
 
 struct Entry {
     title: &'static str,
+    area: SettingsArea,
     schema: Value,
     default: Value,
     extract: Extract,
@@ -263,6 +274,7 @@ impl SettingsRegistry {
             S::KEY,
             Entry {
                 title: S::TITLE,
+                area: S::AREA,
                 schema: section_schema::<S>(),
                 default,
                 extract: extract_section::<S>,
@@ -289,6 +301,11 @@ impl SettingsRegistry {
     /// Keys of all registered sections, sorted.
     pub fn keys(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.sections.keys().copied()
+    }
+
+    /// The area a section is in; `None` for a key that is no section.
+    pub fn area(&self, key: &str) -> Option<SettingsArea> {
+        self.sections.get(key).map(|entry| entry.area)
     }
 
     /// Defaults < config file (if it exists) < environment.
@@ -413,6 +430,26 @@ impl SettingsRegistry {
         config_file: &Path,
         sections: &BTreeMap<String, Map<String, Value>>,
     ) -> Result<Loaded, SettingsError> {
+        // A reserved table has an owner that checks it: see `save_table` and `import`.
+        if let Some(key) = sections.keys().find(|k| self.reserved.contains(k.as_str())) {
+            return Err(SettingsError::UnknownSection(key.clone()));
+        }
+        self.import(config_file, sections, &|_, _| false, &|_, _| Ok(()))
+    }
+
+    /// Saves several sections at once, and the reserved tables (`[plugin.<id>]`) among them,
+    /// as [`read_import`](Self::read_import) reads them from a file. All of it is validated
+    /// first, so a bad value changes nothing. The reserved tables are checked by their owner:
+    /// `secret(id, field)` says which fields are secret (one that is [`MASK`] keeps its
+    /// value), and `check(id, table)` sees the table the result gives, with environment
+    /// variables on top.
+    pub fn import(
+        &self,
+        config_file: &Path,
+        sections: &BTreeMap<String, Map<String, Value>>,
+        secret: &dyn Fn(&str, &str) -> bool,
+        check: TableCheck<'_>,
+    ) -> Result<Loaded, SettingsError> {
         let old_text = read_or_empty(config_file)?;
         let mut new_text = old_text.clone();
         for (key, values) in sections {
@@ -423,7 +460,8 @@ impl SettingsRegistry {
                             "[{key}.{name}] is not a table"
                         )));
                     };
-                    new_text = write_table(&new_text, &[key, name], table, |_| false)?;
+                    new_text =
+                        write_table(&new_text, &[key, name], table, |field| secret(name, field))?;
                 }
                 continue;
             }
@@ -475,6 +513,19 @@ impl SettingsRegistry {
                 loaded.settings.section(key),
             ) {
                 (entry.check_save)(values, fields)?;
+            }
+        }
+        for (root, tables) in sections {
+            if !self.reserved.contains(root.as_str()) {
+                continue;
+            }
+            for name in tables.keys() {
+                check(name, &self.reserved_table(&new_text, root, name)?).map_err(|message| {
+                    SettingsError::InvalidTable {
+                        table: format!("{root}.{name}"),
+                        message,
+                    }
+                })?;
             }
         }
         if let Some(dir) = config_file.parent() {
@@ -548,11 +599,12 @@ impl SettingsRegistry {
     /// still apply after an import), and so do settings that come from environment variables
     /// (they belong to the deployment) and secrets (so an export is safe to share).
     ///
-    /// `[plugin.<id>]` tables are exported too, without the fields `secret(id, field)` says
-    /// are secret.
-    pub fn export_toml(
+    /// Only the sections `include` takes are in it. `[plugin.<id>]` tables are exported too,
+    /// without the fields `secret(id, field)` says are secret.
+    pub fn export(
         &self,
         config_file: &Path,
+        include: &dyn Fn(&str) -> bool,
         secret: &dyn Fn(&str, &str) -> bool,
     ) -> Result<String, SettingsError> {
         let text = read_or_empty(config_file)?;
@@ -562,6 +614,9 @@ impl SettingsRegistry {
         let env = self.env_overrides();
         let mut doc = toml_edit::DocumentMut::new();
         for (key, entry) in &self.sections {
+            if !include(key) {
+                continue;
+            }
             let Some(Value::Object(values)) = file.get(key) else {
                 continue;
             };
@@ -608,11 +663,14 @@ impl SettingsRegistry {
         Ok(doc.to_string())
     }
 
-    /// Applies an exported `truckbed.toml` (see [`export_toml`](Self::export_toml)): every
-    /// value in it is saved, the rest of the config file is kept. Validated as a whole first.
-    /// Settings that environment variables set here are skipped: the file would never apply
-    /// them, and they may describe another machine (its listen address, its folders).
-    pub fn import_toml(&self, config_file: &Path, text: &str) -> Result<Loaded, SettingsError> {
+    /// Reads an exported `truckbed.toml` (see [`export`](Self::export)) for
+    /// [`import`](Self::import): each section in it with its values. Settings that environment
+    /// variables set here are left out: the file would never apply them, and they may describe
+    /// another machine (its listen address, its folders).
+    pub fn read_import(
+        &self,
+        text: &str,
+    ) -> Result<BTreeMap<String, Map<String, Value>>, SettingsError> {
         let parsed: Value = Figment::from(Toml::string(text))
             .extract()
             .map_err(not_toml)?;
@@ -636,7 +694,7 @@ impl SettingsRegistry {
                 sections.insert(key, values);
             }
         }
-        self.save_sections(config_file, &sections)
+        Ok(sections)
     }
 
     /// `[root.name]` as saved (config file, then environment variables), not validated.
@@ -646,8 +704,22 @@ impl SettingsRegistry {
         root: &str,
         name: &str,
     ) -> Result<Map<String, Value>, SettingsError> {
-        let all: Value = self
-            .layered(config_file)
+        let text = match config_file {
+            Some(path) => read_or_empty(path)?,
+            None => String::new(),
+        };
+        self.reserved_table(&text, root, name)
+    }
+
+    /// `[root.name]` as the config file's `text` gives it, with environment variables on top.
+    fn reserved_table(
+        &self,
+        text: &str,
+        root: &str,
+        name: &str,
+    ) -> Result<Map<String, Value>, SettingsError> {
+        let all: Value = Figment::from(Toml::string(text))
+            .merge(Environment(&self.sections))
             .extract()
             .map_err(|e| load_error(root, |_| true, e))?;
         Ok(all
@@ -680,16 +752,7 @@ impl SettingsRegistry {
             values,
             |field| secrets.iter().any(|s| s == field),
         )?;
-        let all: Value = Figment::from(Toml::string(&new_text))
-            .merge(Environment(&self.sections))
-            .extract()
-            .map_err(|e| load_error(root, |_| true, e))?;
-        let table = all
-            .get(root)
-            .and_then(|t| t.get(name))
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let table = self.reserved_table(&new_text, root, name)?;
         check(&table).map_err(|message| SettingsError::InvalidTable {
             table: format!("{root}.{name}"),
             message,
@@ -1044,6 +1107,7 @@ fn section_schema<S: SettingsSection>() -> Value {
         obj.remove("$schema");
         obj.remove("title");
         obj.insert("x-category".into(), Value::String(S::CATEGORY.into()));
+        obj.insert("x-area".into(), Value::String(S::AREA.as_str().into()));
         if let Some(Value::Object(props)) = obj.get_mut("properties") {
             for (field, prop) in props.iter_mut() {
                 if let Value::Object(prop) = prop {
@@ -1185,6 +1249,22 @@ mod tests {
     use figment::Jail;
     use serde::Deserialize;
 
+    /// A whole file out and in again, as an admin does it.
+    impl SettingsRegistry {
+        fn export_toml(
+            &self,
+            config_file: &Path,
+            secret: &dyn Fn(&str, &str) -> bool,
+        ) -> Result<String, SettingsError> {
+            self.export(config_file, &|_| true, secret)
+        }
+
+        fn import_toml(&self, config_file: &Path, text: &str) -> Result<Loaded, SettingsError> {
+            let sections = self.read_import(text)?;
+            self.import(config_file, &sections, &|_, _| false, &|_, _| Ok(()))
+        }
+    }
+
     #[test]
     fn table_diffs_skip_equal_fields_and_mask_secrets() {
         let table = |v: Value| v.as_object().unwrap().clone();
@@ -1230,6 +1310,7 @@ mod tests {
     impl SettingsSection for Demo {
         const KEY: &'static str = "demo";
         const TITLE: &'static str = "Demo";
+        const AREA: SettingsArea = SettingsArea::Server;
 
         fn validate(&self) -> Result<(), String> {
             if self.port == 0 {
@@ -1355,6 +1436,7 @@ mod tests {
     impl SettingsSection for Split {
         const KEY: &'static str = "split";
         const TITLE: &'static str = "Split";
+        const AREA: SettingsArea = SettingsArea::Server;
         const RETIRED: &'static [&'static str] = &["both"];
 
         fn upgrade(values: &mut Map<String, Value>) -> Vec<String> {
@@ -1640,6 +1722,7 @@ mod tests {
     impl SettingsSection for Extras {
         const KEY: &'static str = "extras";
         const TITLE: &'static str = "Extras";
+        const AREA: SettingsArea = SettingsArea::Transcoding;
         const CATEGORY: &'static str = "transcoding";
     }
 
@@ -1780,6 +1863,10 @@ mod tests {
         let schema = both().json_schema();
         let extras = &schema["properties"]["extras"];
         assert_eq!(extras["x-category"], "transcoding");
+        assert_eq!(extras["x-area"], "transcoding");
+        assert_eq!(schema["properties"]["demo"]["x-area"], "server");
+        assert_eq!(both().area("demo"), Some(SettingsArea::Server));
+        assert_eq!(both().area("nope"), None);
         let speed = &extras["properties"]["speed"];
         assert_eq!(speed["x-category"], "transcoding", "inherited");
         assert_eq!(speed["x-advanced"], true);
@@ -1990,6 +2077,34 @@ mod tests {
                 written.contains("mode = \"fast\"") && !written.contains("url"),
                 "{written}"
             );
+
+            // An import's tables are checked by their owner too: a refusal keeps the whole
+            // file as it was, and a masked secret keeps its value.
+            let before = std::fs::read_to_string(&path).unwrap();
+            let secret = |name: &str, field: &str| name == "hook" && field == "token";
+            let check = |name: &str, table: &Map<String, Value>| {
+                assert_eq!((name, &table["url"]), ("hook", &json!("https://env")));
+                let refused = table.get("count") == Some(&json!(99));
+                (!refused).then_some(()).ok_or("too many".to_owned())
+            };
+            let import = |text: &str| {
+                let sections = reg.read_import(text).unwrap();
+                reg.import(&path, &sections, &secret, &check)
+            };
+            let err = import("[demo]\nport = 9400\n[plugin.hook]\ncount = 99\n").unwrap_err();
+            assert!(err.to_string().contains("[plugin.hook]: too many"), "{err}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+            import("[plugin.hook]\ncount = 3\ntoken = \"********\"\n").unwrap();
+            let table = reg.table(Some(&path), "plugin", "hook").unwrap();
+            assert_eq!(table["token"], "t0p");
+            assert_eq!(table["count"], 3);
+            // A save of sections doesn't take them: nothing would check them.
+            let mut sections = BTreeMap::new();
+            sections.insert("plugin".to_owned(), set(json!({"hook": {"count": 99}})));
+            assert!(matches!(
+                reg.save_sections(&path, &sections),
+                Err(SettingsError::UnknownSection(_))
+            ));
             Ok(())
         });
     }

@@ -500,13 +500,13 @@ pub async fn delete_passkey(
 
 /// Removes a user's authenticator app, recovery codes and passkeys, for someone who lost
 /// their phone. They sign in with just their password again. Needs the `manage_users`
-/// permission, and every permission the user's role holds.
+/// permission, and every permission and settings area the user's role holds.
 #[utoipa::path(delete, path = "/users/{id}/mfa", tag = "users",
     params(("id" = i64, Path, description = "User id")),
     responses(
         (status = 204, description = "Reset"),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, description = "The account's role has a permission you don't hold", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The account's role has a permission or settings area you don't hold", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn reset_user_mfa(

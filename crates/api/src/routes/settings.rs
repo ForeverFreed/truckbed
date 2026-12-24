@@ -1,41 +1,53 @@
-//! Viewing and changing server settings (the `manage_settings` permission). The dashboard renders its forms from the
-//! JSON Schema returned here, so new settings need no UI work. Every change is recorded in
-//! the settings audit log; saves carry the section's version so two admins can't silently
-//! overwrite each other.
+//! Viewing and changing server settings. Each section is in a settings area
+//! ([`SettingsRegistry::area`]), and an account sees and changes the sections of the areas its
+//! role holds. The dashboard renders its forms from the JSON Schema returned here, so new
+//! settings need no UI work. Every change is recorded in the settings audit log; saves carry
+//! the section's version so two admins can't silently overwrite each other.
 
 use std::collections::BTreeMap;
 
-use axum::extract::State;
+use axum::extract::{FromRef, FromRequestParts, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::{IntoParams, ToSchema};
 
+use truckbed_core::model::{Permission, SettingsAreas};
 use truckbed_db::audit::AuditAction;
+use truckbed_db::users::User;
+use truckbed_settings::{SettingChange, SettingsRegistry};
 
+use super::plugins;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Json, Path, Query};
-use crate::state::{AppState, CurrentUser, ManageSettings, SettingsAdmin};
+use crate::state::{
+    AnyArea, AppState, CurrentUser, ServerArea, SettingsAdmin, require, require_any_area,
+    require_area,
+};
 
+/// The settings the caller may see and change: `schema`, `values`, `versions` and
+/// `envOverrides` hold the sections of the settings areas their role holds.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
-    /// JSON Schema of every section: titles, help text (`title`, `description`), defaults,
-    /// types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,
-    /// `x-category`, `x-docs` and `x-env`.
+    /// JSON Schema of the caller's sections: titles, help text (`title`, `description`),
+    /// defaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,
+    /// `x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings area it is in.
     #[schema(value_type = Object)]
     pub schema: Value,
     /// Saved values (config file and environment), by section. Secrets read `"********"`.
     #[schema(value_type = Object)]
     pub values: Value,
     /// `section.key` of settings set by environment variables: they can't be changed here.
+    /// Those of plugins (`plugin.<id>.key`) are for accounts with `manage_plugins`.
     pub env_overrides: Vec<String>,
-    /// Saved values differ from the ones the server is running with.
+    /// Saved values differ from the ones the server is running with, in any section.
     pub restart_required: bool,
     /// Version of each section's saved values. Send it as `If-Match` when saving.
     pub versions: BTreeMap<String, String>,
-    /// `POST /system/restart` works on this server.
+    /// `POST /system/restart` works on this server, for accounts with the `server` area.
     pub can_restart: bool,
     /// A setting marked `x-rescan` changed since every library's metadata was last
     /// refreshed: titles already in the libraries still show the old details. Cleared by
@@ -85,6 +97,60 @@ pub struct ImportSettingsRequest {
     pub toml: String,
 }
 
+/// What one caller sees of the settings: the sections of the areas their role holds, and the
+/// plugins' tables when they manage plugins.
+#[derive(Clone, Copy)]
+struct Scope {
+    areas: SettingsAreas,
+    plugins: bool,
+}
+
+impl Scope {
+    fn of(user: &User) -> Self {
+        Self {
+            areas: user.permissions.settings,
+            plugins: user.can(Permission::ManagePlugins),
+        }
+    }
+
+    /// `section` is a section's key, or `plugin.<id>`. One this server doesn't know (from a
+    /// later or an earlier version) is in no area, so only holders of all of them see it.
+    fn sees(self, registry: &SettingsRegistry, section: &str) -> bool {
+        match registry.area(section) {
+            Some(area) => self.areas.has(area),
+            None if section.split('.').next() == Some(plugins::TABLE) => self.plugins,
+            None => self.areas == SettingsAreas::ALL,
+        }
+    }
+}
+
+/// The signed-in user and the `{section}` of the path, whose settings area they must hold. A
+/// section there isn't has no area, and the handler says so (404) to holders of any.
+#[derive(Debug)]
+pub struct SectionManager {
+    user: CurrentUser,
+    section: String,
+}
+
+impl<S> FromRequestParts<S> for SectionManager
+where
+    S: Send + Sync,
+    AppState: FromRef<S>,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let user = CurrentUser::from_request_parts(parts, state).await?;
+        let Path(section) = Path::<String>::from_request_parts(parts, state).await?;
+        let settings = &AppState::from_ref(state).settings;
+        match settings.as_ref().and_then(|s| s.registry.area(&section)) {
+            Some(area) => require_area(&user.user, area)?,
+            None => require_any_area(&user.user)?,
+        }
+        Ok(Self { user, section })
+    }
+}
+
 fn admin(state: &AppState) -> ApiResult<&SettingsAdmin> {
     state.settings.as_ref().ok_or_else(|| {
         ApiError::new(
@@ -99,16 +165,32 @@ async fn view(
     state: &AppState,
     s: &SettingsAdmin,
     saved: &truckbed_settings::Settings,
+    scope: Scope,
 ) -> ApiResult<SettingsView> {
-    let values = saved.to_json();
+    let sees = |section: &str| scope.sees(&s.registry, section);
+    let mut values = saved.to_json();
     let metadata_refresh_suggested =
         truckbed_db::meta::flag(&state.db, truckbed_db::meta::METADATA_REFRESH_SUGGESTED).await?;
+    let restart_required = s.registry.restart_pending(&values, &s.running);
+    let mut schema = s.registry.json_schema();
+    for sections in [Some(&mut values), schema.get_mut("properties")] {
+        if let Some(Value::Object(sections)) = sections {
+            sections.retain(|section, _| sees(section));
+        }
+    }
+    let mut versions = s.registry.versions(saved);
+    versions.retain(|section, _| sees(section));
+    let mut env_overrides = s.registry.env_overrides();
+    env_overrides.retain(|key| {
+        key.rsplit_once('.')
+            .is_some_and(|(section, _)| sees(section))
+    });
     Ok(SettingsView {
-        schema: s.registry.json_schema(),
-        restart_required: s.registry.restart_pending(&values, &s.running),
+        schema,
+        restart_required,
         values: s.registry.redact(values),
-        env_overrides: s.registry.env_overrides(),
-        versions: s.registry.versions(saved),
+        env_overrides,
+        versions,
         can_restart: state.lifecycle.can_restart,
         metadata_refresh_suggested,
     })
@@ -213,20 +295,18 @@ pub(crate) async fn record_changes(
     Ok(())
 }
 
-/// Records what changed between `before` and `after`, if anything did, and notes when
-/// existing titles need a metadata refresh to show the change.
+/// Records `changes`, if there are any, and notes when existing titles need a metadata
+/// refresh to show them.
 async fn audit(
     state: &AppState,
     s: &SettingsAdmin,
     user: &CurrentUser,
     action: AuditAction,
-    before: &truckbed_settings::Settings,
-    after: &truckbed_settings::Settings,
+    changes: &[SettingChange],
 ) -> ApiResult<()> {
-    let changes = s.registry.diff(before, after);
-    record_changes(state, user, action, &changes).await?;
+    record_changes(state, user, action, changes).await?;
     if !changes.is_empty()
-        && s.registry.needs_metadata_refresh(&changes)
+        && s.registry.needs_metadata_refresh(changes)
         && !truckbed_db::libraries::list(&state.db).await?.is_empty()
     {
         truckbed_db::meta::set(
@@ -239,27 +319,29 @@ async fn audit(
     Ok(())
 }
 
-/// Every setting: schema, saved values and what's set by environment variables.
+/// The settings of the caller's areas: schema, saved values and what's set by environment
+/// variables. Needs a settings area, whichever it is.
 #[utoipa::path(get, path = "/settings", tag = "settings",
     responses(
         (status = 200, body = SettingsView),
         (status = 400, description = "`invalid_settings`: the config file can't be read", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "Your role has no settings area", body = truckbed_core::ApiErrorBody),
         (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn get_settings(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    AnyArea(user): AnyArea,
 ) -> ApiResult<Json<SettingsView>> {
     let s = admin(&state)?;
     let saved = load_saved(s).await?;
-    Ok(Json(view(&state, s, &saved).await?))
+    Ok(Json(view(&state, s, &saved, Scope::of(&user.user)).await?))
 }
 
 /// Changes settings of one section and saves them to the config file. Fields set to `null`
 /// go back to their defaults; fields not sent are unchanged. Values are validated first.
-/// Settings marked `x-restart` apply after a restart.
+/// Settings marked `x-restart` apply after a restart. Needs the section's settings area
+/// (`x-area` in its schema).
 ///
 /// Send the section's version from `GET /settings` as `If-Match`: if someone else saved the
 /// section since, nothing is written and the answer is 412 `settings_changed`.
@@ -273,15 +355,14 @@ pub async fn get_settings(
         (status = 200, body = SettingsView),
         (status = 400, description = "Invalid value", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "Your role doesn't have the section's settings area", body = truckbed_core::ApiErrorBody),
         (status = 404, body = truckbed_core::ApiErrorBody),
         (status = 412, description = "Changed by someone else since it was loaded", body = truckbed_core::ApiErrorBody),
         (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn put_section(
     State(state): State<AppState>,
-    ManageSettings(user): ManageSettings,
-    Path(section): Path<String>,
+    SectionManager { user, section }: SectionManager,
     headers: HeaderMap,
     Json(values): Json<Map<String, Value>>,
 ) -> ApiResult<Json<SettingsView>> {
@@ -304,76 +385,104 @@ pub async fn put_section(
             .map_err(ApiError::internal)?
             .map_err(invalid)?;
     apply_live(&state, s, &saved.settings);
-    audit(
-        &state,
-        s,
-        &user,
-        AuditAction::Save,
-        &before,
-        &saved.settings,
-    )
-    .await?;
-    Ok(Json(view(&state, s, &saved.settings).await?))
+    let changes = s.registry.diff(&before, &saved.settings);
+    audit(&state, s, &user, AuditAction::Save, &changes).await?;
+    let scope = Scope::of(&user.user);
+    Ok(Json(view(&state, s, &saved.settings, scope).await?))
 }
 
-/// Recent changes to the server settings, newest first: who changed what, and when.
+/// Recent changes to the server settings, newest first: who changed what, and when. Needs a
+/// settings area, whichever it is, and holds the changes to the sections of the caller's areas;
+/// those to plugins' settings are for accounts with `manage_plugins`.
 #[utoipa::path(get, path = "/settings/audit", tag = "settings", params(AuditParams),
     responses(
         (status = 200, body = [SettingsAuditEntry]),
         (status = 400, body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "Your role has no settings area", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn audit_log(
     State(state): State<AppState>,
-    _manager: ManageSettings,
+    AnyArea(user): AnyArea,
     Query(params): Query<AuditParams>,
 ) -> ApiResult<Json<Vec<SettingsAuditEntry>>> {
-    let limit = params.limit.unwrap_or(50).clamp(1, 200);
-    let entries = truckbed_db::audit::list(&state.db, limit, params.before).await?;
-    Ok(Json(
-        entries
-            .into_iter()
-            .map(|e| SettingsAuditEntry {
+    /// Entries read from the database at a time.
+    const BATCH: usize = 200;
+    let s = admin(&state)?;
+    let scope = Scope::of(&user.user);
+    let limit = params.limit.unwrap_or(50).clamp(1, BATCH as i64) as usize;
+    let (mut entries, mut before) = (Vec::new(), params.before);
+    // An entry without a change the caller sees isn't theirs to see, so older ones are read
+    // until the page is full.
+    loop {
+        let batch = truckbed_db::audit::list(&state.db, BATCH as i64, before).await?;
+        let more = batch.len() == BATCH;
+        before = batch.last().map(|e| e.id);
+        for e in batch {
+            let mut changes: Vec<SettingChangeDto> =
+                serde_json::from_str(&e.changes).unwrap_or_default();
+            changes.retain(|c| scope.sees(&s.registry, &c.section));
+            if changes.is_empty() {
+                continue;
+            }
+            entries.push(SettingsAuditEntry {
                 id: e.id,
                 at: e.at,
                 user_id: e.user_id,
                 username: e.username,
                 action: e.action.as_str().to_owned(),
-                changes: serde_json::from_str(&e.changes).unwrap_or_default(),
-            })
-            .collect(),
-    ))
+                changes,
+            });
+            if entries.len() == limit {
+                return Ok(Json(entries));
+            }
+        }
+        if !more {
+            return Ok(Json(entries));
+        }
+    }
 }
 
 /// The config file's settings as a `truckbed.toml`, for backups: only settings changed from
 /// their defaults. Secrets (API keys, passwords) and settings from environment variables are
-/// left out.
+/// left out. Needs a settings area, whichever it is, and holds the sections of the caller's
+/// areas; plugins' settings are in it for accounts with `manage_plugins`.
 #[utoipa::path(get, path = "/settings/export", tag = "settings",
     responses(
         (status = 200, description = "truckbed-settings.toml", content_type = "application/toml"),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "Your role has no settings area", body = truckbed_core::ApiErrorBody),
         (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
     ))]
-pub async fn export(
-    State(state): State<AppState>,
-    _manager: ManageSettings,
-) -> ApiResult<Response> {
+pub async fn export(State(state): State<AppState>, AnyArea(user): AnyArea) -> ApiResult<Response> {
     let s = admin(&state)?;
+    let scope = Scope::of(&user.user);
+    let part = if scope.areas == SettingsAreas::ALL && scope.plugins {
+        ""
+    } else {
+        "# Only the settings your role lets you manage are included.\n"
+    };
     let header_text = format!(
         "# TruckBed settings, exported from \"{}\" ({}).\n# Only settings changed from their \
-         defaults. Secrets and settings from environment variables are not included.\n\n",
+         defaults. Secrets and settings from environment variables are not included.\n{part}\n",
         state.server_name,
         truckbed_core::SERVER_VERSION
     );
     let registry = s.registry.clone();
     let path = s.config_file.clone();
-    let secret = super::plugins::export_secret(&state);
-    let text = tokio::task::spawn_blocking(move || registry.export_toml(&path, &secret))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let plugin_secret = plugins::export_secret(&state);
+    let text = tokio::task::spawn_blocking(move || {
+        registry.export(
+            &path,
+            &|section| scope.sees(&registry, section),
+            // A table without a field that may be shown is left out.
+            &|id, field| !scope.plugins || plugin_secret(id, field),
+        )
+    })
+    .await
+    .map_err(ApiError::internal)?
+    .map_err(|e| ApiError::internal(e.to_string()))?;
     let body = header_text + &text;
     Ok((
         [
@@ -388,50 +497,79 @@ pub async fn export(
         .into_response())
 }
 
+/// Refuses a file with anything the caller couldn't save on its own page: 403 for a section
+/// outside their areas, and for plugins' tables without `manage_plugins`.
+fn check_import(
+    s: &SettingsAdmin,
+    user: &User,
+    file: &BTreeMap<String, Map<String, Value>>,
+) -> ApiResult<()> {
+    for section in file.keys() {
+        let allowed = match s.registry.area(section) {
+            Some(area) => require_area(user, area),
+            None if section == plugins::TABLE => require(user, Permission::ManagePlugins),
+            // Refused as unknown when the file is saved.
+            None => Ok(()),
+        };
+        allowed.map_err(|e| ApiError::forbidden(format!("[{section}]: {}", e.message())))?;
+    }
+    Ok(())
+}
+
 /// Applies an exported settings file: every value in it is saved; settings it doesn't
 /// mention are kept. The whole file is validated first, so a bad value changes nothing.
+///
+/// Needs a settings area, and the area of every section in the file: one with any other
+/// section is refused whole, with 403 and a message naming the section. `[plugin.<id>]` tables
+/// need `manage_plugins` and are checked like `PUT /plugins/{id}/settings`.
 #[utoipa::path(post, path = "/settings/import", tag = "settings", request_body = ImportSettingsRequest,
     responses(
         (status = 200, body = SettingsView),
         (status = 400, description = "Not a valid settings file", body = truckbed_core::ApiErrorBody),
         (status = 401, body = truckbed_core::ApiErrorBody),
-        (status = 403, body = truckbed_core::ApiErrorBody),
-        (status = 404, description = "The file has a section this server doesn't know", body = truckbed_core::ApiErrorBody),
-        (status = 503, description = "`settings_unavailable`", body = truckbed_core::ApiErrorBody),
+        (status = 403, description = "The file has a section your role can't change", body = truckbed_core::ApiErrorBody),
+        (status = 404, description = "The file has a section this server doesn't know, or settings of a plugin it doesn't have", body = truckbed_core::ApiErrorBody),
+        (status = 503, description = "`settings_unavailable`, or `plugins_disabled`: the file has a plugin's settings and plugins are turned off", body = truckbed_core::ApiErrorBody),
     ))]
 pub async fn import(
     State(state): State<AppState>,
-    ManageSettings(user): ManageSettings,
+    AnyArea(user): AnyArea,
     Json(req): Json<ImportSettingsRequest>,
 ) -> ApiResult<Json<SettingsView>> {
     let s = admin(&state)?;
     if req.toml.len() > 1 << 20 {
         return Err(ApiError::bad_request("settings file is too large"));
     }
+    let file = s.registry.read_import(&req.toml).map_err(invalid)?;
+    check_import(s, &user.user, &file)?;
     let _guard = s.write_lock.lock().await;
     let before = load_saved(s).await?;
+    let ids = file.get(plugins::TABLE).into_iter().flat_map(Map::keys);
+    let tables = plugins::ImportedTables::new(&state, s, ids).await?;
     let path = s.config_file.clone();
     let registry = s.registry.clone();
-    let saved = tokio::task::spawn_blocking(move || registry.import_toml(&path, &req.toml))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(invalid)?;
+    let (saved, tables) = tokio::task::spawn_blocking(move || {
+        let saved = registry.import(
+            &path,
+            &file,
+            &|id, field| tables.is_secret(id, field),
+            &|id, table| tables.check(id, table),
+        );
+        saved.map(|saved| (saved, tables))
+    })
+    .await
+    .map_err(ApiError::internal)?
+    .map_err(invalid)?;
     apply_live(&state, s, &saved.settings);
-    super::plugins::reload_all_settings(&state).await;
-    audit(
-        &state,
-        s,
-        &user,
-        AuditAction::Import,
-        &before,
-        &saved.settings,
-    )
-    .await?;
-    Ok(Json(view(&state, s, &saved.settings).await?))
+    let mut changes = s.registry.diff(&before, &saved.settings);
+    changes.extend(tables.apply(&state, s).await?);
+    audit(&state, s, &user, AuditAction::Import, &changes).await?;
+    let scope = Scope::of(&user.user);
+    Ok(Json(view(&state, s, &saved.settings, scope).await?))
 }
 
 /// Restarts the server, to apply settings that need it. Open connections get the shutdown
-/// grace period; playback resumes when players reconnect.
+/// grace period; playback resumes when players reconnect. Needs the `server` settings area.
 #[utoipa::path(post, path = "/system/restart", tag = "system",
     responses(
         (status = 202, description = "Restarting"),
@@ -441,7 +579,7 @@ pub async fn import(
     ))]
 pub async fn restart(
     State(state): State<AppState>,
-    ManageSettings(user): ManageSettings,
+    ServerArea(user): ServerArea,
 ) -> ApiResult<StatusCode> {
     if !state.lifecycle.can_restart {
         return Err(ApiError::new(

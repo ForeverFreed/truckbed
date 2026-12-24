@@ -623,3 +623,30 @@ pub async fn role(h: &Harness, admin: &str, body: Value) -> i64 {
     let r = h.post("/api/v1/roles", Some(admin), body).await;
     r.json_at(StatusCode::CREATED)["id"].as_i64().unwrap()
 }
+
+/// Makes the account settings a test saves take effect when they're saved, through `policy`,
+/// as the server binary does with its own sections. Use it on a harness that was just built.
+pub fn with_live_accounts(h: Harness, policy: truckbed_api::state::AccountPolicyFn) -> Harness {
+    let Harness {
+        app,
+        state,
+        media,
+        outbox,
+        config_file,
+        _dir,
+    } = h;
+    // The router holds the state too.
+    drop(app);
+    let mut inner = Arc::into_inner(state.0).expect("nothing else uses the state yet");
+    let settings = inner.settings.as_mut().expect("a harness with settings");
+    settings.account_policy = Some(policy);
+    let state = AppState(Arc::new(inner));
+    Harness {
+        app: truckbed_api::router(state.clone()),
+        state,
+        media,
+        outbox,
+        config_file,
+        _dir,
+    }
+}

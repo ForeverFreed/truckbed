@@ -101,6 +101,7 @@
       },
       "title": "Accounts & sign-in",
       "type": "object",
+      "x-area": "sign_in",
       "x-category": "users"
     },
     "email": {
@@ -193,6 +194,7 @@
       },
       "title": "Email",
       "type": "object",
+      "x-area": "email",
       "x-category": "users"
     },
     "library": {
@@ -258,6 +260,7 @@
       },
       "title": "Libraries",
       "type": "object",
+      "x-area": "library",
       "x-category": "libraries"
     },
     "logging": {
@@ -299,6 +302,7 @@
       },
       "title": "Logging",
       "type": "object",
+      "x-area": "logs",
       "x-category": "logs"
     },
     "metadata": {
@@ -355,6 +359,7 @@
       },
       "title": "Metadata",
       "type": "object",
+      "x-area": "metadata",
       "x-category": "libraries"
     },
     "metrics": {
@@ -398,6 +403,7 @@
       },
       "title": "Metrics",
       "type": "object",
+      "x-area": "metrics",
       "x-category": "metrics"
     },
     "playback": {
@@ -470,6 +476,7 @@
       },
       "title": "Playback",
       "type": "object",
+      "x-area": "playback",
       "x-category": "playback"
     },
     "plugins": {
@@ -510,6 +517,7 @@
       },
       "title": "Plugins",
       "type": "object",
+      "x-area": "plugins",
       "x-category": "plugins"
     },
     "server": {
@@ -627,6 +635,7 @@
       },
       "title": "Server",
       "type": "object",
+      "x-area": "server",
       "x-category": "general"
     },
     "transcoding": {
@@ -892,6 +901,7 @@
       },
       "title": "Transcoding",
       "type": "object",
+      "x-area": "transcoding",
       "x-category": "transcoding"
     }
   },

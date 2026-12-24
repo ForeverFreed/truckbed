@@ -4,7 +4,9 @@
 //! whether a role exists) read and write inside one `BEGIN IMMEDIATE` transaction.
 
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, Transaction};
-use truckbed_core::model::{BuiltinRole, LibraryAccess, Permission, Permissions, Role};
+use truckbed_core::model::{
+    BuiltinRole, LibraryAccess, Permission, Permissions, Role, SettingsArea,
+};
 
 use crate::roles::{self, ManagesRow, RoleRef, manages_columns};
 use crate::{Db, DbError, Refusal, Result, now_ms, parse_enum};
@@ -72,6 +74,11 @@ impl User {
     /// The user's role holds this permission.
     pub fn can(&self, permission: Permission) -> bool {
         self.permissions.has(permission)
+    }
+
+    /// The user's role holds this part of the server's settings.
+    pub fn holds(&self, area: SettingsArea) -> bool {
+        self.permissions.settings.has(area)
     }
 
     pub fn can_access_library(&self, library_id: i64) -> bool {

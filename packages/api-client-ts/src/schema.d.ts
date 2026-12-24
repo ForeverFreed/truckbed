@@ -332,7 +332,7 @@ export interface paths {
          *     * `activity` (`manage_libraries`): the library worker's state, as
          *       `GET /libraries/activity`, when it changes;
          *     * `sessions` (`manage_users`): active playbacks, as `GET /playback`, when they change;
-         *     * `log` (`manage_settings`, with `?logs=true`): a new [`LogLine`].
+         *     * `log` (the `logs` settings area, with `?logs=true`): a new [`LogLine`].
          *
          *     The stream ends when its sign-in does (signed out, expired, account disabled or deleted)
          *     and when what the account may see changes: its role, the role's permissions or file
@@ -1913,7 +1913,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every setting: schema, saved values and what's set by environment variables. */
+        /**
+         * The settings of the caller's areas: schema, saved values and what's set by environment
+         *     variables. Needs a settings area, whichever it is.
+         */
         get: operations["get_settings"];
         put?: never;
         post?: never;
@@ -1930,7 +1933,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Recent changes to the server settings, newest first: who changed what, and when. */
+        /**
+         * Recent changes to the server settings, newest first: who changed what, and when. Needs a
+         *     settings area, whichever it is, and holds the changes to the sections of the caller's areas;
+         *     those to plugins' settings are for accounts with `manage_plugins`.
+         */
         get: operations["audit_log"];
         put?: never;
         post?: never;
@@ -1950,7 +1957,8 @@ export interface paths {
         /**
          * The config file's settings as a `truckbed.toml`, for backups: only settings changed from
          *     their defaults. Secrets (API keys, passwords) and settings from environment variables are
-         *     left out.
+         *     left out. Needs a settings area, whichever it is, and holds the sections of the caller's
+         *     areas; plugins' settings are in it for accounts with `manage_plugins`.
          */
         get: operations["export"];
         put?: never;
@@ -1973,6 +1981,9 @@ export interface paths {
         /**
          * Applies an exported settings file: every value in it is saved; settings it doesn't
          *     mention are kept. The whole file is validated first, so a bad value changes nothing.
+         * @description Needs a settings area, and the area of every section in the file: one with any other
+         *     section is refused whole, with 403 and a message naming the section. `[plugin.<id>]` tables
+         *     need `manage_plugins` and are checked like `PUT /plugins/{id}/settings`.
          */
         post: operations["import"];
         delete?: never;
@@ -1992,7 +2003,8 @@ export interface paths {
         /**
          * Changes settings of one section and saves them to the config file. Fields set to `null`
          *     go back to their defaults; fields not sent are unchanged. Values are validated first.
-         *     Settings marked `x-restart` apply after a restart.
+         *     Settings marked `x-restart` apply after a restart. Needs the section's settings area
+         *     (`x-area` in its schema).
          * @description Send the section's version from `GET /settings` as `If-Match`: if someone else saved the
          *     section since, nothing is written and the answer is 412 `settings_changed`.
          */
@@ -2091,7 +2103,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sends a test email with the saved email settings. Needs the `manage_settings` permission. */
+        /** Sends a test email with the saved email settings. Needs the `email` settings area. */
         post: operations["test_email"];
         delete?: never;
         options?: never;
@@ -2157,7 +2169,7 @@ export interface paths {
         };
         /**
          * Recent server log lines, oldest first (the server keeps the last few thousand in memory).
-         *     Needs the `manage_settings` permission.
+         *     Needs the `logs` settings area.
          */
         get: operations["logs"];
         put?: never;
@@ -2178,7 +2190,7 @@ export interface paths {
         /**
          * CPU, memory, graphics card and bandwidth use over the last hour, day, week or 30 days, as
          *     at most a few hundred averaged points, with what this server measures. Needs the
-         *     `manage_settings` permission.
+         *     `metrics` settings area.
          */
         get: operations["metrics"];
         put?: never;
@@ -2197,8 +2209,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Server-wide problems to act on, worst first. Empty when all is well. Needs the
-         *     `manage_settings` permission.
+         * Server-wide problems to act on, worst first. Empty when all is well. Needs a settings area,
+         *     whichever it is.
          */
         get: operations["problems"];
         put?: never;
@@ -2220,7 +2232,7 @@ export interface paths {
         put?: never;
         /**
          * Restarts the server, to apply settings that need it. Open connections get the shutdown
-         *     grace period; playback resumes when players reconnect.
+         *     grace period; playback resumes when players reconnect. Needs the `server` settings area.
          */
         post: operations["restart"];
         delete?: never;
@@ -2237,8 +2249,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The transcoding hardware in use: encoder, GPU and what it can do. Needs the
-         *     `manage_settings` permission.
+         * The transcoding hardware in use: encoder, GPU and what it can do. Needs a settings area,
+         *     whichever it is.
          */
         get: operations["hardware"];
         put?: never;
@@ -2380,8 +2392,8 @@ export interface paths {
         post?: never;
         /**
          * Clears a user's watch history, watched marks and resume positions. Needs the
-         *     `manage_users` permission, and every permission the user's role holds. Publishes
-         *     `watch_history_cleared`.
+         *     `manage_users` permission, and every permission and settings area the user's role holds.
+         *     Publishes `watch_history_cleared`.
          */
         delete: operations["clear_user_history"];
         options?: never;
@@ -2401,8 +2413,8 @@ export interface paths {
         post?: never;
         /**
          * Removes one entry of a user's watch history, and resets that title's watched mark and
-         *     resume position for them. Needs the `manage_users` permission, and every permission the
-         *     user's role holds.
+         *     resume position for them. Needs the `manage_users` permission, and every permission and
+         *     settings area the user's role holds.
          */
         delete: operations["remove_user_entry"];
         options?: never;
@@ -2423,7 +2435,7 @@ export interface paths {
         /**
          * Removes a user's authenticator app, recovery codes and passkeys, for someone who lost
          *     their phone. They sign in with just their password again. Needs the `manage_users`
-         *     permission, and every permission the user's role holds.
+         *     permission, and every permission and settings area the user's role holds.
          */
         delete: operations["reset_user_mfa"];
         options?: never;
@@ -2467,7 +2479,7 @@ export interface paths {
         post?: never;
         /**
          * Signs a user out on every device. Your own current device stays signed in. Needs the
-         *     `manage_users` permission, and every permission the user's role holds.
+         *     `manage_users` permission, and every permission and settings area the user's role holds.
          */
         delete: operations["sign_out_user"];
         options?: never;
@@ -2847,7 +2859,10 @@ export interface components {
             /** @description ntfy: the topic. */
             topic?: string | null;
         };
-        /** @description A new invite. Its role must be one whose permissions the person creating it holds. */
+        /**
+         * @description A new invite. Its role must be one whose permissions and settings areas the person creating
+         *     it holds.
+         */
         CreateInviteRequest: {
             /**
              * @description From before roles were configurable, and ignored when `libraryAccess` is sent:
@@ -2886,7 +2901,10 @@ export interface components {
             /** @description Absolute folder paths as seen by the server (inside the container, if any). */
             paths: string[];
         };
-        /** @description A new role. A role can only be given permissions the person creating it holds. */
+        /**
+         * @description A new role. A role can only be given permissions and settings areas the person creating it
+         *     holds.
+         */
         CreateRoleRequest: {
             /**
              * @description Every library, including ones added later. Default: true. Must be true for a role
@@ -2908,7 +2926,10 @@ export interface components {
             libraryIds?: number[];
             /** @description 1-64 characters, unique whatever the case. */
             name: string;
-            /** @description Default: none. */
+            /**
+             * @description Default: none. `manage_settings` stands for every settings area, and means nothing when
+             *     `settingsAreas` is sent.
+             */
             permissions?: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Default: true. */
             playlists?: boolean;
@@ -2918,6 +2939,11 @@ export interface components {
              *     no limit.
              */
             remoteStreams?: number;
+            /**
+             * @description The parts of the server's settings it may see and change. Left out: every one with
+             *     `manage_settings` in `permissions`, none without.
+             */
+            settingsAreas?: components["schemas"]["SettingsArea"][] | null;
             /** @description The themes they may pick, for `allThemes: false`. */
             themeIds?: string[];
         };
@@ -4550,7 +4576,10 @@ export interface components {
             libraryIds: number[];
             /** @description Unique, whatever the case. */
             name: string;
-            /** @description What the role's accounts may manage. */
+            /**
+             * @description What the role's accounts may manage. `manage_settings` is listed exactly when the role
+             *     holds every settings area: read `settingsAreas` instead.
+             */
             permissions: components["schemas"]["Permission"][];
             /** @description The role's accounts have playlists. Turning it off hides them without deleting them. */
             playlists: boolean;
@@ -4560,6 +4589,11 @@ export interface components {
              *     accounts may run at once; 0 for no limit. Always 0 for the `admin` role.
              */
             remoteStreams: number;
+            /**
+             * @description The parts of the server's settings the role's accounts may see and change. Always every
+             *     one for the `admin` role, ones added later included.
+             */
+            settingsAreas: components["schemas"]["SettingsArea"][];
             /** @description The themes they may pick, when `allThemes` is `false`. */
             themeIds: string[];
             /**
@@ -4659,6 +4693,13 @@ export interface components {
             section: string;
             to: Record<string, never>;
         };
+        /**
+         * @description A part of the server's settings, with the pages and actions that belong to it. A role
+         *     holds each area or not; the built-in Admin role holds every one
+         *     (`docs/decisions.md`, "Roles and permissions").
+         * @enum {string}
+         */
+        SettingsArea: "server" | "sign_in" | "email" | "library" | "metadata" | "transcoding" | "playback" | "plugins" | "metrics" | "logs" | "notifications" | "appearance";
         SettingsAuditEntry: {
             /** @description `save` or `import`. */
             action: string;
@@ -4674,10 +4715,17 @@ export interface components {
             userId?: number | null;
             username: string;
         };
+        /**
+         * @description The settings the caller may see and change: `schema`, `values`, `versions` and
+         *     `envOverrides` hold the sections of the settings areas their role holds.
+         */
         SettingsView: {
-            /** @description `POST /system/restart` works on this server. */
+            /** @description `POST /system/restart` works on this server, for accounts with the `server` area. */
             canRestart: boolean;
-            /** @description `section.key` of settings set by environment variables: they can't be changed here. */
+            /**
+             * @description `section.key` of settings set by environment variables: they can't be changed here.
+             *     Those of plugins (`plugin.<id>.key`) are for accounts with `manage_plugins`.
+             */
             envOverrides: string[];
             /**
              * @description A setting marked `x-rescan` changed since every library's metadata was last
@@ -4685,12 +4733,12 @@ export interface components {
              *     `POST /libraries/scan?refreshMetadata=true`.
              */
             metadataRefreshSuggested: boolean;
-            /** @description Saved values differ from the ones the server is running with. */
+            /** @description Saved values differ from the ones the server is running with, in any section. */
             restartRequired: boolean;
             /**
-             * @description JSON Schema of every section: titles, help text (`title`, `description`), defaults,
-             *     types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,
-             *     `x-category`, `x-docs` and `x-env`.
+             * @description JSON Schema of the caller's sections: titles, help text (`title`, `description`),
+             *     defaults, types, and the extensions `x-restart`, `x-rescan`, `x-secret`, `x-advanced`,
+             *     `x-category`, `x-docs` and `x-env`. A section's `x-area` is the settings area it is in.
              */
             schema: Record<string, never>;
             /** @description Saved values (config file and environment), by section. Secrets read `"********"`. */
@@ -5109,7 +5157,10 @@ export interface components {
             /** @description Replaces the role's library list. */
             libraryIds?: number[] | null;
             name?: string | null;
-            /** @description Replaces the role's permissions. */
+            /**
+             * @description Replaces the role's permissions. Sent without `settingsAreas`, it replaces the settings
+             *     areas too: `manage_settings` in it gives every area, and without it the role has none.
+             */
             permissions?: components["schemas"]["Permission"][] | null;
             playlists?: boolean | null;
             /**
@@ -5117,6 +5168,11 @@ export interface components {
              * @description Remote playbacks one of its accounts may run at once, 0 to 100; 0 for no limit.
              */
             remoteStreams?: number | null;
+            /**
+             * @description Replaces the role's settings areas, whatever `permissions` says about
+             *     `manage_settings`.
+             */
+            settingsAreas?: components["schemas"]["SettingsArea"][] | null;
             /** @description Replaces the role's theme list. */
             themeIds?: string[] | null;
         };
@@ -5225,7 +5281,11 @@ export interface components {
              * @description Registered passkeys.
              */
             passkeys: number;
-            /** @description What the role lets the account manage. Empty for a role that only watches. */
+            /**
+             * @description What the role lets the account manage. `manage_settings` is listed exactly when the
+             *     role holds every settings area: read `settingsAreas` instead. Both lists are empty for
+             *     a role that only watches.
+             */
             permissions: components["schemas"]["Permission"][];
             /**
              * @description The role gives the account playlists. When `false`, the playlist routes answer 403
@@ -5244,6 +5304,8 @@ export interface components {
             roleId: number;
             roleLanguageDefaults?: components["schemas"]["LanguageDefaults"] | null;
             roleName: string;
+            /** @description The parts of the server's settings the role lets the account see and change. */
+            settingsAreas: components["schemas"]["SettingsArea"][];
             /** @description An authenticator app is set up. */
             totpEnabled: boolean;
             username: string;
@@ -6181,8 +6243,8 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Also stream new log lines (`log` events). Ignored without the `manage_settings`
-                 *     permission.
+                 * @description Also stream new log lines (`log` events). Ignored without the `logs` settings
+                 *     area.
                  */
                 logs?: boolean;
             };
@@ -6300,7 +6362,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The role has a permission you don't hold */
+            /** @description The role has a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11806,7 +11868,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description It has a permission you don't hold */
+            /** @description It has a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11853,7 +11915,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description It has a permission you don't hold */
+            /** @description It has a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11922,7 +11984,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description It has, or would get, a permission you don't hold */
+            /** @description It has, or would get, a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12032,6 +12094,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description Your role has no settings area */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12089,7 +12152,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description Your role has no settings area */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `settings_unavailable` */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12125,6 +12198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description Your role has no settings area */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12182,6 +12256,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description The file has a section your role can't change */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12190,7 +12265,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The file has a section this server doesn't know */
+            /** @description The file has a section this server doesn't know, or settings of a plugin it doesn't have */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12199,7 +12274,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description `settings_unavailable` */
+            /** @description `settings_unavailable`, or `plugins_disabled`: the file has a plugin's settings and plugins are turned off */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12257,6 +12332,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
+            /** @description Your role doesn't have the section's settings area */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13265,7 +13341,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The role has a permission you don't hold */
+            /** @description The role has a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13312,7 +13388,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The account's role has a permission you don't hold */
+            /** @description The account's role has a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13381,7 +13457,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The account's role, or its new one, has a permission you don't hold; or it is your own role */
+            /** @description The account's role, or its new one, has a permission or settings area you don't hold; or it is your own role */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13634,7 +13710,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The account's role has a permission you don't hold */
+            /** @description The account's role has a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13680,7 +13756,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The account's role has a permission you don't hold */
+            /** @description The account's role has a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13799,7 +13875,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The account's role has a permission you don't hold */
+            /** @description The account's role has a permission or settings area you don't hold */
             403: {
                 headers: {
                     [name: string]: unknown;

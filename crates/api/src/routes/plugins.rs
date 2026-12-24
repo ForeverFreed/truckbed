@@ -581,7 +581,8 @@ pub async fn run_plugin_task(
     Ok(StatusCode::ACCEPTED)
 }
 
-const TABLE: &str = "plugin";
+/// The config file's name for the plugins' tables: `[plugin.<id>]`.
+pub(super) const TABLE: &str = "plugin";
 
 fn settings_admin(state: &AppState) -> ApiResult<&crate::state::SettingsAdmin> {
     state.settings.as_ref().ok_or_else(|| {
@@ -739,12 +740,83 @@ pub async fn put_plugin_settings(
     .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_settings", e.to_string()))?;
 
     // The settings audit log, like the server's own settings.
-    let changes = truckbed_settings::diff_table(&format!("{TABLE}.{id}"), &before, &after, |f| {
-        secrets.iter().any(|s| s == f)
-    });
+    let changes = table_changes(&id, &secrets, &before, &after);
     record_changes(&state, &user, AuditAction::Save, &changes).await?;
     host.reload_settings(&id).await;
     Ok(Json(settings_view(s, &id, schema, &after)))
+}
+
+/// What changed in `[plugin.<id>]`, for the settings audit log: secrets are masked.
+fn table_changes(
+    id: &str,
+    secrets: &[String],
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+) -> Vec<truckbed_settings::SettingChange> {
+    truckbed_settings::diff_table(&format!("{TABLE}.{id}"), before, after, |f| {
+        secrets.iter().any(|s| s == f)
+    })
+}
+
+/// The plugins whose `[plugin.<id>]` tables an imported settings file has: each one's schema,
+/// secret fields and saved table. Take it, and save the file, under the settings' write lock.
+pub(super) struct ImportedTables(BTreeMap<String, ImportedTable>);
+
+struct ImportedTable {
+    schema: Option<Value>,
+    secrets: Vec<String>,
+    before: Map<String, Value>,
+}
+
+impl ImportedTables {
+    /// 503 `plugins_disabled` while plugins are off and 404 for one this server doesn't have:
+    /// nothing could check their tables.
+    pub(super) async fn new(
+        state: &AppState,
+        s: &crate::state::SettingsAdmin,
+        ids: impl Iterator<Item = &String>,
+    ) -> ApiResult<Self> {
+        let mut tables = BTreeMap::new();
+        for id in ids {
+            let schema = host(state)?
+                .settings_schema(id)
+                .ok_or_else(|| ApiError::not_found(&format!("plugin `{id}`")))?;
+            let table = ImportedTable {
+                secrets: settings::secret_fields(schema.as_ref()),
+                schema,
+                before: saved_table(s, id).await?,
+            };
+            tables.insert(id.clone(), table);
+        }
+        Ok(Self(tables))
+    }
+
+    pub(super) fn is_secret(&self, id: &str, field: &str) -> bool {
+        self.0
+            .get(id)
+            .is_some_and(|t| t.secrets.iter().any(|s| s == field))
+    }
+
+    /// The same check as saving the plugin's settings.
+    pub(super) fn check(&self, id: &str, table: &Map<String, Value>) -> Result<(), String> {
+        let plugin = self.0.get(id).ok_or("there is no such plugin")?;
+        settings::resolve(plugin.schema.as_ref(), table).map(|_| ())
+    }
+
+    /// After the file was saved: each plugin restarts with its settings. Returns what changed.
+    pub(super) async fn apply(
+        &self,
+        state: &AppState,
+        s: &crate::state::SettingsAdmin,
+    ) -> ApiResult<Vec<truckbed_settings::SettingChange>> {
+        let mut changes = Vec::new();
+        for (id, table) in &self.0 {
+            let after = saved_table(s, id).await?;
+            changes.extend(table_changes(id, &table.secrets, &table.before, &after));
+            host(state)?.reload_settings(id).await;
+        }
+        Ok(changes)
+    }
 }
 
 /// For settings export: whether field `field` of `[plugin.<id>]` must stay out. Settings of
@@ -767,14 +839,6 @@ pub fn export_secret(state: &AppState) -> impl Fn(&str, &str) -> bool + Send + '
     }
 }
 
-/// Every loaded plugin re-reads its settings (after an import).
-pub async fn reload_all_settings(state: &AppState) {
-    if let Some(host) = &state.plugins {
-        for (id, _) in host.settings_schemas() {
-            host.reload_settings(&id).await;
-        }
-    }
-}
 /// What one running plugin adds to the app, for the caller.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
