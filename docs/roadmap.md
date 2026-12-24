@@ -51,7 +51,6 @@ When work changes the status of an area, update this file in the same commit.
 **Not yet:**
 - Fixing a wrong match from the UI *(planned, [before the first release](#before-the-first-release))*. Until then a title is matched by an NFO file beside it or a provider id in its folder or file name, such as `[tmdbid-603]`.
 - A better copy that sits beside the old one for a scan is a second title: when the old file goes, its watch state is hidden with it and deleted 30 days later. Merging the two needs versions of a title.
-- A title that is missing while two copies of it arrive and one is removed again: the remaining copy takes over the missing title, and the watch state made on that copy is lost at once.
 - People data (cast and crew pages, people in the command palette).
 - Collections and item deletion (and the bulk actions that need them).
 
@@ -330,9 +329,23 @@ Decisions: [the plugin](decisions.md#the-seerr-plugin), [results name their titl
 
 Problems found by a review of the whole repository in December 2026 and still present, each checked against the code afterwards. They aren't blockers for going public. An ID is only a handle for commits and discussion; each entry says what's wrong and what to do. When one is fixed, delete its line in the same commit.
 
+### Server (Rust crates and the plugin API)
+
+**Fix first**
+- **RUST-066** (`crates/db/src/items.rs`, `ScanBatch::follow_file`). A title is missing from disk and still holds its episode's numbered identity. Two copies of the episode arrive in one scan and become two titles; one is removed again. The remaining copy is then written onto the missing title, its own title is left without a file and deleted at once, and the watch state made on it is lost. Let the file's own title take the identity over from a holder that is missing, and cover it with a scan test.
+- **RUST-067** (`crates/auth/src/lib.rs`, `LoginLimiter::account_key`). A typed sign-in name isn't validated, and an account's throttle key is `#<id>` passed through the same key function as typed names. Signing in as `#5` with a wrong password five times locks account 5 for a minute without knowing its name. Give account keys a prefix a typed name can't produce.
+- **RUST-068** (`crates/server/src/startup.rs`, `crates/server/src/main.rs`). Settings other than the conversion folder and the log level can still end startup. `library.scan_interval_minutes` has no upper limit and is multiplied by 60 unchecked (a panic in a debug build). A save validates with environment overrides applied, so removing an override can leave a `truckbed.toml` that no longer loads. A `RUST_LOG` that doesn't parse falls back with a log line only, and a misspelled level such as `inof` is accepted as a target name. Bound the interval, validate a save against the file alone as well, and refuse a log filter with an unknown bare word.
+
+**Smaller**
+- **RUST-069** (`crates/api/src/routes/users.rs`, `crates/api/src/routes/libraries.rs`). A refused username, password, email address or library folder all answer 400 with the same error code, so the web UI finds the field from the start of the message (`apps/ui/src/lib/accountFields.ts`). Give each refusal its own code and switch the UI to it.
+- **RUST-070** (`crates/api/src/routes/libraries.rs`, index state). Reported while fixing, not re-checked: Activity shows the index as running while files wait to be analyzed, also after the index stopped because ffprobe can't be started. A file that keeps failing for a passing reason is tried once per scan of any library, so several libraries mean several tries. Show the stopped state with its reason, and count a try per file, not per scan.
+- **RUST-071** (`crates/transcode/src/session.rs`). Left open by the segment cleanup: where the encoder can't be paused (Windows) a playback keeps everything ahead of the player, and Windows was linted, not run. Two requests far apart in one quality at the same moment can still time one of them out. Making a deleted part of a repackaged file's lower quality again needs a free conversion slot and answers 503 on a full server. A file with very close keyframes restarts ffmpeg often. In `mfa_login` (`crates/api/src/routes/account.rs`) a database error after the challenge was taken still loses the challenge.
+
 ### Web UI logic (API hooks, player, platform, tooling)
 
 **Smaller**
+- **TS-045** (`apps/ui/src/api/playback.ts`). Progress reports carry no order, so two in flight at once can be saved in the wrong order and the older position wins. Seen only in a test that released two together. Number the reports per playback and have the server ignore an older one, or send them one at a time.
+- **TS-046** (`apps/ui/src/components/ErrorBoundary.tsx`). Reported while fixing, not reproduced: when a deferred piece of the shell (the tooltip implementation, toasts, live events) can't be loaded, the whole app shows the full-page reload message. Give those pieces a boundary of their own that leaves the page usable.
 - **TS-043** (`apps/ui/src/api/playback.ts`). `reportProgress` and `stopPlayback` call the typed client without `call()`, and `waitForRestart` (`api/live.ts`) and `playerEvents.ts` fetch `/health` themselves, beside the two fetches in `api/connection.ts`, so their failures skip the shared error and reachability handling. Route them through `call()` or one health helper, keeping `keepalive` where the page is closing.
 - **TS-044** (`apps/ui/src/api/pluginPages.ts`). `callPluginRoute` still sends its body with a `body: ""` workaround instead of `binaryBody`, which takes a `Blob` only (a plugin's body is a string or bytes), and `lib/webauthn.ts` casts the WebAuthn options through `unknown`. Widen `binaryBody` and use it, and type the options in the Rust schema.
 
@@ -342,6 +355,7 @@ Problems found by a review of the whole repository in December 2026 and still pr
 - **UI-063** (`apps/ui/src/lib/pressFeedback.ts`). Owner report from a phone: the touch ripple feels odd on the settings pages' buttons and rows. Not yet looked into: reproduce it on the settings lists first (the ripple's shape on full-width rows, its 80 ms wait, and whether it shows after the page has already changed are the places to start).
 
 **Smaller**
+- **UI-064** (`apps/ui/src/components/Row.module.css`). A shelf's previous and next buttons are hidden with `opacity: 0` alone, so on touch they take taps while invisible. Give them `pointer-events: none` while hidden, as the player's controls have, or don't render them on touch.
 - **UI-033** (`apps/ui/src/routes/Player.tsx`). `PlayerView` (about 800 lines) still holds session start, the progress reports, the ended-session handling, keys and subtitle timing; the menus, overlays, engine and reconnect handling are their own modules. A reports hook needs an Effect Event across the hook boundary, which `react-hooks/rules-of-hooks` refuses: find a shape that passes the lint without mirrored refs, then extract the session and report logic.
 
 **Polish**
